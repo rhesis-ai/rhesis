@@ -13,6 +13,7 @@ import {
   BUILTIN_LABEL,
   CHECKED_NOTHING_HINT,
   CHECKED_NOTHING_LABEL,
+  checkedNothing,
   type CellState,
 } from './verdict-model';
 import { cellState, type TestTimingMap } from './verdict-timeline';
@@ -177,7 +178,7 @@ function MetricRowInner({
             </Typography>
           </Tooltip>
         )}
-        {row.checked_nothing && (
+        {checkedNothing(row) && (
           <Tooltip title={CHECKED_NOTHING_HINT} placement="top" arrow>
             <Typography
               variant="body2"

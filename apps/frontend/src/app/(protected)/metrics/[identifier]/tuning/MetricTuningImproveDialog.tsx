@@ -22,6 +22,7 @@ import type {
   ImprovedMetricFields,
   MetricTuningImprovement,
 } from '@/utils/api-client/interfaces/metric-tuning';
+import { QuestionText } from '@/app/(protected)/metrics/components/QuestionField';
 import { THRESHOLD_OPERATORS } from '@/constants/score-types';
 
 /** The fields a reviewer reads, in the order they read them. */
@@ -269,7 +270,7 @@ function FieldDiff({
             Current
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={currentSx}>
-            {asText(current)}
+            <QuestionText text={asText(current)} />
           </Typography>
         </Box>
         <Box>

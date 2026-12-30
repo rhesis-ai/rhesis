@@ -316,18 +316,37 @@ export default function MetricAuthoringFields({
               />
             </Box>
             <Box sx={{ mb: 3 }}>
-              <QuestionField
-                label="Evaluation Prompt"
-                required
-                value={value.evaluation_prompt}
-                onChange={evaluation_prompt => patch({ evaluation_prompt })}
-                target={value.target.on}
-                error={
-                  showErrors && promptMissing
-                    ? 'Evaluation prompt is required'
-                    : null
-                }
-              />
+              {wholeJudge ? (
+                <QuestionField
+                  label="Evaluation Prompt"
+                  required
+                  value={value.evaluation_prompt}
+                  onChange={evaluation_prompt => patch({ evaluation_prompt })}
+                  target={value.target.on}
+                  alsoSays={[...value.evaluation_steps, value.reasoning]}
+                  error={
+                    showErrors && promptMissing
+                      ? 'Evaluation prompt is required'
+                      : null
+                  }
+                />
+              ) : (
+                <TextField
+                  fullWidth
+                  required
+                  multiline
+                  minRows={4}
+                  label="Evaluation Prompt"
+                  value={value.evaluation_prompt}
+                  onChange={e => patch({ evaluation_prompt: e.target.value })}
+                  error={showErrors && promptMissing}
+                  helperText={
+                    showErrors && promptMissing
+                      ? 'Evaluation prompt is required'
+                      : undefined
+                  }
+                />
+              )}
             </Box>
             <EvaluationStepsField
               steps={value.evaluation_steps}

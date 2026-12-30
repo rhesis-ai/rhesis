@@ -47,6 +47,10 @@ it('says why a question cannot be saved', () => {
   expect(questionProblem('{{ input }}', 'conversation')).toContain('one turn');
   expect(questionProblem('{{ expected }}', 'tool_call')).toContain('step');
   expect(questionProblem('Is it polite?', 'turn')).toBeNull();
+  for (const name of ['expected.tool-calls', 'expected response', 'a[0]']) {
+    expect(questionProblem(`{{ ${name} }}`, 'turn')).toContain(name);
+  }
+  expect(questionProblem('Like {{"score": 1}}', 'turn')).toBeNull();
 });
 
 it('says when the metric runs', () => {
@@ -55,6 +59,8 @@ it('says when the metric runs', () => {
   );
   expect(questionRuns('Polite?', 'turn')).toContain('expected response');
   expect(questionRuns('Polite?', 'conversation')).toContain('the goal');
+  // Judged on it anyway, so naming it asks for nothing.
+  expect(questionRuns('Is {{ output }} polite?', 'turn')).not.toContain('only');
 });
 
 describe('plain words', () => {

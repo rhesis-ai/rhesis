@@ -66,6 +66,9 @@ export const CHECKED_NOTHING_LABEL = 'Checked nothing';
 export const CHECKED_NOTHING_HINT =
   'This metric was not applicable to any test in this run. Each test lacks something it needs; a test’s metrics say what.';
 
+/** A metric that judged none of the run's tests says nothing about them. */
+export const checkedNothing = (row: VerdictRow) => /^X+$/.test(row.verdicts);
+
 export const BUILTIN_LABEL = '(Built-in)';
 export const BUILTIN_HINT =
   'The goal verdict the simulated user recorded, on runs from before Goal Achievement became a metric. A failed goal fails the whole test.';

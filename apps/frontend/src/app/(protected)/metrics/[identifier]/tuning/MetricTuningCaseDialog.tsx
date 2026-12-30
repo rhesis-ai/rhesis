@@ -2,6 +2,7 @@
 
 import React, { useEffect, useId, useState } from 'react';
 import {
+  Alert,
   Box,
   Button,
   IconButton,
@@ -28,8 +29,10 @@ export interface MetricTuningCaseDialogProps {
   tuningCase?: MetricTuningCase | null;
   /** Whether this metric judges against a reference answer, so one is asked for. */
   groundTruthRequired?: boolean;
-  /** Whether this metric judges the whole conversation, so a goal is asked for. */
-  judgesConversation?: boolean;
+  /** Whether this metric reads the goal, so one is asked for. */
+  readsGoal?: boolean;
+  /** What the metric asks for that a case can't give, as people read it. */
+  cannotGive?: string[];
   onSubmit: (data: MetricTuningCaseCreate) => Promise<void>;
 }
 
@@ -52,7 +55,8 @@ export default function MetricTuningCaseDialog({
   onClose,
   tuningCase,
   groundTruthRequired = false,
-  judgesConversation = false,
+  readsGoal = false,
+  cannotGive = [],
   onSubmit,
 }: MetricTuningCaseDialogProps) {
   const idPrefix = useId();
@@ -109,7 +113,7 @@ export default function MetricTuningCaseDialog({
         // stored one alone", and this form submits every field, so an emptied
         // one has to say so rather than say nothing.
         reference_answer: referenceAnswer.trim(),
-        ...(judgesConversation ? { goal: goal.trim() } : {}),
+        ...(readsGoal ? { goal: goal.trim() } : {}),
       });
       onClose();
     } catch (e) {
@@ -135,6 +139,13 @@ export default function MetricTuningCaseDialog({
           A case is a conversation, and this metric judges its last answer. Run
           the metric over it, then say whether what it came back with was right.
         </Typography>
+
+        {cannotGive.length > 0 && (
+          <Alert severity="info">
+            This metric asks for {cannotGive.join(' and ')}, which a tuning case
+            can’t give yet. Its cases come back as not applicable.
+          </Alert>
+        )}
 
         {earlier.map((turn, index) => {
           const headingId = `${idPrefix}-turn-${turn.key}`;
@@ -245,7 +256,7 @@ export default function MetricTuningCaseDialog({
           />
         )}
 
-        {judgesConversation && (
+        {readsGoal && (
           <TextField
             label="Goal"
             value={goal}
@@ -254,7 +265,7 @@ export default function MetricTuningCaseDialog({
             multiline
             minRows={2}
             placeholder="Order a sofa at the best available price."
-            helperText="What the conversation was for. This metric judges the whole conversation."
+            helperText="What the conversation was for. This metric reads it."
           />
         )}
       </Box>

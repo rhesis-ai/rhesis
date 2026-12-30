@@ -108,6 +108,21 @@ it('says what is wrong with a name it does not know', () => {
   expect(field()).toHaveAccessibleDescription(/nothing called “customer”/);
 });
 
+it('reads the names in the metric’s other texts too', () => {
+  render(
+    <QuestionField
+      label="Evaluation Prompt"
+      value="Is it right?"
+      alsoSays={['Compare with {{ expected.response }}', undefined]}
+      target="turn"
+      onChange={() => {}}
+    />
+  );
+  expect(field()).toHaveAccessibleDescription(
+    /Runs only when the test has an expected response/
+  );
+});
+
 it('has no accessibility violations', async () => {
   const { container } = render(
     <Question initial="Same as {{ expected.response }}?" />

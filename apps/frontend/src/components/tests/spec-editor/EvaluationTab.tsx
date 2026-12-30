@@ -28,6 +28,8 @@ import {
   type EvaluationSource,
   type TestEvaluationEntry,
 } from '@/utils/api-client/interfaces/tests';
+import { expectedIn, takesNames } from '@/constants/question-names';
+import { isRuleClass } from '@/utils/metric-rules';
 import { METRIC_TARGET } from '@/utils/metric-targets';
 import { historyPlaces, pinnedPlace } from '@/utils/test-spec';
 import {
@@ -47,6 +49,8 @@ const NEED = {
   TOOL_CALLS: 'tool_calls',
   GOAL: 'goal',
   CONTEXT: 'context',
+  /** Any of them: a question asking for `{{ expected }}`. */
+  ANY: 'expected',
 } as const;
 
 const NEW_METRIC_TARGET = { on: METRIC_TARGET.TURN };
@@ -78,6 +82,32 @@ interface Row {
 
 function needsOf({ needs, metric }: Pick<Row, 'needs' | 'metric'>): string[] {
   return needs ?? (metric.requires_ground_truth ? [NEED.RESPONSE] : []);
+}
+
+/** What a judge as written needs, before the API has read it. */
+function writtenNeeds(
+  metric: Pick<
+    TestMetric,
+    | 'class_name'
+    | 'requires_ground_truth'
+    | 'evaluation_prompt'
+    | 'evaluation_steps'
+    | 'reasoning'
+    | 'evaluation_examples'
+  >
+): string[] | undefined {
+  if (isRuleClass(metric.class_name) || !takesNames(metric.class_name)) {
+    return undefined;
+  }
+  return [
+    ...(metric.requires_ground_truth ? [NEED.RESPONSE] : []),
+    ...expectedIn(
+      metric.evaluation_prompt,
+      metric.evaluation_steps,
+      metric.reasoning,
+      metric.evaluation_examples
+    ),
+  ];
 }
 
 function sourceLine(source: EvaluationSource): string | null {
@@ -201,6 +231,13 @@ function ExpectedContext({
     .map((item, place) => ({ item, place }))
     .filter(({ place }) => !given.has(place));
   const written = sent.filter(({ item }) => item.context.length > 0);
+  // Adding or removing a text moves the keyboard to where the next step is.
+  const focusNext = React.useRef<string | null>(null);
+  const focusOn = (key: string) => (element: HTMLElement | null) => {
+    if (!element || focusNext.current !== key) return;
+    focusNext.current = null;
+    element.focus();
+  };
   if (!isEditing && !written.length) {
     return (
       <Typography variant="body2" color="text.secondary">
@@ -211,8 +248,10 @@ function ExpectedContext({
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
       {(isEditing ? sent : written).map(({ item, place }) => {
-        const save = (context: string[]) =>
+        const save = (context: string[], focus?: number) => {
           setDraft(setMessage(draft, item.key, { context }));
+          if (focus !== undefined) focusNext.current = `${item.key}-${focus}`;
+        };
         return (
           <Box
             key={item.key}
@@ -236,6 +275,7 @@ function ExpectedContext({
                     size="small"
                     multiline
                     label={SPEC_COPY.CONTEXT_ITEM(place, index)}
+                    inputRef={focusOn(`${item.key}-${index}`)}
                     value={text}
                     onChange={e =>
                       save(
@@ -249,7 +289,11 @@ function ExpectedContext({
                     size="small"
                     aria-label={SPEC_COPY.REMOVE_CONTEXT(place, index)}
                     onClick={() =>
-                      save(item.context.filter((_, i) => i !== index))
+                      save(
+                        item.context.filter((_, i) => i !== index),
+                        // The text after it, or the Add button after the last.
+                        index
+                      )
                     }
                   >
                     <CloseIcon fontSize="small" />
@@ -271,7 +315,10 @@ function ExpectedContext({
                 <Button
                   size="small"
                   startIcon={<AddIcon />}
-                  onClick={() => save([...item.context, ''])}
+                  ref={focusOn(`${item.key}-${item.context.length}`)}
+                  onClick={() =>
+                    save([...item.context, ''], item.context.length)
+                  }
                 >
                   {SPEC_COPY.ADD_CONTEXT}
                 </Button>
@@ -302,6 +349,9 @@ export default function EvaluationTab({
     TestMetric | null | undefined
   >(undefined);
   const [picked, setPicked] = React.useState<EvaluationMetric[]>([]);
+  const [pickedNeeds, setPickedNeeds] = React.useState(
+    () => new Map<string, string[] | undefined>()
+  );
   const [showReading, setShowReading] = React.useState(false);
   const readingId = React.useId();
 
@@ -349,7 +399,7 @@ export default function EvaluationTab({
     rows.push({
       key: id,
       metric: metric ?? { id, name: id },
-      needs: needsById.get(id),
+      needs: needsById.get(id) ?? pickedNeeds.get(id),
       sources: [],
       attached: true,
     });
@@ -358,7 +408,7 @@ export default function EvaluationTab({
     rows.push({
       key: metric.id,
       metric: ownMetric(metric),
-      needs: needsById.get(metric.id),
+      needs: writtenNeeds(metric) ?? needsById.get(metric.id),
       sources: [],
       attached: false,
       own: metric,
@@ -372,6 +422,7 @@ export default function EvaluationTab({
   );
 
   const responseReader = rows.find(row => needsOf(row).includes(NEED.RESPONSE));
+  const anyNeeded = rows.some(row => needsOf(row).includes(NEED.ANY));
   const callsNeeded = rows.some(row => needsOf(row).includes(NEED.TOOL_CALLS));
   const contextNeeded = rows.some(row => needsOf(row).includes(NEED.CONTEXT));
   const anyContext = userDrafts(draft).some(m => m.context.length > 0);
@@ -539,7 +590,7 @@ export default function EvaluationTab({
         </Typography>
       )}
 
-      {!responseReader && anyResponse && (
+      {!responseReader && (anyResponse || (isEditing && anyNeeded)) && (
         <Box>
           <Typography variant="subtitle2" component="h3" sx={{ mb: 1 }}>
             {SPEC_COPY.EXPECTED_RESPONSE}
@@ -644,6 +695,23 @@ export default function EvaluationTab({
         onClose={() => setDrawerOpen(false)}
         takenIds={takenIds}
         onAssign={async metrics => {
+          setPickedNeeds(
+            prev =>
+              new Map([
+                ...prev,
+                ...metrics.map(
+                  m =>
+                    [
+                      String(m.id),
+                      writtenNeeds({
+                        ...m,
+                        class_name: m.class_name ?? '',
+                        requires_ground_truth: m.ground_truth_required,
+                      }),
+                    ] as const
+                ),
+              ])
+          );
           setPicked(prev => [
             ...prev,
             ...metrics.map(m => ({

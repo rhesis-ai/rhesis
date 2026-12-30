@@ -180,8 +180,6 @@ export interface VerdictRow {
   passed: number;
   failed: number;
   pending: number;
-  /** It judged none of its tests: each lacks something it needs. */
-  checked_nothing?: boolean;
 }
 
 export interface VerdictMatrix {

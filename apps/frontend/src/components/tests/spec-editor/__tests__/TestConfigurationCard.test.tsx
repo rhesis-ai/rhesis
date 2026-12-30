@@ -273,6 +273,50 @@ describe('TestConfigurationCard', () => {
     });
   });
 
+  it('moves the keyboard to added context, and on after removing it', async () => {
+    renderCard(SHAPES.one_message);
+    openTab('Evaluation');
+    await screen.findByText('from the test set Core');
+    startEditing();
+    const add = () => screen.getByRole('button', { name: 'Add context' });
+    fireEvent.click(add());
+    expect(
+      screen.getByRole('textbox', { name: 'Expected context 1 for message 1' })
+    ).toHaveFocus();
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Remove expected context 1 for message 1',
+      })
+    );
+    expect(add()).toHaveFocus();
+  });
+
+  it.each(['{{ expected.response }}', '{{ expected }}'])(
+    'asks for the response a metric just written needs (%s)',
+    async name => {
+      const { expect: _none, ...bare } = SHAPES.one_message;
+      renderCard({
+        ...bare,
+        metrics: [
+          {
+            id: 'aaaaaaaa-0000-4000-8000-000000000001',
+            name: 'Same answer',
+            class_name: 'CategoricalJudge',
+            backend: 'rhesis',
+            evaluation_prompt: `Same as ${name}?`,
+          },
+        ],
+      } as any);
+      openTab('Evaluation');
+      startEditing();
+      expect(
+        await screen.findByRole('textbox', {
+          name: /expected response to message 1/i,
+        })
+      ).toBeVisible();
+    }
+  );
+
   it('detaches an attached metric on save', async () => {
     renderCard(SHAPES.one_message, { attached_metric_ids: ['m-tone'] as any });
     openTab('Evaluation');

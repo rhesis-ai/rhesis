@@ -224,6 +224,21 @@ describe('MetricTuningTab', () => {
     ]);
   });
 
+  it('asks for the reference answer a question names, and says what it cannot give', async () => {
+    mockGetMetric.mockResolvedValue({
+      ...BINARY_METRIC,
+      ground_truth_required: false,
+      evaluation_prompt:
+        'Same as {{ expected.response }}, using {{ expected.tool_calls }}?',
+    });
+    render(<MetricTuningTab metricId={METRIC_ID} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /add case/i }));
+
+    expect(await screen.findByLabelText(/reference answer/i)).toBeVisible();
+    expect(screen.getByText(/@Expected tool calls/)).toBeVisible();
+  });
+
   it('asks for a goal only when the metric judges the conversation', async () => {
     mockGetTuningRun.mockResolvedValue({
       ...NEVER_RUN,

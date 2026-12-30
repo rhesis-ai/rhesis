@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { Box, FormHelperText, Link, Typography, useTheme } from '@mui/material';
-import { alpha } from '@mui/material/styles';
+import { alpha, type Theme } from '@mui/material/styles';
 import {
   Mention,
   MentionsInput,
@@ -15,6 +15,7 @@ import {
 import {
   acceptOffer,
   ALSO_CALLED,
+  QUESTION_NAME,
   isExpected,
   namesIn,
   offeredNames,
@@ -50,6 +51,8 @@ interface QuestionFieldProps {
   onChange: (value: string) => void;
   /** What the metric judges, which decides what the list offers. */
   target: string;
+  /** The metric's other texts, which can name values too. */
+  alsoSays?: (string | null | undefined)[];
   minRows?: number;
   required?: boolean;
   /** The label is already on the page, so only screen readers get it here. */
@@ -58,10 +61,22 @@ interface QuestionFieldProps {
   error?: string | null;
 }
 
+/** Room to tap: the text alone is lower than a finger needs. */
+const LINK_SX = { py: 0.5 } as const;
+
+const nameTint = (theme: Theme) => ({
+  backgroundColor: alpha(
+    theme.palette.primary.main,
+    theme.palette.action.focusOpacity
+  ),
+  borderRadius: `${theme.shape.borderRadius}px`,
+});
+
 function offerText(name: QuestionName, text: string): string {
-  if (name === 'expected') return COPY.NOT_GIVEN_ANY;
-  // With no name in the question, the judge already gets the expected response.
-  return name === 'expected.response' && namesIn(text).length === 0
+  if (name === QUESTION_NAME.EXPECTED) return COPY.NOT_GIVEN_ANY;
+  // Naming nothing the test expects, the judge already gets the expected response.
+  return name === QUESTION_NAME.EXPECTED_RESPONSE &&
+    !namesIn(text).some(isExpected)
     ? COPY.ONLY_WHERE
     : COPY.NOT_GIVEN(QUESTION_NAMES[name].label);
 }
@@ -76,6 +91,7 @@ export default function QuestionField({
   value,
   onChange,
   target,
+  alsoSays = [],
   minRows = 4,
   required = false,
   hideLabel = false,
@@ -107,7 +123,8 @@ export default function QuestionField({
     };
   }, []);
 
-  const problem = questionProblem(value, target);
+  const whole = [value, ...alsoSays].join('\n');
+  const problem = questionProblem(whole, target);
   const found = plainWordOffer(value, target);
   const offer = found && !listOpen && !kept.includes(found.name) ? found : null;
   const message = error ?? problem;
@@ -178,11 +195,12 @@ export default function QuestionField({
           inputRef.current = element;
         }}
         allowSpaceInQuery
+        allowSuggestionsAboveCursor
         suggestionsPortalHost={portalHost ?? undefined}
         required={required}
         aria-invalid={message ? true : undefined}
         aria-label={hideLabel ? label : undefined}
-        aria-describedby={`${id}-hint`}
+        aria-describedby={`${id}-hint ${id}-offer`}
         onFocus={() => setFocused(true)}
         onBlur={() => {
           setFocused(false);
@@ -243,13 +261,7 @@ export default function QuestionField({
           markup="{{ __id__ }}"
           regex={QUESTION_NAME_PATTERN}
           displayTransform={questionNameLabel}
-          style={{
-            backgroundColor: alpha(
-              theme.palette.primary.main,
-              theme.palette.action.focusOpacity
-            ),
-            borderRadius: `${theme.shape.borderRadius}px`,
-          }}
+          style={nameTint(theme)}
         />
       </MentionsInput>
       <Box
@@ -263,17 +275,22 @@ export default function QuestionField({
         }}
       >
         <FormHelperText id={`${id}-hint`} error={!!message} sx={{ m: 0 }}>
-          {message ?? questionRuns(value, target)}
+          {message ?? questionRuns(whole, target)}
         </FormHelperText>
         {offer ? (
           <>
-            <Typography variant="caption" color="text.secondary">
-              {offerText(offer.name, value)}
+            <Typography
+              id={`${id}-offer`}
+              variant="caption"
+              color="text.secondary"
+            >
+              {offerText(offer.name, whole)}
             </Typography>
             <Link
               component="button"
               type="button"
               variant="caption"
+              sx={LINK_SX}
               onClick={() => {
                 onChange(acceptOffer(value, offer));
                 inputRef.current?.focus();
@@ -286,6 +303,7 @@ export default function QuestionField({
               type="button"
               variant="caption"
               color="text.secondary"
+              sx={LINK_SX}
               onClick={() => {
                 setKept(prev => [...prev, offer.name]);
                 inputRef.current?.focus();
@@ -301,6 +319,7 @@ export default function QuestionField({
             variant="caption"
             color="text.secondary"
             underline="hover"
+            sx={LINK_SX}
             // Keeps the cursor where it is in the question.
             onMouseDown={(event: React.MouseEvent) => event.preventDefault()}
             onClick={openList}
@@ -322,6 +341,7 @@ export default function QuestionField({
 
 /** A saved question to read: its names as "@Expected response". */
 export function QuestionText({ text }: { text: string }) {
+  const theme = useTheme();
   // Splitting on a captured group leaves the names at the odd places.
   const parts = text.split(new RegExp(QUESTION_NAME_PATTERN, 'g'));
   return (
@@ -335,14 +355,9 @@ export function QuestionText({ text }: { text: string }) {
             key={index}
             sx={{
               color: 'primary.main',
-              bgcolor: theme =>
-                alpha(
-                  theme.palette.primary.main,
-                  theme.palette.action.focusOpacity
-                ),
-              borderRadius: theme => `${theme.shape.borderRadius}px`,
               px: 0.5,
             }}
+            style={nameTint(theme)}
           >
             {questionNameLabel(part)}
           </Box>

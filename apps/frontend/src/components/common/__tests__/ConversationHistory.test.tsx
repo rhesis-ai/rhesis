@@ -67,7 +67,11 @@ describe('ConversationHistory', () => {
     const { container } = renderConversation({
       conversationSummary: [
         { ...makeTurn(1), source: 'given' },
-        { ...makeTurn(2), source: 'script', expected: { response: 'Paris' } },
+        {
+          ...makeTurn(2),
+          source: 'script',
+          expected: { response: 'Paris', context: ['France facts'] },
+        },
       ],
     });
     expect(screen.getAllByText('History, not sent')).toHaveLength(1);

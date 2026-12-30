@@ -48,6 +48,7 @@ import {
   parseEvaluationSteps,
 } from '@/utils/evaluation-steps';
 import { useMetricTargets } from '@/hooks/useLookups';
+import { takesNames } from '@/constants/question-names';
 import { useDefaultModelLabel } from '@/contexts/FeaturesContext';
 import JudgeModelSelect from '@/app/(protected)/metrics/components/authoring/JudgeModelSelect';
 import { scoreText } from '@/utils/metric-form';
@@ -777,11 +778,11 @@ export function MetricDetailView({
       });
 
       router.push(`/metrics/${created.id}`);
-    } catch (_error) {
-      notifications.show('Failed to duplicate metric', {
-        severity: 'error',
-        autoHideDuration: 4000,
-      });
+    } catch (error) {
+      notifications.show(
+        getApiErrorMessage(error, 'Failed to duplicate metric'),
+        { severity: 'error' }
+      );
     } finally {
       setIsDuplicating(false);
     }
@@ -992,7 +993,24 @@ export function MetricDetailView({
               </InfoRow>
 
               <InfoRow label="Evaluation Prompt">
-                {isEditing === 'evaluation' ? (
+                {isEditing === 'evaluation' &&
+                !takesNames(metric.class_name) ? (
+                  <TextField
+                    fullWidth
+                    multiline
+                    minRows={4}
+                    value={editData.evaluation_prompt ?? ''}
+                    onChange={e =>
+                      setEditData(prev => ({
+                        ...prev,
+                        evaluation_prompt: e.target.value,
+                      }))
+                    }
+                    slotProps={{
+                      htmlInput: { 'aria-label': 'Evaluation Prompt' },
+                    }}
+                  />
+                ) : isEditing === 'evaluation' ? (
                   <QuestionField
                     label="Evaluation Prompt"
                     hideLabel
@@ -1000,6 +1018,7 @@ export function MetricDetailView({
                     onChange={evaluation_prompt =>
                       setEditData(prev => ({ ...prev, evaluation_prompt }))
                     }
+                    alsoSays={[metric.evaluation_steps, metric.reasoning]}
                     target={getMetricTarget(metric)?.on ?? METRIC_TARGET.TURN}
                   />
                 ) : (

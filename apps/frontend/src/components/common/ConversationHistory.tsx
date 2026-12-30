@@ -934,32 +934,44 @@ export default function ConversationHistory({
               </Tooltip>
             </Box>
 
-            {turn.expected?.response && (
-              <Box
-                sx={{
-                  mt: 1,
-                  ml: 'auto',
-                  maxWidth: compact ? '88%' : '85%',
-                  ...bubblePadding,
-                  borderRadius: BORDER_RADIUS.md,
-                  border: 1,
-                  borderStyle: 'dashed',
-                  borderColor: 'divider',
-                }}
-              >
-                <Typography
-                  variant="caption"
-                  component="p"
-                  color="text.secondary"
-                  sx={{ fontWeight: 600, mb: 0.5 }}
-                >
-                  {SPEC_COPY.EXPECTED_RESPONSE}
-                </Typography>
-                <MarkdownContent
-                  content={turn.expected.response}
-                  variant="body2"
-                />
-              </Box>
+            {[
+              {
+                label: SPEC_COPY.EXPECTED_RESPONSE,
+                text: turn.expected?.response,
+              },
+              {
+                label: SPEC_COPY.CONTEXT,
+                text: turn.expected?.context
+                  ?.map(item => `- ${item}`)
+                  .join('\n'),
+              },
+            ].map(
+              ({ label, text }) =>
+                text && (
+                  <Box
+                    key={label}
+                    sx={{
+                      mt: 1,
+                      ml: 'auto',
+                      maxWidth: compact ? '88%' : '85%',
+                      ...bubblePadding,
+                      borderRadius: BORDER_RADIUS.md,
+                      border: 1,
+                      borderStyle: 'dashed',
+                      borderColor: 'divider',
+                    }}
+                  >
+                    <Typography
+                      variant="caption"
+                      component="p"
+                      color="text.secondary"
+                      sx={{ fontWeight: 600, mb: 0.5 }}
+                    >
+                      {label}
+                    </Typography>
+                    <MarkdownContent content={text} variant="body2" />
+                  </Box>
+                )
             )}
           </Box>
         );

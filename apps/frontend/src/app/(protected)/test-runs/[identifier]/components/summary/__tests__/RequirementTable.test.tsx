@@ -214,7 +214,6 @@ describe('RequirementTable', () => {
       verdicts: 'XXX',
       passed: 0,
       pending: 0,
-      checked_nothing: true,
     };
     renderWithClock(
       <RequirementTable

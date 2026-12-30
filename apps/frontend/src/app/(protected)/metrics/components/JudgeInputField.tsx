@@ -55,10 +55,7 @@ interface JudgeInputFieldProps {
 }
 
 /** "The judge reads": the input and output, or the trace, with what that means beside it. */
-export default function JudgeInputField({
-  value,
-  onChange,
-}: JudgeInputFieldProps) {
+function JudgeInputField({ value, onChange }: JudgeInputFieldProps) {
   const id = React.useId();
   return (
     <Box data-testid="judge-input-field">

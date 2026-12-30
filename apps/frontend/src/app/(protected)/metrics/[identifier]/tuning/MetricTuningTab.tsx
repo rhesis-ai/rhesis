@@ -7,6 +7,13 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import {
+  namesIn,
+  QUESTION_NAME,
+  questionNameLabel,
+  takesNames,
+  type QuestionName,
+} from '@/constants/question-names';
 import { fetchMetricTuning, type MetricTuningData } from '../metric-data';
 import {
   Box,
@@ -593,6 +600,16 @@ export interface MetricTuningTabProps {
   initialData?: MetricTuningData;
 }
 
+/** What a tuning case holds: the conversation, its reference answer and its goal. */
+const IN_A_CASE: QuestionName[] = [
+  QUESTION_NAME.EXPECTED,
+  QUESTION_NAME.EXPECTED_RESPONSE,
+  QUESTION_NAME.EXPECTED_GOAL,
+  QUESTION_NAME.INPUT,
+  QUESTION_NAME.OUTPUT,
+  QUESTION_NAME.BEFORE,
+];
+
 /**
  * Experimental: a metric's own set of cases, runs over them, and the judgements.
  *
@@ -848,7 +865,23 @@ export default function MetricTuningTab({
   // Read off the metric rather than kept beside it, so there is one answer to
   // "what score type is this" while the metric is being reloaded.
   const scoreType: ScoreType = metric?.score_type ?? 'binary';
-  const groundTruthRequired = metric?.ground_truth_required === true;
+  const names = takesNames(metric?.class_name)
+    ? namesIn(
+        [
+          metric?.evaluation_prompt,
+          metric?.evaluation_steps,
+          metric?.reasoning,
+          metric?.evaluation_examples,
+        ].join('\n')
+      )
+    : [];
+  const asksForAnswer =
+    metric?.ground_truth_required === true ||
+    names.includes(QUESTION_NAME.EXPECTED_RESPONSE) ||
+    names.includes(QUESTION_NAME.EXPECTED);
+  const cannotGive = names
+    .filter(name => !IN_A_CASE.includes(name))
+    .map(questionNameLabel);
   const judgesConversation = run?.judges_conversation === true;
 
   const handleImprove = useCallback(async () => {
@@ -1228,8 +1261,11 @@ export default function MetricTuningTab({
         open={dialogOpen}
         onClose={() => setDialogOpen(false)}
         tuningCase={editing}
-        groundTruthRequired={groundTruthRequired}
-        judgesConversation={judgesConversation}
+        groundTruthRequired={asksForAnswer}
+        readsGoal={
+          judgesConversation || names.includes(QUESTION_NAME.EXPECTED_GOAL)
+        }
+        cannotGive={cannotGive}
         onSubmit={handleSubmit}
       />
 

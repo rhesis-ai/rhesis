@@ -4,6 +4,7 @@
  * (`rhesis.sdk.metrics.mentions`); `__tests__/question-names.test.ts` compares the two.
  */
 
+import { JUDGE_INPUT_CLASSES } from '@/constants/judge-input';
 import { METRIC_TARGET } from '@/utils/metric-targets';
 
 export const QUESTION_NAME = {
@@ -160,9 +161,7 @@ export function offeredNames(on: string): QuestionName[] {
 const isQuestionName = (word: string): word is QuestionName =>
   Object.prototype.hasOwnProperty.call(QUESTION_NAMES, word);
 
-/** Longest first, so `expected` never matches the start of `expected.response`. */
 const KNOWN = Object.keys(QUESTION_NAMES)
-  .sort((a, b) => b.length - a.length)
   .map(name => name.replaceAll('.', '\\.'))
   .join('|');
 
@@ -174,14 +173,26 @@ export const QUESTION_NAME_PATTERN = new RegExp(
 export const questionNameLabel = (name: string) =>
   `@${isQuestionName(name) ? QUESTION_NAMES[name].label : name}`;
 
+/** What is written like a name, misspelled ones included. JSON in braces isn't. */
 function wordsIn(text: string): string[] {
-  const words = [...text.matchAll(/\{\{\s*([A-Za-z_][\w.]*)\s*\}\}/g)];
+  const words = [...text.matchAll(/\{\{\s*([A-Za-z_][^{}"'\n:]*?)\s*\}\}/g)];
   return [...new Set(words.map(match => match[1]))];
 }
 
 /** The known names `text` asks for, in order. */
 export function namesIn(text: string): QuestionName[] {
   return wordsIn(text).filter(isQuestionName);
+}
+
+/** Whether the metric's question can name values: the judges people write can. */
+export const takesNames = (className: string | null | undefined) =>
+  !className || JUDGE_INPUT_CLASSES.includes(className);
+
+/** What `texts` compare with, as the API lists a metric's needs (`response`, `context`). */
+export function expectedIn(...texts: (string | null | undefined)[]): string[] {
+  return namesIn(texts.join('\n'))
+    .filter(isExpected)
+    .map(name => name.replace('expected.', ''));
 }
 
 /** What stops the question from being saved: a name a judge of `on` can't be given. */
@@ -203,7 +214,12 @@ export function questionProblem(text: string, on: string): string | null {
 
 /** When a metric asking `text` runs or, with no name in it, what its judge gets anyway. */
 export function questionRuns(text: string, on: string): string {
-  const names = namesIn(text);
+  // A turn or conversation is judged on these, so naming them asks for nothing more.
+  const given: QuestionName[] =
+    on === METRIC_TARGET.TURN || isWhole(on)
+      ? [QUESTION_NAME.INPUT, QUESTION_NAME.OUTPUT]
+      : [];
+  const names = namesIn(text).filter(name => !given.includes(name));
   if (names.length) {
     const when = names.map(name => QUESTION_NAMES[name].when).join(' and ');
     return `Runs only when ${when}. Otherwise the result is Not applicable.`;

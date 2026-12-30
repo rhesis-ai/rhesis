@@ -231,6 +231,7 @@ function groupIntro(
 interface TurnBasis {
   turn: number;
   expectedResponse?: string | null;
+  expectedContext: string[];
   contextItems: string[];
   metadata?: Record<string, unknown> | null;
 }
@@ -238,6 +239,7 @@ interface TurnBasis {
 /** What a turn's reply was judged against, or null when it carries none of it. */
 function basisOf(turn: ConversationTurn): TurnBasis | null {
   const expectedResponse = turn.expected?.response;
+  const expectedContext = turn.expected?.context ?? [];
   const contextItems = (turn.context ?? [])
     .map(item => (typeof item === 'string' ? item : JSON.stringify(item)))
     .filter(item => item.trim());
@@ -245,12 +247,26 @@ function basisOf(turn: ConversationTurn): TurnBasis | null {
     turn.metadata && Object.keys(turn.metadata).length > 0
       ? turn.metadata
       : null;
-  if (!expectedResponse && contextItems.length === 0 && !metadata) return null;
-  return { turn: turn.turn, expectedResponse, contextItems, metadata };
+  if (
+    !expectedResponse &&
+    !expectedContext.length &&
+    !contextItems.length &&
+    !metadata
+  ) {
+    return null;
+  }
+  return {
+    turn: turn.turn,
+    expectedResponse,
+    expectedContext,
+    contextItems,
+    metadata,
+  };
 }
 
 function TurnJudgedAgainst({ basis }: { basis: TurnBasis }) {
-  const { turn, expectedResponse, contextItems, metadata } = basis;
+  const { turn, expectedResponse, expectedContext, contextItems, metadata } =
+    basis;
   const headingId = useId();
   return (
     <Box
@@ -269,6 +285,11 @@ function TurnJudgedAgainst({ basis }: { basis: TurnBasis }) {
       {expectedResponse && (
         <SectionField label={SPEC_COPY.EXPECTED_RESPONSE}>
           <TextContent text={expectedResponse} />
+        </SectionField>
+      )}
+      {expectedContext.length > 0 && (
+        <SectionField label={SPEC_COPY.CONTEXT}>
+          {renderFormattedText(expectedContext.map(c => `- ${c}`).join('\n'))}
         </SectionField>
       )}
       {contextItems.length > 0 && (

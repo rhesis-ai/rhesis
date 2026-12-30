@@ -124,8 +124,13 @@ export function metricFormValid(
   if (draftProblem(form.target, allTargets, operators) !== null) return false;
   if (isRule) return ruleDraftError(form.rule) === null;
   if (!form.evaluation_prompt.trim()) return false;
-  if (questionProblem(form.evaluation_prompt, form.target.on)) return false;
   if (fixedScoring) return true;
+  const says = [
+    form.evaluation_prompt,
+    ...form.evaluation_steps,
+    form.reasoning,
+  ].join('\n');
+  if (questionProblem(says, form.target.on)) return false;
   if (form.score_type === SCORE_TYPES.NUMERIC) {
     return [form.min_score, form.max_score, form.threshold].every(
       value => validateScore(value).isValid
