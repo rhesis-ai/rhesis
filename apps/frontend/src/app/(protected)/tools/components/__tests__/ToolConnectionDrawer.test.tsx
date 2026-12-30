@@ -252,6 +252,7 @@ describe('creating a connection', () => {
     );
 
     await user.click(screen.getByRole('radio', { name: 'Notion' }));
+    await user.clear(screen.getByLabelText(/connection name/i));
     await user.type(screen.getByLabelText(/connection name/i), 'Docs');
     await user.type(screen.getByLabelText(/^Integration token/), 'ntn_abc');
 
@@ -262,6 +263,26 @@ describe('creating a connection', () => {
 
     expect(screen.getByLabelText(/connection name/i)).toHaveValue('Docs');
     expect(screen.getByLabelText(/^Personal access token/)).toHaveValue('');
+  });
+
+  it('names the connection after the provider, also after a change', async () => {
+    const user = userEvent.setup();
+    render(
+      <ToolConnectionDrawer
+        open
+        providers={[notionLookup, gitlabLookup]}
+        mode="create"
+        onClose={jest.fn()}
+        onConnect={jest.fn()}
+      />
+    );
+
+    await user.click(screen.getByRole('radio', { name: 'Notion' }));
+    expect(screen.getByLabelText(/connection name/i)).toHaveValue('Notion');
+
+    await user.click(screen.getByRole('button', { name: /change/i }));
+    await user.click(screen.getByRole('radio', { name: 'GitLab' }));
+    expect(screen.getByLabelText(/connection name/i)).toHaveValue('GitLab');
   });
 
   it('gives every section of the form a heading', async () => {
@@ -298,6 +319,7 @@ describe('creating a connection', () => {
     );
 
     await user.click(screen.getByRole('radio', { name: 'Notion' }));
+    await user.clear(screen.getByLabelText(/connection name/i));
     await user.type(screen.getByLabelText(/connection name/i), 'Docs');
     await user.type(screen.getByLabelText(/^Integration token/), 'ntn_abc');
 
@@ -324,6 +346,7 @@ describe('creating a connection', () => {
     );
 
     await user.click(screen.getByRole('radio', { name: 'GitLab' }));
+    await user.clear(screen.getByLabelText(/connection name/i));
     await user.type(screen.getByLabelText(/connection name/i), 'Internal');
     await user.type(screen.getByLabelText(/^Personal access token/), 'glpat-x');
     await user.type(screen.getByLabelText(/^Project/), 'my-group/my-project');
@@ -413,6 +436,7 @@ describe('creating a connection', () => {
     );
 
     await user.click(screen.getByRole('radio', { name: 'Notion' }));
+    await user.clear(screen.getByLabelText(/connection name/i));
     await user.type(screen.getByLabelText(/connection name/i), 'Docs');
     await user.type(screen.getByLabelText(/^Integration token/), 'ntn_abc');
 

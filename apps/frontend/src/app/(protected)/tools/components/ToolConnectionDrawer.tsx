@@ -182,8 +182,7 @@ export function ToolConnectionDrawer({
         : emptyValues(manifest);
     setValues(seeded);
     setPasteToken(isEditMode && !isApproved);
-    // Nothing else to type when the provider asks for approval.
-    if (!isEditMode && canApprove) {
+    if (!isEditMode) {
       setName(current => current || manifest.display_name);
     }
     setBaseline({
@@ -412,6 +411,8 @@ export function ToolConnectionDrawer({
                 choice={selectedChoice}
                 disabled={loading || testing}
                 onChange={() => {
+                  // A name we filled in belongs to the provider being left.
+                  if (name === manifest?.display_name) setName('');
                   setSelectedProvider(null);
                   setConnectionTested(false);
                   setTestResult(null);
