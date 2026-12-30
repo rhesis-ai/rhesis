@@ -27,8 +27,12 @@ def _stdio_templates():
 
 @pytest.mark.parametrize("template_path", _stdio_templates())
 def test_stdio_provider_pins_an_exact_server_version(template_path: Path):
+    # Of a template with two servers, the one started here is in the "else".
+    template = re.sub(
+        r"\{% if .*?\{% else %\}|\{% endif %\}", "", template_path.read_text(), flags=re.S
+    )
     # Placeholders render to null, which is enough to read the static "args".
-    rendered = re.sub(r"\{\{.*?\}\}", "null", template_path.read_text())
+    rendered = re.sub(r"\{\{.*?\}\}", "null", template)
     server = next(iter(json.loads(rendered)["mcpServers"].values()))
 
     args = server["args"]

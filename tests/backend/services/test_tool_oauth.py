@@ -4,6 +4,7 @@ import json
 import time
 import uuid
 from functools import partial
+from unittest.mock import AsyncMock, patch
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -14,6 +15,9 @@ from rhesis.backend.app import models
 from rhesis.backend.app.services.tool import oauth
 from rhesis.backend.app.services.tool.exceptions import ToolConfigurationError
 from rhesis.backend.app.services.tool.mcp.config import _get_mcp_tool_config
+from rhesis.backend.app.services.tool.rest.config import get_rest_client
+from rhesis.backend.app.services.tool.rest.health import _resolve_health_check_target
+from rhesis.backend.app.services.tool.rest.notion import NotionRestClient
 from tests.backend.fixtures.fake_redis import fake_redis_manager
 
 ISSUER = "https://mcp.linear.app"
@@ -277,3 +281,66 @@ def test_expired_access_that_cannot_be_renewed(test_db, linear, make_tool, statu
     linear.token_status = status
     with pytest.raises(ToolConfigurationError, match=message):
         oauth.renew_if_needed(test_db, tool)
+
+
+# --- Notion, whose approved access has a server of its own -----------------
+
+
+@pytest.fixture
+def notion_tool(test_db, test_org_id, authenticated_user_id):
+    provider = models.TypeLookup(
+        type_name="ToolProviderType",
+        type_value="notion",
+        organization_id=test_org_id,
+        user_id=authenticated_user_id,
+    )
+    test_db.add(provider)
+    test_db.flush()
+    connection = {
+        "client_id": "client-1",
+        "token_endpoint": "https://mcp.notion.com/token",
+        "refresh_token": "refresh-0",
+        "expires_at": int(time.time()) + 60,
+    }
+    tool = models.Tool(
+        name="Notion",
+        tool_provider_type_id=provider.id,
+        credentials=json.dumps({"NOTION_ACCESS_TOKEN": "access-0"}),
+        oauth=json.dumps(connection),
+        organization_id=test_org_id,
+        user_id=authenticated_user_id,
+    )
+    test_db.add(tool)
+    test_db.commit()
+    return tool
+
+
+def test_notion_access_is_renewed_for_an_import(test_db, test_org_id, linear, notion_tool):
+    client = get_rest_client(test_db, str(notion_tool.id), test_org_id)
+    assert client._credentials == {"NOTION_ACCESS_TOKEN": "access-1"}
+    assert linear.token_forms[0]["resource"] == "https://mcp.notion.com/mcp"
+
+
+def test_notion_access_is_renewed_for_a_connection_test(test_db, test_org_id, linear, notion_tool):
+    _, credentials, _ = _resolve_health_check_target(
+        test_db, test_org_id, tool_id=str(notion_tool.id)
+    )
+    assert credentials == {"NOTION_ACCESS_TOKEN": "access-1"}
+
+
+def test_a_pasted_token_can_be_tested_and_replaces_notion_access(
+    authenticated_client, test_db, notion_tool
+):
+    pasted = {"NOTION_TOKEN": "ntn_x"}
+    healthy = AsyncMock(return_value={"is_authenticated": "Yes", "message": "Connected"})
+    with patch.object(NotionRestClient, "health_check", healthy):
+        response = authenticated_client.post(
+            "/tools/test-connection", json={"tool_id": str(notion_tool.id), "credentials": pasted}
+        )
+    assert response.status_code == 200, response.text
+    healthy.assert_awaited_once()
+
+    response = authenticated_client.patch(f"/tools/{notion_tool.id}", json={"credentials": pasted})
+    assert response.json()["auth_kind"] == "api_token"
+    test_db.refresh(notion_tool)
+    assert json.loads(notion_tool.credentials) == pasted

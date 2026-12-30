@@ -23,6 +23,11 @@ _WAIT_STATUSES = (429, 529)
 # For one import in total, because the web app gives up on it after 300 seconds.
 _MAX_WAIT_SECONDS = 120
 
+DATABASE_LINK = (
+    "This link leads to a Notion database, and only pages can be imported. "
+    "Open a page in the database and paste its link instead."
+)
+
 _LIST_ITEMS = ("bulleted_list_item", "numbered_list_item", "to_do")
 
 # Blocks made of an address and a caption.
@@ -156,10 +161,7 @@ class NotionRestClient:
             response = await self._get(client, f"{_NOTION_API}/pages/{page_id}")
             # A database's blocks come back as an empty list, so only this message gives it away.
             if response.status_code == 400 and "is a database" in response.json()["message"]:
-                raise UserFacingValueError(
-                    "This link leads to a Notion database, and only pages can be imported. "
-                    "Open a page in the database and paste its link instead."
-                )
+                raise UserFacingValueError(DATABASE_LINK)
             if response.status_code != 200:
                 return "Untitled"
             data = response.json()

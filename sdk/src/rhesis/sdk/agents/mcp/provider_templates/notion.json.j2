@@ -1,12 +1,21 @@
 {
   "mcpServers": {
     "notion": {
+      {% if NOTION_ACCESS_TOKEN %}
+      "transport": "http",
+      "url": "https://mcp.notion.com/mcp",
+      "headers": {
+        "Authorization": {{ ("Bearer " + NOTION_ACCESS_TOKEN) | tojson }}
+      },
+      "includeTools": ["notion-search", "notion-fetch", "notion-get-self"]
+      {% else %}
       "transport": "stdio",
       "command": "npx",
       "args": ["-y", "@notionhq/notion-mcp-server@2.5.1"],
       "env": {
         "NOTION_TOKEN": {{ NOTION_TOKEN | tojson }}
       }
+      {% endif %}
     }
   }
 }

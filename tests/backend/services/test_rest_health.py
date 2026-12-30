@@ -20,7 +20,7 @@ class TestRunRestHealthCheck:
 
     async def test_existing_tool_path(self):
         db = Mock(spec=Session)
-        tool = Mock()
+        tool = Mock(oauth=None)
         tool.tool_provider_type.type_value = "notion"
         tool.credentials = '{"NOTION_TOKEN": "tok"}'
 
@@ -72,7 +72,7 @@ class TestRunRestHealthCheck:
 
     async def test_existing_tool_passes_scope_metadata(self):
         db = Mock(spec=Session)
-        tool = Mock()
+        tool = Mock(oauth=None)
         tool.tool_provider_type.type_value = "github"
         tool.credentials = '{"GITHUB_PERSONAL_ACCESS_TOKEN": "tok"}'
         tool.tool_metadata = {"repository": {"owner": "o", "repo": "r"}}
