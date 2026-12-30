@@ -55,7 +55,7 @@ def check_key(value: Optional[str]) -> Optional[str]:
 
 
 def _with_response(prompt: Any, response: str) -> Prompt:
-    """0.24.0 took an expected response beside a prompt; the prompt's own one wins."""
+    """An expected response beside a prompt is the prompt's; the prompt's own one wins."""
     if prompt is None:
         raise ValueError("expected_response needs an input")
     prompt = Prompt.model_validate(prompt)

@@ -9,7 +9,6 @@ import argparse
 import re
 import sys
 import time
-from http import HTTPStatus
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
@@ -296,22 +295,15 @@ def _at_a_terminal() -> bool:
 
 def _confirm_discard(api: Api) -> bool:
     """Show a person what would go, and ask."""
-    try:
-        plan = api.request("POST", "/dev_work/discard/preview")
-    except CliError as error:
-        # Rhesis 0.24 can discard but not list what would go.
-        if error.status != HTTPStatus.NOT_FOUND:
-            raise
-        print("This moves what this branch created on Rhesis to the recycle bin.")
-    else:
-        going = _counts(plan.get("deleted"))
-        if not going:
-            print_lines(f"Nothing to discard on {plan.get('branch')}.", _kept_line(plan))
-            return False
-        print_lines(
-            f"This moves what {plan.get('branch')} created on Rhesis to the recycle bin: {going}.",
-            _kept_line(plan),
-        )
+    plan = api.request("POST", "/dev_work/discard/preview")
+    going = _counts(plan.get("deleted"))
+    if not going:
+        print_lines(f"Nothing to discard on {plan.get('branch')}.", _kept_line(plan))
+        return False
+    print_lines(
+        f"This moves what {plan.get('branch')} created on Rhesis to the recycle bin: {going}.",
+        _kept_line(plan),
+    )
     print("Your files stay as they are.")
     try:
         answer = input("Discard it? [y/N] ")

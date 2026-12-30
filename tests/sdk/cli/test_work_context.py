@@ -93,16 +93,6 @@ def test_a_person_with_nothing_to_discard_is_not_asked(api, api_key, capsys, ter
     assert "Nothing to discard on fix." in capsys.readouterr().out
 
 
-def test_a_platform_that_cannot_list_still_asks(api, api_key, terminal):
-    api.route("POST", PREVIEW, Reply(404, {"detail": "Not Found"}))
-    api.route("POST", DISCARD, Reply(200, DISCARDED))
-    assert main(["discard"]) == 0
-    assert api.calls("POST", DISCARD) == []
-    terminal.append("yes")
-    assert main(["discard"]) == 0
-    assert len(api.calls("POST", DISCARD)) == 1
-
-
 def test_init_show_includes_this_checkouts_work(api, api_key, repo, capsys):
     git(repo, "checkout", "-q", "-b", "fix/refunds")
     api.route("GET", "/test_runs/r-1/summary", Reply(200, {"run": {"status": "completed"}}))
