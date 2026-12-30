@@ -48,6 +48,7 @@ import {
   parseEvaluationSteps,
 } from '@/utils/evaluation-steps';
 import { useMetricTargets } from '@/hooks/useLookups';
+import { useDefaultModelLabel } from '@/contexts/FeaturesContext';
 import JudgeModelSelect from '@/app/(protected)/metrics/components/authoring/JudgeModelSelect';
 import { scoreText } from '@/utils/metric-form';
 import ScoreFields from '@/app/(protected)/metrics/components/authoring/ScoreFields';
@@ -212,6 +213,7 @@ export function MetricDetailView({
   const canEditDefinition = canEditMetric && !isFramework;
   const [missingError, setMissingError] = useState<unknown>(null);
   const notifications = useNotifications();
+  const defaultModelLabel = useDefaultModelLabel();
   const [isEditing, setIsEditing] = useState<EditableSectionType | null>(null);
   const [editData, setEditData] = useState<Partial<EditData>>({});
   // Model data is already included in the metric response.
@@ -974,10 +976,10 @@ export function MetricDetailView({
                     <Typography>
                       {models.length > 0
                         ? models.find(model => model.id === metric.model_id)
-                            ?.name || 'Using default model'
+                            ?.name || defaultModelLabel
                         : metric.model_id
                           ? 'Loading model...'
-                          : 'Using default model'}
+                          : defaultModelLabel}
                     </Typography>
                     {models.length > 0 && metric.model_id && (
                       <Typography variant="body2" color="text.secondary">

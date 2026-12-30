@@ -16,6 +16,7 @@ from rhesis.backend.app.models.user import User
 from rhesis.backend.app.utils.user_model_utils import (
     ModelReadiness,
     check_model_readiness,
+    model_name_for,
     model_setup_problem,
 )
 
@@ -47,6 +48,20 @@ def readiness_for_request(db: Session, user: User) -> Optional[ModelReadiness]:
         # Fail open: a bug here must not put every user behind the model setup step.
         logger.exception("Could not compute model readiness for user_id=%s", user.id)
         return ModelReadiness()
+
+
+def default_evaluation_model_name(db: Session, user: User) -> Optional[str]:
+    """The ``provider/model`` that judges *user*'s metrics when a metric picks none, or
+    ``None`` when it can't be told. *db* is as for :func:`readiness_for_request`."""
+    if not user.organization_id:
+        return None
+    try:
+        set_session_variables(db, str(user.organization_id), str(user.id))
+        return model_name_for(db, user, "evaluation")
+    except Exception:
+        # Only a label, so never a reason to fail GET /features.
+        logger.exception("Could not name the evaluation model for user_id=%s", user.id)
+        return None
 
 
 def onboarding_default_model_ids(

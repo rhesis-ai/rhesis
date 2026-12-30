@@ -29,7 +29,7 @@ import { Model } from '@/utils/api-client/interfaces/model';
 import CircularProgress from '@mui/material/CircularProgress';
 import { EntityType } from '@/utils/api-client/interfaces/tag';
 import { SCORE_TYPES } from '@/constants/score-types';
-import { DEFAULT_MODEL_LABEL } from '@/constants/model-types';
+import { useDefaultModelLabel } from '@/contexts/FeaturesContext';
 import { useMetricTargetOptions, useTypeLookups } from '@/hooks/useLookups';
 import { formatMetricTarget, METRIC_TARGET } from '@/utils/metric-targets';
 import {
@@ -91,6 +91,7 @@ export default function NewMetricForm({
 }: NewMetricFormProps) {
   const router = useRouter();
   const notifications = useNotifications();
+  const defaultModelLabel = useDefaultModelLabel();
   const { data: session, status } = useSession();
   const theme = useTheme();
   const isRule = type === METRIC_TYPES.RULE;
@@ -508,7 +509,7 @@ export default function NewMetricForm({
           </Typography>
           <Typography sx={{ color: 'text.primary' }}>
             {models.find(model => model.id === formData.model_id)?.name ||
-              DEFAULT_MODEL_LABEL}
+              defaultModelLabel}
           </Typography>
         </Box>
 

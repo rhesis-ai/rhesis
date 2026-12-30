@@ -8,10 +8,8 @@ import InputLabel from '@mui/material/InputLabel';
 import MenuItem from '@mui/material/MenuItem';
 import Select from '@mui/material/Select';
 import Typography from '@mui/material/Typography';
-import {
-  DEFAULT_MODEL_HINT,
-  DEFAULT_MODEL_LABEL,
-} from '@/constants/model-types';
+import { DEFAULT_MODEL_HINT } from '@/constants/model-types';
+import { useDefaultModelLabel } from '@/contexts/FeaturesContext';
 import type { Model } from '@/utils/api-client/interfaces/model';
 import {
   canJudgeScoreType,
@@ -51,6 +49,7 @@ export default function JudgeModelSelect({
   scoreType,
 }: JudgeModelSelectProps) {
   const labelId = React.useId();
+  const defaultLabel = useDefaultModelLabel();
   const judgeModels = React.useMemo(
     () => models.filter(model => !isEmbeddingModel(model)),
     [models]
@@ -68,12 +67,12 @@ export default function JudgeModelSelect({
         notched
         displayEmpty
         renderValue={id =>
-          models.find(model => model.id === id)?.name ?? DEFAULT_MODEL_LABEL
+          models.find(model => model.id === id)?.name ?? defaultLabel
         }
         onChange={e => onChange(e.target.value)}
       >
         <MenuItem value="">
-          <ModelOption title={DEFAULT_MODEL_LABEL} hint={DEFAULT_MODEL_HINT} />
+          <ModelOption title={defaultLabel} hint={DEFAULT_MODEL_HINT} />
         </MenuItem>
         {isLoading ? (
           <MenuItem disabled>
