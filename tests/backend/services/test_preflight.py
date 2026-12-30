@@ -838,6 +838,31 @@ class TestMetricTargetIssues:
         )
         assert issues[1].startswith("Refund Policy: No tool calls were seen on Support API")
 
+    @pytest.mark.parametrize("target", [{"on": "turn"}, {"on": "retrieval"}])
+    def test_warns_once_about_a_step_the_question_names(self, target):
+        from datetime import datetime, timezone
+
+        from rhesis.backend.app.schemas.endpoint_report import EndpointReport
+        from rhesis.backend.app.services.endpoint_report import with_targets
+        from rhesis.backend.app.services.preflight.checks import _metric_target_issues
+
+        endpoint = self._endpoint()
+        report = EndpointReport(endpoint_id=endpoint.id, since=datetime.now(timezone.utc))
+        metric = Metric(
+            name="Grounded",
+            class_name="CategoricalJudge",
+            evaluation_prompt="Is the answer in {{ context }}?",
+            config={"target": target},
+        )
+
+        with patch(
+            "rhesis.backend.app.services.preflight.checks.full_endpoint_report",
+            return_value=with_targets(report, endpoint_capabilities(endpoint)),
+        ):
+            [issue] = _metric_target_issues(MagicMock(), endpoint, [metric])
+
+        assert issue.startswith("Grounded: Each retrieval can't be judged on Support API")
+
 
 class TestCheckMetricCompatibility:
     def _make_db(self, metrics=None, total_tests=5, missing_ground_truth=0):

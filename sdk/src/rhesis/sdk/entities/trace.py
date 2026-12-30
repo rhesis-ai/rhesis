@@ -813,7 +813,7 @@ class Trace(BaseEntity):
     def _last_root(self) -> Optional[Span]:
         """The last root of the last turn, or None without spans."""
         turns = self._turn_spans()
-        return turns[-1][1][-1] if turns and turns[-1][1] else None
+        return turns[-1][1][-1] if turns else None
 
     def turns(self) -> List[TraceTurn]:
         """Every turn, in order: a conversation of one or more turns. A lone response is a

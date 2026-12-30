@@ -243,13 +243,16 @@ def _name_problems(read: Callable[[str], Any], config: Any) -> List[str]:
     return judge_problems(cls, [read(key) for key in MENTIONING_TEXT], kind)
 
 
+def _refuse_new(before: List[str], after: List[str]) -> None:
+    if problems := [problem for problem in after if problem not in before]:
+        raise ValueError("; ".join(problems))
+
+
 def check_names_on(metric: Any, config: Any) -> None:
     """Refuse a ``config`` whose target can't give what the metric's question names
     (ValueError). What was wrong with its own target already is left alone."""
     read = partial(getattr, metric)
-    before = _name_problems(read, metric.config)
-    if problems := [p for p in _name_problems(read, config) if p not in before]:
-        raise ValueError("; ".join(problems))
+    _refuse_new(_name_problems(read, metric.config), _name_problems(read, config))
 
 
 def check_updated_names(update: "MetricUpdate", stored: Any) -> None:
@@ -263,10 +266,7 @@ def check_updated_names(update: "MetricUpdate", stored: Any) -> None:
     def old(field: str) -> Any:
         return getattr(stored, field, None)
 
-    before = _name_problems(old, old("config"))
-    problems = [p for p in _name_problems(current, current("config")) if p not in before]
-    if problems:
-        raise ValueError("; ".join(problems))
+    _refuse_new(_name_problems(old, old("config")), _name_problems(current, current("config")))
 
 
 #: Keys of ``metric.config`` that are no setting of the metric's class.

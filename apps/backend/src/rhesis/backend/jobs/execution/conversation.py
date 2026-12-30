@@ -39,7 +39,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 HISTORY_NEEDS_MESSAGES = (
-    "The test was not run because it has assistant messages written as history, and this "
+    "The test was not run because it has turns written as history, and this "
     "endpoint keeps its own session: its request mapping has no {{ messages }}, so the "
     "history can't reach it."
 )

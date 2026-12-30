@@ -1373,25 +1373,32 @@ def _combined(
     for index, unit in enumerate(judged):
         crashed = target.on is TargetKind.TURN and _failed(unit.span)
         if crashed and verdicts[index] is True:
-            results[index] = _cannot_pass(results[index], "this turn", unit.span)
+            results[index] = _cannot_pass(results[index], _failure_reason("this turn", unit.span))
             verdicts[index] = False
     return combine(target, judged, results, verdicts, matched)
 
 
-def _cannot_pass(result: MetricResult, where: str, root: Span) -> MetricResult:
+def _failure_reason(where: str, root: Span) -> str:
     why = f": {root.status_message}" if root.status_message else "."
-    reason = f"The endpoint failed on {where}, so it can't pass{why}"
+    return f"The endpoint failed on {where}, so it can't pass{why}"
+
+
+def failed_ending(trace: Trace) -> Optional[str]:
+    """Why a whole trace can't pass: it ends on a turn the endpoint failed on. An earlier
+    failure the agent recovered from is the metric's to judge."""
+    last = trace._last_root()
+    return _failure_reason("the last turn", last) if last is not None and _failed(last) else None
+
+
+def _cannot_pass(result: MetricResult, reason: str) -> MetricResult:
     changed = {ResultKey.IS_SUCCESSFUL: False, ResultKey.REASON: reason}
     return result.model_copy(update={"details": {**result.details, **changed}})
 
 
 def _whole(result: MetricResult, trace: Trace, target: Target, verdict: Verdict) -> MetricResult:
-    """The result of judging a whole trace. One that ends on a turn the endpoint failed on
-    can't pass; an earlier failure the agent recovered from is the metric's to judge."""
-    if verdict(result) is True:
-        last = trace._last_root()
-        if last is not None and _failed(last):
-            result = _cannot_pass(result, "the last turn", last)
+    """The result of judging a whole trace, which can't pass after a ``failed_ending``."""
+    if verdict(result) is True and (reason := failed_ending(trace)):
+        result = _cannot_pass(result, reason)
     return _stamped(result, target)
 
 

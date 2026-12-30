@@ -319,7 +319,7 @@ def judge_calls_detail(estimate: JudgeCallEstimate) -> str:
         for scope, calls in estimate.by_scope.items()
     ]
     if estimate.goal_stops:
-        parts.append(f"up to {estimate.goal_stops} from Penelope's goal judge on her messages")
+        parts.append(f"up to {estimate.goal_stops} from Penelope's goal judge on her turns")
     detail = ", ".join(parts) + "."
     if MetricScope.RUN.value in estimate.by_scope:
         detail += PICKS_REPLACE
@@ -429,7 +429,7 @@ def given_turns_result(
     total = sum(counts.values())
     if not total:
         return _make_result(
-            check_id, PreflightCheckStatus.SKIPPED, "No test has assistant messages as history"
+            check_id, PreflightCheckStatus.SKIPPED, "No test has turns written as history"
         )
     if takes_history:
         return _make_result(
@@ -442,7 +442,7 @@ def given_turns_result(
         check_id,
         PreflightCheckStatus.WARNING,
         f"{total} test(s) with written history will end in an error ({where})",
-        "Assistant messages written into a test reach the endpoint as message history, and "
+        "Turns used as history reach the endpoint as message history, and "
         "this endpoint's request mapping has no {{ messages }}. Add it, or run these tests on "
         "an endpoint that has it.",
     )
@@ -1024,7 +1024,8 @@ def _metric_target_issues(db: Session, endpoint: Endpoint, metrics: List[Metric]
             warnings = [str(e)]
         except ValueError:  # a target this SDK can't read; loading the metric reports it
             continue
-        issues += [f"{name}: {warning}" for warning in warnings]
+        # A target and a name can ask for the same step.
+        issues += [f"{name}: {warning}" for warning in dict.fromkeys(warnings)]
     return issues
 
 

@@ -1,5 +1,6 @@
 """SDK metrics get the trace only when the function behind them declares it."""
 
+import asyncio
 import json
 
 import pytest
@@ -120,3 +121,31 @@ def test_production_sends_no_expectations():
     )
 
     assert sender.sent["exact_match"]["expectations"] is None
+
+
+def _root(place, failed=False):
+    return {
+        "span_id": f"{place + 1:016x}",
+        "span_name": "ai.agent.invoke",
+        "status_code": "ERROR" if failed else "OK",
+        "status_message": "503 from the endpoint" if failed else None,
+        "attributes": {"rhesis.turn.index": place},
+    }
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("failed_turn, passes", [(1, False), (0, True), (None, True)])
+def test_a_trace_ending_on_a_failed_turn_never_passes(failed_turn, passes):
+    trace = Trace(trace_id=TRACE_ID, root_spans=[_root(i, i == failed_turn) for i in (0, 1)])
+    strategy, config = (
+        ConnectorStrategy(connector_metric_sender=_Sender()),
+        _config("ok", ["input"]),
+    )
+    inputs = EvaluationInputs(trace=trace)
+
+    sync = strategy.evaluate([config], inputs)["ok"]
+    concurrent = asyncio.run(strategy.a_evaluate([config], inputs))["ok"]
+
+    for result in (sync, concurrent):
+        assert result["is_successful"] is passes
+        assert ("503 from the endpoint" in result["reason"]) is not passes
