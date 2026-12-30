@@ -36,6 +36,8 @@ export interface ToolAuthMethod {
    * rather than assumed.
    */
   available: boolean;
+  /** False when connections made this way cannot create issues, though others can. */
+  creates_issues?: boolean;
 }
 
 export interface ToolProviderField {
