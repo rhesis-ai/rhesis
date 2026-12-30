@@ -2,6 +2,7 @@ import json
 import logging
 from typing import AsyncGenerator, List, Optional, Type, Union
 
+import jsonfinder
 from pydantic import BaseModel
 
 from rhesis.sdk._extras import requires_full_sdk
@@ -59,6 +60,64 @@ def _refused_claude_sampling(model_id: str, kwargs: dict) -> List[str]:
         except litellm.UnsupportedParamsError:
             refused.append(name)
     return refused
+
+
+#: The one line a route with no ``response_format`` gets in its system prompt.
+_JSON_ONLY_INSTRUCTION = "Reply with only a JSON object matching this JSON schema: {schema}"
+
+
+def _refuses_response_format(model_id: str) -> bool:
+    """True when litellm's route for *model_id* takes no ``response_format``.
+
+    litellm's Cohere route raises ``UnsupportedParamsError`` for ``response_format``, so a
+    call with a schema dies before it reaches the network. Asks litellm's own
+    supported-parameter list, the same one the call checks, and leaves a route litellm does
+    not know about unchanged.
+    """
+    provider, _, model = model_id.partition("/")
+    try:
+        supported = litellm.get_supported_openai_params(model=model, custom_llm_provider=provider)
+    except Exception:
+        return False
+    return supported is not None and "response_format" not in supported
+
+
+def _json_schema(schema: Union[Type[BaseModel], dict]) -> dict:
+    """The bare JSON schema, whether *schema* is a Pydantic model or OpenAI-wrapped."""
+    if isinstance(schema, type) and issubclass(schema, BaseModel):
+        return schema.model_json_schema()
+    return schema["json_schema"]["schema"]
+
+
+def _with_json_only_instruction(
+    messages: List[dict], schema: Union[Type[BaseModel], dict]
+) -> List[dict]:
+    """Ask for the JSON in the prompt, for a route that cannot carry ``response_format``.
+
+    Only the system message changes: the caller's own messages are kept as they are.
+    """
+    instruction = _JSON_ONLY_INSTRUCTION.format(schema=json.dumps(_json_schema(schema)))
+    if messages and messages[0].get("role") == "system":
+        content = f"{messages[0].get('content') or ''}\n\n{instruction}".strip()
+        return [{**messages[0], "content": content}, *messages[1:]]
+    return [{"role": "system", "content": instruction}, *messages]
+
+
+def _parse_json_reply(text: Optional[str], model_name: str) -> dict:
+    """The JSON object in *text*, tolerating the prose a model wraps around it."""
+    try:
+        parsed = json.loads(text or "")
+    except json.JSONDecodeError:
+        parsed = None
+    if isinstance(parsed, dict):
+        return parsed
+    for _, _, obj in jsonfinder.jsonfinder(text or ""):
+        if isinstance(obj, dict):
+            return obj
+    raise ValueError(
+        f"Model {model_name!r} takes no response_format and its reply held no JSON object "
+        "to validate against the schema"
+    )
 
 
 def _unique_ordered_model_ids(models: List[str]) -> List[str]:
@@ -187,10 +246,18 @@ class LiteLLM(BaseLLM):
                 else [{"role": "user", "content": prompt}]
             )
         kwargs = self._without_refused_sampling(kwargs)
-        call = self._start_call([messages], kwargs, response_format=schema)
+        # A route with no response_format (Cohere) refuses the call, so ask for the JSON in
+        # the prompt instead and leave the parameter out.
+        json_only = bool(schema) and _refuses_response_format(self.model_name)
+        if json_only:
+            messages = _with_json_only_instruction(messages, schema)
+        response_format = None if json_only else schema
+        call = self._start_call([messages], kwargs, response_format=response_format)
 
         if stream:
-            return self._a_generate_stream(messages, schema, *args, call=call, **kwargs)
+            return self._a_generate_stream(
+                messages, schema, *args, call=call, response_format=response_format, **kwargs
+            )
 
         # Connection: close prevents httpx from pooling the socket across
         # asyncio.run() calls (e.g. Celery tasks), which would cause
@@ -202,7 +269,7 @@ class LiteLLM(BaseLLM):
                 *args,
                 model=self.model_name,
                 messages=messages,
-                response_format=schema,
+                response_format=response_format,
                 api_key=self.api_key,
                 api_base=self.api_base,
                 api_version=self.api_version,
@@ -232,7 +299,11 @@ class LiteLLM(BaseLLM):
 
         response_content = _extract_message_content(choices[0].message, has_schema=bool(schema))  # type: ignore
         if schema:
-            response_content = json.loads(response_content)
+            response_content = (
+                _parse_json_reply(response_content, self.model_name)
+                if json_only
+                else json.loads(response_content)
+            )
             validate_llm_response(response_content, schema)
             return response_content
         return response_content
@@ -276,6 +347,7 @@ class LiteLLM(BaseLLM):
         schema: Optional[Union[Type[BaseModel], dict]] = None,
         *args,
         call: Optional[ModelCall] = None,
+        response_format: Optional[Union[Type[BaseModel], dict]] = None,
         **kwargs,
     ) -> AsyncGenerator[str, None]:
         """Yield token chunks from a streaming LiteLLM completion."""
@@ -295,7 +367,7 @@ class LiteLLM(BaseLLM):
                     *args,
                     model=self.model_name,
                     messages=messages,
-                    response_format=schema,
+                    response_format=response_format,
                     stream=True,
                     stream_options=stream_options,
                     api_key=self.api_key,
