@@ -1,0 +1,25 @@
+{{- if and .Values.codeRunner.enabled .Values.codeRunner.hpa.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: code-runner
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: code-runner
+    {{- include "rhesis.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: code-runner
+  minReplicas: {{ .Values.codeRunner.hpa.minReplicas }}
+  maxReplicas: {{ .Values.codeRunner.hpa.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.codeRunner.hpa.targetCPUUtilizationPercentage }}
+{{- end }}

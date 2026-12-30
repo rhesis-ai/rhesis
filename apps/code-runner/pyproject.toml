@@ -1,0 +1,29 @@
+[project]
+name = "rhesis-code-runner"
+version = "0.1.0"
+description = "Runs user-written Python metrics in a sandbox"
+requires-python = ">=3.14"
+dependencies = [
+    # A long-term support release (multiples of 12, patched for 24 months). The Dockerfile swaps
+    # in the newest libwasmtime.so of the same major, since patch releases don't reach PyPI.
+    "wasmtime==48.0.0",
+]
+
+[dependency-groups]
+# What a metric can import besides the standard library. Pure Python only: the sandbox can't
+# load native extensions. The Dockerfile installs these for the guest, not for the runner.
+guest = [
+    "beautifulsoup4==4.15.0",
+    "deepdiff==9.3.0",
+    "fastjsonschema==2.22.3",
+    "jmespath==1.1.0",
+    "jsonpath-ng==1.18.0",
+    "markdown-it-py==4.4.0",
+    "python-dateutil==4.0.0",
+    "sqlglot==30.41.0",
+]
+
+[tool.uv]
+package = false
+default-groups = []
+exclude-newer = "1 week"

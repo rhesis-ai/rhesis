@@ -281,6 +281,16 @@ otelCollector:
 telemetryProcessor:
   enabled: true
 
+# Off until a release uses it.
+codeRunner:
+  nodeSelector:
+    rhesis.ai/code-runner: "true"
+  tolerations:
+    - key: rhesis.ai/code-runner
+      operator: Equal
+      value: "true"
+      effect: NoSchedule
+
 polyphemus:
   replicas: 2
   resources:

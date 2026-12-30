@@ -13,6 +13,7 @@ editable, so `import rhesis.backend...` resolves. From the repo root it doesn't.
 | `sdk/` | Python SDK | `sdk` |
 | `penelope/` | Penelope testing agent | `penelope` |
 | `polyphemus/` | Polyphemus service | `apps/polyphemus` |
+| `code_runner/` | Sandbox for Python metrics | any env with pytest, PyYAML and Docker |
 | `release_tools/` | Release scripts in `.github/release_tools/` | any env with pytest |
 | `k6/` | Load tests against deployed environments | `tests/k6` |
 | `frontend/` | Holds only a README — see [Frontend](#frontend) | — |

@@ -74,6 +74,8 @@ jobs:
               - 'apps/polyphemus/**'
             telemetry-processor:
               - 'apps/telemetry-processor/**'
+            code-runner:
+              - 'apps/code-runner/**'
 
       - name: Resolve services to scan
         id: resolve
@@ -86,7 +88,8 @@ jobs:
              "worker": "apps/worker",
              "chatbot": "apps/chatbot",
              "polyphemus": "apps/polyphemus",
-             "telemetry-processor": "apps/telemetry-processor"}
+             "telemetry-processor": "apps/telemetry-processor",
+             "code-runner": "apps/code-runner"}
           CHANGED: ${{ steps.filter.outputs.changes }}
         run: |
           set -euo pipefail

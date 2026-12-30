@@ -71,4 +71,5 @@ DEV_FLOWER_PORT="${DEV_FLOWER_PORT:-$(dev_port_for flower)}"
 # Unshifted: one instance serves every checkout.
 DEV_CHATBOT_PORT="${DEV_CHATBOT_PORT:-8000}"
 DEV_POLYPHEMUS_PORT="${DEV_POLYPHEMUS_PORT:-8082}"
+DEV_CODE_RUNNER_PORT="${DEV_CODE_RUNNER_PORT:-8083}"
 

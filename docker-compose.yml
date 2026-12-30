@@ -253,6 +253,30 @@ services:
       retries: 3
       start_period: 60s
 
+  # Runs the Python metrics users write. Nothing calls it yet, so it needs --profile code-runner.
+  # It has no network and no env_file on purpose: it refuses to start with either.
+  code-runner:
+    profiles: [code-runner]
+    build:
+      context: apps/code-runner
+    environment:
+      CODE_RUNNER_SOCKET: /run/code-runner/runner.sock
+      CODE_RUNNER_SLOTS: ${CODE_RUNNER_SLOTS:-2}
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    # 100 MB for the server and 450 MB for each slot.
+    mem_limit: ${CODE_RUNNER_MEMORY:-1g}
+    tmpfs:
+      - /dev/shm:ro
+    volumes:
+      - code-runner-socket:/run/code-runner
+    # Time for a running request to finish.
+    stop_grace_period: 45s
+    restart: unless-stopped
+
   # Queues the scheduled jobs (retention sweeps, heartbeat). Run exactly one: a
   # second beat against the same Redis makes every scheduled job run twice.
   beat:
@@ -333,6 +357,13 @@ volumes:
     driver: local
   rhesis-storage:
     driver: local
+  # In memory and tiny: it only holds the socket.
+  code-runner-socket:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=1m,uid=10001,mode=755
 
 networks:
   rhesis-network:

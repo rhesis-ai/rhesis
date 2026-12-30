@@ -144,6 +144,22 @@ start_polyphemus() {
 }
 
 # ============================================================================
+# Code runner
+# ============================================================================
+
+# Always in Docker: it needs Linux. It keeps a network so the port can be published.
+start_code_runner() {
+    echo -e "${GREEN}Starting Rhesis Code Runner...${NC}"
+    docker build -t rhesis-code-runner:dev "$SCRIPT_DIR/apps/code-runner" \
+        || die "Error: Failed to build the code runner"
+    echo -e "${BLUE}Service will be available at: http://localhost:${DEV_CODE_RUNNER_PORT}${NC}"
+    exec docker run --rm --name rhesis-dev-code-runner \
+        -p "127.0.0.1:${DEV_CODE_RUNNER_PORT}:8080" -e CODE_RUNNER_ALLOW_NETWORK=true \
+        --read-only --cap-drop ALL --security-opt no-new-privileges \
+        --pids-limit 256 --memory 1g rhesis-code-runner:dev
+}
+
+# ============================================================================
 # Celery worker + Flower
 # ============================================================================
 

@@ -19,7 +19,7 @@ set -euo pipefail
 # The deploy-all service list (chatbot is deployed on its own); keep it in sync
 # with argocd-set-image-tags.sh and deploy-all-k8s.yml.
 IMAGES=(rhesis-backend rhesis-worker rhesis-frontend rhesis-docs rhesis-polyphemus
-        rhesis-otel-collector rhesis-telemetry-processor)
+        rhesis-otel-collector rhesis-telemetry-processor rhesis-code-runner)
 
 DOCKER_CONFIG="$(mktemp -d)"
 export DOCKER_CONFIG

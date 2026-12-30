@@ -101,7 +101,7 @@ Port blocks run out after 20 concurrent worktrees, so remove yours when done:
 
 ## Testing
 
-Tests live under `tests/` — `backend/`, `sdk/`, `frontend/`, plus `garak-e2e/`, `k6/`, `load/`,
+Tests live under `tests/` — `backend/`, `sdk/`, `frontend/`, plus `code_runner/`, `garak-e2e/`, `k6/`, `load/`,
 `notifications/`, `penelope/`, `polyphemus/`, `release_tools/` — never next to source.
 
 Each suite has different working-directory and Docker requirements. Backend: invoke the

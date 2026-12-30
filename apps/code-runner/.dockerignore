@@ -1,0 +1,7 @@
+**
+!pyproject.toml
+!uv.lock
+!image/
+!guest/
+!src/
+**/__pycache__

@@ -54,6 +54,7 @@ tmux|Start all dev services in a tmux session
 chatbot|Start the chatbot server
 docs|Start the documentation server
 polyphemus|Start the Polyphemus service
+code-runner|Start the sandbox for Python metrics (in Docker)
 TABLE
 }
 

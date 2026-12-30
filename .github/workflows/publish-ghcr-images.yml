@@ -216,6 +216,63 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  code-runner:
+    name: Build code-runner (${{ matrix.platform.arch }})
+    # Off by default, so a failure must not hold back the other images.
+    continue-on-error: true
+    runs-on: ${{ matrix.platform.runner }}
+    timeout-minutes: 20
+
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - arch: amd64
+            os: linux/amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            os: linux/arm64
+            runner: ubuntu-24.04-arm
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build code-runner by digest
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: apps/code-runner
+          platforms: ${{ matrix.platform.os }}
+          provenance: false
+          outputs: type=image,name=${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/code-runner,push-by-digest=true,name-canonical=true,push=true
+
+      - name: Export digest
+        run: |
+          mkdir -p "${{ runner.temp }}/digests"
+          digest="${{ steps.build.outputs.digest }}"
+          touch "${{ runner.temp }}/digests/${digest#sha256:}"
+
+      - name: Upload digest
+        uses: actions/upload-artifact@v7
+        with:
+          name: digests-code-runner-${{ matrix.platform.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
   merge:
     name: Merge ${{ matrix.image }} manifest
     runs-on: ubuntu-latest
@@ -224,6 +281,7 @@ jobs:
       - backend
       - frontend
       - chatbot
+      - code-runner
 
     strategy:
       fail-fast: false
@@ -233,6 +291,7 @@ jobs:
           - worker
           - frontend
           - chatbot
+          - code-runner
 
     steps:
       - name: Download digests
@@ -272,6 +331,8 @@ jobs:
       - name: Create manifest list and push
         working-directory: ${{ runner.temp }}/digests
         run: |
+          # One digest per architecture, or the image would be missing one.
+          [ "$(ls | wc -l)" -eq 2 ]
           docker buildx imagetools create \
             ${{ steps.tags.outputs.tag_args }} \
             $(printf '${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/${{ matrix.image }}@sha256:%s ' *)

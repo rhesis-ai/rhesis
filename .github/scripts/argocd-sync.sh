@@ -12,6 +12,7 @@ set -euo pipefail
 case "${SERVICE:-}" in
   otelCollector)      DEPLOY_NAME="otel-collector" ;;
   telemetryProcessor) DEPLOY_NAME="telemetry-processor" ;;
+  codeRunner)         DEPLOY_NAME="code-runner" ;;
   workers)            DEPLOY_NAME="worker-default" ;;
   "")                 DEPLOY_NAME="" ;;
   *)                  DEPLOY_NAME="$SERVICE" ;;

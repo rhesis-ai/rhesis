@@ -579,6 +579,37 @@ telemetryProcessor:
   disableSecurityContext: true
 
 # ---------------------------------------------------------------------------
+# Code runner: runs the Python metrics users write. Nothing calls it yet, so it is off.
+# Needs a cluster that enforces NetworkPolicy.
+# ---------------------------------------------------------------------------
+codeRunner:
+  enabled: false
+  image:
+    repository: rhesis-code-runner
+    tag: ""
+  replicas: 1
+  # Runs one request per CPU of limits.cpu. Each can take 450Mi, on top of 100Mi for the server.
+  resources:
+    requests:
+      memory: "1Gi"
+      cpu: "1000m"
+    limits:
+      memory: "1Gi"
+      cpu: "2000m"
+  hpa:
+    enabled: true
+    minReplicas: 1
+    maxReplicas: 3
+    targetCPUUtilizationPercentage: 100
+  # Optional: nodes of its own.
+  nodeSelector: {}
+  tolerations: []
+  # Optional: a sandboxed runtime installed on the cluster, such as gVisor's.
+  runtimeClassName: ""
+  # Optional: false gives the pod its own user namespace (Kubernetes 1.33 or later).
+  hostUsers: null
+
+# ---------------------------------------------------------------------------
 # Docs
 # ---------------------------------------------------------------------------
 docs:

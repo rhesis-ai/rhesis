@@ -143,6 +143,7 @@ known-first-party = [
     "rhesis.backend",
     "rhesis.penelope",
     "rhesis.polyphemus",
+    "rhesis.code_runner",
 ]
 
 [format]
