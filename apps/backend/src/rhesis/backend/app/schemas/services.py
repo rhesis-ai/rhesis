@@ -209,6 +209,14 @@ class GenerateContentRequest(BaseModel):
         alias="schema",
         description="Optional OpenAI JSON Schema for structured output validation",
     )
+    temperature: Optional[float] = Field(
+        default=None, ge=0, le=2, description="Sampling temperature. Unset, the model's default."
+    )
+    # Not `max_tokens`: SDKs up to 0.24 send that as 4000 on every call, also for answers that
+    # need more.
+    max_output_tokens: Optional[int] = Field(
+        default=None, gt=0, description="Most tokens to generate. Unset, the model's default."
+    )
 
     @field_validator("schema_")
     @classmethod

@@ -144,7 +144,7 @@ class TestRhesisLLM:
         assert call_args[0][0] == "https://test.example.com/services/generate/content"
         assert call_args[1]["json"]["prompt"] == "Test prompt"
         assert call_args[1]["json"]["temperature"] == 0.5
-        assert call_args[1]["json"]["max_tokens"] == 1000
+        assert call_args[1]["json"]["max_output_tokens"] == 1000
 
     @patch("aiohttp.ClientSession")
     def test_create_completion_http_error(self, mock_session_class, service):
@@ -294,8 +294,8 @@ class TestRhesisLLM:
         service.generate(prompt="Test")
 
         call_args = mock_session.post.call_args
-        assert call_args[1]["json"]["temperature"] == 0.7
-        assert call_args[1]["json"]["max_tokens"] == 4000
+        assert "temperature" not in call_args[1]["json"]
+        assert call_args[1]["json"].keys().isdisjoint({"max_tokens", "max_output_tokens"})
         assert call_args[1]["json"]["schema"] is None
 
     @patch("aiohttp.ClientSession")
@@ -309,14 +309,14 @@ class TestRhesisLLM:
         service.load_model()
         service.generate(
             prompt="Test",
-            temperature=0.1,
+            temperature=0.0,
             max_tokens=2000,
             custom_param="value",
         )
 
         call_args = mock_session.post.call_args
-        assert call_args[1]["json"]["temperature"] == 0.1
-        assert call_args[1]["json"]["max_tokens"] == 2000
+        assert call_args[1]["json"]["temperature"] == 0.0
+        assert call_args[1]["json"]["max_output_tokens"] == 2000
         assert call_args[1]["json"]["custom_param"] == "value"
 
     @patch("aiohttp.ClientSession")
