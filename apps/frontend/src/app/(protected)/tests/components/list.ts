@@ -46,7 +46,7 @@ export const TESTS_FILTERS = {
 
 /**
  * SSR-prefetched except for the "insights failed tests" deep link: that path's
- * extra ID filter resolves asynchronously on the client, after first render,
+ * list of IDs resolves asynchronously on the client, after first render,
  * so `tests/page.tsx` skips the prefetch when its search params are present.
  */
 export const testsList = defineList<TestDetail, typeof TESTS_FILTERS>({
@@ -73,3 +73,12 @@ export const testsList = defineList<TestDetail, typeof TESTS_FILTERS>({
         : `Are you sure you want to delete ${count} tests? Don't worry, related data will not be deleted, only these records.`,
   },
 });
+
+/** The same list, of only the tests with these ids. */
+export function testsListByIds(ids: string[]): typeof testsList {
+  return {
+    ...testsList,
+    list: (factory, { $filter, ...rest }) =>
+      factory.getTestsClient().getTests({ ...rest, filter: $filter, ids }),
+  };
+}

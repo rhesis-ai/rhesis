@@ -2,10 +2,10 @@
 
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Callable, Dict, List, Optional, Set
 
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Query, Session
 from sqlalchemy.orm.attributes import set_committed_value
 
 from rhesis.backend.app import models, schemas
@@ -78,8 +78,11 @@ def get_tests(
     filter: str | None = None,
     organization_id: str | None = None,
     user_id: str | None = None,
+    extra_filter: Callable[[Query], Query] = exclude_metric_owned(models.Test),
 ) -> List[models.Test]:
-    """Get tests, minus the Explorer-owned ones (those belong to the /explorer API)."""
+    """Get tests, minus the Explorer-owned ones (those belong to the /explorer API).
+
+    ``extra_filter`` hides the metric-owned ones; one of your own has to do that too."""
     # NOTE: No secondary_sort_by: Test.content sorting is a slow correlated subquery
     return get_items_detail(
         db,
@@ -96,8 +99,14 @@ def get_tests(
         exclude_explorer_rows=True,
         # Metric tuning cases are reachable only through their metric. The route
         # pairs this with the same filter on its X-Total-Count.
-        extra_filter=exclude_metric_owned(models.Test),
+        extra_filter=extra_filter,
     )
+
+
+def with_ids(test_ids: List[uuid.UUID]) -> Callable[[Query], Query]:
+    """The tests with these ids, minus the metric-owned ones."""
+    not_metric_owned = exclude_metric_owned(models.Test)
+    return lambda query: not_metric_owned(query).filter(models.Test.id.in_(test_ids))
 
 
 def create_test(

@@ -1,9 +1,9 @@
 import logging
-from typing import List, Optional
+from typing import Annotated, List, Optional
 from uuid import UUID
 
 import anyio
-from fastapi import Depends, HTTPException, Query, Request, Response
+from fastapi import Body, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -26,6 +26,7 @@ from rhesis.backend.app.models.organization import Organization
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.routers.base import RhesisRouter
+from rhesis.backend.app.schemas.base import MAX_BULK_ITEMS
 from rhesis.backend.app.schemas.evaluation_contract import EvaluationContractStatus
 from rhesis.backend.app.services.test import (
     bulk_create_tests,
@@ -33,6 +34,7 @@ from rhesis.backend.app.services.test import (
     resolve_test_entity_names,
 )
 from rhesis.backend.app.services.test_interpretation import contract_status, ensure_contract
+from rhesis.backend.app.utils.crud_utils import count_items
 from rhesis.backend.app.utils.database_exceptions import handle_database_exceptions
 from rhesis.backend.app.utils.decorators import with_count_header
 from rhesis.backend.app.utils.execution_validation import (
@@ -257,6 +259,53 @@ def read_tests(
         user_id=user_id,
     )
     return tests
+
+
+@router.post(
+    "/by-ids",
+    response_model=List[schemas.TestDetail],
+    **capability(Permission.Test.READ),
+)
+def read_tests_by_ids(
+    response: Response,
+    ids: Annotated[List[UUID], Body(embed=True, max_length=MAX_BULK_ITEMS)],
+    skip: int = 0,
+    limit: int = 100,
+    sort_by: str = "created_at",
+    sort_order: str = "desc",
+    filter: str | None = Query(None, alias="$filter", description="OData filter expression"),
+    db: Session = Depends(get_tenant_db_session),
+    tenant_context=Depends(get_tenant_context),
+    current_user: User = Depends(require_current_user_or_token),
+):
+    """Get the tests with these ids, paged, sorted and filtered like GET /tests.
+
+    A few hundred ids don't fit in a URL. Ids that match no visible test are left out.
+    """
+    organization_id, user_id = tenant_context
+    extra_filter = test_crud.with_ids(ids)
+    response.headers["X-Total-Count"] = str(
+        count_items(
+            db,
+            models.Test,
+            filter,
+            organization_id,
+            user_id,
+            exclude_explorer_rows=True,
+            extra_filter=extra_filter,
+        )
+    )
+    return test_crud.get_tests(
+        db,
+        skip=skip,
+        limit=limit,
+        sort_by=sort_by,
+        sort_order=sort_order,
+        filter=filter,
+        organization_id=organization_id,
+        user_id=user_id,
+        extra_filter=extra_filter,
+    )
 
 
 @router.get("/facets", response_model=schemas.TestFacets)

@@ -26,7 +26,7 @@ import TestSetSelectionDrawer from './TestSetSelectionDrawer';
 import { TestSet } from '@/utils/api-client/interfaces/test-set';
 import { TestSetsClient } from '@/utils/api-client/test-sets-client';
 import { useNotifications } from '@/components/common/NotificationContext';
-import { testsList } from './list';
+import { testsList, testsListByIds } from './list';
 import TestFilterDrawer, {
   type TestFilters,
   EMPTY_TEST_FILTERS,
@@ -40,7 +40,6 @@ import {
 } from './test-grid-helpers';
 import { formatDate } from '@/utils/date';
 import { TEST_TYPE_PILL_TABS } from '@/constants/test-types';
-import { buildTestIdsODataFilter } from './test-filter-model';
 import {
   formatInsightsFailedTestsBanner,
   type InsightsFailedTestsFilter,
@@ -127,7 +126,7 @@ export default function TestsTable({
   const [selectedTest, setSelectedTest] = useState<TestDetail | undefined>();
   const [testSetDrawerOpen, setTestSetDrawerOpen] = useState(false);
 
-  // ── Insights deep link: resolve failed-test ids into an extra OData filter ──
+  // ── Insights deep link: list only the failed tests ──
   const {
     data: insightsFailedTestIds,
     isLoading: insightsFilterLoading,
@@ -146,19 +145,14 @@ export default function TestsTable({
   const insightsFilterReady =
     !insightsFailedFilter || insightsFilterSuccess || insightsFilterIsError;
 
-  const resolvedInsightsFailedTestIds = insightsFilterIsError
-    ? []
-    : (insightsFailedTestIds ?? null);
-
-  const insightsIdFilter =
-    insightsFailedFilter && resolvedInsightsFailedTestIds !== null
-      ? buildTestIdsODataFilter(resolvedInsightsFailedTestIds)
-      : '';
-
-  const extraFilters = useMemo(
-    () => (insightsIdFilter ? [insightsIdFilter] : undefined),
-    [insightsIdFilter]
-  );
+  // Not from the filter itself: a new object, as each page change makes, is a new list.
+  const fromInsights = !!insightsFailedFilter;
+  const descriptor = useMemo(() => {
+    if (!fromInsights) return testsList;
+    return testsListByIds(
+      insightsFilterIsError ? [] : (insightsFailedTestIds ?? [])
+    );
+  }, [fromInsights, insightsFailedTestIds, insightsFilterIsError]);
 
   const insightsBanner = insightsFailedFilter ? (
     <Alert severity="info" sx={{ mb: 2 }}>
@@ -167,7 +161,7 @@ export default function TestsTable({
         : insightsFilterError ||
           formatInsightsFailedTestsBanner(
             insightsFailedFilter,
-            resolvedInsightsFailedTestIds?.length ?? 0,
+            insightsFailedTestIds?.length ?? 0,
             insightsEndpointName
           )}
     </Alert>
@@ -491,7 +485,7 @@ export default function TestsTable({
       TestFilters,
       TestsBulkActionsState
     >
-      descriptor={testsList}
+      descriptor={descriptor}
       columns={columns}
       toFilters={toFilters}
       emptyState={
@@ -508,7 +502,6 @@ export default function TestsTable({
       }
       initialData={initialData}
       initialTotalCount={initialTotalCount}
-      extraFilters={extraFilters}
       enabled={insightsFilterReady}
       banner={insightsBanner}
       searchPlaceholder="Search tests…"
