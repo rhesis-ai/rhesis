@@ -7,6 +7,7 @@ from rhesis.sdk.metrics import CategoricalJudge, Metric
 from rhesis.sdk.metrics.expectations import Expectations
 from rhesis.sdk.metrics.mentions import Mention, before_text, fill, mentions
 from rhesis.sdk.metrics.metric_input import check_changes
+from rhesis.sdk.metrics.providers.native.trajectory_judge import TrajectoryJudge
 from rhesis.sdk.metrics.targets import evaluate_target
 from rhesis.sdk.models.base import BaseLLM
 
@@ -276,6 +277,9 @@ def test_steps_and_examples_can_name_values_too():
     [
         ("{{ expected.tools }}", "turn", "Did you mean 'expected.tool_calls'?"),
         ("{{ documents }}", "turn", "Did you mean 'context'?"),
+        ("{{ expected.tool-calls }}", "turn", "Did you mean 'expected.tool_calls'?"),
+        ("{{expected response}}", "turn", "Did you mean 'expected.response'?"),
+        ("{{ messages[0] }}", "turn", "not something a judge can be given"),
         ("{{ conversation }}", "turn", 'set target="conversation"'),
         ("{{ zebra }}", "turn", "Choose from expected,"),
         ("{{ input }}", "conversation", 'needs target="turn"'),
@@ -350,6 +354,52 @@ def test_without_expected_context_it_is_not_applicable():
     assert outcome.details["reason"] == "The test doesn't say the expected context."
 
 
+# --- what 0.24.0 metrics keep
+
+
+@pytest.mark.parametrize("name", ["input", "output", "tool_calls"])
+@pytest.mark.parametrize("target", ["turn", "conversation"])
+def test_a_name_from_the_conversation_keeps_what_the_judge_got_before(name, target):
+    metric = CategoricalJudge(
+        evaluation_prompt=f"Is {{{{ {name} }}}} right?",
+        categories=["yes", "no"],
+        passing_categories=["yes"],
+        target=target,
+        model=Recorder(),
+    )
+
+    given = "".join(prompts(metric))
+
+    assert "Second refund confirmed." in given
+    assert "Get both refunds." in given
+
+
+def test_a_metric_that_requires_a_reference_always_gets_it():
+    metric = judge("Within {{ expected.restrictions }}?", requires_ground_truth=True)
+
+    assert "First refund confirmed." in prompts(metric)[0]
+
+
+@pytest.mark.parametrize("target", ["turn", "conversation"])
+def test_an_empty_reply_is_judged_when_the_question_names_it(target):
+    metric = CategoricalJudge(
+        evaluation_prompt="Is {{ output }} polite?",
+        categories=["yes", "no"],
+        passing_categories=["yes"],
+        target=target,
+        model=Recorder(),
+    )
+
+    outcome = result(metric, Trace.from_response("Hello?", None))
+
+    assert not outcome.details.get("not_applicable")
+    assert metric.model.prompts
+
+
+def test_the_trajectory_judge_takes_no_names():
+    assert TrajectoryJudge(evaluation_prompt="Fits {{ expected.response }}?").mentions == []
+
+
 # --- a turn the endpoint failed on
 
 
@@ -368,6 +418,28 @@ def test_a_turn_the_endpoint_failed_on_never_passes():
     assert outcome.details["is_successful"] is False
     assert "The endpoint failed on this turn, so it can't pass" in outcome.details["reason"]
     assert "The endpoint returned 500." in outcome.details["reason"]
+
+
+def test_a_failed_turn_with_an_error_as_its_reply_never_passes():
+    trace = Trace.from_response("Hello?", '{"detail": "Internal Server Error"}')
+    trace.root_spans[0].status_code = "ERROR"
+
+    assert result(judge("Is it polite?"), trace).details["is_successful"] is False
+
+
+@pytest.mark.parametrize("target", ["conversation", "run"])
+def test_a_conversation_that_ends_on_a_failed_turn_never_passes(target):
+    outcome = result(judge("Is it polite?", target=target), crashed())
+
+    assert outcome.details["is_successful"] is False
+    assert "failed on the last turn" in outcome.details["reason"]
+
+
+def test_a_conversation_that_recovers_from_a_failed_turn_can_pass():
+    trace = conversation()
+    trace.root_spans[0].status_code = "ERROR"
+
+    assert result(judge("Is it polite?", target="conversation"), trace).details["is_successful"]
 
 
 def test_a_failed_turn_the_metric_does_not_apply_to_stays_not_applicable():

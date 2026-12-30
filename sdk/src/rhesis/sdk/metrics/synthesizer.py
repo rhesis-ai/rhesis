@@ -16,7 +16,8 @@ from pydantic import (
 
 from rhesis.sdk.entities.endpoint_report import EndpointReport, TargetAvailability
 from rhesis.sdk.metrics.base import ScoreType, ThresholdOperator
-from rhesis.sdk.metrics.mentions import Mention, mention_problems, mentions
+from rhesis.sdk.metrics.mentions import compares_with_test, mention_problems, mentions
+from rhesis.sdk.metrics.metric_input import MENTIONING_TEXT
 from rhesis.sdk.metrics.targets import PER_SPAN, TARGETS, TargetKind
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.models.factory import get_model
@@ -180,7 +181,7 @@ class GeneratedMetric(BaseModel):
         if not self.name.strip():
             raise ValueError("name can't be empty")
         target = getattr(self.target, "on", self.target)
-        texts = (self.evaluation_prompt, self.evaluation_steps, self.reasoning)
+        texts = [getattr(self, key, None) for key in MENTIONING_TEXT]
         if problems := list(mention_problems(texts, target)):
             raise ValueError("; ".join(problems))
         categories = [category.strip().lower() for category in self.categories or []]
@@ -313,11 +314,8 @@ class MetricSynthesizer:
 
         metric = self._generate_metric(rendered)
         steps = metric.pop("steps", None) or []
-        named = mentions(
-            *(metric[f] for f in ("evaluation_prompt", "evaluation_steps", "reasoning"))
-        )
         # A step can't be compared with what a test expects, so such a metric keeps its target.
-        compares = any(name.startswith(Mention.EXPECTED) for name in named)
+        compares = compares_with_test(mentions(*(metric.get(key) for key in MENTIONING_TEXT)))
         if report is not None and not compares:
             metric["target"] = _step_target(metric.get("target"), steps, report)
         if metric["score_type"] == ScoreType.NUMERIC and metric["threshold_operator"] is None:

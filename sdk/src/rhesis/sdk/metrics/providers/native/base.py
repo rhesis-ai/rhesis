@@ -9,11 +9,13 @@ from rhesis.sdk.metrics.mentions import (
     BEFORE_MAX_CHARS,
     Mention,
     before_text,
+    compares_with_test,
     fill,
     mentions,
     missing,
     sections,
 )
+from rhesis.sdk.metrics.metric_input import MENTIONING_TEXT
 from rhesis.sdk.metrics.providers.native.configs import (
     BaseJudgeConfig,
     JudgeInput,
@@ -56,6 +58,8 @@ class JudgeBase(BaseMetric, SerializationMixin, BackendSyncMixin):
     """
 
     MODEL_CALLS_PER_UNIT: ClassVar[Optional[int]] = 1
+    #: Whether its question can ask for ``{{ expected.response }}`` and the like.
+    TAKES_NAMES: ClassVar[bool] = True
 
     def __init__(self, config: BaseJudgeConfig, model: Optional[Union[BaseLLM, str]] = None):
         self.config = config
@@ -132,9 +136,11 @@ class JudgeBase(BaseMetric, SerializationMixin, BackendSyncMixin):
         goal = (expectations.goal if expectations else None) or ""
         given = next((response for response in expected if response is not None), None)
         asked = self.mentions
-        if asked:
-            # It says what it needs, so nothing else the test expects is given.
+        if compares_with_test(asked):
+            # It says what it compares with, so nothing else the test expects is given.
             goal, expected = "", [None] * len(turns)
+            if self.requires_ground_truth and Mention.EXPECTED not in asked:
+                asked = list(dict.fromkeys([*asked, Mention.EXPECTED_RESPONSE]))
         after = sections(asked, trace, expectations)
         template_vars: Dict[str, Any] = {"conversation_turns": len(turns)}
         if not self.reads_trace:
@@ -155,9 +161,9 @@ class JudgeBase(BaseMetric, SerializationMixin, BackendSyncMixin):
     @property
     def mentions(self) -> List[Mention]:
         """What the metric's texts ask for, written ``{{ expected }}``."""
-        return mentions(
-            self.evaluation_prompt, self.evaluation_steps, self.reasoning, self.evaluation_examples
-        )
+        if not self.TAKES_NAMES:
+            return []
+        return mentions(*(getattr(self, key) for key in MENTIONING_TEXT))
 
     def _missing(
         self, trace: Trace, expectations: Optional[Expectations]
@@ -277,10 +283,7 @@ class JudgeBase(BaseMetric, SerializationMixin, BackendSyncMixin):
 
         # Prepare base template variables
         template_vars = {
-            "evaluation_prompt": fill(self.evaluation_prompt),
-            "evaluation_steps": fill(self.evaluation_steps),
-            "reasoning": fill(self.reasoning),
-            "evaluation_examples": fill(self.evaluation_examples),
+            **{key: fill(getattr(self, key)) for key in MENTIONING_TEXT},
             "input": input,
             "output": output,
             "score_type": self.score_type.value,

@@ -12,8 +12,8 @@ called.
         passing_categories=["yes"],
     )
 
-A question naming nothing is given what rhesis-sdk 0.24.0 gave it, the expected response
-included. One naming something is given only the expected values it names.
+A question naming no expected value is given what rhesis-sdk 0.24.0 gave it, the expected
+response included. One naming some is given only those.
 """
 
 import json
@@ -32,6 +32,8 @@ _VALUE_MAX_CHARS = 2_000
 BEFORE_MAX_CHARS = 20_000
 
 _MENTION = re.compile(r"\{\{\s*([A-Za-z_][\w.]*)\s*\}\}")
+#: Anything written like a name, so a misspelled one is refused. JSON in braces isn't.
+_LIKE_A_MENTION = re.compile(r"\{\{\s*([A-Za-z_][^{}\"'\n:]*?)\s*\}\}")
 
 
 class Mention(StrEnum):
@@ -64,6 +66,8 @@ EXPECTED_PARTS = (
 )
 #: Names that belong to one turn, which a whole conversation has many of.
 _OF_ONE_TURN = (Mention.INPUT, Mention.OUTPUT, Mention.BEFORE)
+#: What a turn or conversation is judged on. An empty reply is judged, not passed over.
+_JUDGED = (Mention.INPUT, Mention.OUTPUT)
 #: Names given as a list of the unit's steps of one kind.
 _STEPS = {
     Mention.MODEL_CALLS: AIAttributes.OPERATION_LLM_INVOKE,
@@ -112,11 +116,8 @@ _MEANT = {
     "reply": Mention.OUTPUT,
     "goal": Mention.EXPECTED_GOAL,
     "restrictions": Mention.EXPECTED_RESTRICTIONS,
-    "expected_response": Mention.EXPECTED_RESPONSE,
-    "expected_tool_calls": Mention.EXPECTED_TOOL_CALLS,
     "expected.documents": Mention.EXPECTED_CONTEXT,
     "expected.retrievals": Mention.EXPECTED_CONTEXT,
-    "expected_context": Mention.EXPECTED_CONTEXT,
 }
 
 
@@ -125,8 +126,8 @@ _MEANT = {
 # ---------------------------------------------------------------------------
 
 
-def _words(texts: Iterable[Any]) -> List[str]:
-    found = [word for text in texts if isinstance(text, str) for word in _MENTION.findall(text)]
+def _words(texts: Iterable[Any], pattern: re.Pattern = _MENTION) -> List[str]:
+    found = [word for text in texts if isinstance(text, str) for word in pattern.findall(text)]
     return list(dict.fromkeys(found))
 
 
@@ -143,7 +144,7 @@ def mention_problems(texts: Iterable[Any], target: Optional[str] = None) -> Iter
     from rhesis.sdk.metrics.targets import PER_SPAN, TargetKind
 
     whole = target in (TargetKind.CONVERSATION, TargetKind.RUN)
-    for word in _words(texts):
+    for word in _words(texts, _LIKE_A_MENTION):
         shown = f"{{{{ {word} }}}}"
         if word not in set(Mention):
             yield f"{shown} is not something a judge can be given.{_suggestion(word)}"
@@ -166,6 +167,11 @@ def _suggestion(word: str) -> str:
         return f" Did you mean {_MEANT[word].value!r}?"
     names = [name.value for name in Mention]
     return did_you_mean(word, names) or f" Choose from {', '.join(names)}."
+
+
+def compares_with_test(names: Iterable[Mention]) -> bool:
+    """Whether any of ``names`` is something a test expects."""
+    return any(name.startswith(Mention.EXPECTED) for name in names)
 
 
 def fill(text: Optional[str]) -> Optional[str]:
@@ -340,6 +346,8 @@ def missing(
 ) -> Optional[str]:
     """Why the metric can't judge this: the first name it asks for that isn't there."""
     for name in names:
+        if name in _JUDGED and trace._turn_around is None:
+            continue
         if name.startswith(Mention.EXPECTED):
             parts = _expected_names(name, trace)
             if all(_expected_part(part, trace, expectations) is None for part in parts):
@@ -356,7 +364,6 @@ def missing(
 
 #: What happened, and what a test says of it.
 _EXPECTED_OF = {
-    Mention.OUTPUT: Mention.EXPECTED_RESPONSE,
     Mention.TOOL_CALLS: Mention.EXPECTED_TOOL_CALLS,
     Mention.CONTEXT: Mention.EXPECTED_CONTEXT,
 }

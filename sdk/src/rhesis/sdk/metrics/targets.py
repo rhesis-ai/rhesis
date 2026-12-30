@@ -1368,19 +1368,31 @@ def _combined(
     matched: int,
 ) -> MetricResult:
     """``combine`` on the verdict of each result. A turn the endpoint failed on never passes,
-    whatever a metric made of the missing reply."""
+    whatever a metric made of its reply."""
     results, verdicts = list(results), [verdict(result) for result in results]
     for index, unit in enumerate(judged):
-        crashed = target.on is TargetKind.TURN and _failed(unit.span) and not unit.output
-        if not crashed or verdicts[index] is not True:
-            continue
-        why = f": {unit.span.status_message}" if unit.span.status_message else "."
-        reason = f"The endpoint failed on this turn, so it can't pass{why}"
-        changed = {ResultKey.IS_SUCCESSFUL: False, ResultKey.REASON: reason}
-        details = {**results[index].details, **changed}
-        results[index] = results[index].model_copy(update={"details": details})
-        verdicts[index] = False
+        crashed = target.on is TargetKind.TURN and _failed(unit.span)
+        if crashed and verdicts[index] is True:
+            results[index] = _cannot_pass(results[index], "this turn", unit.span)
+            verdicts[index] = False
     return combine(target, judged, results, verdicts, matched)
+
+
+def _cannot_pass(result: MetricResult, where: str, root: Span) -> MetricResult:
+    why = f": {root.status_message}" if root.status_message else "."
+    reason = f"The endpoint failed on {where}, so it can't pass{why}"
+    changed = {ResultKey.IS_SUCCESSFUL: False, ResultKey.REASON: reason}
+    return result.model_copy(update={"details": {**result.details, **changed}})
+
+
+def _whole(result: MetricResult, trace: Trace, target: Target, verdict: Verdict) -> MetricResult:
+    """The result of judging a whole trace. One that ends on a turn the endpoint failed on
+    can't pass; an earlier failure the agent recovered from is the metric's to judge."""
+    if verdict(result) is True:
+        last = trace._last_root()
+        if last is not None and _failed(last):
+            result = _cannot_pass(result, "the last turn", last)
+    return _stamped(result, target)
 
 
 def judge_units(trace: Trace, target: Target, judge: JudgeUnit, verdict: Verdict) -> MetricResult:
@@ -1527,14 +1539,13 @@ def evaluate_target(
         held = _judge_unit(metric, declared, target, unit, expectations)
         return held if isinstance(held, MetricResult) else metric.evaluate(**held)
 
+    own_verdict = verdict or (lambda result: _verdict(result, metric))
     token = judging_unit.set(True)
     try:
         if target.on not in PER_UNIT:
             [unit] = matching_units(trace, target)
-            return _stamped(judge(unit), target)
-        return judge_units(
-            trace, target, judge, verdict or (lambda result: _verdict(result, metric))
-        )
+            return _whole(judge(unit), trace, target, own_verdict)
+        return judge_units(trace, target, judge, own_verdict)
     finally:
         judging_unit.reset(token)
 
@@ -1555,13 +1566,12 @@ async def a_evaluate_target(
         held = _judge_unit(metric, declared, target, unit, expectations)
         return held if isinstance(held, MetricResult) else await metric.a_evaluate(**held)
 
+    own_verdict = verdict or (lambda result: _verdict(result, metric))
     token = judging_unit.set(True)
     try:
         if target.on not in PER_UNIT:
             [unit] = matching_units(trace, target)
-            return _stamped(await judge(unit), target)
-        return await a_judge_units(
-            trace, target, judge, verdict or (lambda result: _verdict(result, metric))
-        )
+            return _whole(await judge(unit), trace, target, own_verdict)
+        return await a_judge_units(trace, target, judge, own_verdict)
     finally:
         judging_unit.reset(token)
