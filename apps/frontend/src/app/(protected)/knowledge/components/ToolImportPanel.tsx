@@ -32,6 +32,7 @@ import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { safeRandomUUID } from '@/utils/uuid';
 import { useNotifications } from '@/components/common/NotificationContext';
 import { Tool } from '@/utils/api-client/interfaces/tool';
+import { ToolAuthKind } from '@/utils/api-client/interfaces/tool-provider';
 import { UUID } from 'crypto';
 import { getErrorMessage } from '@/utils/entity-error-handler';
 import type {
@@ -140,7 +141,7 @@ function getProviderLabel(provider: string): {
   }
   if (provider === 'confluence') {
     return {
-      checkbox: '',
+      checkbox: 'Include subpages',
       placeholder: 'Paste Confluence page URL...',
     };
   }
@@ -445,7 +446,11 @@ const ToolImportPanel = forwardRef<ToolImportPanelHandle, ToolImportPanelProps>(
 
     const provider = tool?.tool_provider_type?.type_value ?? 'resource';
     const providerLabels = getProviderLabel(provider);
-    const showChildrenOption = provider === 'notion' || provider === 'github';
+    // With a pasted Confluence token, only the page itself can be read.
+    const showChildrenOption =
+      provider === 'notion' ||
+      provider === 'github' ||
+      (provider === 'confluence' && tool?.auth_kind === ToolAuthKind.OAUTH2);
 
     if (!open) return null;
 

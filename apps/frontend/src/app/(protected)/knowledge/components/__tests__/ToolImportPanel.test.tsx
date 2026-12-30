@@ -199,4 +199,26 @@ describe('ToolImportPanel', () => {
 
     expect(mockCreateSource).toHaveBeenCalledTimes(2);
   });
+
+  it.each([
+    ['oauth2', true],
+    ['api_token', false],
+  ])('offers Confluence subpages with %s: %s', (auth_kind, offered) => {
+    const confluence = {
+      ...github,
+      tool_provider_type: { type_value: 'confluence' },
+      auth_kind,
+    } as unknown as Tool;
+    render(
+      <ToolImportPanel
+        open
+        tool={confluence}
+        onClose={jest.fn()}
+        onFooterStateChange={jest.fn()}
+      />
+    );
+    expect(screen.queryAllByLabelText('Include subpages')).toHaveLength(
+      offered ? 1 : 0
+    );
+  });
 });
