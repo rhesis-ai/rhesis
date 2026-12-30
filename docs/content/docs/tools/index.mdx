@@ -136,6 +136,15 @@ For self-managed GitLab, or if you prefer a token, click **Paste a key or token 
 
 <ToolPurposeChip text="Export knowledge into Rhesis" />
 
+1. In Rhesis, choose ClickUp and click **Connect with ClickUp**.
+2. On ClickUp's page, log in, choose your workspace and approve Rhesis. You come back to Tools with the connection saved.
+
+Rhesis only reads from ClickUp. Paste the link of a task or a doc to import it. A task comes with its fields, description, checklists, comments and replies, and links to its subtasks. A doc comes with all its pages.
+
+ClickUp limits [how many calls a person can make per day](https://developer.clickup.com/docs/connect-an-ai-assistant-to-clickups-mcp-server), for example 100 on its free plan. Importing a doc takes two calls. A task takes at least two, and one more for each comment with replies.
+
+If you prefer an API token, click **Paste a key or token instead**:
+
 1. In ClickUp Settings, open **ClickUp API** and create a [personal API token](https://developer.clickup.com/docs/authentication).
 2. Use [Get Authorized Workspaces](https://developer.clickup.com/reference/getauthorizedteams) to find your workspace ID (called a team ID in the API).
 3. In Rhesis, enter the personal API token and workspace ID.
