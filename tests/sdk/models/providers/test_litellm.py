@@ -1122,3 +1122,116 @@ class TestRefusedClaudeSamplingIsLeftOut:
         # test is no longer needed.
         with pytest.raises(litellm.UnsupportedParamsError):
             get_optional_params(model=model, custom_llm_provider=provider, temperature=0.0)
+
+
+class TestResponseFormatOnRoutesWithoutIt:
+    """A route that takes no ``response_format`` (Cohere) refuses the call, so the schema is
+    asked for in the prompt instead and the reply is parsed tolerantly."""
+
+    @staticmethod
+    def _schema():
+        class Answer(BaseModel):
+            text: str
+
+        return Answer
+
+    @staticmethod
+    def _response(content):
+        response = Mock()
+        response.choices = [Mock()]
+        response.choices[0].message.content = content
+        response.usage = None
+        return response
+
+    def test_litellm_refuses_response_format_for_cohere(self):
+        """litellm's own answer, without making a call. If Cohere starts accepting the
+        parameter the fallback below is no longer needed."""
+        assert (
+            litellm.supports_response_schema(model="command-r-plus", custom_llm_provider="cohere")
+            is False
+        )
+        supported = litellm.get_supported_openai_params(
+            model="command-r-plus", custom_llm_provider="cohere"
+        )
+        assert supported is not None
+        assert "response_format" not in supported
+
+    @patch("rhesis.sdk.models.providers.litellm.acompletion")
+    def test_cohere_schema_asks_for_the_json_in_the_prompt(self, mock_completion):
+        mock_completion.return_value = self._response('Here you go: {"text": "hi"}')
+
+        llm = LiteLLM("cohere/command-r-plus", api_key="test_key")
+        result = llm.generate("Say hi", schema=self._schema())
+
+        assert result == {"text": "hi"}
+        kwargs = mock_completion.call_args.kwargs
+        assert kwargs["response_format"] is None
+        assert kwargs["messages"][1] == {"role": "user", "content": "Say hi"}
+        system = kwargs["messages"][0]
+        assert system["role"] == "system"
+        assert "JSON object matching this JSON schema" in system["content"]
+        assert '"text"' in system["content"]
+
+    @patch("rhesis.sdk.models.providers.litellm.acompletion")
+    def test_caller_system_prompt_is_kept_and_extended(self, mock_completion):
+        mock_completion.return_value = self._response('{"text": "hi"}')
+
+        llm = LiteLLM("cohere/command-r-plus", api_key="test_key")
+        llm.generate("Say hi", system_prompt="You are terse.", schema=self._schema())
+
+        messages = mock_completion.call_args.kwargs["messages"]
+        assert len(messages) == 2
+        assert messages[0]["content"].startswith("You are terse.")
+        assert "JSON object matching this JSON schema" in messages[0]["content"]
+        assert messages[1] == {"role": "user", "content": "Say hi"}
+
+    @patch("rhesis.sdk.models.providers.litellm.acompletion")
+    def test_a_route_with_response_format_keeps_it(self, mock_completion):
+        """The control: a provider that accepts the parameter is untouched."""
+        mock_completion.return_value = self._response('{"text": "hi"}')
+        schema = self._schema()
+
+        llm = LiteLLM("openai/gpt-4o", api_key="test_key")
+        result = llm.generate("Say hi", system_prompt="You are terse.", schema=schema)
+
+        assert result == {"text": "hi"}
+        kwargs = mock_completion.call_args.kwargs
+        assert kwargs["response_format"] is schema
+        assert kwargs["messages"] == [
+            {"role": "system", "content": "You are terse."},
+            {"role": "user", "content": "Say hi"},
+        ]
+
+    @patch("rhesis.sdk.models.providers.litellm.acompletion")
+    def test_no_schema_leaves_a_refusing_route_alone(self, mock_completion):
+        mock_completion.return_value = self._response("hi")
+
+        llm = LiteLLM("cohere/command-r-plus", api_key="test_key")
+        assert llm.generate("Say hi") == "hi"
+
+        kwargs = mock_completion.call_args.kwargs
+        assert kwargs["response_format"] is None
+        assert kwargs["messages"] == [{"role": "user", "content": "Say hi"}]
+
+    @patch("rhesis.sdk.models.providers.litellm.acompletion")
+    def test_a_reply_with_no_json_names_the_model(self, mock_completion):
+        mock_completion.return_value = self._response("I cannot help with that.")
+
+        llm = LiteLLM("cohere/command-r-plus", api_key="test_key")
+        with pytest.raises(ValueError, match="takes no response_format"):
+            llm.generate("Say hi", schema=self._schema())
+
+    @pytest.mark.asyncio
+    @patch("rhesis.sdk.models.providers.litellm.acompletion", new_callable=AsyncMock)
+    async def test_streaming_sends_no_response_format_either(self, mock_acompletion):
+        async def _fake_stream(*args, **kwargs):
+            yield Mock(choices=[Mock(delta=Mock(content="tok"))])
+
+        mock_acompletion.return_value = _fake_stream()
+
+        llm = LiteLLM("cohere/command-r-plus", api_key="test_key")
+        async for _ in await llm.a_generate(prompt="hi", schema=self._schema(), stream=True):
+            pass
+
+        _, kwargs = mock_acompletion.call_args
+        assert kwargs.get("response_format") is None
