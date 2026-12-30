@@ -69,6 +69,8 @@ spec:
               valueFrom:
                 resourceFieldRef:
                   resource: limits.cpu
+                  # The default, but unset it shows as a difference in ArgoCD for good.
+                  divisor: "1"
           resources:
             {{- toYaml .Values.codeRunner.resources | nindent 12 }}
           # The runner waits up to a minute for the NetworkPolicy to take effect.
