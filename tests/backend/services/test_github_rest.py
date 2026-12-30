@@ -108,7 +108,7 @@ class TestGithubHealthCheck:
                 tool_metadata={"repository": {"owner": "o", "repo": "r"}}
             )
         assert result["is_authenticated"] == "No"
-        assert "not accessible" in result["message"]
+        assert "cannot open o/r" in result["message"]
 
 
 @pytest.mark.unit

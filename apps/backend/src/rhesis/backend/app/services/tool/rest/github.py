@@ -127,6 +127,14 @@ class GitHubRestClient:
                         f"{_GITHUB_API}/repos/{owner}/{repo}",
                         headers=self._headers,
                     )
+                    if repo_resp.status_code == 404:
+                        return {
+                            "is_authenticated": "No",
+                            "message": (
+                                f"This token cannot open {owner}/{repo}. Check the address, and "
+                                "on GitHub add the repository to the token's repository access."
+                            ),
+                        }
                     if repo_resp.status_code != 200:
                         return {
                             "is_authenticated": "No",
@@ -198,7 +206,10 @@ class GitHubRestClient:
                 if sources is not None:
                     break
         if sources is None:
-            raise ValueError(f"GitHub resource not found: {url}. Check the URL and branch.")
+            raise ValueError(
+                f"GitHub resource not found: {url}. Check the URL and branch, and that the "
+                "token has access to the repository."
+            )
         if not sources:
             raise ValueError(
                 f"Nothing to import at {url}. Only text files up to {_MAX_FILE_MB} MB are "
