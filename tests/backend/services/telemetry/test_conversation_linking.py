@@ -640,6 +640,7 @@ class TestConversationLinkingCacheReconnect:
 
         mock_redis = MagicMock()
         mock_redis.get.return_value = "trace-1"
+        mock_redis.pipeline.return_value.execute.return_value = [0, None]
         cache._retry_at = 0.0
         with patch(
             "rhesis.backend.app.services.cache._create_redis_client", return_value=mock_redis
