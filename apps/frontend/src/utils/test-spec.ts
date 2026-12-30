@@ -78,7 +78,12 @@ function blank(text: string | null | undefined): boolean {
 }
 
 function saysAnything(reply: ReplyExpect | undefined): boolean {
-  return !!reply && (!blank(reply.response) || reply.tool_calls != null);
+  return (
+    !!reply &&
+    (!blank(reply.response) ||
+      reply.tool_calls != null ||
+      !!reply.retrievals?.length)
+  );
 }
 
 function tooLong(
@@ -264,6 +269,8 @@ function cleanReply(reply: ReplyExpect | undefined): ReplyExpect {
   const response = text(reply?.response);
   if (response) next.response = response;
   if (reply?.tool_calls) next.tool_calls = reply.tool_calls;
+  const documents = (reply?.retrievals ?? []).filter(item => item.trim());
+  if (documents.length) next.retrievals = documents;
   return next;
 }
 

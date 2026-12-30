@@ -8,6 +8,7 @@ import {
   draftKey,
   parsedParameters,
   removeMessage,
+  setMessage,
   specOfDraft,
 } from '../config-draft';
 
@@ -38,6 +39,26 @@ describe('config draft', () => {
     expect(next.messages.map(m => m.content)).toEqual(['A', 'C']);
     expect(next.expect.replies).toEqual([{}, { response: 'c' }]);
     expect(next.metrics.map(m => [m.id, pinnedPlace(m)])).toEqual([['m2', 1]]);
+  });
+
+  it('saves the expected documents of each reply, without empty ones', () => {
+    const spec: TestSpec = {
+      messages: [
+        { role: 'user', content: 'A' },
+        { role: 'user', content: 'B' },
+      ],
+      expect: { replies: [{}, { retrievals: ['Refund policy', ' '] }] },
+      metrics: [],
+    };
+    const draft = configDraft(spec, [], null);
+    expect(cleanSpec(specOfDraft(draft)).expect.replies).toEqual([
+      {},
+      { retrievals: ['Refund policy'] },
+    ]);
+    // An empty field someone just added is no change to save.
+    expect(
+      draftKey(setMessage(draft, draft.messages[0].key, { documents: [''] }))
+    ).toBe(draftKey(draft));
   });
 
   it('removes a user message together with its written reply', () => {

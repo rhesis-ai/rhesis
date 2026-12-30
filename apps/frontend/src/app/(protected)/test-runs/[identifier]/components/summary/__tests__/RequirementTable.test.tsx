@@ -207,6 +207,26 @@ describe('RequirementTable', () => {
     expect(screen.getByText('Every test')).toBeInTheDocument();
   });
 
+  it('says which metric judged none of its tests', () => {
+    const matrix = makeMatrix();
+    matrix.rows[1] = {
+      ...matrix.rows[1],
+      verdicts: 'XXX',
+      passed: 0,
+      pending: 0,
+      checked_nothing: true,
+    };
+    renderWithClock(
+      <RequirementTable
+        matrix={matrix}
+        density="shape"
+        onDensityChange={jest.fn()}
+        timings={EMPTY_TIMINGS}
+      />
+    );
+    expect(screen.getAllByText('Checked nothing')).toHaveLength(1);
+  });
+
   it('renders requirement group name', () => {
     renderWithClock(
       <RequirementTable

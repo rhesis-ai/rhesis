@@ -254,6 +254,25 @@ describe('TestConfigurationCard', () => {
     expect(screen.getByRole('button', { name: /edit/i })).toBeVisible();
   });
 
+  it('adds an expected document to a reply', async () => {
+    renderCard(SHAPES.one_message);
+    openTab('Evaluation');
+    await screen.findByText('from the test set Core');
+    startEditing();
+    fireEvent.click(screen.getByRole('button', { name: 'Add a document' }));
+    fireEvent.change(
+      screen.getByRole('textbox', {
+        name: 'Expected document 1 for message 1',
+      }),
+      { target: { value: 'France facts' } }
+    );
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    await waitFor(() => expect(mockSave).toHaveBeenCalled());
+    expect(mockSave.mock.calls[0][1].expect.replies[0]).toMatchObject({
+      retrievals: ['France facts'],
+    });
+  });
+
   it('detaches an attached metric on save', async () => {
     renderCard(SHAPES.one_message, { attached_metric_ids: ['m-tone'] as any });
     openTab('Evaluation');

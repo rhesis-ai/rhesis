@@ -11,6 +11,8 @@ import {
   aggregateMetric,
   BUILTIN_HINT,
   BUILTIN_LABEL,
+  CHECKED_NOTHING_HINT,
+  CHECKED_NOTHING_LABEL,
   type CellState,
 } from './verdict-model';
 import { cellState, type TestTimingMap } from './verdict-timeline';
@@ -172,6 +174,18 @@ function MetricRowInner({
               sx={{ flexShrink: 0 }}
             >
               {BUILTIN_LABEL}
+            </Typography>
+          </Tooltip>
+        )}
+        {row.checked_nothing && (
+          <Tooltip title={CHECKED_NOTHING_HINT} placement="top" arrow>
+            <Typography
+              variant="body2"
+              color="warning.main"
+              noWrap
+              sx={{ flexShrink: 0 }}
+            >
+              {CHECKED_NOTHING_LABEL}
             </Typography>
           </Tooltip>
         )}

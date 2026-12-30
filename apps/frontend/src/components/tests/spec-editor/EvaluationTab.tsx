@@ -46,6 +46,7 @@ const NEED = {
   RESPONSE: 'response',
   TOOL_CALLS: 'tool_calls',
   GOAL: 'goal',
+  RETRIEVALS: 'retrievals',
 } as const;
 
 const NEW_METRIC_TARGET = { on: METRIC_TARGET.TURN };
@@ -189,6 +190,100 @@ function ExpectedResponses({
   );
 }
 
+/** What the search should find for each sent message. */
+function ExpectedDocuments({
+  draft,
+  setDraft,
+  isEditing,
+}: Pick<EvaluationTabProps, 'draft' | 'setDraft' | 'isEditing'>) {
+  const given = new Set(historyPlaces(specOfDraft(draft)));
+  const sent = userDrafts(draft)
+    .map((item, place) => ({ item, place }))
+    .filter(({ place }) => !given.has(place));
+  const written = sent.filter(({ item }) => item.documents.length > 0);
+  if (!isEditing && !written.length) {
+    return (
+      <Typography variant="body2" color="text.secondary">
+        {SPEC_COPY.NO_DOCUMENTS}
+      </Typography>
+    );
+  }
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+      {(isEditing ? sent : written).map(({ item, place }) => {
+        const save = (documents: string[]) =>
+          setDraft(setMessage(draft, item.key, { documents }));
+        return (
+          <Box
+            key={item.key}
+            sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}
+          >
+            {sent.length > 1 && (
+              <Typography variant="caption" color="text.secondary">
+                {SPEC_COPY.DOCUMENTS_FOR(place, item.message.content)}
+              </Typography>
+            )}
+            {item.documents.map((text, index) =>
+              isEditing ? (
+                <Box
+                  // Plain texts with no id of their own.
+                  // eslint-disable-next-line react/no-array-index-key
+                  key={index}
+                  sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}
+                >
+                  <TextField
+                    fullWidth
+                    size="small"
+                    multiline
+                    label={SPEC_COPY.DOCUMENT(place, index)}
+                    value={text}
+                    onChange={e =>
+                      save(
+                        item.documents.map((d, i) =>
+                          i === index ? e.target.value : d
+                        )
+                      )
+                    }
+                  />
+                  <IconButton
+                    size="small"
+                    aria-label={SPEC_COPY.REMOVE_DOCUMENT(place, index)}
+                    onClick={() =>
+                      save(item.documents.filter((_, i) => i !== index))
+                    }
+                  >
+                    <CloseIcon fontSize="small" />
+                  </IconButton>
+                </Box>
+              ) : (
+                <Typography
+                  // eslint-disable-next-line react/no-array-index-key
+                  key={index}
+                  variant="body2"
+                  sx={{ whiteSpace: 'pre-wrap' }}
+                >
+                  {text}
+                </Typography>
+              )
+            )}
+            {isEditing && (
+              <Box>
+                <Button
+                  size="small"
+                  startIcon={<AddIcon />}
+                  onClick={() => save([...item.documents, ''])}
+                >
+                  {SPEC_COPY.ADD_DOCUMENT}
+                </Button>
+              </Box>
+            )}
+          </Box>
+        );
+      })}
+    </Box>
+  );
+}
+
 /** The metrics that judge this test, where each comes from, and what they compare with. */
 export default function EvaluationTab({
   testId,
@@ -278,6 +373,10 @@ export default function EvaluationTab({
 
   const responseReader = rows.find(row => needsOf(row).includes(NEED.RESPONSE));
   const callsNeeded = rows.some(row => needsOf(row).includes(NEED.TOOL_CALLS));
+  const documentsNeeded = rows.some(row =>
+    needsOf(row).includes(NEED.RETRIEVALS)
+  );
+  const anyDocuments = userDrafts(draft).some(m => m.documents.length > 0);
   const anyResponse = userDrafts(draft).some(m => m.response.trim());
   const testCalls = listCalls(draft.calls);
   const replyCalls = userDrafts(draft)
@@ -501,6 +600,23 @@ export default function EvaluationTab({
           )}
         </Box>
       ))}
+
+      {(isEditing || documentsNeeded || anyDocuments) &&
+        draft.messages.length > 0 && (
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+            <Typography variant="subtitle2" component="h3">
+              {SPEC_COPY.DOCUMENTS}
+            </Typography>
+            <Typography variant="caption" color="text.secondary">
+              {SPEC_COPY.DOCUMENTS_HINT}
+            </Typography>
+            <ExpectedDocuments
+              draft={draft}
+              setDraft={setDraft}
+              isEditing={isEditing}
+            />
+          </Box>
+        )}
 
       {interpretable && draft.simulate && (
         <Box>

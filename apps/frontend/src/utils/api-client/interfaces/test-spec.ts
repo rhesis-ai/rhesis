@@ -54,6 +54,8 @@ export interface ReplyExpect {
   response?: string | null;
   /** The reply's calls, in order. [] expects none; absent says nothing. */
   tool_calls?: ExpectedToolCall[] | null;
+  /** Texts the documents retrieved for the reply should contain. */
+  retrievals?: string[] | null;
 }
 
 /** Reference values: the whole test's tool calls, and each reply's by place. */

@@ -42,63 +42,45 @@ describe('JudgeInputSection', () => {
     mockGetMetric.mockResolvedValue(metric({}));
   });
 
-  it('shows what the judge reads', () => {
-    render(
+  it('is left out where nothing is set: the question says what it needs', () => {
+    const { container } = render(
       <JudgeInputSection metric={metric({})} editable onSaved={jest.fn()} />
     );
 
-    expect(screen.getByText('Input and output')).toBeInTheDocument();
+    expect(container).toBeEmptyDOMElement();
   });
 
-  it('saves the trace, keeping the target', async () => {
-    const onSaved = jest.fn();
+  it('switches off a reference answer an older metric needs', async () => {
     render(
-      <JudgeInputSection metric={metric({})} editable onSaved={onSaved} />
+      <JudgeInputSection
+        metric={metric({ ground_truth_required: true })}
+        editable
+        onSaved={jest.fn()}
+      />
     );
-
-    fireEvent.click(screen.getByRole('button', { name: /edit/i }));
-    fireEvent.click(screen.getByRole('button', { name: 'The trace' }));
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /save/i }));
-    });
-
-    await waitFor(() => expect(onSaved).toHaveBeenCalled());
-    expect(mockUpdateMetric).toHaveBeenCalledWith('metric-1', {
-      config: { target: { on: 'run' }, judge_input: 'trace' },
-      ground_truth_required: false,
-    });
-  });
-
-  it('saves that it needs a reference answer', async () => {
-    render(
-      <JudgeInputSection metric={metric({})} editable onSaved={jest.fn()} />
-    );
-    expect(
-      screen.queryByText('Needs a reference answer')
-    ).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /edit/i }));
     const field = screen.getByRole('switch', {
       name: 'Needs a reference answer',
     });
-    // Off doesn't hide the expected response from the judge.
-    expect(field).toHaveAccessibleDescription(/sees the expected response/);
-    fireEvent.click(field);
     expect(field).toHaveAccessibleDescription(/"not applicable"/);
+    fireEvent.click(field);
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /save/i }));
     });
 
     expect(mockUpdateMetric).toHaveBeenCalledWith('metric-1', {
       config: { target: { on: 'run' }, judge_input: 'input_output' },
-      ground_truth_required: true,
+      ground_truth_required: false,
     });
   });
 
   it('explains why a step has no reference answer', () => {
     render(
       <JudgeInputSection
-        metric={metric({ config: { target: { on: 'tool_call' } } })}
+        metric={metric({
+          config: { target: { on: 'tool_call' }, judge_input: 'trace' },
+        })}
         editable
         onSaved={jest.fn()}
       />

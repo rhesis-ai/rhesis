@@ -175,7 +175,6 @@ describe('NewMetricForm target', () => {
 
     expect(payload.config).toEqual({
       target: { on: 'turn' },
-      judge_input: 'input_output',
     });
     expect(payload).not.toHaveProperty('metric_scope');
   });
@@ -205,7 +204,6 @@ describe('NewMetricForm target', () => {
 
     expect(payload.config).toEqual({
       target: { on: 'tool_call', name: 'search' },
-      judge_input: 'input_output',
     });
   });
 
@@ -233,7 +231,6 @@ describe('NewMetricForm target', () => {
 
     expect(payload.config).toEqual({
       target: { on: 'conversation' },
-      judge_input: 'input_output',
     });
   });
 
@@ -250,7 +247,6 @@ describe('NewMetricForm target', () => {
         on: 'span',
         where: [{ field: 'kind', op: '==', value: 'tool.invoke' }],
       },
-      judge_input: 'input_output',
     });
   });
 
@@ -322,78 +318,50 @@ describe('NewMetricForm target', () => {
   });
 });
 
-describe('NewMetricForm judge input', () => {
+describe('NewMetricForm question', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockCreateMetric.mockResolvedValue({ id: 'metric-1' });
   });
 
-  it('reads the input and output unless the trace is chosen', async () => {
+  it('asks what the judge needs in the question, not in switches', () => {
     render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
 
-    const judge = screen.getByTestId('judge-section');
+    expect(screen.queryByTestId('judge-input-field')).not.toBeInTheDocument();
     expect(
-      within(judge).getByRole('button', { name: 'Input and output' })
-    ).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(within(judge).getByRole('button', { name: 'The trace' }));
-    expect(screen.getByText(/cites the ones its score rests on/)).toBeVisible();
+      screen.queryByRole('switch', { name: 'Needs a reference answer' })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByLabelText(/Evaluation Prompt/)
+    ).toHaveAccessibleDescription(/Runs on every turn/);
+  });
+
+  it('puts the target before the question, which depends on it', () => {
+    render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
+
+    const target = screen.getByTestId('target-section');
+    const question = screen.getByLabelText(/Evaluation Prompt/);
+    expect(
+      target.compareDocumentPosition(question) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
+  it('saves the question with its names as code writes them', async () => {
+    render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
     fillRequiredFields();
+    fireEvent.change(screen.getByLabelText(/Evaluation Prompt/), {
+      target: { value: 'Same as the expected answer?' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Use Expected response' })
+    );
     const payload = await submit();
 
-    expect(payload.config).toEqual({
-      target: { on: 'turn' },
-      judge_input: 'trace',
-    });
-  });
-
-  it('keeps the result explanation in the Judge section, named by its label', () => {
-    render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
-
-    const judge = screen.getByTestId('judge-section');
-    fireEvent.change(
-      within(judge).getByRole('textbox', { name: 'Result explanation' }),
-      { target: { value: 'Name the policy rule it breaks.' } }
+    expect(payload.evaluation_prompt).toBe(
+      'Same as the {{ expected.response }}?'
     );
-    expect(
-      within(screen.getByTestId('target-section')).queryByRole('textbox', {
-        name: 'Result explanation',
-      })
-    ).not.toBeInTheDocument();
-  });
-
-  it('needs a reference answer only when asked, on a target that has one', async () => {
-    render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
-    const targets = screen.getByRole('group', {
-      name: 'What should this metric judge?',
-    });
-    const reference = screen.getByRole('switch', {
-      name: 'Needs a reference answer',
-    });
-    expect(reference).not.toBeChecked();
-
-    fireEvent.click(
-      within(targets).getByRole('button', { name: 'A step inside your agent' })
-    );
-    expect(reference).toBeDisabled();
-    fireEvent.click(within(targets).getByRole('button', { name: 'Each turn' }));
-    fireEvent.click(reference);
-
-    expect(
-      within(targets).queryByRole('button', {
-        name: 'A step inside your agent',
-      })
-    ).not.toBeInTheDocument();
-    fillRequiredFields();
-    expect((await submit()).ground_truth_required).toBe(true);
-  });
-
-  it('offers no choice for a rule', () => {
-    render(<NewMetricForm type="rule" initialModels={[]} />);
-
-    expect(
-      screen.queryByRole('group', { name: 'The judge reads' })
-    ).not.toBeInTheDocument();
-    expect(screen.queryByTestId('judge-section')).not.toBeInTheDocument();
+    expect(payload).not.toHaveProperty('ground_truth_required');
   });
 });
 

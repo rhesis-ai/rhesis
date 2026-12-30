@@ -11,6 +11,7 @@ import {
   judgeInputOf,
   type JudgeInputValue,
 } from '@/constants/judge-input';
+import { questionProblem } from '@/constants/question-names';
 import type {
   ConditionOperatorChoice,
   MetricTarget,
@@ -95,11 +96,19 @@ export function metricTargetChoices(
   isRule: boolean,
   rule: RuleDraft,
   allTargets: MetricTargetChoice[],
-  groundTruthRequired = false
+  groundTruthRequired = false,
+  /** The target it has, offered even when a new metric wouldn't get it. */
+  current?: string
 ): MetricTargetChoice[] {
   return isRule
     ? offeredTargetsWithCustom(ruleTargetChoices(rule.ruleClass, allTargets))
-    : offeredTargetsWithCustom(allTargets, { groundTruthRequired });
+    : offeredTargetsWithCustom(
+        // A judge reads the same of the run as of the conversation.
+        allTargets.filter(
+          c => c.on !== METRIC_TARGET.RUN || current === METRIC_TARGET.RUN
+        ),
+        { groundTruthRequired }
+      );
 }
 
 /** Whether the fields are complete enough to save. */
@@ -115,6 +124,7 @@ export function metricFormValid(
   if (draftProblem(form.target, allTargets, operators) !== null) return false;
   if (isRule) return ruleDraftError(form.rule) === null;
   if (!form.evaluation_prompt.trim()) return false;
+  if (questionProblem(form.evaluation_prompt, form.target.on)) return false;
   if (fixedScoring) return true;
   if (form.score_type === SCORE_TYPES.NUMERIC) {
     return [form.min_score, form.max_score, form.threshold].every(

@@ -15,8 +15,7 @@ import { SCORE_TYPES, type ScoreTypeValue } from '@/constants/score-types';
 import MetricTargetBuilder, {
   type TargetSummary,
 } from '@/app/(protected)/metrics/components/MetricTargetBuilder';
-import JudgeInputField from '@/app/(protected)/metrics/components/JudgeInputField';
-import ReferenceAnswerField from '@/app/(protected)/metrics/components/ReferenceAnswerField';
+import QuestionField from '@/app/(protected)/metrics/components/QuestionField';
 import RuleFields from '@/app/(protected)/metrics/components/RuleFields';
 import JudgeModelSelect from '@/app/(protected)/metrics/components/authoring/JudgeModelSelect';
 import ScoreFields from '@/app/(protected)/metrics/components/authoring/ScoreFields';
@@ -32,7 +31,7 @@ import {
 import { MODEL_COPY } from '@/app/(protected)/metrics/components/authoring/strings';
 import type { RuleDraft } from '@/utils/metric-rules';
 import { draftFromTarget } from '@/utils/metric-target-draft';
-import { fitsReferenceAnswer, METRIC_TARGET } from '@/utils/metric-targets';
+import { METRIC_TARGET } from '@/utils/metric-targets';
 import { canJudgeScoreType } from '@/utils/model-capabilities';
 
 interface MetricAuthoringFieldsProps {
@@ -162,9 +161,16 @@ export default function MetricAuthoringFields({
         isRule,
         value.rule,
         allTargets,
-        value.ground_truth_required
+        value.ground_truth_required,
+        value.target.on
       ),
-    [isRule, value.rule, allTargets, value.ground_truth_required]
+    [
+      isRule,
+      value.rule,
+      allTargets,
+      value.ground_truth_required,
+      value.target.on,
+    ]
   );
   const spanKinds = React.useMemo(
     () => allTargets.filter(choice => choice.per_span),
@@ -298,7 +304,9 @@ export default function MetricAuthoringFields({
         </Box>
       ) : (
         <>
-          <Box sx={{ mb: 5 }}>
+          {/* First, since it decides what the question can ask for. */}
+          {targetSection}
+          <Box sx={{ mt: 5, mb: 5 }}>
             <SectionTitle>Evaluation Process</SectionTitle>
             <Box sx={{ mb: 3 }}>
               <JudgeModelSelect
@@ -309,22 +317,20 @@ export default function MetricAuthoringFields({
                 isLoading={isLoadingModels}
               />
             </Box>
-            <TextField
-              fullWidth
-              required
-              multiline
-              rows={3}
-              label="Evaluation Prompt"
-              value={value.evaluation_prompt}
-              onChange={e => patch({ evaluation_prompt: e.target.value })}
-              error={showErrors && promptMissing}
-              helperText={
-                showErrors && promptMissing
-                  ? 'Evaluation prompt is required'
-                  : 'The main prompt that will guide the evaluation process. This should clearly state what needs to be evaluated.'
-              }
-              sx={{ mb: 3 }}
-            />
+            <Box sx={{ mb: 3 }}>
+              <QuestionField
+                label="Evaluation Prompt"
+                required
+                value={value.evaluation_prompt}
+                onChange={evaluation_prompt => patch({ evaluation_prompt })}
+                target={value.target.on}
+                error={
+                  showErrors && promptMissing
+                    ? 'Evaluation prompt is required'
+                    : null
+                }
+              />
+            </Box>
             <EvaluationStepsField
               steps={value.evaluation_steps}
               onChange={evaluation_steps => patch({ evaluation_steps })}
@@ -339,6 +345,15 @@ export default function MetricAuthoringFields({
               helperText="Provide detailed instructions on how the evaluation should be reasoned about. Include key aspects that should be considered during the evaluation process."
               sx={{ mb: 3 }}
             />
+            <TextField
+              fullWidth
+              label="Result explanation"
+              multiline
+              rows={3}
+              value={value.explanation}
+              onChange={e => patch({ explanation: e.target.value })}
+              helperText="Provide instructions on how to explain the reasoning behind the score. This helps users understand why a particular score was given."
+            />
           </Box>
 
           {wholeJudge && (
@@ -352,39 +367,6 @@ export default function MetricAuthoringFields({
               />
             </Box>
           )}
-
-          {targetSection}
-
-          <Box sx={{ mt: 5 }} data-testid="judge-section">
-            <SectionTitle>Judge</SectionTitle>
-            {wholeJudge && (
-              <JudgeInputField
-                value={value.judge_input}
-                onChange={judge_input => patch({ judge_input })}
-              />
-            )}
-            {wholeJudge && (
-              <Box sx={{ mt: 3 }}>
-                <ReferenceAnswerField
-                  value={value.ground_truth_required}
-                  targetFits={fitsReferenceAnswer(value.target.on)}
-                  onChange={ground_truth_required =>
-                    patch({ ground_truth_required })
-                  }
-                />
-              </Box>
-            )}
-            <TextField
-              sx={{ mt: 3 }}
-              fullWidth
-              label="Result explanation"
-              multiline
-              rows={3}
-              value={value.explanation}
-              onChange={e => patch({ explanation: e.target.value })}
-              helperText="Provide instructions on how to explain the reasoning behind the score. This helps users understand why a particular score was given."
-            />
-          </Box>
         </>
       )}
     </>
