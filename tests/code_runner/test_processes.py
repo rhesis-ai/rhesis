@@ -16,7 +16,7 @@ def python(image, script, *options):
 
 
 def test_more_requests_than_slots(runner):
-    loop = {"code": "def evaluate(output):\n    while True: pass", "units": [{}]}
+    loop = {"code": "def evaluate():\n    while True: pass", "units": [{}]}
     with ThreadPoolExecutor(5) as pool:
         answers = list(pool.map(runner.post, [loop] * 5))
 
@@ -33,7 +33,7 @@ from rhesis.code_runner.requests import Runner
 runner, results = Runner(), []
 def ask():
     for _ in range(5):
-        code = "def evaluate(output): return 1"
+        code = "def evaluate(): return 1"
         body = json.dumps({"code": code, "units": [{}] * 3}).encode()
         results.extend(r["status"] for r in runner.run(body, 3))
 threads = [threading.Thread(target=ask) for _ in range(2)]
@@ -92,7 +92,7 @@ print(json.dumps([answers, runner.alive()]))
 
 def test_large_json_fits_in_memory(runner):
     """Small as text, over 20 times as large as objects."""
-    body = '{"code": "def evaluate(output): return 1", "units": [{"input": [%s]}]}'
+    body = '{"code": "def evaluate(input): return 1", "units": [{"input": [%s]}]}'
     body %= ",".join(["[]"] * 1_300_000)
     with ThreadPoolExecutor(4) as pool:
         answers = list(pool.map(runner.post, [body] * 4))

@@ -37,7 +37,7 @@ _RENEW_EVERY_SECONDS = 3600
 _DRAIN_SECONDS = 5
 
 PORT = 8080
-_SELF_TEST = b'{"code": "def evaluate(output):\\n    return True", "units": [{}]}'
+_SELF_TEST = b'{"code": "def evaluate():\\n    return True", "units": [{}]}'
 
 
 class BadRequest(ValueError):

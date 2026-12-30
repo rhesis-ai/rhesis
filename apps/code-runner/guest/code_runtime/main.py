@@ -4,10 +4,6 @@ import json
 import math
 import sys
 
-from code_runtime.expectations import Expectations
-from code_runtime.trace import Trace
-
-PARAMETERS = ("input", "output", "trace", "expectations")
 FILENAME = "metric.py"
 MAX_REASON_CHARS = 4_000
 MAX_STDOUT_CHARS = 10_000
@@ -32,20 +28,24 @@ class _Printed:
         pass
 
 
+class Data(dict):
+    """A JSON object whose fields also read as attributes: ``trace.context``."""
+
+    def __getattr__(self, name):
+        try:
+            return self[name]
+        except KeyError:
+            raise AttributeError(f"no field {name!r}, only {', '.join(self) or 'none'}")
+
+
 def _arguments(evaluate, unit):
+    """The fields of the unit that ``evaluate`` declares. What they hold is up to the caller."""
     code = evaluate.__code__
     declared = code.co_varnames[: code.co_argcount + code.co_kwonlyargcount]
-    unknown = [name for name in declared if name not in PARAMETERS]
-    if unknown or not declared:
-        found = f"has {', '.join(unknown)}" if unknown else "has none"
-        raise TypeError(f"evaluate can take {', '.join(PARAMETERS)}, but it {found}")
-    values = {
-        "input": unit.get("input"),
-        "output": unit.get("output"),
-        "trace": Trace.load(unit.get("trace")),
-        "expectations": Expectations.load(unit.get("expectations")),
-    }
-    return {name: values[name] for name in declared}
+    unknown = [name for name in declared if name not in unit]
+    if unknown:
+        raise TypeError(f"evaluate can take {', '.join(unit)}, but it has {', '.join(unknown)}")
+    return {name: unit[name] for name in declared}
 
 
 def _score(value):
@@ -117,7 +117,7 @@ def _run(code, unit):
 
 
 def main():
-    request = json.loads(sys.stdin.read())
+    request = json.loads(sys.stdin.read(), object_hook=Data)
     answer = sys.stdout
     printed = sys.stdout = sys.stderr = _Printed()
     result = _run(request["code"], request["unit"])

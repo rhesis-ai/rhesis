@@ -8,10 +8,6 @@ on:
       - 'apps/code-runner/**'
       - 'tests/code_runner/**'
       - 'charts/rhesis/**'
-      # What the sandbox's Trace and Expectations repeat.
-      - 'sdk/src/rhesis/sdk/entities/trace.py'
-      - 'sdk/src/rhesis/sdk/metrics/expectations.py'
-      - 'sdk/src/rhesis/sdk/metrics/arguments.py'
       - '.github/workflows/code-runner-test.yml'
   push:
     branches: [main]
@@ -19,10 +15,6 @@ on:
       - 'apps/code-runner/**'
       - 'tests/code_runner/**'
       - 'charts/rhesis/**'
-      # What the sandbox's Trace and Expectations repeat.
-      - 'sdk/src/rhesis/sdk/entities/trace.py'
-      - 'sdk/src/rhesis/sdk/metrics/expectations.py'
-      - 'sdk/src/rhesis/sdk/metrics/arguments.py'
       - '.github/workflows/code-runner-test.yml'
 
 concurrency:
@@ -56,5 +48,4 @@ jobs:
       - uses: azure/setup-helm@v4
 
       - name: Test
-        working-directory: sdk
-        run: uv run --frozen pytest ../tests/code_runner -v -p no:cacheprovider
+        run: uvx --python 3.12 --with pyyaml pytest tests/code_runner -v -p no:cacheprovider

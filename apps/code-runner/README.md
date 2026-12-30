@@ -12,7 +12,7 @@ Runs the Python metrics users write. It gets the code and the data in one reques
 
 At startup, `selfcheck.py` looks for secrets and an open network, and stops the runner if it finds either. It checks the network again every few minutes.
 
-`guest/code_runtime` is what runs next to the user's code. Its `Trace` and `Expectations` repeat the SDK's, because pydantic can't load in the sandbox. `tests/code_runner/test_parity.py` compares the two.
+`guest/code_runtime` calls the user's function inside the sandbox. The runner knows nothing about Rhesis: what a unit holds is up to the caller.
 
 ## API
 
@@ -20,14 +20,14 @@ At startup, `selfcheck.py` looks for secrets and an open network, and stops the 
 
 ```json
 {
-  "code": "def evaluate(output, trace):\n    return 'refund' in output",
-  "units": [{"input": "...", "output": "...", "trace": {}, "expectations": {}}]
+  "code": "def evaluate(output, trace):\n    return len(trace.context) > 0",
+  "units": [{"output": "...", "trace": {"context": ["..."]}}]
 }
 ```
 
-`trace` and `expectations` are the SDK's `Trace` and `Expectations` as `model_dump(mode="json")` gives them. The body can be up to 4 MB.
+A unit is any JSON object, and `evaluate` declares the fields it wants. Objects can be read as `trace["context"]` or `trace.context`. The body can be up to 4 MB.
 
-`evaluate` declares any of `input`, `output`, `trace` and `expectations`. It returns a number, `True` or `False`, or a dict with `score` and optionally `reason` and `details`.
+`evaluate` returns a number, `True` or `False`, or a dict with `score` and optionally `reason` and `details`.
 
 The answer has one result per unit, in the same order:
 
@@ -65,10 +65,10 @@ The runner refuses to start when it finds any environment variable it doesn't kn
 
 `./rh dev code-runner` builds the image and starts it on port 8083. It always runs in Docker, because it needs Linux.
 
-Run the tests from `sdk/`. They build the image and need Docker:
+The tests build the image and need Docker:
 
 ```bash
-uv run pytest ../tests/code_runner
+uvx --with pyyaml pytest tests/code_runner
 ```
 
 ## Updating

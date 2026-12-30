@@ -60,6 +60,25 @@ def test_only_declared_parameters_are_passed(runner):
         assert runner.run_one(code, **unit)["score"] == 1
 
 
+def test_json_reads_as_attributes_and_keys(runner):
+    trace = {"tool_calls": [{"name": "find", "arguments": {"id": 42}}], "metadata": None}
+    code = (
+        "def evaluate(trace):\n"
+        "    call = trace.tool_calls[0]\n"
+        "    assert trace.metadata is None\n"
+        "    return call.name == call['name'] == 'find' and call.arguments.id == 42"
+    )
+
+    assert runner.run_one(code, trace=trace)["score"] == 1
+
+
+def test_missing_field_is_named(runner):
+    result = runner.run_one("def evaluate(trace):\n    return trace.contxt", trace={"context": []})
+
+    assert result["error"]["type"] == "AttributeError"
+    assert "contxt" in result["error"]["message"] and "context" in result["error"]["message"]
+
+
 def test_unknown_parameter_is_an_error(runner):
     result = runner.run_one("def evaluate(output, context):\n    return 1")
 
