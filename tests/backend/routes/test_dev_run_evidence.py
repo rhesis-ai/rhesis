@@ -140,6 +140,7 @@ class _World:
             execution="ok",
             verdict="fail" if fails else "pass",
             test_metrics={"execution_time": 400},
+            test_output={"output": f"Refunded {2 if fails else 1} times."},
         )
         db.add(result)
         db.flush()
@@ -256,6 +257,7 @@ class TestFailureGroups:
         ).json()
         assert len(group["samples"]) == 10
         assert all("reason" in sample for sample in group["samples"])
+        assert {sample["reply"] for sample in group["samples"]} == {"Refunded 2 times."}
 
         rest = authenticated_client.get(
             f"/test_runs/{run.id}/failure_groups", params={"key": key, "skip": 10}
@@ -523,6 +525,25 @@ class TestHoldout:
             authenticated_client.get(f"/test_runs/{only_held_out.id}/failure_groups").json() == []
         )
 
+    def test_replies_leave_them_out(self, authenticated_client, world):
+        _hold_out(world, {0, 1})
+        run = world.run({0, 2})
+        path = f"/test_runs/{run.id}/replies"
+
+        replies = authenticated_client.get(path).json()
+
+        assert len(replies) == (TESTS - 2) * REPEATS
+        assert not {"Refund order X0, charged twice", "Refund order X1, charged twice"} & {
+            r["test"] for r in replies
+        }
+        failed = [r for r in replies if r["verdict"] == "fail"]
+        assert {(r["test"], r["reply"]) for r in failed} == {
+            ("Refund order X2, charged twice", "Refunded 2 times.")
+        }
+        assert all(r["trace_id"] for r in replies)
+        rest = authenticated_client.get(path, params={"skip": 1, "limit": 2}).json()
+        assert rest == replies[1:3]
+
     @pytest.mark.parametrize("deleted", ["test", "test set"])
     def test_deleting_it_shows_nothing(self, authenticated_client, world, deleted):
         _hold_out(world, {0})
@@ -633,6 +654,7 @@ class TestOtherOrganizations:
         calls = [
             client.get(f"/test_runs/{after.id}/summary", headers=headers),
             client.get(f"/test_runs/{after.id}/failure_groups", headers=headers),
+            client.get(f"/test_runs/{after.id}/replies", headers=headers),
             client.get(
                 f"/test_runs/{after.id}/comparisons",
                 params={"baseline": str(before.id)},
@@ -640,7 +662,7 @@ class TestOtherOrganizations:
             ),
             client.post(f"/test_runs/{after.id}/comparisons", json={}, headers=headers),
         ]
-        assert [c.status_code for c in calls] == [status.HTTP_404_NOT_FOUND] * 4, calls[0].text
+        assert [c.status_code for c in calls] == [status.HTTP_404_NOT_FOUND] * 5, calls[0].text
 
     def test_the_compact_trace_is_refused_like_a_missing_project(
         self, client, outsider, authenticated_client, world
@@ -677,6 +699,7 @@ class TestCapabilities:
         [
             ("/test_runs/{test_run_id}/summary", "GET", "test_run:read"),
             ("/test_runs/{test_run_id}/failure_groups", "GET", "test_run:read"),
+            ("/test_runs/{test_run_id}/replies", "GET", "test_run:read"),
             ("/test_runs/{test_run_id}/comparisons", "GET", "test_run:read"),
             ("/test_runs/{test_run_id}/comparisons", "POST", "test_run:update"),
         ],

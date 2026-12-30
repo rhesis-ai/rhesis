@@ -37,6 +37,8 @@ from rhesis.backend.app.services.dev_run.compare import compare as compare_runs
 from rhesis.backend.app.services.dev_run.compare import read_comparison
 from rhesis.backend.app.services.dev_run.failures import PAGE_SIZE as FAILURE_PAGE_SIZE
 from rhesis.backend.app.services.dev_run.failures import run_failure_groups
+from rhesis.backend.app.services.dev_run.replies import PAGE_SIZE as REPLY_PAGE_SIZE
+from rhesis.backend.app.services.dev_run.replies import run_replies
 from rhesis.backend.app.services.dev_run.summary import run_summary
 from rhesis.backend.app.services.dev_work.errors import DevWorkProblem
 from rhesis.backend.app.services.run_metrics import InvalidRunTarget, run_metric_entries
@@ -425,9 +427,24 @@ def read_test_run_failure_groups(
     current_user: User = Depends(require_current_user_or_token),
 ):
     """A run's failures grouped by cause, most failing first, with sample trace and span ids.
-    With ``key``, that one group with up to 10 samples after ``skip`` and each one's reason."""
+    With ``key``, that one group with up to 10 samples after ``skip``, each with the reason and
+    the agent's reply."""
     db_test_run = _dev_run(db, test_run_id, tenant_context)
     return run_failure_groups(db, db_test_run, key=key, skip=skip, limit=limit)
+
+
+@router.get("/{test_run_id}/replies", **capability(Permission.TestRun.READ))
+def read_test_run_replies(
+    test_run_id: UUID,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(REPLY_PAGE_SIZE, ge=1, le=100),
+    db: Session = Depends(get_tenant_db_session),
+    tenant_context=Depends(get_tenant_context),
+    current_user: User = Depends(require_current_user_or_token),
+):
+    """What the agent replied to each test, passed or failed, without held-out tests. For a
+    conversation, its last reply."""
+    return run_replies(db, _dev_run(db, test_run_id, tenant_context), skip=skip, limit=limit)
 
 
 # Stores the comparison on the run, so a read-only token uses GET instead.

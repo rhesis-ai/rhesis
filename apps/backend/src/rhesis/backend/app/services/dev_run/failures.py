@@ -37,6 +37,7 @@ LIST_SAMPLES = 3
 ONE_GROUP_SAMPLES = 10
 WHAT_CHARS = 160
 REASON_CHARS = 300
+REPLY_CHARS = 300
 TEST_LABEL_CHARS = 80
 KEY_CHARS = 8
 _EXCEPTION_EVENT = "exception"
@@ -72,6 +73,7 @@ class Failure:
     error: Optional[str] = None
     change: Optional[str] = None
     where: Optional[str] = None
+    reply: Optional[str] = None
 
     @property
     def on(self) -> Optional[str]:
@@ -399,6 +401,7 @@ def _sample(
     }
     if with_reason:
         sample["reason"] = clip(failure.reason, REASON_CHARS)
+        sample["reply"] = clip(failure.reply, REPLY_CHARS)
     return prune(sample)
 
 
@@ -437,6 +440,25 @@ def failure_groups(db: Session, test_run: Any) -> List[Group]:
     return group_failures(run_failures(db, test_run))
 
 
+def reply_of(output: Any) -> Optional[str]:
+    """The agent's reply in a stored test output; for a conversation, the last one."""
+    if not isinstance(output, dict):
+        return None
+    if turns := output.get("conversation_summary"):
+        return (turns[-1] or {}).get("target_response")
+    reply = output.get("output")
+    return str(reply) if reply else None
+
+
+def _add_replies(db: Session, failures: Sequence[Failure]) -> None:
+    result = models.TestResult
+    ids = {f.test_result_id for f in failures}
+    rows = db.execute(select(result.id, result.test_output).where(result.id.in_(ids))).all()
+    replies = {str(result_id): reply_of(output) for result_id, output in rows}
+    for failure in failures:
+        failure.reply = replies.get(failure.test_result_id)
+
+
 def labels_for(db: Session, groups: Sequence[Group], samples: int, skip: int = 0) -> Dict[str, str]:
     return test_labels(db, (f.test_id for g in groups for f in _samples(g, samples, skip)))
 
@@ -444,7 +466,8 @@ def labels_for(db: Session, groups: Sequence[Group], samples: int, skip: int = 0
 def run_failure_groups(
     db: Session, test_run: Any, key: Optional[str] = None, skip: int = 0, limit: int = PAGE_SIZE
 ) -> Any:
-    """A page of groups with 3 samples each, or with ``key`` one group with 10 and reasons.
+    """A page of groups with 3 samples each, or with ``key`` one group with 10, each with
+    the reason and the reply.
     ``skip`` counts groups, or with ``key`` that group's samples."""
     groups = failure_groups(db, test_run)
     if key is None:
@@ -461,4 +484,5 @@ def run_failure_groups(
             "gone has no group.",
         )
     labels = labels_for(db, [group], ONE_GROUP_SAMPLES, skip)
+    _add_replies(db, _samples(group, ONE_GROUP_SAMPLES, skip))
     return group_view(group, labels, samples=ONE_GROUP_SAMPLES, with_reason=True, skip=skip)
