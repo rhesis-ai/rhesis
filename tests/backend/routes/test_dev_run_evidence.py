@@ -509,6 +509,7 @@ class TestHoldout:
         summary = authenticated_client.get(f"/test_runs/{run.id}/summary").json()
         assert summary["held_out"] == {"tests": 2, "passed": 0, "of": 4}
         assert summary["verdict"] == "8 of 10 conversations passed every check"
+        assert summary["effects"][0]["tests_changed"] == 10
         [group] = summary["failures"]
         assert (group["count"], group["tests"]) == (2, 1)
 
@@ -702,6 +703,7 @@ class TestCapabilities:
             ("/test_runs/{test_run_id}/replies", "GET", "test_run:read"),
             ("/test_runs/{test_run_id}/comparisons", "GET", "test_run:read"),
             ("/test_runs/{test_run_id}/comparisons", "POST", "test_run:update"),
+            ("/dev_work/discard/preview", "POST", "dev_work:update"),
         ],
     )
     def test_each_route_names_its_capability(self, path, method, capability):

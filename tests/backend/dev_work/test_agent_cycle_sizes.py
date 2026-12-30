@@ -96,10 +96,8 @@ def _completed_summary(
     monkeypatch.setattr(summary_module, "_results", lambda db, test_run: results)
     monkeypatch.setattr(summary_module, "_costs", lambda db, test_run: (0.41, 0.3))
     monkeypatch.setattr(summary_module, "_code", lambda db, test_run: code)
-    monkeypatch.setattr(summary_module, "_effects", lambda db, test_run: list(effects))
-    monkeypatch.setattr(
-        summary_module, "_probe_warnings", lambda db, test_run: list(probe_warnings)
-    )
+    monkeypatch.setattr(summary_module, "_effects", lambda *_: list(effects))
+    monkeypatch.setattr(summary_module, "_probe_warnings", lambda *_: list(probe_warnings))
     monkeypatch.setattr(summary_module, "_failures", lambda db, test_run: _capped_groups())
     # Every warning the summary can carry, so the cap holds with all of them.
     steps = summary_module._WARNING_FIXES[RunWarning.AGENT_STEPS_MISSING]

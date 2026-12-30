@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Collection, Dict, List, Optional, Tuple
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -161,7 +161,9 @@ def _steps_warnings(db: Session, test_run: TestRun) -> List[Dict[str, Any]]:
     return [{"code": code.value, "count": bare, "fix": _WARNING_FIXES[code]}]
 
 
-def _probe_warnings(db: Session, test_run: TestRun) -> List[Dict[str, Any]]:
+def _probe_warnings(
+    db: Session, test_run: TestRun, hidden: Collection[str] = ()
+) -> List[Dict[str, Any]]:
     """One ``probe_failed`` warning per probe with a failed read; the tests ran anyway."""
     return [
         {
@@ -171,14 +173,14 @@ def _probe_warnings(db: Session, test_run: TestRun) -> List[Dict[str, Any]]:
             "error": (row["error"] or "")[:_ERROR_CHARS],
             "fix": _PROBE_FIX,
         }
-        for row in failed_reads(db, test_run.id)
+        for row in failed_reads(db, test_run.id, hidden)
     ]
 
 
-def _effects(db: Session, test_run: TestRun) -> List[Dict[str, Any]]:
+def _effects(db: Session, test_run: TestRun, hidden: Collection[str] = ()) -> List[Dict[str, Any]]:
     return [
         {"probe": probe, "tests_changed": tests, "keys_changed": changes}
-        for probe, tests, changes in effect_totals(db, test_run.id)
+        for probe, tests, changes in effect_totals(db, test_run.id, hidden)
     ]
 
 
@@ -277,12 +279,12 @@ def run_summary(db: Session, test_run: TestRun, failures: bool = True) -> Dict[s
         "more_metrics": len(metrics) - MAX_METRICS if len(metrics) > MAX_METRICS else None,
         "failures": groups,
         "more_groups": more_groups,
-        "effects": _effects(db, test_run),
+        "effects": _effects(db, test_run, hidden),
         "errors": sum(1 for r in seen if r.execution == Execution.ERROR.value),
         "not_judged": sum(1 for r in seen if r.verdict == Verdict.INCONCLUSIVE.value),
         "warnings": _warnings(test_run, results)
         + _steps_warnings(db, test_run)
-        + _probe_warnings(db, test_run),
+        + _probe_warnings(db, test_run, hidden),
         "url": run_url(test_run),
     }
     return prune(summary, empty=True)
