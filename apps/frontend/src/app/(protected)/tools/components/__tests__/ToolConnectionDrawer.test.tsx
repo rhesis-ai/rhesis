@@ -667,7 +667,7 @@ describe('a provider that asks for approval', () => {
     const user = userEvent.setup();
     renderDrawer();
     await user.click(
-      screen.getByRole('button', { name: 'Use an API key instead' })
+      screen.getByRole('button', { name: 'Paste a key or token instead' })
     );
     await user.type(screen.getByLabelText(/^API key/), 'lin_api_x');
     expect(screen.getByRole('button', { name: 'Connect' })).toBeDisabled();
