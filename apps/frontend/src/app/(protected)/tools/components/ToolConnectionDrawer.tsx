@@ -205,7 +205,8 @@ export function ToolConnectionDrawer({
     setTestResult(null);
   }, []);
 
-  const missing = manifest ? missingRequired(manifest, values) : [];
+  const missing =
+    manifest && showFields ? missingRequired(manifest, values) : [];
   const credentialsChanged = manifest
     ? Object.keys(buildCredentials(manifest, values)).length > 0
     : false;
@@ -224,17 +225,17 @@ export function ToolConnectionDrawer({
     setError(null);
 
     try {
-      const { metadata, error: metadataError } = buildMetadata(
-        manifest,
-        values
-      );
+      // An approved connection has no fields, so there is nothing to check in them.
+      const { metadata, error: metadataError } = showFields
+        ? buildMetadata(manifest, values)
+        : { metadata: undefined, error: null };
       if (metadataError) {
         setTestResult({ is_authenticated: 'No', message: metadataError });
         setConnectionTested(false);
         return;
       }
 
-      const credentials = buildCredentials(manifest, values);
+      const credentials = showFields ? buildCredentials(manifest, values) : {};
       const servicesClient = new ApiClientFactory().getServicesClient();
 
       // With a saved tool and no re-entered credentials, the backend fills the
@@ -372,7 +373,7 @@ export function ToolConnectionDrawer({
   const saveDisabled =
     loading ||
     !name.trim() ||
-    (showFields && missing.length > 0) ||
+    missing.length > 0 ||
     (isEditMode
       ? (!detailsChanged && !needsRetest) || (needsRetest && !connectionTested)
       : !connectionTested);

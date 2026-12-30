@@ -1,9 +1,11 @@
 """Tests for MCPClient and MCPClientFactory classes."""
 
+import asyncio
 import json
 from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
+import httpx
 import pytest
 from mcp.server import Server
 from mcp.shared.memory import create_connected_server_and_client_session
@@ -117,6 +119,53 @@ class TestMCPClient:
                     await client.connect()
 
         assert client.session == mock_session
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "status, body, works",
+        [
+            (400, '{"jsonrpc": "2.0", "error": {"code": -32600}}', True),
+            (400, "Bad Request", False),
+            (401, '{"jsonrpc": "2.0", "error": {"code": -32000}}', False),
+        ],
+    )
+    async def test_check_before_connecting(self, status, body, works):
+        """Some servers answer the check, a GET, with a JSON-RPC error but work"""
+        client = MCPClient("test_server", "http", {"url": "https://api.example.com/mcp"})
+        transport = httpx.MockTransport(lambda request: httpx.Response(status, text=body))
+        http = httpx.AsyncClient(transport=transport)
+        with patch("rhesis.sdk.agents.mcp.client.httpx.AsyncClient", return_value=http):
+            check = client._validate_http_connection("https://api.example.com/mcp", {})
+            if works:
+                await check
+            else:
+                with pytest.raises(ConnectionError, match=str(status)):
+                    await check
+
+    @pytest.mark.asyncio
+    async def test_a_refusal_during_a_call(self):
+        """The server accepts the connection, then refuses one call (real transport)"""
+
+        def answer(request: httpx.Request) -> httpx.Response:
+            message = json.loads(request.content) if request.content else {}
+            if message.get("method") == "initialize":
+                info = {"name": "s", "version": "1"}
+                result = {"protocolVersion": "2025-06-18", "capabilities": {}, "serverInfo": info}
+                return httpx.Response(200, json={"jsonrpc": "2.0", "id": 0, "result": result})
+            if message.get("method") == "tools/call":
+                return httpx.Response(403, json={"jsonrpc": "2.0", "id": 1, "error": {}})
+            return httpx.Response(202 if message else 405)
+
+        transport = httpx.MockTransport(answer)
+        real = httpx.AsyncClient
+        with patch("httpx.AsyncClient", lambda **kw: real(**{**kw, "transport": transport})):
+            client = MCPClient("test_server", "http", {"url": "https://api.example.com/mcp"})
+            await client.connect()
+            with pytest.raises(ConnectionError, match="403 Forbidden"):
+                await client.call_tool("anything")
+            await client.disconnect()
+        # Nothing keeps cancelling the caller.
+        await asyncio.sleep(0)
 
     @pytest.mark.asyncio
     async def test_connect_sse(self):

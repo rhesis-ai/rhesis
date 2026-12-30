@@ -79,6 +79,8 @@ async def start(
         raise ToolConnectError(f"{manifest.display_name} connects with a token.")
     if write and not auth.write_scope:
         raise ToolConnectError(f"Rhesis only reads from {manifest.display_name}.")
+    # Some providers are only connected to write, so they ask for it from the start.
+    write = write or auth.scope == auth.write_scope
     scope = auth.write_scope if write else auth.scope
     try:
         async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as http:
@@ -185,8 +187,8 @@ async def exchange(pending: dict[str, Any], code: str, issuer: Optional[str]) ->
     # People can turn write access down on the provider's page.
     if pending["write"] and "write" not in str(tokens.get("scope", auth.write_scope)):
         raise ToolConnectError(
-            f"{manifest.display_name} gave Rhesis read-only access, so the connection stays as "
-            "it was. Approve write access to create issues."
+            f"{manifest.display_name} gave Rhesis read-only access, so nothing was "
+            "changed. Approve write access to create issues."
         )
     return stored
 

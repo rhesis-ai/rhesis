@@ -1,6 +1,14 @@
 {
   "mcpServers": {
     "confluence": {
+      {% if CONFLUENCE_ACCESS_TOKEN %}
+      "transport": "http",
+      "url": "https://mcp.atlassian.com/v2/mcp",
+      "headers": {
+        "Authorization": {{ ("Bearer " + CONFLUENCE_ACCESS_TOKEN) | tojson }}
+      },
+      "includeTools": ["getConfluenceContent", "searchConfluence", "executeRead"]
+      {% else %}
       "transport": "stdio",
       "command": "uvx",
       "args": ["--with", "markdown-to-confluence==0.6.6", "mcp-atlassian@0.23.1"],
@@ -10,6 +18,7 @@
         "CONFLUENCE_API_TOKEN": {{ CONFLUENCE_API_TOKEN | tojson }},
         "READ_ONLY_MODE": "true"
       }
+      {% endif %}
     }
   }
 }

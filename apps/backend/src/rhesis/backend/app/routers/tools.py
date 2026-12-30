@@ -491,7 +491,7 @@ async def extract_tool_item(
     The transport (REST call, one MCP call, or MCP agent) is chosen per provider for
     the extract action — invisible to the caller.
     Set include_children=True to recursively fetch child pages / subdirectory files
-    (REST providers only).
+    (Notion, GitHub, and Confluence connected by approval).
     Either ``id`` or ``url`` (or both) must be provided in the request body.
     """
     try:
@@ -523,6 +523,7 @@ async def extract_tool_item(
                 organization_id=organization_id,
                 user_id=user_id,
                 project_id=project_id,
+                include_children=request.include_children,
             )
         return ExtractToolResponse(
             sources=[

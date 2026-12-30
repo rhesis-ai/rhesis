@@ -9,6 +9,7 @@ from rhesis.backend.app.config.settings import get_model_settings
 from rhesis.backend.app.database import get_db_with_tenant_variables
 from rhesis.backend.app.services.tool.exceptions import ToolConfigurationError
 from rhesis.backend.app.services.tool.mcp.linear import extract_linear
+from rhesis.backend.app.services.tool.rest.atlassian_mcp import ConfluenceMcpClient
 from rhesis.backend.app.services.tool.rest.schemas import FetchedSource
 from rhesis.backend.app.utils.user_model_utils import resolve_default_hosted_model
 from rhesis.sdk.agents.mcp import MCPAgent
@@ -259,6 +260,7 @@ async def mcp_extract(
     user_id: str,
     max_iterations: int = 10,
     project_id: Optional[str] = None,
+    include_children: bool = False,
 ) -> List[FetchedSource]:
     """Extract content from an MCP-backed tool as structured sources.
 
@@ -277,6 +279,9 @@ async def mcp_extract(
     )
     if direct_extract := _DIRECT_EXTRACT.get(provider):
         return await direct_extract(client, identifier)
+    # A pasted Confluence token runs a local server that only the agent below knows.
+    if provider == "confluence" and client.transport_type == "http":
+        return await ConfluenceMcpClient(client).fetch_all(identifier, include_children)
 
     query = f"Extract the full content of: {identifier}"
     template = jinja_env.get_template("mcp_extract_prompt.jinja2")

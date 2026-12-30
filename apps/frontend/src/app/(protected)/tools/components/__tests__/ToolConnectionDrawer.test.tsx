@@ -685,6 +685,16 @@ describe('a provider that asks for approval', () => {
     expect(mockStartReconnect).toHaveBeenCalledWith('tool-1');
   });
 
+  it('tests an approved tool without asking for its fields', async () => {
+    const user = userEvent.setup();
+    renderDrawer(linearTool('oauth2'));
+    await user.click(screen.getByRole('button', { name: 'Test Connection' }));
+    expect(mockTestToolConnection).toHaveBeenCalledWith({
+      tool_id: 'tool-1',
+      tool_metadata: undefined,
+    });
+  });
+
   it('offers approval to a tool connected with a key', async () => {
     const user = userEvent.setup();
     renderDrawer(linearTool('api_token'));

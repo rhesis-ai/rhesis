@@ -1,6 +1,14 @@
 {
   "mcpServers": {
     "jira": {
+      {% if JIRA_ACCESS_TOKEN %}
+      "transport": "http",
+      "url": "https://mcp.atlassian.com/v2/mcp",
+      "headers": {
+        "Authorization": {{ ("Bearer " + JIRA_ACCESS_TOKEN) | tojson }}
+      },
+      "includeTools": ["getJiraIssue", "searchJiraIssuesUsingJql"]
+      {% else %}
       "transport": "stdio",
       "command": "uvx",
       "args": ["--with", "markdown-to-confluence==0.6.6", "mcp-atlassian@0.23.1"],
@@ -9,6 +17,7 @@
         "JIRA_USERNAME": {{ JIRA_USERNAME | tojson }},
         "JIRA_API_TOKEN": {{ JIRA_API_TOKEN | tojson }}
       }
+      {% endif %}
     }
   }
 }
