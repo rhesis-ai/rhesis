@@ -16,8 +16,10 @@ class McpServiceClient:
     #: What to try when reconnecting does not help.
     access_hint = ""
 
-    def __init__(self, client: MCPClient):
+    def __init__(self, client: MCPClient, scope: Dict[str, str] | None = None):
         self._client = client
+        #: What the connection is limited to, such as a board.
+        self._scope = scope or {}
 
     @asynccontextmanager
     async def _connected(self) -> AsyncIterator[None]:

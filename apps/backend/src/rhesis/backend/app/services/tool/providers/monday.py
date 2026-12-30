@@ -1,18 +1,20 @@
 """monday.com provider manifest.
 
-Token-only, like Shortcut. The optional ``board_id`` narrows the agent to one
-board; it is checked to be numeric because it is interpolated into the agent's
-prompt.
+The optional ``board_id`` narrows imports to one board; it is checked to be numeric
+because it is interpolated into the agent's prompt.
 """
 
 from rhesis.backend.app.services.tool.providers._common import ApiTokenAuth, api_token_field
 from rhesis.backend.app.services.tool.providers.spec import (
     FieldStore,
+    OAuth2Auth,
     ProviderField,
     ProviderManifest,
     ToolAction,
     Transport,
 )
+
+_SCOPE = "me:read boards:read items:read updates:read docs:read users:read workspaces:read"
 
 
 def _must_be_board_id(value: str) -> None:
@@ -27,6 +29,14 @@ MANIFEST = ProviderManifest(
     display_name="monday.com",
     description="Import boards, items, and docs from monday.com into your knowledge base",
     auth_methods=(
+        OAuth2Auth(
+            label="Connect with monday.com",
+            issuer="https://auth.monday.com/mcp",
+            resource="https://mcp.monday.com/mcp",
+            scope=_SCOPE,
+            # Not MONDAY_TOKEN: the two kinds of token work on different servers.
+            credential_key="MONDAY_ACCESS_TOKEN",
+        ),
         ApiTokenAuth(
             label="API token",
             help_url="https://developer.monday.com/api-reference/docs/authentication",

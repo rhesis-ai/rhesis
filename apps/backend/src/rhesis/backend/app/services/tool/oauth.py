@@ -15,7 +15,7 @@ import secrets
 import time
 import uuid
 from typing import Any, Optional
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import httpx
 from redis.exceptions import RedisError
@@ -66,8 +66,16 @@ async def _json(response: httpx.Response) -> dict[str, Any]:
     return body
 
 
-async def _register(http: httpx.AsyncClient, endpoint: str, redirect_uri: str, scope: str) -> str:
-    """Register Rhesis with a provider and return its client id."""
+def _metadata_url(issuer: str) -> str:
+    """RFC 8414 3.1: the well-known part goes between the host and the issuer's path."""
+    url = urlsplit(issuer)
+    return f"{url.scheme}://{url.netloc}/.well-known/oauth-authorization-server{url.path}"
+
+
+async def _register(
+    http: httpx.AsyncClient, endpoint: str, redirect_uri: str, scope: str
+) -> dict[str, str]:
+    """Register Rhesis with a provider. Some give a secret although we ask for none."""
     client = await _json(
         await http.post(
             endpoint,
@@ -81,23 +89,25 @@ async def _register(http: httpx.AsyncClient, endpoint: str, redirect_uri: str, s
             },
         )
     )
-    return client["client_id"]
+    secret = client.get("client_secret")
+    return {"client_id": client["client_id"], **({"client_secret": secret} if secret else {})}
 
 
-async def _shared_client_id(
+async def _register_once_a_day(
     http: httpx.AsyncClient, endpoint: str, redirect_uri: str, scope: str
-) -> str:
-    """Like ``_register``, but once a day at most."""
+) -> dict[str, str]:
+    """Like ``_register``, for providers that give no secret."""
     key = hashlib.sha256(json.dumps([endpoint, redirect_uri, scope]).encode()).hexdigest()
     manager = redis_client.redis_manager
     await manager.initialize()
     if not manager.is_available:
         raise TokenStoreUnavailableError("Token store temporarily unavailable")
     if known := await manager.client.get(_CLIENT_PREFIX + key):
-        return known
-    client_id = await _register(http, endpoint, redirect_uri, scope)
-    await manager.client.set(_CLIENT_PREFIX + key, client_id, ex=_CLIENT_TTL_SECONDS)
-    return client_id
+        return {"client_id": known}
+    client = await _register(http, endpoint, redirect_uri, scope)
+    if "client_secret" not in client:
+        await manager.client.set(_CLIENT_PREFIX + key, client["client_id"], ex=_CLIENT_TTL_SECONDS)
+    return client
 
 
 async def start(
@@ -124,14 +134,12 @@ async def start(
     scope = auth.write_scope if write else auth.scope
     try:
         async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as http:
-            server = await _json(
-                await http.get(f"{auth.issuer}/.well-known/oauth-authorization-server")
-            )
+            server = await _json(await http.get(_metadata_url(auth.issuer)))
             # RFC 8414 3.3
             if str(server.get("issuer", "")).rstrip("/") != auth.issuer:
                 raise ValueError("issuer mismatch")
-            register = _shared_client_id if auth.shares_registration else _register
-            client_id = await register(http, server["registration_endpoint"], redirect_uri, scope)
+            register = _register_once_a_day if auth.shares_registration else _register
+            client = await register(http, server["registration_endpoint"], redirect_uri, scope)
         authorization_endpoint = server["authorization_endpoint"]
         token_endpoint = server["token_endpoint"]
     except (RedisError, TokenStoreUnavailableError) as exc:
@@ -149,7 +157,7 @@ async def start(
         "draft": draft,
         "code_verifier": verifier,
         "redirect_uri": redirect_uri,
-        "client_id": client_id,
+        **client,
         "token_endpoint": token_endpoint,
         "write": write,
     }
@@ -160,7 +168,7 @@ async def start(
     query = urlencode(
         {
             "response_type": OAUTH_RESPONSE_TYPE,
-            "client_id": client_id,
+            "client_id": client["client_id"],
             "redirect_uri": redirect_uri,
             "scope": scope,
             "state": state,
@@ -203,7 +211,7 @@ async def exchange(pending: dict[str, Any], code: str, issuer: Optional[str]) ->
         "grant_type": "authorization_code",
         "code": code,
         "redirect_uri": pending["redirect_uri"],
-        "client_id": pending["client_id"],
+        **_client_of(pending),
         "code_verifier": pending["code_verifier"],
         "resource": auth.resource_for(pending["write"]),
     }
@@ -224,6 +232,11 @@ async def exchange(pending: dict[str, Any], code: str, issuer: Optional[str]) ->
     return stored
 
 
+def _client_of(connection: dict[str, Any]) -> dict[str, str]:
+    """How Rhesis identifies itself when asking for tokens."""
+    return {key: connection[key] for key in ("client_id", "client_secret") if key in connection}
+
+
 def _stored(
     credential_key: str, tokens: dict[str, Any], connection: dict[str, Any]
 ) -> dict[str, Any]:
@@ -232,7 +245,7 @@ def _stored(
     return {
         "credentials": {credential_key: tokens["access_token"]},
         "oauth": {
-            "client_id": connection["client_id"],
+            **_client_of(connection),
             "token_endpoint": connection["token_endpoint"],
             # A provider that does not rotate the refresh token leaves it out.
             "refresh_token": tokens.get("refresh_token") or connection.get("refresh_token"),
@@ -293,7 +306,7 @@ def renew_if_needed(db: Session, tool: models.Tool) -> None:
             data={
                 "grant_type": "refresh_token",
                 "refresh_token": connection["refresh_token"] or "",
-                "client_id": connection["client_id"],
+                **_client_of(connection),
                 "resource": auth.resource_for(connection.get("write", False)),
             },
             timeout=_HTTP_TIMEOUT_SECONDS,

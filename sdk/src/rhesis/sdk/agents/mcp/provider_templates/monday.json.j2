@@ -1,6 +1,17 @@
 {
   "mcpServers": {
     "monday": {
+      {% if MONDAY_ACCESS_TOKEN %}
+      "transport": "http",
+      "url": "https://mcp.monday.com/mcp",
+      "headers": {
+        "Authorization": {{ ("Bearer " + MONDAY_ACCESS_TOKEN) | tojson }}
+      },
+      "includeTools": [
+        "all_api_read", "get_board_info", "get_board_items_page", "get_updates",
+        "list_users_and_teams", "list_workspaces", "read_docs", "search", "workspace_info"
+      ]
+      {% else %}
       "transport": "stdio",
       "command": "npx",
       "args": [
@@ -13,6 +24,7 @@
         "MONDAY_TOKEN": {{ MONDAY_TOKEN | tojson }},
         "MONDAY_READONLYMODE": "true"
       }
+      {% endif %}
     }
   }
 }
