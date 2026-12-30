@@ -16,6 +16,21 @@ const mockNavigateTo = jest.fn();
 const mockShow = jest.fn();
 let mockParams = new URLSearchParams();
 
+const mockProvider = (
+  key: string,
+  display_name: string,
+  actions: string[],
+  tokenCreatesIssues = true
+) => ({
+  key,
+  display_name,
+  actions,
+  auth_methods: [
+    { kind: 'oauth2', creates_issues: true },
+    { kind: 'api_token', creates_issues: tokenCreatesIssues },
+  ],
+});
+
 jest.mock('next/navigation', () => ({ useSearchParams: () => mockParams }));
 jest.mock('@/hooks/useIsAuthenticated', () => ({
   useIsAuthenticated: () => true,
@@ -23,9 +38,10 @@ jest.mock('@/hooks/useIsAuthenticated', () => ({
 jest.mock('@/hooks/useToolProviders', () => ({
   useToolProviders: () => ({
     data: [
-      { key: 'linear', display_name: 'Linear', actions: ['create_ticket'] },
-      { key: 'jira', display_name: 'Jira', actions: ['create_ticket'] },
-      { key: 'notion', display_name: 'Notion', actions: ['extract'] },
+      mockProvider('linear', 'Linear', ['create_ticket']),
+      mockProvider('jira', 'Jira', ['create_ticket']),
+      mockProvider('gitlab', 'GitLab', ['create_ticket'], false),
+      mockProvider('notion', 'Notion', ['extract']),
     ],
   }),
 }));
@@ -50,6 +66,7 @@ const tool = (id: string, provider: string, extra = {}) => ({
   id,
   name: `Our ${provider}`,
   tool_provider_type: { id: `type-${provider}`, type_value: provider },
+  auth_kind: 'api_token',
   ...extra,
 });
 const TEAMS = {
@@ -183,14 +200,27 @@ it.each([
   expect(mockTools).not.toHaveBeenCalled();
 });
 
+it('takes a GitLab connection that was approved', async () => {
+  mockTools.mockResolvedValue({
+    data: [tool('g', 'gitlab', { auth_kind: 'oauth2' })],
+  });
+  renderButton();
+  await openDrawer();
+  await screen.findByRole('combobox', { name: 'Team' });
+  expect(mockDestinations).toHaveBeenCalledWith('g');
+});
+
 it('is off when no connected tool takes issues', async () => {
-  mockTools.mockResolvedValue({ data: [tool('n', 'notion')] });
+  // A pasted GitLab token only imports.
+  mockTools.mockResolvedValue({
+    data: [tool('n', 'notion'), tool('g', 'gitlab')],
+  });
   renderButton();
   await waitFor(() => expect(mockTools).toHaveBeenCalled());
   const button = screen.getByRole('button', { name: 'Create issue' });
   expect(button).toBeDisabled();
   await userEvent.hover(button.parentElement as HTMLElement);
   expect(
-    await screen.findByText(/Connect Linear or Jira in Tools/)
+    await screen.findByText(/Connect Linear, Jira, or GitLab in Tools/)
   ).toBeInTheDocument();
 });

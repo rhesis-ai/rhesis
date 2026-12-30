@@ -80,7 +80,12 @@ export default function CreateIssueButton({
 
   const tools = allTools.filter(tool =>
     issueProviders.some(
-      provider => provider.key === tool.tool_provider_type?.type_value
+      provider =>
+        provider.key === tool.tool_provider_type?.type_value &&
+        provider.auth_methods.some(
+          method =>
+            method.kind === tool.auth_kind && method.creates_issues !== false
+        )
     )
   );
   const none = !isLoading && tools.length === 0;

@@ -1,5 +1,8 @@
 """GitLab provider manifest."""
 
+from typing import Dict
+
+from rhesis.backend.app.services.tool.exceptions import ToolConfigurationError
 from rhesis.backend.app.services.tool.providers._common import (
     ApiTokenAuth,
     api_token_field,
@@ -9,20 +12,54 @@ from rhesis.backend.app.services.tool.providers._common import (
 from rhesis.backend.app.services.tool.providers.spec import (
     FieldMessages,
     FieldStore,
+    OAuth2Auth,
     ProviderField,
     ProviderManifest,
     ToolAction,
     Transport,
 )
+from rhesis.backend.app.services.tool.rest.gitlab_mcp import (
+    GITLAB_ISSUER,
+    GITLAB_MCP_URL,
+    GitLabMcpClient,
+)
+
+# Not the pasted token's key: the two kinds of token work on different servers.
+_ACCESS_TOKEN = "GITLAB_ACCESS_TOKEN"
+
+
+def _client(credentials: Dict[str, str]) -> GitLabMcpClient:
+    if access_token := credentials.get(_ACCESS_TOKEN):
+        return GitLabMcpClient.from_token(access_token)
+    raise ToolConfigurationError(
+        "Creating issues needs a GitLab connection approved on GitLab.com, not a token."
+    )
+
 
 MANIFEST = ProviderManifest(
     key="gitlab",
     display_name="GitLab",
-    description="Import issues, merge requests, and wiki pages from GitLab projects",
+    description=(
+        "Import issues, merge requests, and wiki pages from GitLab projects, "
+        "and create issues from Rhesis tasks"
+    ),
     auth_methods=(
+        OAuth2Auth(
+            label="Connect with GitLab.com",
+            issuer=GITLAB_ISSUER,
+            resource=GITLAB_MCP_URL,
+            # GitLab's only scope for its MCP server. It covers writing too.
+            scope="mcp",
+            write_resource=GITLAB_MCP_URL,
+            write_scope="mcp",
+            credential_key=_ACCESS_TOKEN,
+            # GitLab allows a few registrations per hour from one address.
+            shares_registration=True,
+        ),
         ApiTokenAuth(
             label="Personal access token",
             help_url="https://docs.gitlab.com/user/profile/personal_access_tokens/",
+            creates_issues=False,
         ),
     ),
     fields=(
@@ -47,8 +84,10 @@ MANIFEST = ProviderManifest(
         ),
     ),
     actions={
+        ToolAction.CREATE_TICKET: Transport.REST,
         ToolAction.EXTRACT: Transport.MCP,
         ToolAction.TEST_CONNECTION: Transport.MCP,
     },
+    rest_client=_client,
     mcp_template="gitlab.json.j2",
 )

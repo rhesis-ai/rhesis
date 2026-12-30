@@ -100,7 +100,7 @@ function getProviderLabel(provider: string): {
   if (provider === 'gitlab') {
     return {
       checkbox: '',
-      placeholder: 'Paste GitLab issue or merge request URL...',
+      placeholder: 'Paste GitLab issue, merge request or wiki page URL...',
     };
   }
   if (provider === 'shortcut') {

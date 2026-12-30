@@ -8,6 +8,7 @@ in ``tool.oauth``, so everything that reads credentials works for both.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import secrets
@@ -17,6 +18,7 @@ from typing import Any, Optional
 from urllib.parse import urlencode
 
 import httpx
+from redis.exceptions import RedisError
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
@@ -28,6 +30,7 @@ from rhesis.backend.app.auth.used_token_store import (
     store_one_use,
 )
 from rhesis.backend.app.crud import tool as tool_crud
+from rhesis.backend.app.services.connector import redis_client
 from rhesis.backend.app.services.tool.exceptions import ToolConfigurationError
 from rhesis.backend.app.services.tool.providers import ProviderManifest, get_manifest
 
@@ -39,6 +42,9 @@ CALLBACK_PATH = "/tools/connect"
 _CLIENT_NAME = "Rhesis"
 _STATE_PREFIX = "tool_connect:"
 _STATE_TTL_SECONDS = 600
+_CLIENT_PREFIX = "tool_connect_client:"
+#: Short enough to recover on its own if a provider forgets us.
+_CLIENT_TTL_SECONDS = 24 * 60 * 60
 _HTTP_TIMEOUT_SECONDS = 10.0
 #: Renew this long before the token expires, so it outlives the call it is for.
 _RENEW_BEFORE_SECONDS = 600
@@ -58,6 +64,40 @@ async def _json(response: httpx.Response) -> dict[str, Any]:
     if not isinstance(body, dict):
         raise ValueError("expected a JSON object")
     return body
+
+
+async def _register(http: httpx.AsyncClient, endpoint: str, redirect_uri: str, scope: str) -> str:
+    """Register Rhesis with a provider and return its client id."""
+    client = await _json(
+        await http.post(
+            endpoint,
+            json={
+                "client_name": _CLIENT_NAME,
+                "redirect_uris": [redirect_uri],
+                "grant_types": ["authorization_code", "refresh_token"],
+                "response_types": [OAUTH_RESPONSE_TYPE],
+                "token_endpoint_auth_method": "none",
+                "scope": scope,
+            },
+        )
+    )
+    return client["client_id"]
+
+
+async def _shared_client_id(
+    http: httpx.AsyncClient, endpoint: str, redirect_uri: str, scope: str
+) -> str:
+    """Like ``_register``, but once a day at most."""
+    key = hashlib.sha256(json.dumps([endpoint, redirect_uri, scope]).encode()).hexdigest()
+    manager = redis_client.redis_manager
+    await manager.initialize()
+    if not manager.is_available:
+        raise TokenStoreUnavailableError("Token store temporarily unavailable")
+    if known := await manager.client.get(_CLIENT_PREFIX + key):
+        return known
+    client_id = await _register(http, endpoint, redirect_uri, scope)
+    await manager.client.set(_CLIENT_PREFIX + key, client_id, ex=_CLIENT_TTL_SECONDS)
+    return client_id
 
 
 async def start(
@@ -90,22 +130,12 @@ async def start(
             # RFC 8414 3.3
             if str(server.get("issuer", "")).rstrip("/") != auth.issuer:
                 raise ValueError("issuer mismatch")
-            client = await _json(
-                await http.post(
-                    server["registration_endpoint"],
-                    json={
-                        "client_name": _CLIENT_NAME,
-                        "redirect_uris": [redirect_uri],
-                        "grant_types": ["authorization_code", "refresh_token"],
-                        "response_types": [OAUTH_RESPONSE_TYPE],
-                        "token_endpoint_auth_method": "none",
-                        "scope": scope,
-                    },
-                )
-            )
-        client_id = client["client_id"]
+            register = _shared_client_id if auth.shares_registration else _register
+            client_id = await register(http, server["registration_endpoint"], redirect_uri, scope)
         authorization_endpoint = server["authorization_endpoint"]
         token_endpoint = server["token_endpoint"]
+    except (RedisError, TokenStoreUnavailableError) as exc:
+        raise ToolConnectError("Connecting is unavailable right now. Try again soon.") from exc
     except (httpx.HTTPError, ValueError, KeyError) as exc:
         logger.warning("Tool connect: %s did not register: %s", manifest.key, type(exc).__name__)
         raise ToolConnectError(f"Could not reach {manifest.display_name}. Try again.") from exc
@@ -185,7 +215,8 @@ async def exchange(pending: dict[str, Any], code: str, issuer: Optional[str]) ->
         logger.warning("Tool connect: %s gave no token: %s", manifest.key, type(exc).__name__)
         raise ToolConnectError(failed) from exc
     # People can turn write access down on the provider's page.
-    if pending["write"] and "write" not in str(tokens.get("scope", auth.write_scope)):
+    granted = str(tokens.get("scope", auth.write_scope))
+    if pending["write"] and "write" in auth.write_scope and "write" not in granted:
         raise ToolConnectError(
             f"{manifest.display_name} gave Rhesis read-only access, so nothing was "
             "changed. Approve write access to create issues."

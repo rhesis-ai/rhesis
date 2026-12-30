@@ -1,6 +1,15 @@
 {
   "mcpServers": {
     "gitlab": {
+      {% if GITLAB_ACCESS_TOKEN %}
+      "transport": "http",
+      "url": "https://gitlab.com/api/v4/mcp",
+      "headers": {
+        "Authorization": {{ ("Bearer " + GITLAB_ACCESS_TOKEN) | tojson }},
+        "X-Gitlab-Mcp-Server-Read-Only": "true",
+        "X-Gitlab-Enabled-Mcp-Server-Toolsets": "core,work_items,merge_requests,wikis"
+      }
+      {% else %}
       "transport": "stdio",
       "command": "npx",
       "args": ["-y", "@zereight/mcp-gitlab@2.1.63"],
@@ -10,6 +19,7 @@
         "GITLAB_READ_ONLY_MODE": "true",
         "USE_GITLAB_WIKI": "true"
       }
+      {% endif %}
     }
   }
 }

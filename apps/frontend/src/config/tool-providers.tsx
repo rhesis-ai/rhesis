@@ -58,7 +58,8 @@ export const TOOL_PROVIDER_DESCRIPTIONS: Record<string, string> = {
   github: 'Pull files and docs from your repositories into your knowledge base',
   jira: 'Create Jira issues directly from Rhesis tasks',
   confluence: 'Import Confluence pages into your knowledge base',
-  gitlab: 'Import issues, merge requests, and wiki pages from GitLab projects',
+  gitlab:
+    'Import issues, merge requests, and wiki pages from GitLab projects, and create issues from Rhesis tasks',
   shortcut: 'Import stories and epics from Shortcut into your knowledge base',
   asana: 'Import tasks and projects from Asana into your knowledge base',
   clickup: 'Import tasks and documents from ClickUp into your knowledge base',

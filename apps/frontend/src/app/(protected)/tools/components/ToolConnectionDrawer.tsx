@@ -119,11 +119,10 @@ export function ToolConnectionDrawer({
     return toolProviders.find(p => p.key === key) ?? null;
   }, [toolProviders, providerLookup]);
 
-  const canApprove = Boolean(
-    manifest?.auth_methods.some(
-      method => method.kind === ToolAuthKind.OAUTH2 && method.available
-    )
+  const approval = manifest?.auth_methods.find(
+    method => method.kind === ToolAuthKind.OAUTH2 && method.available
   );
+  const canApprove = Boolean(approval);
   const isApproved = isEditMode && tool?.auth_kind === ToolAuthKind.OAUTH2;
   // Pasting a token: the only way for most providers, the fallback for the rest.
   const [pasteToken, setPasteToken] = useState(false);
@@ -486,7 +485,7 @@ export function ToolConnectionDrawer({
                     >
                       {isApproved
                         ? 'Reconnect'
-                        : `Connect with ${providerName}${isEditMode ? ' instead' : ''}`}
+                        : `${approval?.label}${isEditMode ? ' instead' : ''}`}
                     </Button>
                   )}
                   {(!isEditMode || isApproved) && (
@@ -499,7 +498,7 @@ export function ToolConnectionDrawer({
                       disabled={testing || loading}
                     >
                       {pasteToken
-                        ? `Connect with ${providerName} instead`
+                        ? `${approval?.label} instead`
                         : 'Paste a key or token instead'}
                     </Button>
                   )}

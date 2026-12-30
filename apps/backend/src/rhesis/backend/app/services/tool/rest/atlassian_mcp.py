@@ -6,13 +6,13 @@ on the REST APIs. The calls are fixed, so no model is involved.
 
 import json
 import logging
-from contextlib import asynccontextmanager
-from typing import Any, AsyncIterator, Dict, List, NamedTuple, Optional
+from typing import Any, Dict, List, NamedTuple, Optional
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
 from mcp.shared.exceptions import McpError
 
+from rhesis.backend.app.services.tool.rest.mcp_base import McpServiceClient
 from rhesis.backend.app.services.tool.rest.schemas import (
     TASK_LINK_TEXT,
     FetchedSource,
@@ -50,35 +50,16 @@ class _Site(NamedTuple):
     host: str
 
 
-class _AtlassianClient:
-    name: str
+class _AtlassianClient(McpServiceClient):
+    access_hint = " If that does not help, ask your Atlassian admin whether Rhesis is allowed."
     #: The read operation that shows whether the product is there.
     probe: str
-
-    def __init__(self, client: MCPClient):
-        self._client = client
 
     @classmethod
     def from_token(cls, access_token: str) -> "_AtlassianClient":
         headers = {"Authorization": f"Bearer {access_token}"}
         params = {"url": ATLASSIAN_MCP_URL, "headers": headers}
         return cls(MCPClient("atlassian", "http", params))
-
-    @asynccontextmanager
-    async def _connected(self) -> AsyncIterator[None]:
-        try:
-            await self._client.connect()
-            yield
-        except ConnectionError as e:
-            logger.warning("Could not connect to Atlassian: %s", e)
-            raise ValueError(
-                f"{self.name} no longer accepts this connection. Reconnect it on the Tools page. "
-                "If that does not help, ask your Atlassian admin whether Rhesis is allowed."
-                if str(e).startswith(("401", "403"))
-                else f"Could not reach {self.name}. Try again."
-            ) from e
-        finally:
-            await self._client.disconnect()
 
     async def _call(self, tool: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
         try:
@@ -208,13 +189,7 @@ class JiraMcpClient(_AtlassianClient):
                 "issueType": await self._issue_type(site_id, project_key),
                 "description": f"{description}\n\n[{TASK_LINK_TEXT}]({link})".strip(),
             }
-            try:
-                created = await self._call("createJiraIssue", issue)
-            except ConnectionError as e:
-                raise ValueError(
-                    "Jira did not confirm the issue. Check there that it was not created, "
-                    "then try again."
-                ) from e
+            created = await self._create("createJiraIssue", issue)
         key = created["key"]
         return {"issue_key": key, "issue_url": f"https://{host}/browse/{key}"}
 
