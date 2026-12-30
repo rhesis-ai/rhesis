@@ -24,6 +24,12 @@ OPTIONAL_TEXT = (
     "explanation",
 )
 
+#: What the platform and its tools call a setting, and what to write here.
+_PLATFORM_SETTINGS = {
+    "ground_truth_required": " Did you mean 'requires_ground_truth'?",
+    "config": " Give target and judge_input as settings of the metric itself.",
+}
+
 _EXAMPLE = 'categories=["clear", "unclear"], passing_categories=["clear"]'
 
 
@@ -39,7 +45,7 @@ def check_names(args: tuple, kwargs: Dict[str, Any], known: Iterable[str]) -> No
     if args:
         raise TypeError('Give Metric its settings by name, such as Metric(name="Clarity", ...)')
     problems = [
-        f"Metric has no setting {key!r}.{did_you_mean(key, known)}"
+        f"Metric has no setting {key!r}.{_PLATFORM_SETTINGS.get(key) or did_you_mean(key, known)}"
         for key in kwargs
         if key not in known
     ]
