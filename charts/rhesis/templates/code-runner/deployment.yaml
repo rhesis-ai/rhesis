@@ -23,8 +23,8 @@ spec:
         app: code-runner
         tier: code-runner
     spec:
-      # Runs code that users write, so nothing worth taking may be in this pod. Never add envFrom,
-      # a secret or a service account token: the runner refuses to start when it finds one.
+      # Runs code that users write, so nothing worth taking may be in this pod: no secrets, no
+      # envFrom, no service account token.
       serviceAccountName: code-runner
       automountServiceAccountToken: false
       enableServiceLinks: false
