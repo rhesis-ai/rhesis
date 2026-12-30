@@ -1,0 +1,60 @@
+name: "[Test] Code runner"
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main, 'experimental/**']
+    paths:
+      - 'apps/code-runner/**'
+      - 'tests/code_runner/**'
+      - 'charts/rhesis/**'
+      # What the sandbox's Trace and Expectations repeat.
+      - 'sdk/src/rhesis/sdk/entities/trace.py'
+      - 'sdk/src/rhesis/sdk/metrics/expectations.py'
+      - 'sdk/src/rhesis/sdk/metrics/arguments.py'
+      - '.github/workflows/code-runner-test.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'apps/code-runner/**'
+      - 'tests/code_runner/**'
+      - 'charts/rhesis/**'
+      # What the sandbox's Trace and Expectations repeat.
+      - 'sdk/src/rhesis/sdk/entities/trace.py'
+      - 'sdk/src/rhesis/sdk/metrics/expectations.py'
+      - 'sdk/src/rhesis/sdk/metrics/arguments.py'
+      - '.github/workflows/code-runner-test.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  # Cancel only on PR branches. Two merges landing close together share one group
+  # on main, and cancelling there leaves the earlier commit with no test verdict.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # Both, because system call numbers differ between them.
+  test:
+    name: Code runner (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+        with:
+          enable-cache: true
+
+      - uses: azure/setup-helm@v4
+
+      - name: Test
+        working-directory: sdk
+        run: uv run --frozen pytest ../tests/code_runner -v -p no:cacheprovider
