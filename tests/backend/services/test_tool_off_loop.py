@@ -8,6 +8,7 @@ tests are the check that the work actually left the loop.
 
 import threading
 import uuid
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -16,6 +17,9 @@ from rhesis.backend.app.routers import tools as tools_router
 from rhesis.backend.app.services.tool.mcp import operations as mcp_operations
 from rhesis.backend.app.services.tool.rest import health as rest_health
 from tests.backend._helpers import records_thread as _recorder
+
+#: What a pasted token gives: a server that runs locally.
+PASTED = SimpleNamespace(transport_type="stdio")
 
 
 @pytest.mark.unit
@@ -68,7 +72,7 @@ class TestMcpHealthCheckResolvesClientsOffTheLoop:
             patch.object(
                 mcp_operations,
                 "_resolve_tool_client",
-                _recorder(threads, (object(), "gitlab", None)),
+                _recorder(threads, (PASTED, "gitlab", None)),
             ),
             patch.object(mcp_operations, "_run_mcp_agent", new=AsyncMock(return_value=answer)),
         ):
@@ -87,7 +91,7 @@ class TestMcpHealthCheckResolvesClientsOffTheLoop:
             patch.object(
                 mcp_operations,
                 "_resolve_params_client",
-                _recorder(threads, (object(), "gitlab", None)),
+                _recorder(threads, (PASTED, "gitlab", None)),
             ),
             patch.object(mcp_operations, "_run_mcp_agent", new=AsyncMock(return_value=answer)),
         ):

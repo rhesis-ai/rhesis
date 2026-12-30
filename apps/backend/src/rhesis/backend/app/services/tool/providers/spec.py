@@ -130,6 +130,8 @@ class ApiTokenAuth:
     kind: AuthKind = AuthKind.API_TOKEN
     label: str = "API token"
     help_url: str = ""
+    #: False where only an approved connection can create issues.
+    creates_issues: bool = True
 
 
 @dataclass(frozen=True)
@@ -152,6 +154,10 @@ class OAuth2Auth:
     #: What to ask for instead when Rhesis also has to write. Empty when it never does.
     write_resource: str = ""
     write_scope: str = ""
+    #: Register once for everyone, where a provider limits how often we may register.
+    #: Not by default: some providers end a person's earlier connection when they
+    #: approve the same client again.
+    shares_registration: bool = False
 
     def resource_for(self, write: bool) -> str:
         return self.write_resource if write else self.resource
@@ -210,6 +216,7 @@ class ProviderManifest:
                     # For a provider that needs a registered client, this will
                     # say whether the deployment has one.
                     "available": True,
+                    "creates_issues": getattr(method, "creates_issues", True),
                 }
                 for method in self.auth_methods
             ],

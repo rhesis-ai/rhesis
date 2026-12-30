@@ -10,9 +10,10 @@ from rhesis.backend.app.database import get_db_with_tenant_variables
 from rhesis.backend.app.services.tool.exceptions import ToolConfigurationError
 from rhesis.backend.app.services.tool.mcp.linear import extract_linear
 from rhesis.backend.app.services.tool.rest.atlassian_mcp import ConfluenceMcpClient
+from rhesis.backend.app.services.tool.rest.gitlab_mcp import GitLabMcpClient
 from rhesis.backend.app.services.tool.rest.schemas import FetchedSource
 from rhesis.backend.app.utils.user_model_utils import resolve_default_hosted_model
-from rhesis.sdk.agents.mcp import MCPAgent
+from rhesis.sdk.agents.mcp import MCPAgent, MCPClient
 from rhesis.sdk.context import EndpointContext
 
 from .agents import get_agent_event_handlers
@@ -252,6 +253,18 @@ def _parse_fetched_sources(answer: str) -> List[FetchedSource]:
 #: Providers whose server returns a whole item in one known call.
 _DIRECT_EXTRACT = {"linear": extract_linear}
 
+#: The same, but only for connections approved on the provider's page.
+_APPROVED_CLIENTS = {"confluence": ConfluenceMcpClient, "gitlab": GitLabMcpClient}
+
+
+def _approved_client(
+    provider: str, client: MCPClient
+) -> Optional[ConfluenceMcpClient | GitLabMcpClient]:
+    """None for a pasted token, which runs a local server that only the agent knows."""
+    if provider not in _APPROVED_CLIENTS or client.transport_type != "http":
+        return None
+    return _APPROVED_CLIENTS[provider](client)
+
 
 async def mcp_extract(
     tool_id: str,
@@ -279,9 +292,8 @@ async def mcp_extract(
     )
     if direct_extract := _DIRECT_EXTRACT.get(provider):
         return await direct_extract(client, identifier)
-    # A pasted Confluence token runs a local server that only the agent below knows.
-    if provider == "confluence" and client.transport_type == "http":
-        return await ConfluenceMcpClient(client).fetch_all(identifier, include_children)
+    if approved := _approved_client(provider, client):
+        return await approved.fetch_all(identifier, include_children)
 
     query = f"Extract the full content of: {identifier}"
     template = jinja_env.get_template("mcp_extract_prompt.jinja2")
@@ -361,6 +373,9 @@ async def mcp_health_check(
         raise ToolConfigurationError(
             "A saved tool_id or provider_type_id + credentials is required to test the connection."
         )
+
+    if approved := _approved_client(provider, client):
+        return await approved.health_check()
 
     system_prompt = jinja_env.get_template("mcp_test_auth_prompt.jinja2").render(
         provider=provider,

@@ -1,5 +1,6 @@
 """Unit tests for the (provider, action) routing table and MCP extract fallback."""
 
+from types import SimpleNamespace
 from typing import ClassVar
 from unittest.mock import AsyncMock, patch
 
@@ -14,6 +15,9 @@ from rhesis.backend.app.services.tool.mcp.operations import (
     mcp_extract,
     mcp_health_check,
 )
+
+#: What a pasted token gives: a server that runs locally.
+PASTED = SimpleNamespace(transport_type="stdio")
 
 
 class TestRouteTable:
@@ -140,7 +144,7 @@ class TestResolveToolClient:
 
         with (
             patch(f"{_OPS}.get_db_with_tenant_variables") as gdb,
-            patch(f"{_OPS}._get_mcp_tool_config", return_value=(object(), "gitlab", None)),
+            patch(f"{_OPS}._get_mcp_tool_config", return_value=(PASTED, "gitlab", None)),
         ):
             gdb.return_value.__enter__ = Mock(return_value=Mock())
             gdb.return_value.__exit__ = Mock(return_value=False)
@@ -170,7 +174,7 @@ class TestMcpExtract:
     async def test_parses_first_try(self):
         good = {"final_answer": '[{"id": "p1", "title": "Page", "content": "body"}]'}
         with (
-            patch(f"{_OPS}._resolve_tool_client", return_value=(object(), "gitlab", None)),
+            patch(f"{_OPS}._resolve_tool_client", return_value=(PASTED, "gitlab", None)),
             patch(f"{_OPS}._run_mcp_agent", new=AsyncMock(return_value=good)) as run,
         ):
             sources = await mcp_extract(**self._ARGS)
@@ -181,7 +185,7 @@ class TestMcpExtract:
         bad = {"final_answer": "Sure! Here is the content..."}
         good = {"final_answer": '[{"id": "p1", "content": "body"}]'}
         with (
-            patch(f"{_OPS}._resolve_tool_client", return_value=(object(), "gitlab", None)),
+            patch(f"{_OPS}._resolve_tool_client", return_value=(PASTED, "gitlab", None)),
             patch(f"{_OPS}._run_mcp_agent", new=AsyncMock(side_effect=[bad, good])) as run,
         ):
             sources = await mcp_extract(**self._ARGS)
@@ -191,7 +195,7 @@ class TestMcpExtract:
     async def test_repair_exhausted_raises(self):
         bad = {"final_answer": "still not json"}
         with (
-            patch(f"{_OPS}._resolve_tool_client", return_value=(object(), "gitlab", None)),
+            patch(f"{_OPS}._resolve_tool_client", return_value=(PASTED, "gitlab", None)),
             patch(f"{_OPS}._run_mcp_agent", new=AsyncMock(return_value=bad)),
         ):
             with pytest.raises(ValueError, match="did not return valid JSON"):
@@ -240,7 +244,7 @@ class TestMcpHealthCheck:
             "final_answer": '{"authenticated": false, "identity": null, "message": "401 Unauthorized"}',
         }
         with (
-            patch(f"{_OPS}._resolve_tool_client", return_value=(object(), "gitlab", None)),
+            patch(f"{_OPS}._resolve_tool_client", return_value=(PASTED, "gitlab", None)),
             patch(f"{_OPS}._run_mcp_agent", new=AsyncMock(return_value=failed)),
         ):
             result = await mcp_health_check(
@@ -255,7 +259,7 @@ class TestMcpHealthCheck:
             "final_answer": '{"authenticated": false, "message": "invalid token"}',
         }
         with (
-            patch(f"{_OPS}._resolve_tool_client", return_value=(object(), "gitlab", None)),
+            patch(f"{_OPS}._resolve_tool_client", return_value=(PASTED, "gitlab", None)),
             patch(f"{_OPS}._run_mcp_agent", new=AsyncMock(return_value=misleading)),
         ):
             result = await mcp_health_check(
@@ -267,7 +271,7 @@ class TestMcpHealthCheck:
     async def test_unstructured_answer_is_not_authenticated(self):
         misleading = {"success": True, "final_answer": "Authentication failed: invalid token"}
         with (
-            patch(f"{_OPS}._resolve_tool_client", return_value=(object(), "gitlab", None)),
+            patch(f"{_OPS}._resolve_tool_client", return_value=(PASTED, "gitlab", None)),
             patch(f"{_OPS}._run_mcp_agent", new=AsyncMock(return_value=misleading)),
         ):
             result = await mcp_health_check(

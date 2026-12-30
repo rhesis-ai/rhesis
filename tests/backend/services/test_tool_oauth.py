@@ -177,6 +177,43 @@ def test_an_approval_works_once(authenticated_client, linear, redis, linear_type
     assert len(linear.token_forms) == 1
 
 
+@pytest.fixture
+def make_type(test_db, test_org_id, authenticated_user_id):
+    def make(provider: str):
+        row = models.TypeLookup(
+            type_name="ToolProviderType",
+            type_value=provider,
+            organization_id=test_org_id,
+            user_id=authenticated_user_id,
+        )
+        test_db.add(row)
+        test_db.commit()
+        return row
+
+    return make
+
+
+@pytest.mark.parametrize("provider, registrations", [("gitlab", 1), ("linear", 2)])
+def test_only_gitlab_shares_a_registration(
+    authenticated_client, linear, redis, make_type, provider, registrations
+):
+    linear.issuer = "https://gitlab.com" if provider == "gitlab" else ISSUER
+    provider_type = make_type(provider)
+    first, second = (_start(authenticated_client, provider_type) for _ in range(2))
+    assert first["state"] != second["state"]
+    assert len(linear.registrations) == registrations
+
+
+@pytest.mark.parametrize("provider", ["gitlab", "linear"])
+def test_connecting_needs_the_store(authenticated_client, linear, make_type, provider):
+    linear.issuer = "https://gitlab.com" if provider == "gitlab" else ISSUER
+    body = {"name": "Ours", "tool_provider_type_id": str(make_type(provider).id)}
+    with fake_redis_manager(available=False):
+        response = authenticated_client.post("/tools/connect/start", json=body)
+    assert response.status_code == 502
+    assert "unavailable right now" in response.json()["detail"]
+
+
 def test_an_approval_is_only_for_who_started_it(authenticated_client, linear, redis, linear_type):
     state = _start(authenticated_client, linear_type)["state"]
     (key,) = redis.data
@@ -258,22 +295,28 @@ def test_write_access_turned_down_on_the_page(
     assert json.loads(tool.credentials) == {"LINEAR_API_TOKEN": "access-0"}
 
 
-def test_jira_is_connected_for_writing_from_the_start(
-    authenticated_client, test_db, test_org_id, authenticated_user_id, linear, redis
+@pytest.mark.parametrize(
+    "provider, issuer, granted, scopes",
+    [
+        ("jira", ATLASSIAN_ISSUER, None, {"offline_access", "write:jira:agent-interface"}),
+        # GitLab has one scope for everything, and it is not called write.
+        ("gitlab", "https://gitlab.com", "mcp", {"mcp"}),
+    ],
+)
+def test_connected_for_writing_from_the_start(
+    authenticated_client,
+    linear,
+    redis,
+    make_type,
+    provider,
+    issuer,
+    granted,
+    scopes,
 ):
-    linear.issuer = ATLASSIAN_ISSUER
-    jira_type = models.TypeLookup(
-        type_name="ToolProviderType",
-        type_value="jira",
-        organization_id=test_org_id,
-        user_id=authenticated_user_id,
-    )
-    test_db.add(jira_type)
-    test_db.commit()
-    body = {"name": "Jira", "tool_provider_type_id": str(jira_type.id)}
+    linear.issuer, linear.scope = issuer, granted
+    body = {"name": "Ours", "tool_provider_type_id": str(make_type(provider).id)}
     query = _query(authenticated_client.post("/tools/connect/start", json=body))
-    assert "write:jira:agent-interface" in query["scope"]
-    assert "offline_access" in query["scope"]
+    assert scopes <= set(query["scope"].split())
     finished = _finish(authenticated_client, query["state"])
     assert finished.status_code == 200, finished.text
     # No project is needed: people choose one for each issue.
