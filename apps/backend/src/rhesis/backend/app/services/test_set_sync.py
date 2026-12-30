@@ -109,7 +109,8 @@ def _takes_over(test_set: models.TestSet, source: FileSource) -> bool:
     what the remote has, only updates what it showed itself."""
     if source.on_default_branch:
         return True
-    return not test_set.kept_in_file and test_set.file_source.get("branch") == source.branch
+    shown = test_set.file_source
+    return not shown.get("on_default_branch") and shown.get("branch") == source.branch
 
 
 def _shows_the_same(

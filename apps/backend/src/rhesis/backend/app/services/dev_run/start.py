@@ -141,7 +141,7 @@ def _test_set_needed(db: Session, work: DevWork) -> DevWorkProblem:
         DevRunError.TEST_SET_NEEDED,
         "This branch has no test set of its own yet."
         + (f" The project's newest: {listed}." if listed else ""),
-        "Create one with create_test_set_bulk, or run again with --test-set <id>.",
+        "Write one in .rhesis/test-sets/<name>.yaml, or run again with --test-set <id>.",
     )
 
 
@@ -160,7 +160,7 @@ def _resolve_tests(db: Session, work: DevWork, request: RunAgentRequest) -> tupl
             404,
             DevRunError.TEST_SET_NOT_FOUND,
             "No test set with this id.",
-            "Pass the id create_test_set_bulk returned, or find it with list_test_sets.",
+            "Find its id with list_test_sets.",
         )
     tests = count_test_set_tests(
         db,

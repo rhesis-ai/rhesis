@@ -312,7 +312,7 @@ def read_tests_by_insights(
             extra_filter=extra_filter,
         )
     )
-    return test_crud.get_tests(
+    tests = test_crud.get_tests(
         db,
         skip=skip,
         limit=limit,
@@ -323,6 +323,7 @@ def read_tests_by_insights(
         user_id=user_id,
         extra_filter=extra_filter,
     )
+    return attach_kept_in_file(db, tests, organization_id)
 
 
 @router.get("/facets", response_model=schemas.TestFacets)

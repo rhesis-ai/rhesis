@@ -89,6 +89,13 @@ def edits(result, ours, prompt_id):
         "delete tests": ("DELETE", "/tests/bulk", {"test_ids": [test, ours["test"]]}),
         "edit its words": ("PUT", f"/prompts/{prompt_id}", {"content": "Other?"}),
         "delete its words": ("DELETE", f"/prompts/{prompt_id}", None),
+        "add a test in Explorer": (
+            "POST",
+            f"/explorer/{result['id']}/tests",
+            {"input": "New?", "output": "Yes"},
+        ),
+        "delete a test in Explorer": ("DELETE", f"/explorer/{result['id']}/tests/{test}", None),
+        "add a topic in Explorer": ("POST", f"/explorer/{result['id']}/topics", {"path": "T"}),
         "edit a metric": ("PUT", f"/metrics/{metric}", {"name": "Rude"}),
         "delete a metric": ("DELETE", f"/metrics/{metric}", None),
     }
@@ -117,6 +124,52 @@ def test_a_branchs_test_set_stays_open(sync, call, ours, test_db, edit):
     method, path, body = edits(result, ours, prompt_of(test_db, ids(result)["a"]))[edit]
     response = call(method, path, body)
     assert response.status_code == 200, response.text
+
+
+@pytest.mark.parametrize("edit", ["edit a test", "edit its words", "edit a metric"])
+def test_a_branchs_edited_version_is_made_again(sync, call, ours, test_db, edit):
+    """Else the file's version would say what Rhesis was told, for every branch."""
+    tests = [a_test("a", requirement="Knows")]
+    result = sync(tests, metrics=[METRIC], branch="feature")
+    method, path, body = edits(result, ours, prompt_of(test_db, ids(result)["a"]))[edit]
+    body = {"requirement": "Other"} if edit == "edit a test" else body
+    assert call(method, path, body).status_code == 200
+
+    main = sync(tests, metrics=[METRIC])
+
+    part = "metrics" if edit == "edit a metric" else "tests"
+    assert [row["created"] for row in main[part]] == [True]
+    assert ids(main, part) != ids(result, part)
+
+
+def test_a_test_set_pushed_from_code_has_no_file(sync, call):
+    source = {"remote_url": "git@github.com:acme/shop.git", "branch": "main"}
+    result = sync([a_test("a")], source={**source, "on_default_branch": True})
+    listed = call("GET", "/test_sets/").json()
+    assert [row["kept_in_file"] for row in listed if row["id"] == result["id"]] == [None]
+    assert call("PUT", f"/test_sets/{result['id']}", {"name": "Renamed"}).status_code == 200
+
+
+def test_tests_found_by_id_name_their_file(sync, call):
+    test = ids(sync([a_test("a")]))["a"]
+    [found] = call("POST", "/tests/by-ids", {"ids": [test]}).json()
+    assert found["kept_in_file"]["path"] == PATH
+    assert "test:update" not in found["permitted_actions"]
+
+
+def test_old_versions_count_only_where_they_are_used(sync, call, test_db):
+    from rhesis.backend.app.crud.report import count_tests_by_requirement
+
+    old = sync([a_test("a", requirement="Knows")], metrics=[METRIC])
+    requirement = test_db.get(models.Test, uuid.UUID(ids(old)["a"])).requirement_id
+    polite = ids(old, "metrics")["Polite"]
+    linked = call("POST", f"/metrics/{polite}/requirements/{requirement}")
+    assert linked.status_code == 200, linked.text
+    new = sync([a_test("a", "Other", requirement="Knows")], metrics=[{**METRIC, "threshold": 0}])
+
+    assert count_tests_by_requirement(test_db, [requirement]) == {requirement: 1}
+    listed = {row["id"] for row in call("GET", "/metrics/", params={"limit": 100}).json()}
+    assert {polite, ids(new, "metrics")["Polite"]} <= listed
 
 
 def test_improving_a_files_metric_is_refused(sync, call, authenticated_client):

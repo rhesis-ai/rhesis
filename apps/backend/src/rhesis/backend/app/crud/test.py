@@ -188,6 +188,10 @@ def get_tests_to_pull(db: Session, test_set_id: uuid.UUID) -> List[models.Test]:
     )
 
 
+#: What makes a test a new version: see ``services/content_hash.py``.
+_VERSION_FIELDS = {"prompt_id", "requirement_id", "test_configuration", "test_parameters"}
+
+
 def update_test(
     db: Session,
     test_id: uuid.UUID,
@@ -217,6 +221,8 @@ def update_test(
     db_test = update_item(db, models.Test, test_id, test, organization_id, user_id)
     if db_test is None:
         return None
+    if db_test.content_hash and _VERSION_FIELDS & set(test):
+        db_test.content_hash = None  # no longer the file's version: the next sync makes it again
 
     if should_refresh_attributes:
         affected_test_set_ids = (

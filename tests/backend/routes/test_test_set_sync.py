@@ -11,7 +11,8 @@ from rhesis.backend.app import models
 from rhesis.backend.app.auth.capabilities import Permission
 from rhesis.backend.app.crud.test_set import get_linked_metric_ids
 from tests.backend.dev_work.conftest import make_project, scoped
-from tests.backend.fixtures.rls import scope_to_project
+from tests.backend.fixtures.rls import scope_to_org, scope_to_project
+from tests.backend.fixtures.test_setup import create_test_organization_and_user
 
 METRIC = {
     "name": "Polite",
@@ -541,3 +542,39 @@ def test_the_holdout_is_the_shown_branchs(sync, test_db):
 @pytest.mark.parametrize("holdout", [0, 1, -0.1, 25])
 def test_a_holdout_is_a_share(sync, holdout):
     sync([a_test("a")], holdout=holdout, status=422)
+
+
+@pytest.fixture
+def theirs(test_db, test_org_id):
+    """A test set, test and metric of another organization. Made before the project's scope."""
+    suffix = uuid.uuid4().hex[:8]
+    org, user, _ = create_test_organization_and_user(
+        test_db, f"Outsider {suffix}", f"out_{suffix}@rhesis-test.com", "Out"
+    )
+    owner = {"organization_id": org.id, "user_id": user.id}
+    scope_to_org(test_db, str(org.id))
+    rows = {
+        "set": models.TestSet(name="Theirs", **owner),
+        "test": models.Test(**owner),
+        "metric": models.Metric(
+            name="Their metric", evaluation_prompt="?", score_type="numeric", **owner
+        ),
+    }
+    test_db.add_all(rows.values())
+    test_db.flush()
+    found = {name: str(row.id) for name, row in rows.items()}
+    scope_to_org(test_db, test_org_id)
+    scope_to_project(test_db, None)
+    return found
+
+
+def test_another_organizations_test_set_cannot_be_pulled(theirs, sync):
+    pulled = {"test_set_id": theirs["set"], "tests": {"a": theirs["test"]}}
+    refused = sync([a_test("a")], pulled_from=pulled, status=400)
+    assert "Theirs" not in refused["detail"]
+
+
+@pytest.mark.parametrize("part", ["test", "metric"])
+def test_another_organizations_versions_do_not_run(theirs, sync, start, part):
+    mine = sync([a_test("a")], metrics=[METRIC])
+    start({**mine, f"{part}s": [{"id": theirs[part]}]}, status=400)

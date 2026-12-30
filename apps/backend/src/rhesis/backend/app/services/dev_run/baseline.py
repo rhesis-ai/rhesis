@@ -93,10 +93,11 @@ def previous_baseline(db: Session, run: TestRun) -> Optional[TestRun]:
 
 
 def _default_branches(run: TestRun) -> Sequence[str]:
-    """The default branch when the test set is kept in its file, else what it is usually named."""
+    """The default branch when a sync from it said so, else what it is usually named."""
     test_set = run.test_configuration.test_set
-    if test_set is not None and test_set.kept_in_file:
-        return [test_set.file_source["branch"]]
+    source = (test_set.file_source if test_set is not None else None) or {}
+    if source.get("on_default_branch"):
+        return [source["branch"]]
     return _USUAL_DEFAULT_BRANCHES
 
 

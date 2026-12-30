@@ -77,6 +77,7 @@ from rhesis.backend.app.services.explorer import (
     update_test_node,
     update_topic_node,
 )
+from rhesis.backend.app.services.kept_in_file import refuse_test_set_edit
 from rhesis.backend.app.utils.decorators import with_count_header
 from rhesis.backend.app.utils.rate_limit import EXECUTION_RATE_LIMIT, GENERATION_RATE_LIMIT
 
@@ -98,6 +99,13 @@ def _resolve_test_set_or_raise(identifier: str, db: Session, organization_id: st
             status_code=404,
             detail="Test set not found with provided identifier",
         )
+    return db_test_set
+
+
+def _resolve_test_set_to_edit(identifier: str, db: Session, organization_id: str):
+    """These routes take any test set, also one kept in a file."""
+    db_test_set = _resolve_test_set_or_raise(identifier, db, organization_id)
+    refuse_test_set_edit(db, db_test_set.id, organization_id)
     return db_test_set
 
 
@@ -469,7 +477,7 @@ def create_explorer_topic(
     Automatically creates any missing ancestor topic markers.
     """
     organization_id, user_id = tenant_context
-    db_test_set = _resolve_test_set_or_raise(test_set_identifier, db, str(organization_id))
+    db_test_set = _resolve_test_set_to_edit(test_set_identifier, db, str(organization_id))
 
     return create_topic_node(
         db=db,
@@ -504,7 +512,7 @@ def update_explorer_topic(
     tests under the old path.
     """
     organization_id, user_id = tenant_context
-    db_test_set = _resolve_test_set_or_raise(test_set_identifier, db, str(organization_id))
+    db_test_set = _resolve_test_set_to_edit(test_set_identifier, db, str(organization_id))
 
     try:
         result = update_topic_node(
@@ -546,7 +554,7 @@ def delete_explorer_topic(
     the topic (and its subtopics) are moved to the parent of the removed topic.
     """
     organization_id, user_id = tenant_context
-    db_test_set = _resolve_test_set_or_raise(test_set_identifier, db, str(organization_id))
+    db_test_set = _resolve_test_set_to_edit(test_set_identifier, db, str(organization_id))
 
     removed = remove_topic_node(
         db=db,
@@ -584,7 +592,7 @@ def create_explorer_test(
     topic are allowed.
     """
     organization_id, user_id = tenant_context
-    db_test_set = _resolve_test_set_or_raise(test_set_identifier, db, str(organization_id))
+    db_test_set = _resolve_test_set_to_edit(test_set_identifier, db, str(organization_id))
 
     node = create_test_node(
         db=db,
@@ -623,7 +631,7 @@ def update_explorer_test(
     Only provided fields are updated; omitted fields remain unchanged.
     """
     organization_id, user_id = tenant_context
-    db_test_set = _resolve_test_set_or_raise(test_set_identifier, db, str(organization_id))
+    db_test_set = _resolve_test_set_to_edit(test_set_identifier, db, str(organization_id))
 
     result = update_test_node(
         db=db,
@@ -663,7 +671,7 @@ def delete_explorer_test(
     the underlying test record.
     """
     organization_id, user_id = tenant_context
-    db_test_set = _resolve_test_set_or_raise(test_set_identifier, db, str(organization_id))
+    db_test_set = _resolve_test_set_to_edit(test_set_identifier, db, str(organization_id))
 
     deleted = delete_test_node(
         db=db,

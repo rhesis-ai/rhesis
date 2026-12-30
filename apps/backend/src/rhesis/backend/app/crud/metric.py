@@ -365,6 +365,10 @@ def create_metric(
         raise
 
 
+#: Not part of a metric's version: see ``services/content_hash.py``.
+_METRIC_LABELS = {"description", "explanation"}
+
+
 def update_metric(
     db: Session,
     metric_id: uuid.UUID,
@@ -374,7 +378,10 @@ def update_metric(
 ) -> Optional[models.Metric]:
     """Update a metric."""
     metric_data = _preprocess_metric_data(db, metric, organization_id, user_id)
-    return update_item(db, models.Metric, metric_id, metric_data, organization_id, user_id)
+    db_metric = update_item(db, models.Metric, metric_id, metric_data, organization_id, user_id)
+    if db_metric and db_metric.content_hash and metric.model_fields_set - _METRIC_LABELS:
+        db_metric.content_hash = None  # no longer the file's version: the next sync makes it again
+    return db_metric
 
 
 def delete_metric(

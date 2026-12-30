@@ -180,9 +180,10 @@ class TestSet(
 
     @property
     def kept_in_file(self):
-        """The file that decides what this test set says, once the default branch has it."""
+        """The file that decides what this test set says, once the default branch has it. One
+        pushed from code has a source without a path, and no file."""
         source = self.file_source or {}
-        return source if source.get("on_default_branch") else None
+        return source if source.get("on_default_branch") and source.get("path") else None
 
     @hybrid_property
     def categories(self):

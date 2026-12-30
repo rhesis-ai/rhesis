@@ -1,4 +1,5 @@
 """`rhesis pull` into the real routes: a test set made on the platform becomes a file's."""
+# ruff: noqa: F811 -- the project fixture is imported from the sync tests
 
 import uuid
 from types import SimpleNamespace
@@ -10,8 +11,7 @@ from rhesis.backend.app import models
 from rhesis.backend.app.crud.test_set import get_linked_metric_ids, get_linked_test_ids
 from rhesis.sdk.cli import pull_command, sync_command
 from rhesis.sdk.cli.common import CliError
-from tests.backend.dev_work.conftest import make_project, scoped
-from tests.backend.fixtures.rls import scope_to_project
+from tests.backend.routes.test_test_set_sync import project  # noqa: F401
 
 SINGLE = [
     {"prompt": {"content": "How long?", "expected_response": "30 days"}, "requirement": "Knows"},
@@ -27,14 +27,6 @@ SIMULATED = [
     {"test_configuration": {"goal": "Get a refund", "scenario": "Angry", "max_turns": 4}},
     {"test_configuration": {"goal": "Cancel", "restrictions": "No promises"}},
 ]
-
-
-@pytest.fixture
-def project(test_db, test_org_id, authenticated_user_id):
-    made = make_project(test_db, test_org_id, authenticated_user_id, f"pull-{uuid.uuid4().hex}")
-    with scoped(test_db, test_org_id, authenticated_user_id, made.id):
-        yield made
-    scope_to_project(test_db, None)
 
 
 @pytest.fixture

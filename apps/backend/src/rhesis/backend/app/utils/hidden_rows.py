@@ -42,6 +42,14 @@ def is_current_test() -> ColumnElement[bool]:
 
 
 def is_current_metric() -> ColumnElement[bool]:
+    """Not a version of a file's metric that is out of use. A requirement may still judge with
+    an older one."""
+    links = models.requirement_metric_association.alias()
+    linked = select(links.c.metric_id).where(links.c.metric_id == models.Metric.id).exists()
+    return or_(is_shown_metric(), linked)
+
+
+def is_shown_metric() -> ColumnElement[bool]:
     """Not a version of a file's metric that no test set uses now."""
     links = models.test_set_metric_association.alias()
     linked = select(links.c.metric_id).where(links.c.metric_id == models.Metric.id).exists()
@@ -51,6 +59,7 @@ def is_current_metric() -> ColumnElement[bool]:
 def is_kept_in_file() -> ColumnElement[bool]:
     """A live test set whose file the default branch has: ``TestSet.kept_in_file`` in SQL."""
     return and_(
+        models.TestSet.file_source["path"].astext.is_not(None),
         models.TestSet.file_source["on_default_branch"].astext == "true",
         models.TestSet.deleted_at.is_(None),
     )
