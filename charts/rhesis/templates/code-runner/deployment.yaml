@@ -1,0 +1,103 @@
+{{- if .Values.codeRunner.enabled }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: code-runner
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: code-runner
+    tier: code-runner
+    {{- include "rhesis.labels" . | nindent 4 }}
+spec:
+  {{- if not .Values.codeRunner.hpa.enabled }}
+  replicas: {{ .Values.codeRunner.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app: code-runner
+      tier: code-runner
+  template:
+    metadata:
+      labels:
+        app: code-runner
+        tier: code-runner
+    spec:
+      # Runs code that users write, so nothing worth taking may be in this pod. Never add envFrom,
+      # a secret or a service account token: the runner refuses to start when it finds one.
+      serviceAccountName: code-runner
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # Time for a running request to finish.
+      terminationGracePeriodSeconds: 45
+      {{- with .Values.codeRunner.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.codeRunner.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.codeRunner.runtimeClassName }}
+      runtimeClassName: {{ . }}
+      {{- end }}
+      {{- if not (kindIs "invalid" .Values.codeRunner.hostUsers) }}
+      hostUsers: {{ .Values.codeRunner.hostUsers }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: code-runner
+          image: {{ include "rhesis.image" (dict "imageValues" .Values.codeRunner "global" .Values.global "appVersion" .Chart.AppVersion) | quote }}
+          imagePullPolicy: {{ .Values.codeRunner.image.pullPolicy | default .Values.global.imagePullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          ports:
+            - containerPort: 8080
+              name: http
+          env:
+            # One request at a time per CPU.
+            - name: CODE_RUNNER_SLOTS
+              valueFrom:
+                resourceFieldRef:
+                  resource: limits.cpu
+          resources:
+            {{- toYaml .Values.codeRunner.resources | nindent 12 }}
+          # The runner waits up to a minute for the NetworkPolicy to take effect.
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 2
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          volumeMounts:
+            - name: shm
+              mountPath: /dev/shm
+              readOnly: true
+      volumes:
+        # Read-only, so nothing can be left there for the next request.
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+{{- end }}

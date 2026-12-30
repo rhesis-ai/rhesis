@@ -21,6 +21,9 @@ Components enabled:
 {{- if .Values.polyphemus.enabled }}
   - Polyphemus    ({{ .Values.polyphemus.replicas }} replica(s))
 {{- end }}
+{{- if .Values.codeRunner.enabled }}
+  - Code runner
+{{- end }}
 {{- if .Values.docs.enabled }}
   - Docs          ({{ .Values.docs.replicas }} replica(s))
 {{- end }}

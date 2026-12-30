@@ -21,3 +21,7 @@ services:
   frontend:
     image: ghcr.io/rhesis-ai/frontend:${RHESIS_VERSION:-0.24.0}
     build: !reset null
+
+  code-runner:
+    image: ghcr.io/rhesis-ai/code-runner:${RHESIS_VERSION:-0.24.0}
+    build: !reset null

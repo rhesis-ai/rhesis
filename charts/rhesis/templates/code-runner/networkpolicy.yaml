@@ -1,0 +1,33 @@
+{{- if .Values.codeRunner.enabled }}
+---
+# Needs a cluster that enforces NetworkPolicy. The runner checks and refuses to start if not.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: code-runner
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: code-runner
+    {{- include "rhesis.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: code-runner
+  policyTypes:
+    - Ingress
+    - Egress
+  # No egress at all, DNS included.
+  egress: []
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: tier
+                operator: In
+                values:
+                  - backend
+                  - worker
+      ports:
+        - protocol: TCP
+          port: http
+{{- end }}
