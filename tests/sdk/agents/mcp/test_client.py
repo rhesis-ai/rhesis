@@ -113,9 +113,7 @@ class TestMCPClient:
             with patch(
                 "rhesis.sdk.agents.mcp.client.streamablehttp_client", return_value=mock_context
             ):
-                with patch(
-                    "rhesis.sdk.agents.mcp.client.ClientSession", return_value=mock_session
-                ):
+                with patch("rhesis.sdk.agents.mcp.client.ClientSession", return_value=mock_session):
                     await client.connect()
 
         assert client.session == mock_session
@@ -149,9 +147,7 @@ class TestMCPClient:
 
         with patch("rhesis.sdk.agents.mcp.client.httpx.AsyncClient", return_value=mock_client):
             with patch("rhesis.sdk.agents.mcp.client.sse_client", return_value=mock_context):
-                with patch(
-                    "rhesis.sdk.agents.mcp.client.ClientSession", return_value=mock_session
-                ):
+                with patch("rhesis.sdk.agents.mcp.client.ClientSession", return_value=mock_session):
                     await client.connect()
 
         assert client.session == mock_session
@@ -242,6 +238,31 @@ class TestMCPClient:
 
         assert await client.list_tools() == []
         assert client.session.list_tools.await_count == 2
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("params", "available"),
+        [
+            ({}, ["read", "delete"]),
+            ({"excludeTools": ["delete"]}, ["read"]),
+            ({"includeTools": ["read"]}, ["read"]),
+            ({"includeTools": ["read", "delete"], "excludeTools": ["delete"]}, ["read"]),
+        ],
+    )
+    async def test_only_available_tools_are_listed_and_called(self, params, available):
+        client = MCPClient("test_server", "http", {"url": "https://x.example", **params})
+        client.session = AsyncMock()
+        client.session.list_tools.return_value = ListToolsResult(
+            tools=[Tool(name=name, inputSchema={"type": "object"}) for name in ("read", "delete")]
+        )
+        assert [tool["name"] for tool in await client.list_tools()] == available
+        for name in ("read", "delete"):
+            if name in available:
+                await client.call_tool(name)
+            else:
+                with pytest.raises(ValueError, match="not available"):
+                    await client.call_tool(name)
+        assert client.session.call_tool.await_count == len(available)
 
     @pytest.mark.asyncio
     async def test_list_tools_not_connected(self):
