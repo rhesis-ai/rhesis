@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 from enum import Enum
@@ -160,6 +161,18 @@ class TestHandleHttpErrorsSecurity:
 
         assert exc_info.value.status_code == 500
         assert exc_info.value.response_content == "Internal Server Error"
+
+    def test_a_refusal_says_why_and_what_to_do(self):
+        error = self._make_http_error()
+        detail = {"code": "kept_in_file", "message": "Kept in plans.yaml.", "fix": "Edit it."}
+        error.response.content = json.dumps({"detail": detail}).encode()
+
+        @handle_http_errors
+        def failing_method(self_arg):
+            raise error
+
+        with pytest.raises(RhesisAPIError, match="Kept in plans.yaml. Edit it."):
+            failing_method(None)
 
     def test_preserves_original_exception(self):
         """RhesisAPIError must chain from the original HTTPError."""
