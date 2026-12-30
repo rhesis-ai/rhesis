@@ -28,7 +28,7 @@ CREDENTIALS = {
 CLIENTS = {
     "github": GitHubRestClient,
     "jira": issues.get_manifest("jira").rest_client(CREDENTIALS["jira"]).__class__,
-    "linear": issues.LinearIssues,
+    "linear": issues.LinearMcpClient,
 }
 
 
@@ -137,7 +137,7 @@ def test_a_task_gets_only_one_issue(authenticated_client, make_tool, make_task, 
 def test_read_only_access_asks_for_approval(authenticated_client, make_tool, make_task):
     tool, task = make_tool("linear", oauth={"expires_at": None}), make_task()
     assert authenticated_client.get(f"/tools/{tool.id}").json()["needs_write_approval"] is True
-    with patch.object(issues.LinearIssues, "create_issue", AsyncMock()) as create:
+    with patch.object(issues.LinearMcpClient, "create_issue", AsyncMock()) as create:
         response = _create(authenticated_client, tool, task, destination_id="team-1")
     assert response.status_code == 400
     assert response.json()["detail"] == "Approve write access to Linear first."
@@ -318,14 +318,14 @@ def linear(monkeypatch):
         made.params = params
         return made
 
-    monkeypatch.setattr("rhesis.backend.app.services.tool.mcp.linear.MCPClient", make)
+    monkeypatch.setattr("rhesis.backend.app.services.tool.rest.mcp_base.MCPClient", make)
     return made
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_linear_issue_links_back(linear):
-    client = issues.LinearIssues("t", "https://mcp.linear.app/mcp")
+    client = issues.LinearMcpClient.from_token("t", "https://mcp.linear.app/mcp")
     issue = await client.create_issue("team-1", "Refund bug", "Text", "https://r/t")
     assert issue == {"issue_key": "RHE-3", "issue_url": ISSUE_URL}
     assert linear.calls[0] == (
@@ -343,14 +343,16 @@ async def test_linear_issue_links_back(linear):
 @pytest.mark.asyncio
 async def test_a_linear_issue_without_its_address_is_not_lost(linear):
     linear.answers["RetrieveEntities"] = [ValueError("busy")]
-    issue = await issues.LinearIssues("t", "u").create_issue("team-1", "Title", "", "l")
+    issue = await issues.LinearMcpClient.from_token("t", "u").create_issue(
+        "team-1", "Title", "", "l"
+    )
     assert issue == {"issue_key": "RHE-3", "issue_url": "https://linear.app/issue/RHE-3"}
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_linear_teams_come_from_every_page(linear):
-    teams = await issues.LinearIssues("t", "u").list_destinations()
+    teams = await issues.LinearMcpClient.from_token("t", "u").list_destinations()
     assert [team.id for team in teams] == ["team-1", "team-2"]
     assert [arguments["skip"] for _, arguments in linear.calls] == [0, 1]
 
@@ -360,11 +362,11 @@ async def test_linear_teams_come_from_every_page(linear):
 async def test_linear_refusals(linear):
     linear.answers["CreateIssue"] = [ValueError("title is too long")]
     with pytest.raises(ValueError, match="Linear refused the request. title is too long"):
-        await issues.LinearIssues("t", "u").create_issue("team-1", "Title", "", "l")
+        await issues.LinearMcpClient.from_token("t", "u").create_issue("team-1", "Title", "", "l")
     for error, reason in (("401 Unauthorized", "Reconnect it"), ("timed out", "Try again")):
         linear.connect_error = error
         with pytest.raises(ValueError, match=reason):
-            await issues.LinearIssues("t", "u").list_destinations()
+            await issues.LinearMcpClient.from_token("t", "u").list_destinations()
 
 
 @pytest.mark.integration

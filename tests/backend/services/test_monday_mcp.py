@@ -1,15 +1,14 @@
 """monday.com connections approved on its page. The answers are shaped like its server's."""
 
 import json
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from rhesis.backend.app.services.tool.mcp.operations import _approved_client
+from rhesis.backend.app.services.tool.mcp.operations import _direct_client
 from rhesis.backend.app.services.tool.rest import monday_mcp
 from rhesis.backend.app.services.tool.rest.monday_mcp import MAX_BOARD_ITEMS, MondayMcpClient
 from rhesis.sdk.agents.mcp import MCPClientFactory
+from tests.backend.services._mcp import mcp_answer, mcp_client
 
 BASE = "https://acme.monday.com"
 
@@ -20,20 +19,13 @@ class FakeMonday:
     def __init__(self):
         self.answers: list = []
         self.calls: list[tuple[str, dict]] = []
-        self.client = MagicMock(
-            connect=AsyncMock(),
-            disconnect=AsyncMock(),
-            call_tool=self.call_tool,
-            transport_type="http",
-        )
+        self.client = mcp_client(self.call_tool)
 
     async def call_tool(self, tool, arguments):
         self.calls.append((tool, arguments))
         answer = self.answers.pop(0)
         text = answer if isinstance(answer, str) else json.dumps(answer)
-        return SimpleNamespace(
-            isError=text.startswith("Error:"), content=[SimpleNamespace(text=text)]
-        )
+        return mcp_answer(text, refused=text.startswith("Error:"))
 
     def variables(self, call: int) -> dict:
         return json.loads(self.calls[call][1]["variables"])
@@ -100,9 +92,9 @@ def test_an_approved_connection_skips_the_model():
     approved = MCPClientFactory.from_provider("monday", {"MONDAY_ACCESS_TOKEN": "t"})
     client = approved.create_client("monday")
     assert client.transport_params["headers"]["Authorization"] == "Bearer t"
-    assert isinstance(_approved_client("monday", client), MondayMcpClient)
+    assert isinstance(_direct_client("monday", client), MondayMcpClient)
     pasted = MCPClientFactory.from_provider("monday", {"MONDAY_TOKEN": "t"})
-    assert _approved_client("monday", pasted.create_client("monday")) is None
+    assert _direct_client("monday", pasted.create_client("monday")) is None
 
 
 @pytest.mark.asyncio
@@ -216,7 +208,7 @@ class TestImport:
         assert server.calls == []
 
     async def test_a_connection_limited_to_one_board(self, server):
-        limited = _approved_client("monday", server.client, {"board_id": "1"})
+        limited = _direct_client("monday", server.client, {"board_id": "1"})
         server.answers = [_board()]
         (source,) = await limited.fetch_all(f"{BASE}/boards/1")
         assert source.title == "Support"

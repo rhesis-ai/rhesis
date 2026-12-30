@@ -5,22 +5,16 @@ GitLab, runs the local server in the SDK's ``gitlab.json.j2`` instead.
 """
 
 import json
-import logging
 import re
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import unquote, urlsplit
 
-from mcp.shared.exceptions import McpError
-
-from rhesis.backend.app.services.tool.rest.mcp_base import McpServiceClient
+from rhesis.backend.app.services.tool.rest.mcp_base import McpServiceClient, comment_markdown
 from rhesis.backend.app.services.tool.rest.schemas import (
-    TASK_LINK_TEXT,
     FetchedSource,
     IssueDestination,
+    with_task_link,
 )
-from rhesis.sdk.agents.mcp import MCPClient
-
-logger = logging.getLogger(__name__)
 
 GITLAB_ISSUER = "https://gitlab.com"
 GITLAB_MCP_URL = "https://gitlab.com/api/v4/mcp"
@@ -46,35 +40,18 @@ class GitLabMcpClient(McpServiceClient):
     """Reads GitLab items and creates issues as the person who approved the connection."""
 
     name = "GitLab"
+    #: May write. Imports use the read-only server settings in the SDK's template.
+    url = GITLAB_MCP_URL
     destination_label = "Project"
 
-    @classmethod
-    def from_token(cls, access_token: str) -> "GitLabMcpClient":
-        """A client that may write. Imports use the read-only one from the SDK's template."""
-        headers = {"Authorization": f"Bearer {access_token}"}
-        return cls(MCPClient("gitlab", "http", {"url": GITLAB_MCP_URL, "headers": headers}))
-
-    async def _call(self, tool: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
-        try:
-            result = await self._client.call_tool(tool, arguments)
-        except McpError as e:
-            raise ValueError(f"GitLab refused the request. {e}") from e
-        text = "".join(getattr(block, "text", "") for block in result.content)
-        if not result.isError:
-            return json.loads(text)
+    def _refusal(self, text: str) -> ValueError:
         message = _ERROR_PREFIX.sub("", text)[:300]
-        logger.warning("GitLab refused %s: %s", tool, message)
         error = GitLabNotFound if "not found" in message else ValueError
-        raise error(f"GitLab refused the request. {message}")
+        return error(f"GitLab refused the request. {message}")
 
-    async def health_check(self, tool_metadata: Dict[str, Any] | None = None) -> Dict[str, Any]:
-        """Verify the connection by listing a project."""
-        try:
-            async with self._connected():
-                await self._call("list_projects", {"min_access_level": "guest", "first": 1})
-        except ValueError as e:
-            return {"is_authenticated": "No", "message": str(e)}
-        return {"is_authenticated": "Yes", "message": "Connected to GitLab.com"}
+    async def _check(self) -> str:
+        await self._call("list_projects", {"min_access_level": "guest", "first": 1})
+        return "Connected to GitLab.com"
 
     # --- importing ----------------------------------------------------------
 
@@ -105,7 +82,11 @@ class GitLabMcpClient(McpServiceClient):
         while True:
             item = await self._call(tool, arguments)
             notes = item["notes"] if "notes" in item else item["features"]["notes"]["notes"]
-            comments += [_comment(note) for note in notes["nodes"] if _is_public_comment(note)]
+            comments += [
+                comment_markdown(note.get("author"), note["body"])
+                for note in notes["nodes"]
+                if _is_public_comment(note)
+            ]
             if not notes["pageInfo"]["hasNextPage"]:
                 break
             arguments["notes_after"] = notes["pageInfo"]["endCursor"]
@@ -178,7 +159,7 @@ class GitLabMcpClient(McpServiceClient):
             "project_id": project,
             "type_name": "Issue",
             "title": title,
-            "description": f"{text}\n\n[{TASK_LINK_TEXT}]({link})".strip(),
+            "description": with_task_link(text, link),
         }
         async with self._connected():
             try:
@@ -193,11 +174,6 @@ class GitLabMcpClient(McpServiceClient):
 def _is_public_comment(note: Dict[str, Any]) -> bool:
     """Not GitLab's own log lines, and not comments meant for project members only."""
     return not note["system"] and not note["internal"]
-
-
-def _comment(note: Dict[str, Any]) -> str:
-    author = (note.get("author") or {}).get("name") or "Unknown"
-    return f"**{author}:** {note['body']}"
 
 
 def _continue_at(instruction: str) -> Optional[Tuple[int, int]]:

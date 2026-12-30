@@ -1,8 +1,7 @@
 """GitLab.com connections approved on GitLab's page. The answers are shaped like its server's."""
 
 import json
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -11,6 +10,7 @@ from rhesis.backend.app.services.tool.mcp import operations
 from rhesis.backend.app.services.tool.rest.config import build_client
 from rhesis.backend.app.services.tool.rest.gitlab_mcp import GitLabMcpClient
 from rhesis.sdk.agents.mcp import MCPClientFactory
+from tests.backend.services._mcp import mcp_answer, mcp_client
 
 PROJECT = "group/sub/app"
 BASE = f"https://gitlab.com/{PROJECT}/-"
@@ -27,12 +27,7 @@ class FakeGitLab:
     def __init__(self):
         self.answers: dict[str, list] = {}
         self.calls: list[tuple[str, dict]] = []
-        self.client = MagicMock(
-            connect=AsyncMock(),
-            disconnect=AsyncMock(),
-            call_tool=self.call_tool,
-            transport_type="http",
-        )
+        self.client = mcp_client(self.call_tool)
 
     async def call_tool(self, tool, arguments):
         self.calls.append((tool, dict(arguments)))
@@ -41,7 +36,7 @@ class FakeGitLab:
             raise answer
         refused = isinstance(answer, Refused)
         text = str(answer) if refused else json.dumps(answer)
-        return SimpleNamespace(isError=refused, content=[SimpleNamespace(text=text)])
+        return mcp_answer(text, refused)
 
 
 @pytest.fixture

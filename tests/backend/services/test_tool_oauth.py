@@ -450,7 +450,7 @@ def notion_tool(test_db, test_org_id, authenticated_user_id):
 
 def test_notion_access_is_renewed_for_an_import(test_db, test_org_id, linear, notion_tool):
     client = get_rest_client(test_db, str(notion_tool.id), test_org_id)
-    assert client._credentials == {"NOTION_ACCESS_TOKEN": "access-1"}
+    assert client._client.transport_params["headers"] == {"Authorization": "Bearer access-1"}
     assert linear.token_forms[0]["resource"] == "https://mcp.notion.com/mcp"
 
 

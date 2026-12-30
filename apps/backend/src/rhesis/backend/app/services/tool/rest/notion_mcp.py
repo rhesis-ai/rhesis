@@ -4,13 +4,12 @@ Such access only works on Notion's MCP server, while a pasted integration token 
 works on its REST API. This client offers what ``NotionRestClient`` does, without a model.
 """
 
-import json
 import logging
 import re
-from contextlib import asynccontextmanager
-from typing import Any, AsyncIterator, Dict, List, Set
+from typing import List, Set
 
 from rhesis.backend.app.error_handlers import UserFacingValueError
+from rhesis.backend.app.services.tool.rest.mcp_base import McpServiceClient
 from rhesis.backend.app.services.tool.rest.notion import (
     DATABASE_LINK,
     NotionRestClient,
@@ -19,9 +18,10 @@ from rhesis.backend.app.services.tool.rest.notion import (
 )
 from rhesis.backend.app.services.tool.rest.notion_markdown import to_markdown
 from rhesis.backend.app.services.tool.rest.schemas import FetchedSource
-from rhesis.sdk.agents.mcp import MCPClient, MCPClientFactory
 
 logger = logging.getLogger(__name__)
+
+NOTION_MCP_URL = "https://mcp.notion.com/mcp"
 
 _CONTENT = re.compile(r"<content>\n(.*)\n</content>", re.S)
 _CHILD = re.compile(
@@ -30,66 +30,40 @@ _CHILD = re.compile(
 )
 
 
-class NotionMcpClient:
+class NotionMcpClient(McpServiceClient):
     """Fetches Notion pages as the person who approved the connection."""
 
-    def __init__(self, access_token: str):
-        self._credentials = {"NOTION_ACCESS_TOKEN": access_token}
+    name = "Notion"
+    url = NOTION_MCP_URL
 
-    @asynccontextmanager
-    async def _connected(self) -> AsyncIterator[MCPClient]:
-        client = MCPClientFactory.from_provider("notion", self._credentials).create_client("notion")
-        try:
-            await client.connect()
-            yield client
-        finally:
-            await client.disconnect()
+    def _refusal(self, text: str) -> ValueError:
+        if "object_not_found" in text:
+            return UserFacingValueError(
+                "Notion has no page at this link, or your account cannot open it."
+            )
+        return UserFacingValueError(
+            "Notion could not return this page. Try again in a few minutes."
+        )
 
-    async def health_check(self, tool_metadata: Dict[str, Any] | None = None) -> Dict[str, Any]:
-        """Verify the connection by asking whose it is."""
-        try:
-            async with self._connected() as client:
-                user = (await self._call(client, "notion-get-self", {}))["user"]
-        except (ConnectionError, ValueError, KeyError) as e:
-            logger.warning("Notion connection check failed: %s", e)
-            return {
-                "is_authenticated": "No",
-                "message": "Notion did not accept the connection. Reconnect it.",
-            }
-        return {"is_authenticated": "Yes", "message": f"Connected as {user['name']}"}
+    async def _check(self) -> str:
+        """Ask whose connection it is."""
+        user = (await self._call("notion-get-self", {})).get("user")
+        if not user:
+            raise ValueError("Notion did not accept the connection. Reconnect it.")
+        return f"Connected as {user['name']}"
 
     async def fetch_all(
         self, page_id_or_url: str, include_children: bool = False
     ) -> List[FetchedSource]:
         """Fetch a Notion page, followed by its subpages if asked for."""
         page_id = NotionRestClient._extract_page_id(page_id_or_url)
-        try:
-            async with self._connected() as client:
-                return await self._fetch_page(client, page_id, include_children, seen={page_id})
-        except ConnectionError as e:
-            raise UserFacingValueError(
-                "Rhesis could not connect to Notion. Try again, or open the connection on the "
-                "Tools page and reconnect it."
-            ) from e
-
-    async def _call(
-        self, client: MCPClient, tool: str, arguments: Dict[str, Any]
-    ) -> Dict[str, Any]:
-        result = await client.call_tool(tool, arguments)
-        text = "".join(getattr(block, "text", "") for block in result.content)
-        if not result.isError:
-            return json.loads(text)
-        logger.warning("Notion refused %s: %s", tool, text[:300])
-        if "object_not_found" in text:
-            raise UserFacingValueError(
-                "Notion has no page at this link, or your account cannot open it."
-            )
-        raise UserFacingValueError("Notion could not return this page. Try again in a few minutes.")
+        async with self._connected():
+            return await self._fetch_page(page_id, include_children, seen={page_id})
 
     async def _fetch_page(
-        self, client: MCPClient, page_id: str, include_children: bool, seen: Set[str]
+        self, page_id: str, include_children: bool, seen: Set[str]
     ) -> List[FetchedSource]:
-        page = await self._call(client, "notion-fetch", {"id": page_id})
+        page = await self._call("notion-fetch", {"id": page_id})
         metadata = page.get("metadata") or {}
         if metadata.get("type") != "page":
             raise UserFacingValueError(DATABASE_LINK)
@@ -121,7 +95,7 @@ class NotionMcpClient:
                 source.skipped.append(_skipped(child, "Databases are not imported."))
             elif include_children:
                 try:
-                    docs.extend(await self._fetch_page(client, child["id"], True, seen))
+                    docs.extend(await self._fetch_page(child["id"], True, seen))
                 except Exception as e:
                     logger.warning("Skipping subpage '%s' (%s): %s", child["title"], child["id"], e)
                     readable = isinstance(e, UserFacingValueError)
