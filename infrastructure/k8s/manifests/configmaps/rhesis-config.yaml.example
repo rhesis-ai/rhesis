@@ -38,9 +38,6 @@ data:
   AZURE_OPENAI_DEPLOYMENT_NAME: "YOUR_AZURE_OPENAI_DEPLOYMENT_NAME"
   AZURE_OPENAI_API_VERSION: "YOUR_AZURE_OPENAI_API_VERSION"
 
-  # OpenAI (if using OpenAI directly)
-  OPENAI_MODEL_NAME: "gpt-4o"
-
   # Google Gemini (if using Google AI)
   GEMINI_MODEL_NAME: "gemini-2.0-flash-001"
 

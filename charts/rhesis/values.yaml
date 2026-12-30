@@ -175,7 +175,6 @@ config:
   # AI model configuration
   azureOpenAiDeploymentName: "gpt-4o"
   azureOpenAiApiVersion: ""
-  openAiModelName: "gpt-4o"
   # Default LLM providers (format: provider/model). See apps/backend/.../constants.py
   defaultGenerationModel: "rhesis/rhesis"
   defaultEvaluationModel: "rhesis/rhesis"
