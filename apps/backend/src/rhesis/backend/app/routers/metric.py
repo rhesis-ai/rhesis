@@ -31,6 +31,7 @@ from rhesis.backend.app.routers.base import RhesisRouter
 from rhesis.backend.app.schemas.endpoint_report import TargetAvailabilityReport
 from rhesis.backend.app.schemas.metric import (
     check_updated_config,
+    check_updated_names,
     check_updated_score_fields,
     read_target,
     supported_target_values,
@@ -993,6 +994,10 @@ def update_metric(
         check_updated_score_fields(metric, db_metric)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=f"Invalid score fields: {e}") from e
+    try:
+        check_updated_names(metric, db_metric)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
     detaching = "saved_target_id" in metric.model_fields_set and metric.saved_target_id is None
     if metric.saved_target_id is not None or metric.saved_target_name:
         _follow_saved_target(db, organization_id, metric, db_metric)

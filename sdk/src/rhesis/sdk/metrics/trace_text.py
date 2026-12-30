@@ -133,7 +133,10 @@ def numbered_spans(trace: Trace) -> List[NumberedSpan]:
 
 def keep_root(trace: Trace, span_id: str) -> Trace:
     """Keep only the root span ``span_id`` (one turn of a conversation), numbered as it is in
-    the whole trace."""
+    the whole trace. The turns before it are remembered, for a judge to read what led to it."""
+    place = next((p for p, root in trace._turn_places() if root.span_id == span_id), None)
+    if place is not None:
+        trace._turns_before = [turn for turn in trace.turns() if turn.place < place]
     numbers = {n.span.span_id: n.index for n in numbered_spans(trace) if n.is_root}
     trace.root_spans = [root for root in trace.root_spans if root.span_id == span_id]
     trace._span_index_base = numbers.get(span_id, trace._span_index_base)

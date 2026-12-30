@@ -6,7 +6,13 @@ from unittest.mock import patch
 import pytest
 
 from rhesis.backend.jobs.execution.evaluation import conversation_trace
-from rhesis.backend.metrics.applicability import applicable, applies, metric_target
+from rhesis.backend.metrics.applicability import (
+    applicable,
+    applies,
+    metric_target,
+    required_expectations,
+    without_unreported,
+)
 from rhesis.backend.metrics.evaluator import MetricEvaluator
 from rhesis.backend.metrics.inputs import ResponseTrace
 from rhesis.backend.metrics.strategies.local import LocalStrategy
@@ -195,3 +201,58 @@ class TestAMissingReferenceAnswer:
         )
         assert applies(metric, Expectations(tool_calls=CALLS))
         assert applies(metric, None)
+
+
+@pytest.mark.unit
+class TestAQuestionThatNamesWhatItNeeds:
+    @staticmethod
+    def judge(question, **fields):
+        return config(name="Asked", evaluation_prompt=question, target="conversation", **fields)
+
+    @pytest.mark.parametrize(
+        "name, given",
+        [
+            ("expected.response", Expectations(replies=[ReplyExpectations(response="Booked")])),
+            ("expected.tool_calls", Expectations(tool_calls=[])),
+            ("expected.retrievals", Expectations(replies=[ReplyExpectations(retrievals=["A"])])),
+            ("expected.goal", Expectations(goal="Book")),
+            ("expected.restrictions", Expectations(restrictions="No cards")),
+            ("expected", Expectations(restrictions="No cards")),
+        ],
+    )
+    def test_applies_only_where_the_test_says_it(self, name, given):
+        judge = self.judge(f"Is it like {{{{ {name} }}}}?")
+
+        assert required_expectations(judge) == (name.removeprefix("expected."),)
+        assert applies(judge, given)
+        assert not applies(judge, Expectations())
+        assert not applies(judge, None)
+
+    def test_any_judge_text_counts_and_other_braces_are_text(self):
+        assert required_expectations(
+            self.judge("Good?", evaluation_steps="1. Read {{ expected.goal }}")
+        ) == ("goal",)
+        assert required_expectations(self.judge("Is {{ name }} polite? {{ retrievals }}")) == ()
+
+    def test_a_missing_one_costs_no_judge_call(self):
+        judge = self.judge("Were the calls in {{ expected.tool_calls }} made?")
+        with patch.object(LocalStrategy, "evaluate") as call:
+            result = MetricEvaluator().evaluate([judge], conversation(), None)["Asked"]
+
+        call.assert_not_called()
+        assert result["not_applicable"] is True
+        assert result["reason"].startswith("A live trace has no expected tool calls")
+
+    @pytest.mark.parametrize("name", ["expected.tool_calls", "expected"])
+    def test_calls_the_endpoint_cannot_report_are_not_held_against_it(self, name):
+        judge = self.judge(f"Were the calls in {{{{ {name} }}}} made?")
+        cannot = {"tool_call": "Map tool_calls."}
+
+        kept, left_out = without_unreported([judge], cannot, Expectations(tool_calls=CALLS))
+        assert kept == [] and left_out["Asked"]["not_applicable"] is True
+
+    def test_expecting_only_a_response_still_runs_there(self):
+        judge = self.judge("Is it like {{ expected }}?")
+        cannot = {"tool_call": "Map tool_calls."}
+
+        assert without_unreported([judge], cannot, Expectations(response="Hi")) == ([judge], {})

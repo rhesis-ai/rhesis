@@ -662,6 +662,12 @@ class TestValidateMetricsLoadable:
         assert "Failed to create metric" in result.detail
 
 
+def _gaps(total, missing):
+    from rhesis.backend.app.services.preflight.checks import ExpectationGap
+
+    return {"response": ExpectationGap("sent message(s)", total=total, missing=missing)}
+
+
 def _caps(*mapped):
     from rhesis.backend.app.schemas.endpoint_report import EndpointCapabilities
 
@@ -691,7 +697,7 @@ class TestCheckMetricEndpointIssues:
 
         metric = self._make_metric("Accuracy")
         caps = _caps("context", "tool_calls", "metadata")
-        issues = _check_metric_endpoint_issues([metric], caps, 0, 10)
+        issues = _check_metric_endpoint_issues([metric], caps, _gaps(10, 0))
         assert issues == []
 
     def test_context_required_but_missing(self):
@@ -699,7 +705,7 @@ class TestCheckMetricEndpointIssues:
 
         metric = self._make_metric("Faithfulness", context_required=True)
         caps = _caps()
-        issues = _check_metric_endpoint_issues([metric], caps, 0, 10)
+        issues = _check_metric_endpoint_issues([metric], caps, _gaps(10, 0))
         assert len(issues) == 1
         assert "context" in issues[0]
         assert "Faithfulness" in issues[0]
@@ -709,7 +715,7 @@ class TestCheckMetricEndpointIssues:
 
         metric = self._make_metric("CorrectnessMetric", ground_truth_required=True)
         caps = _caps()
-        issues = _check_metric_endpoint_issues([metric], caps, 5, 5)
+        issues = _check_metric_endpoint_issues([metric], caps, _gaps(5, 5))
         assert len(issues) == 1
         assert "needs an expected response" in issues[0]
         assert "5 of 5" in issues[0]
@@ -719,7 +725,7 @@ class TestCheckMetricEndpointIssues:
 
         metric = self._make_metric("CorrectnessMetric", ground_truth_required=True)
         caps = _caps()
-        issues = _check_metric_endpoint_issues([metric], caps, 3, 10)
+        issues = _check_metric_endpoint_issues([metric], caps, _gaps(10, 3))
         assert len(issues) == 1
         assert "3 of 10" in issues[0]
 
@@ -727,14 +733,14 @@ class TestCheckMetricEndpointIssues:
         from rhesis.backend.app.services.preflight.checks import _check_metric_endpoint_issues
 
         metric = self._make_metric("mine", class_name="mine", ground_truth_required=True)
-        assert _check_metric_endpoint_issues([metric], _caps(), 5, 5) == []
+        assert _check_metric_endpoint_issues([metric], _caps(), _gaps(5, 5)) == []
 
     def test_ground_truth_required_none_missing(self):
         from rhesis.backend.app.services.preflight.checks import _check_metric_endpoint_issues
 
         metric = self._make_metric("CorrectnessMetric", ground_truth_required=True)
         caps = _caps()
-        issues = _check_metric_endpoint_issues([metric], caps, 0, 10)
+        issues = _check_metric_endpoint_issues([metric], caps, _gaps(10, 0))
         assert issues == []
 
     def test_tool_calls_class_missing(self):
@@ -742,7 +748,7 @@ class TestCheckMetricEndpointIssues:
 
         metric = self._make_metric("ToolAccuracy", class_name="DeepEvalToolUse")
         caps = _caps()
-        issues = _check_metric_endpoint_issues([metric], caps, 0, 10)
+        issues = _check_metric_endpoint_issues([metric], caps, _gaps(10, 0))
         assert len(issues) == 1
         assert "tool_calls" in issues[0]
 
@@ -751,7 +757,7 @@ class TestCheckMetricEndpointIssues:
 
         metric = self._make_metric("ToolAccuracy", class_name="DeepEvalToolUse")
         caps = _caps("tool_calls")
-        issues = _check_metric_endpoint_issues([metric], caps, 0, 10)
+        issues = _check_metric_endpoint_issues([metric], caps, _gaps(10, 0))
         assert issues == []
 
     def test_multiple_metrics_multiple_issues(self):
@@ -760,8 +766,27 @@ class TestCheckMetricEndpointIssues:
         m1 = self._make_metric("Faithfulness", context_required=True)
         m2 = self._make_metric("Correctness", ground_truth_required=True)
         caps = _caps()
-        issues = _check_metric_endpoint_issues([m1, m2], caps, 2, 5)
+        issues = _check_metric_endpoint_issues([m1, m2], caps, _gaps(5, 2))
         assert len(issues) == 2
+
+
+def test_a_question_naming_what_the_tests_leave_unsaid_is_warned_about():
+    from rhesis.backend.app.services.preflight.checks import (
+        ExpectationGap,
+        _check_metric_endpoint_issues,
+    )
+
+    metric = Metric(
+        name="Right tools",
+        class_name="CategoricalJudge",
+        evaluation_prompt="Were the calls in {{ expected.tool_calls }} made?",
+    )
+    gaps = {"tool_calls": ExpectationGap("test(s)", total=4, missing=3)}
+
+    assert _check_metric_endpoint_issues([metric], _caps(), gaps) == [
+        "Right tools needs expected tool calls, and 3 of 4 test(s) have none. "
+        "It is not applicable to those."
+    ]
 
 
 class TestMetricTargetIssues:
@@ -980,7 +1005,7 @@ class TestCheckMetricCompatibility:
         endpoint.response_mapping = {}
         with (
             patch(f"{_CHECKS}._resolve_check_metrics", return_value=metrics),
-            patch(f"{_CHECKS}._ground_truth_counts", return_value=ground_truth) as counts,
+            patch(f"{_CHECKS}._expectation_gaps", return_value=_gaps(*ground_truth)) as counts,
             patch(f"{_CHECKS}._metric_target_issues", return_value=[]),
         ):
             result = await check_metric_compatibility(

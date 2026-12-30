@@ -3,6 +3,7 @@
 import asyncio
 import functools
 import logging
+from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 from uuid import UUID
 
@@ -74,7 +75,7 @@ from rhesis.backend.app.utils.model_errors import (
     ModelNotConfiguredError,
     describe_model_error,
 )
-from rhesis.backend.metrics.applicability import required_expectations
+from rhesis.backend.metrics.applicability import ANY_EXPECTATION, required_expectations
 
 logger = logging.getLogger(__name__)
 
@@ -951,12 +952,33 @@ async def _validate_metrics_loadable(
 
 TOOL_CALLS_CLASS_NAMES = {"DeepEvalToolUse"}
 
+_NEEDED_WORDS = {
+    "response": "an expected response",
+    "tool_calls": "expected tool calls",
+    "retrievals": "expected documents",
+    "goal": "a goal",
+    "restrictions": "restrictions",
+    ANY_EXPECTATION: "something the test expects",
+}
+
+
+@dataclass
+class ExpectationGap:
+    """How many of a set's messages or tests (``counted``) leave one expectation unsaid."""
+
+    counted: str
+    total: int = 0
+    missing: int = 0
+
+    def count(self, said: bool) -> None:
+        self.total += 1
+        self.missing += not said
+
 
 def _check_metric_endpoint_issues(
     metrics: List[Metric],
     capabilities: EndpointCapabilities,
-    missing_ground_truth_count: int,
-    total_turns: int,
+    gaps: Dict[str, ExpectationGap],
 ) -> list[str]:
     """Return one issue string per incompatible metric (deduplicated by metric)."""
     issues: list[str] = []
@@ -966,11 +988,13 @@ def _check_metric_endpoint_issues(
             issues.append(
                 f"{name} requires context but endpoint response mapping has no context field"
             )
-        if missing_ground_truth_count > 0 and "response" in required_expectations(m):
-            issues.append(
-                f"{name} needs an expected response, and {missing_ground_truth_count} of "
-                f"{total_turns} sent message(s) have none. It is not applicable to those."
-            )
+        for need in required_expectations(m):
+            gap = gaps.get(need)
+            if gap and gap.missing:
+                issues.append(
+                    f"{name} needs {_NEEDED_WORDS[need]}, and {gap.missing} of {gap.total} "
+                    f"{gap.counted} have none. It is not applicable to those."
+                )
         tool_calls = MappedField.TOOL_CALLS in capabilities.mapped
         if m.class_name in TOOL_CALLS_CLASS_NAMES and not tool_calls:
             issues.append(
@@ -1013,27 +1037,44 @@ def _issues_result(check_id: str, issues: list[str]) -> PreflightCheckResult:
     return _make_result(check_id, PreflightCheckStatus.WARNING, message, "\n".join(issues))
 
 
-def _ground_truth_counts(db: Session, test_set_id: UUID) -> tuple[int, int]:
-    """The sent user messages of the set's tests without a simulation, and how many of them
-    expect no response."""
+def _expectation_gaps(db: Session, test_set_id: UUID) -> Dict[str, ExpectationGap]:
+    """What the set's tests leave unsaid, by expectation. A response and documents are said per
+    message, so they are counted over the messages sent by tests without a simulation; the
+    rest is said once per test."""
     rows = (
-        db.query(Test.messages, Test.expect_data)
+        db.query(Test.messages, Test.expect_data, Test.simulate, Test.goal, Test.restrictions)
         .join(test_test_set_association, Test.id == test_test_set_association.c.test_id)
         .filter(
             test_test_set_association.c.test_set_id == test_set_id,
             Test.deleted_at.is_(None),
-            Test.simulate.is_(False),
         )
         .all()
     )
-    total = missing = 0
-    for messages, expect in rows:
-        sent, expected = _sent_places(messages), (expect or {}).get("replies") or []
-        total += len(sent)
-        for place in sent:
-            reply = expected[place] if place < len(expected) else None
-            missing += not (isinstance(reply, dict) and reply.get("response"))
-    return total, missing
+    per_message = {name: ExpectationGap("sent message(s)") for name in ("response", "retrievals")}
+    per_test = {
+        name: ExpectationGap("test(s)")
+        for name in ("tool_calls", "goal", "restrictions", ANY_EXPECTATION)
+    }
+    for messages, expect, simulate, goal, restrictions in rows:
+        stored = (expect or {}).get("replies") or []
+        replies = [reply if isinstance(reply, dict) else {} for reply in stored]
+        if not simulate:
+            for place in _sent_places(messages):
+                reply = replies[place] if place < len(replies) else {}
+                for name, gap in per_message.items():
+                    gap.count(bool(reply.get(name)))
+        calls = [(expect or {}).get("tool_calls"), *(reply.get("tool_calls") for reply in replies)]
+        said = {
+            # An empty list says that no calls are expected.
+            "tool_calls": any(value is not None for value in calls),
+            "goal": bool(goal),
+            "restrictions": bool(restrictions),
+        }
+        per_reply = any(reply.get(name) for reply in replies for name in per_message)
+        said[ANY_EXPECTATION] = per_reply or any(said.values())
+        for name, gap in per_test.items():
+            gap.count(said[name])
+    return {**per_message, **per_test}
 
 
 def _sent_places(messages: Any) -> list[int]:
@@ -1076,12 +1117,10 @@ def _metric_compatibility_result(
 
     capabilities = endpoint_capabilities(endpoint)
 
-    if any("response" in required_expectations(m) for m in fitting):
-        total_turns, missing_ground_truth = _ground_truth_counts(db, test_set_id)
-    else:
-        total_turns = missing_ground_truth = 0
+    compares = any(required_expectations(m) for m in fitting)
+    gaps = _expectation_gaps(db, test_set_id) if compares else {}
 
-    issues = _check_metric_endpoint_issues(fitting, capabilities, missing_ground_truth, total_turns)
+    issues = _check_metric_endpoint_issues(fitting, capabilities, gaps)
     issues += _metric_target_issues(db, endpoint, fitting)
 
     if issues:

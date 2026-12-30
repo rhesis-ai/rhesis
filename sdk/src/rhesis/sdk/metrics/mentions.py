@@ -345,9 +345,27 @@ def missing(
                     if what
                     else ("The test doesn't say what is expected.")
                 )
-        elif _happened(name, trace) is None:
+        elif _happened(name, trace) is None and not _is_expected(name, names, trace, expectations):
             return _ABSENT.get(name) or f"No {name.value.replace('_', ' ')} here."
     return None
+
+
+#: What happened, and what a test says of it.
+_EXPECTED_OF = {
+    Mention.OUTPUT: Mention.EXPECTED_RESPONSE,
+    Mention.TOOL_CALLS: Mention.EXPECTED_TOOL_CALLS,
+    Mention.RETRIEVALS: Mention.EXPECTED_RETRIEVALS,
+}
+
+
+def _is_expected(
+    name: Mention, names: Sequence[Mention], trace: Trace, expectations: Optional[Expectations]
+) -> bool:
+    """Whether the question compares ``name`` with what the test expects of it. An agent that
+    made none of the expected calls is then judged for it, not passed over."""
+    part = _EXPECTED_OF.get(name)
+    asked = part is not None and (part in names or Mention.EXPECTED in names)
+    return asked and _expected_part(part, trace, expectations) is not None
 
 
 _ABSENT = {

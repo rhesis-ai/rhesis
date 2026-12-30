@@ -12,7 +12,7 @@ from rhesis.backend.app import models
 from rhesis.backend.app.crud.metric import get_test_set_requirement_metrics
 from rhesis.backend.app.schemas.preflight import PreflightCheckStatus
 from rhesis.backend.app.services.preflight.checks import (
-    _ground_truth_counts,
+    _expectation_gaps,
     _scope_metric_coverage,
 )
 from rhesis.backend.app.utils.crud_utils import get_or_create_type_lookup
@@ -283,4 +283,28 @@ def test_ground_truth_is_counted_over_sent_messages(coverage, test_db):
     )
     requirement("Simulated", messages=[{"role": "user", "content": "Hi"}], simulate=True)
 
-    assert _ground_truth_counts(test_db, check.test_set_id) == (7, 5)
+    response = _expectation_gaps(test_db, check.test_set_id)["response"]
+    assert (response.total, response.missing) == (7, 5)
+
+
+@pytest.mark.integration
+def test_what_is_said_once_is_counted_over_tests(coverage, test_db):
+    """Simulated tests count too, and an empty list of calls says that none are expected."""
+    requirement, check = coverage
+    message = [{"role": "user", "content": "Hi"}]
+    requirement("Calls", messages=message, expect={"tool_calls": [{"name": "refund"}]})
+    requirement("No calls", messages=message, expect={"tool_calls": []})
+    requirement("Documents", messages=message, expect={"replies": [{"retrievals": ["Refunds"]}]})
+    requirement("Simulated", messages=message, simulate=True)
+    requirement("Nothing", messages=message)
+
+    gaps = _expectation_gaps(test_db, check.test_set_id)
+    missing = {name: (gap.missing, gap.total) for name, gap in gaps.items()}
+    assert missing == {
+        "response": (4, 4),
+        "retrievals": (3, 4),
+        "tool_calls": (3, 5),
+        "goal": (4, 5),
+        "restrictions": (5, 5),
+        "expected": (1, 5),
+    }

@@ -103,3 +103,69 @@ class TestGenerateRejection:
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
         assert "max_score required" in response.json()["detail"]
+
+
+JUDGE = {**CATEGORICAL, "class_name": "CategoricalJudge"}
+
+
+@pytest.mark.integration
+class TestNamesInAQuestion:
+    """``{{ names }}`` a judge can't be given are refused in the SDK's words."""
+
+    @staticmethod
+    def body(question, **fields):
+        return {
+            **MetricDataFactory.sample_data(),
+            **JUDGE,
+            "evaluation_prompt": question,
+            "config": {"target": {"on": "turn"}},
+            **fields,
+        }
+
+    @pytest.mark.parametrize(
+        "question, target, reason",
+        [
+            ("Is it {{ expected.respons }}?", "turn", "is not something a judge can be given"),
+            ("Is {{ input }} clear?", "conversation", "belongs to one turn"),
+            ("Is it {{ expected }}?", "tool_call", "expects nothing of a single step"),
+        ],
+    )
+    def test_refused_when_creating_and_when_changing(
+        self, metric_factory, question, target, reason
+    ):
+        config = {"config": {"target": {"on": target}}}
+        created = metric_factory.client.post("/metrics/", json=self.body(question, **config))
+        metric = metric_factory.create(self.body("Is it right?", **config))
+        changed = metric_factory.client.put(
+            f"/metrics/{metric['id']}", json={"evaluation_prompt": question}
+        )
+
+        for response in (created, changed):
+            assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+            assert reason in str(response.json())
+
+    def test_a_known_name_saves(self, metric_factory):
+        question = "Does it match {{ expected.response }}?"
+        assert metric_factory.create(self.body(question))["evaluation_prompt"] == question
+
+    def test_a_target_the_question_does_not_fit_is_refused(self, metric_factory):
+        metric = metric_factory.create(self.body("Is {{ input }} clear?"))
+
+        response = metric_factory.client.put(
+            f"/metrics/{metric['id']}", json={"config": {"target": {"on": "conversation"}}}
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+    def test_an_older_metric_with_other_braces_can_still_be_edited(self, metric_factory, test_db):
+        metric = metric_factory.create(self.body("Is it right?"))
+        row = test_db.query(Metric).filter(Metric.id == metric["id"]).one()
+        row.evaluation_prompt = "Is {{ customer }} happy?"
+        test_db.commit()
+
+        response = metric_factory.client.put(
+            f"/metrics/{metric['id']}",
+            json={"evaluation_prompt": "Is {{ customer }} really happy?"},
+        )
+
+        assert response.status_code == status.HTTP_200_OK

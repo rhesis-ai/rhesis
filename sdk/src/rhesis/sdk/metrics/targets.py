@@ -35,6 +35,7 @@ from rhesis.sdk.entities.trace import (
     TURN_INDEX_ATTRIBUTE,
     Span,
     Trace,
+    TraceTurn,
     _documents,
     _failed,
     is_given_turn,
@@ -1068,6 +1069,11 @@ def _unit(
     return Unit(span, _text(input), _text(output), subtree, turn.pop(ResultKey.NAME), **turn)
 
 
+def _said_before(trace: Trace, said: List[TraceTurn], place: int) -> List[TraceTurn]:
+    """The turns before ``place``: those of ``said``, after any ``keep_root`` left out."""
+    return [*trace._turns_before, *(turn for turn in said if turn.place < place)]
+
+
 def _turns(trace: Trace, target: Target) -> List[Unit]:
     units = []
     # Given turns are written history, not the endpoint's replies.
@@ -1094,7 +1100,7 @@ def _turns(trace: Trace, target: Target) -> List[Unit]:
                 place=turn,
             )
         )
-        units[-1].trace._turns_before = [before for before in said if before.place < turn]
+        units[-1].trace._turns_before = _said_before(trace, said, turn)
     return units
 
 
@@ -1142,7 +1148,7 @@ def _spans(trace: Trace, target: Target) -> List[Unit]:
         unit = units[-1].trace
         unit._turn_around = turns[id(root)]
         place = places.get(id(root), 0)
-        unit._turns_before = [before for before in said if before.place < place]
+        unit._turns_before = _said_before(trace, said, place)
     return units
 
 
