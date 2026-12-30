@@ -77,7 +77,6 @@ config:
   defaultEmbeddingModel: "vertex_ai/text-embedding-005"
   vertexAiLocation: "eu"
   vertexAiEmbeddingLocation: "europe-west4"
-  azureOpenAiApiVersion: "2024-02-01"
 
 # ---------------------------------------------------------------------------
 # Ingress — all exposed via internal ingress-nginx (accessible over VPN)

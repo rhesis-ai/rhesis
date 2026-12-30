@@ -226,7 +226,7 @@ Provider keys, read at runtime when a `DEFAULT_*_MODEL` targets that provider:
 |---|---|
 | `OPENAI_API_KEY` | OpenAI |
 | `GEMINI_API_KEY`, `GOOGLE_API_KEY` | Google Gemini |
-| `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_DEPLOYMENT_NAME`, `AZURE_OPENAI_API_VERSION` | Azure OpenAI |
+| `AZURE_API_KEY`, `AZURE_API_BASE`, `AZURE_API_VERSION` | Azure OpenAI. The deployment name goes in the model setting, such as `azure/my-deployment` |
 | `AWS_BEARER_TOKEN_BEDROCK`, `AWS_REGION_NAME` | Amazon Bedrock |
 
 Toxicity detection ([`PerspectiveToxicity`](/sdk/metrics/frameworks#garak)) is scored by the evaluation model
