@@ -101,6 +101,20 @@ If you prefer an API token, click **Paste a key or token instead**. Subpages are
 <summary id="gitlab"><img src="/integrations/providers/gitlab.svg" width="20" height="20" alt="" style={{ display: "inline", verticalAlign: "middle", marginRight: "6px" }} /> GitLab</summary>
 
 <ToolPurposeChip text="Export knowledge into Rhesis" />
+<ToolPurposeChip text="Create an issue from a Rhesis task" />
+
+For GitLab.com:
+
+1. In Rhesis, choose GitLab and click **Connect with GitLab.com**.
+2. On GitLab's page, approve Rhesis. GitLab marks it as an unverified application, as it does for every app that registers itself. You come back to Tools with the connection saved.
+
+Paste the link of an issue, epic, merge request or wiki page to import it. Comments on issues, epics and merge requests are included, except internal ones. A merge request comes without its code changes.
+
+GitLab has a single permission for this, and it covers reading and writing. Rhesis uses GitLab's read-only mode for imports, and writes only when you create an issue from a [task](/docs/tasks). If you want access that cannot write at all, use a token with the `read_api` scope instead.
+
+If GitLab refuses the connection, check that your top-level group allows access to the GitLab MCP server.
+
+For self-managed GitLab, or if you prefer a token, click **Paste a key or token instead**. This kind of connection only imports.
 
 1. Go to avatar → Edit profile → Access → Personal access tokens.
 2. Generate a "Legacy token" (not "Fine-grained token") with the `api` scope (or `read_api` for read-only). Name it and set an expiration.
