@@ -46,7 +46,7 @@ const NEED = {
   RESPONSE: 'response',
   TOOL_CALLS: 'tool_calls',
   GOAL: 'goal',
-  RETRIEVALS: 'retrievals',
+  CONTEXT: 'context',
 } as const;
 
 const NEW_METRIC_TARGET = { on: METRIC_TARGET.TURN };
@@ -191,7 +191,7 @@ function ExpectedResponses({
 }
 
 /** What the search should find for each sent message. */
-function ExpectedDocuments({
+function ExpectedContext({
   draft,
   setDraft,
   isEditing,
@@ -200,19 +200,19 @@ function ExpectedDocuments({
   const sent = userDrafts(draft)
     .map((item, place) => ({ item, place }))
     .filter(({ place }) => !given.has(place));
-  const written = sent.filter(({ item }) => item.documents.length > 0);
+  const written = sent.filter(({ item }) => item.context.length > 0);
   if (!isEditing && !written.length) {
     return (
       <Typography variant="body2" color="text.secondary">
-        {SPEC_COPY.NO_DOCUMENTS}
+        {SPEC_COPY.NO_CONTEXT}
       </Typography>
     );
   }
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
       {(isEditing ? sent : written).map(({ item, place }) => {
-        const save = (documents: string[]) =>
-          setDraft(setMessage(draft, item.key, { documents }));
+        const save = (context: string[]) =>
+          setDraft(setMessage(draft, item.key, { context }));
         return (
           <Box
             key={item.key}
@@ -220,10 +220,10 @@ function ExpectedDocuments({
           >
             {sent.length > 1 && (
               <Typography variant="caption" color="text.secondary">
-                {SPEC_COPY.DOCUMENTS_FOR(place, item.message.content)}
+                {SPEC_COPY.CONTEXT_FOR(place, item.message.content)}
               </Typography>
             )}
-            {item.documents.map((text, index) =>
+            {item.context.map((text, index) =>
               isEditing ? (
                 <Box
                   // Plain texts with no id of their own.
@@ -235,21 +235,21 @@ function ExpectedDocuments({
                     fullWidth
                     size="small"
                     multiline
-                    label={SPEC_COPY.DOCUMENT(place, index)}
+                    label={SPEC_COPY.CONTEXT_ITEM(place, index)}
                     value={text}
                     onChange={e =>
                       save(
-                        item.documents.map((d, i) =>
-                          i === index ? e.target.value : d
+                        item.context.map((c, i) =>
+                          i === index ? e.target.value : c
                         )
                       )
                     }
                   />
                   <IconButton
                     size="small"
-                    aria-label={SPEC_COPY.REMOVE_DOCUMENT(place, index)}
+                    aria-label={SPEC_COPY.REMOVE_CONTEXT(place, index)}
                     onClick={() =>
-                      save(item.documents.filter((_, i) => i !== index))
+                      save(item.context.filter((_, i) => i !== index))
                     }
                   >
                     <CloseIcon fontSize="small" />
@@ -271,9 +271,9 @@ function ExpectedDocuments({
                 <Button
                   size="small"
                   startIcon={<AddIcon />}
-                  onClick={() => save([...item.documents, ''])}
+                  onClick={() => save([...item.context, ''])}
                 >
-                  {SPEC_COPY.ADD_DOCUMENT}
+                  {SPEC_COPY.ADD_CONTEXT}
                 </Button>
               </Box>
             )}
@@ -373,10 +373,8 @@ export default function EvaluationTab({
 
   const responseReader = rows.find(row => needsOf(row).includes(NEED.RESPONSE));
   const callsNeeded = rows.some(row => needsOf(row).includes(NEED.TOOL_CALLS));
-  const documentsNeeded = rows.some(row =>
-    needsOf(row).includes(NEED.RETRIEVALS)
-  );
-  const anyDocuments = userDrafts(draft).some(m => m.documents.length > 0);
+  const contextNeeded = rows.some(row => needsOf(row).includes(NEED.CONTEXT));
+  const anyContext = userDrafts(draft).some(m => m.context.length > 0);
   const anyResponse = userDrafts(draft).some(m => m.response.trim());
   const testCalls = listCalls(draft.calls);
   const replyCalls = userDrafts(draft)
@@ -601,16 +599,16 @@ export default function EvaluationTab({
         </Box>
       ))}
 
-      {(isEditing || documentsNeeded || anyDocuments) &&
+      {(isEditing || contextNeeded || anyContext) &&
         draft.messages.length > 0 && (
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
             <Typography variant="subtitle2" component="h3">
-              {SPEC_COPY.DOCUMENTS}
+              {SPEC_COPY.CONTEXT}
             </Typography>
             <Typography variant="caption" color="text.secondary">
-              {SPEC_COPY.DOCUMENTS_HINT}
+              {SPEC_COPY.CONTEXT_HINT}
             </Typography>
-            <ExpectedDocuments
+            <ExpectedContext
               draft={draft}
               setDraft={setDraft}
               isEditing={isEditing}

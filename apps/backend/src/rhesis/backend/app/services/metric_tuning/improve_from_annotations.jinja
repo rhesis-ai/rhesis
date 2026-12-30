@@ -80,8 +80,8 @@ A name in double braces, such as {% raw %}`{{ expected.response }}`{% endraw %},
 judge that value and requires it. Keep each one the existing metric has,
 spelled exactly as it is, unless the change asked for removes it. Add one only
 when the change needs it: {% raw %}`{{ expected }}`, `{{ expected.response }}`,
-`{{ expected.tool_calls }}`, `{{ expected.retrievals }}`, `{{ expected.goal }}`,
-`{{ expected.restrictions }}`, `{{ retrievals }}`, `{{ tool_calls }}`{% endraw %}. Any
+`{{ expected.tool_calls }}`, `{{ expected.context }}`, `{{ expected.goal }}`,
+`{{ expected.restrictions }}`, `{{ context }}`, `{{ tool_calls }}`{% endraw %}. Any
 other name in double braces, such as {% raw %}`{{ response }}`{% endraw %}, is refused: if the
 existing metric has one, say it in plain words instead.
 

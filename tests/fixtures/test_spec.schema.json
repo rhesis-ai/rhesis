@@ -238,7 +238,7 @@
           "default": null,
           "title": "Tool Calls"
         },
-        "retrievals": {
+        "context": {
           "anyOf": [
             {
               "items": {
@@ -252,7 +252,7 @@
             }
           ],
           "default": null,
-          "title": "Retrievals"
+          "title": "Context"
         }
       },
       "title": "ReplyExpect",

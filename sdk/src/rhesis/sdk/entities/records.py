@@ -108,7 +108,7 @@ def _is_plain_question(test: Test) -> bool:
         return False
     replies = test.expect.replies
     return len(replies) <= 1 and all(
-        reply.tool_calls is None and reply.retrievals is None for reply in replies
+        reply.tool_calls is None and reply.context is None for reply in replies
     )
 
 

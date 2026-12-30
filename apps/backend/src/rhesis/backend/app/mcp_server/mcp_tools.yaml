@@ -131,9 +131,9 @@ tools:
           an assistant message after it makes that exchange history: never
           sent, expects nothing, and only runs on an endpoint whose request
           mapping has {{ messages }}.
-          expect: replies, one {response, tool_calls, retrievals} per user
+          expect: replies, one {response, tool_calls, context} per user
           message in order (the expected answer, that reply's expected calls
-          and texts its retrieved documents should contain), and
+          and texts its retrieved context should contain), and
           tool_calls for the whole test. A written test has no goal or
           restrictions.
           simulation: {goal, restrictions, scenario, instructions,
@@ -923,8 +923,8 @@ tools:
           the simulation. Omit to keep unchanged.
       expect:
         description: >
-          Optional. replies, one {response, tool_calls, retrievals} per user
-          message in order (retrievals: texts the retrieved documents should
+          Optional. replies, one {response, tool_calls, context} per user
+          message in order (context: texts the retrieved context should
           contain), and tool_calls for the whole test: a list of {name,
           arguments} in order, arguments optional and listing only the keys
           that matter. A test with a simulation takes its expected calls
@@ -1364,10 +1364,10 @@ tools:
       not a single tool call.
 
       WHAT A JUDGE GETS. A judge always reads what it judges: a turn with
-      its tool calls, documents and the messages before it, or the whole
-      conversation. To compare with something the test expects, name it in
+      its tool calls, retrieved context and the messages before it, or the
+      whole conversation. To compare with something the test expects, name it in
       double braces in the criteria: {{ expected.response }},
-      {{ expected.tool_calls }}, {{ expected.retrievals }} (documents),
+      {{ expected.tool_calls }}, {{ expected.context }} (retrieval),
       {{ expected.goal }}, {{ expected.restrictions }}, or {{ expected }}
       for all of them. For example: "Does the response say the same as
       {{ expected.response }}?" {{ model_calls }}, {{ agents }} and

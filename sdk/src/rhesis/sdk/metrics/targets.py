@@ -85,7 +85,7 @@ class ExpectationName(StrEnum):
 
     RESPONSE = "response"
     TOOL_CALLS = "tool_calls"
-    RETRIEVALS = "retrievals"
+    CONTEXT = "context"
     REPLIES = "replies"
 
 
@@ -1433,7 +1433,7 @@ def unit_expectations(
         own = ReplyExpectations(
             response=expectations.response,
             tool_calls=expectations.tool_calls if _is_the_test(unit) else None,
-            retrievals=expectations.retrievals,
+            context=expectations.context,
         )
     else:
         own = ReplyExpectations()
@@ -1441,7 +1441,7 @@ def unit_expectations(
         update={
             ExpectationName.RESPONSE: own.response,
             ExpectationName.TOOL_CALLS: own.tool_calls,
-            ExpectationName.RETRIEVALS: own.retrievals,
+            ExpectationName.CONTEXT: own.context,
             ExpectationName.REPLIES: None,
         }
     )

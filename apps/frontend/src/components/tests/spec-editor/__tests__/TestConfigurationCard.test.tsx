@@ -254,22 +254,22 @@ describe('TestConfigurationCard', () => {
     expect(screen.getByRole('button', { name: /edit/i })).toBeVisible();
   });
 
-  it('adds an expected document to a reply', async () => {
+  it('adds expected context to a reply', async () => {
     renderCard(SHAPES.one_message);
     openTab('Evaluation');
     await screen.findByText('from the test set Core');
     startEditing();
-    fireEvent.click(screen.getByRole('button', { name: 'Add a document' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add context' }));
     fireEvent.change(
       screen.getByRole('textbox', {
-        name: 'Expected document 1 for message 1',
+        name: 'Expected context 1 for message 1',
       }),
       { target: { value: 'France facts' } }
     );
     fireEvent.click(screen.getByRole('button', { name: /save/i }));
     await waitFor(() => expect(mockSave).toHaveBeenCalled());
     expect(mockSave.mock.calls[0][1].expect.replies[0]).toMatchObject({
-      retrievals: ['France facts'],
+      context: ['France facts'],
     });
   });
 

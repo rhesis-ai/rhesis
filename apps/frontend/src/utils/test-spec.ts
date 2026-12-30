@@ -82,7 +82,7 @@ function saysAnything(reply: ReplyExpect | undefined): boolean {
     !!reply &&
     (!blank(reply.response) ||
       reply.tool_calls != null ||
-      !!reply.retrievals?.length)
+      !!reply.context?.length)
   );
 }
 
@@ -269,8 +269,8 @@ function cleanReply(reply: ReplyExpect | undefined): ReplyExpect {
   const response = text(reply?.response);
   if (response) next.response = response;
   if (reply?.tool_calls) next.tool_calls = reply.tool_calls;
-  const documents = (reply?.retrievals ?? []).filter(item => item.trim());
-  if (documents.length) next.retrievals = documents;
+  const context = (reply?.context ?? []).filter(item => item.trim());
+  if (context.length) next.context = context;
   return next;
 }
 

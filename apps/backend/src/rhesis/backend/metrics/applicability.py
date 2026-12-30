@@ -44,7 +44,7 @@ def stated_expectations(test: Any, contract: Optional[Dict[str, Any]] = None) ->
             ReplyExpectations(
                 response=expect.get("response") or None,
                 tool_calls=expect.get("tool_calls"),
-                retrievals=expect.get("retrievals") or None,
+                context=expect.get("context") or None,
             )
         )
     simulates = getattr(test, "simulate", False)
@@ -224,7 +224,7 @@ def missing_expectation(metric: Any, expectations: Optional[Expectations]) -> Op
     return next((f for f in required if not _has_expectation(expectations, f)), None)
 
 
-_ALL_EXPECTATIONS = ("response", "tool_calls", "retrievals", "goal", "restrictions")
+_ALL_EXPECTATIONS = ("response", "tool_calls", "context", "goal", "restrictions")
 
 
 def _has_expectation(expectations: Optional[Expectations], field: str) -> bool:
@@ -277,7 +277,7 @@ NOT_JUDGED = "not_judged"
 EXPECTATION_NOUNS = {
     "response": "expected response",
     "tool_calls": "expected tool calls",
-    "retrievals": "expected documents",
+    "context": "expected context",
     "goal": "goal",
     "restrictions": "restrictions",
     ANY_EXPECTATION: "expected values",
@@ -312,7 +312,7 @@ def _unreported_target(
 
     by_expectation = {
         ExpectationName.TOOL_CALLS.value: TargetKind.TOOL_CALL.value,
-        ExpectationName.RETRIEVALS.value: TargetKind.RETRIEVAL.value,
+        ExpectationName.CONTEXT.value: TargetKind.RETRIEVAL.value,
     }
     required = required_expectations(metric)
     if ANY_EXPECTATION in required:  # it compares with everything the test states

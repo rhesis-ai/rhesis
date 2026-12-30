@@ -28,14 +28,14 @@ class ExpectedToolCall(BaseModel):
 
 
 class ReplyExpectations(BaseModel):
-    """What one reply of a test should be: its text, the tools it should call and what the
-    documents found for it should say."""
+    """What one reply of a test should be: its text, the tools it should call and the
+    context its search should find."""
 
     model_config = ConfigDict(frozen=True)
 
     response: Optional[str] = None
     tool_calls: Optional[List[ExpectedToolCall]] = None
-    retrievals: Optional[List[str]] = None
+    context: Optional[List[str]] = None
 
 
 class Expectations(BaseModel):
@@ -60,8 +60,8 @@ class Expectations(BaseModel):
     tool_calls: Optional[List[ExpectedToolCall]] = None
     """The tools the endpoint should call, in order. An empty list expects no calls; None
     means the test doesn't say."""
-    retrievals: Optional[List[str]] = None
-    """What the documents found should say, one text per document."""
+    context: Optional[List[str]] = None
+    """Texts the retrieved context should contain."""
     replies: Optional[List[ReplyExpectations]] = None
     """What each reply should be, by place: item i is the reply to the test's user message i,
     the exchange stamped ``rhesis.turn.index = i``. A reply unit is held to its own

@@ -214,7 +214,7 @@ class TestAQuestionThatNamesWhatItNeeds:
         [
             ("expected.response", Expectations(replies=[ReplyExpectations(response="Booked")])),
             ("expected.tool_calls", Expectations(tool_calls=[])),
-            ("expected.retrievals", Expectations(replies=[ReplyExpectations(retrievals=["A"])])),
+            ("expected.context", Expectations(replies=[ReplyExpectations(context=["A"])])),
             ("expected.goal", Expectations(goal="Book")),
             ("expected.restrictions", Expectations(restrictions="No cards")),
             ("expected", Expectations(restrictions="No cards")),
@@ -232,7 +232,7 @@ class TestAQuestionThatNamesWhatItNeeds:
         assert required_expectations(
             self.judge("Good?", evaluation_steps="1. Read {{ expected.goal }}")
         ) == ("goal",)
-        assert required_expectations(self.judge("Is {{ name }} polite? {{ retrievals }}")) == ()
+        assert required_expectations(self.judge("Is {{ name }} polite? {{ context }}")) == ()
 
     def test_a_missing_one_costs_no_judge_call(self):
         judge = self.judge("Were the calls in {{ expected.tool_calls }} made?")

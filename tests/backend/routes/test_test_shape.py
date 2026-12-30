@@ -177,13 +177,13 @@ class TestReleasedFields:
         assert [m["content"] for m in stored["messages"]] == ["Return window?"]
         assert not stored["expect"].get("replies")
 
-    def test_a_prompt_alone_keeps_the_expected_documents(self, authenticated_client: TestClient):
+    def test_a_prompt_alone_keeps_the_expected_context(self, authenticated_client: TestClient):
         """A script written for 0.24.0 can't know about them, so it doesn't clear them."""
-        documents = ["Refunds take 5 days."]
+        context = ["Refunds take 5 days."]
         created = authenticated_client.post(
-            "/tests/", json={**WRITTEN, "expect": {"replies": [{"retrievals": documents}]}}
+            "/tests/", json={**WRITTEN, "expect": {"replies": [{"context": context}]}}
         ).json()
-        assert created["expect"]["replies"][0]["retrievals"] == documents
+        assert created["expect"]["replies"][0]["context"] == context
 
         response = authenticated_client.put(
             f"/tests/{created['id']}",
@@ -192,7 +192,7 @@ class TestReleasedFields:
 
         assert response.status_code == 200, response.text
         reply = response.json()["expect"]["replies"][0]
-        assert (reply["response"], reply["retrievals"]) == ("14 days", documents)
+        assert (reply["response"], reply["context"]) == ("14 days", context)
 
     def test_a_prompt_alone_keeps_the_expected_calls(self, authenticated_client: TestClient):
         calls = {"test_configuration": {"expected_tool_calls": [{"name": "lookup"}]}}

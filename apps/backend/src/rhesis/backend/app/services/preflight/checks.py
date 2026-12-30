@@ -955,7 +955,7 @@ TOOL_CALLS_CLASS_NAMES = {"DeepEvalToolUse"}
 _NEEDED_WORDS = {
     "response": "an expected response",
     "tool_calls": "expected tool calls",
-    "retrievals": "expected documents",
+    "context": "expected context",
     "goal": "a goal",
     "restrictions": "restrictions",
     ANY_EXPECTATION: "something the test expects",
@@ -1038,7 +1038,7 @@ def _issues_result(check_id: str, issues: list[str]) -> PreflightCheckResult:
 
 
 def _expectation_gaps(db: Session, test_set_id: UUID) -> Dict[str, ExpectationGap]:
-    """What the set's tests leave unsaid, by expectation. A response and documents are said per
+    """What the set's tests leave unsaid, by expectation. A response and context are said per
     message, so they are counted over the messages sent by tests without a simulation; the
     rest is said once per test."""
     rows = (
@@ -1050,7 +1050,7 @@ def _expectation_gaps(db: Session, test_set_id: UUID) -> Dict[str, ExpectationGa
         )
         .all()
     )
-    per_message = {name: ExpectationGap("sent message(s)") for name in ("response", "retrievals")}
+    per_message = {name: ExpectationGap("sent message(s)") for name in ("response", "context")}
     per_test = {
         name: ExpectationGap("test(s)")
         for name in ("tool_calls", "goal", "restrictions", ANY_EXPECTATION)

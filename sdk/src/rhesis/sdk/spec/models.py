@@ -104,16 +104,16 @@ class ReplyExpect(BaseModel):
     """The expected answer."""
     tool_calls: Optional[List[ExpectedToolCall]] = None
     """The reply's calls, in order. An empty list expects no calls; None says nothing."""
-    retrievals: Optional[List[Name]] = None
-    """What the documents found for the reply should say, one text per document."""
+    context: Optional[List[Name]] = None
+    """Texts the context retrieved for the reply should contain."""
 
-    @field_validator("retrievals", mode="after")
+    @field_validator("context", mode="after")
     @classmethod
     def _none_expected(cls, value: Optional[List[str]]) -> Optional[List[str]]:
         return value or None
 
     def says_anything(self) -> bool:
-        return any(v is not None for v in (self.response, self.tool_calls, self.retrievals))
+        return any(v is not None for v in (self.response, self.tool_calls, self.context))
 
 
 class Expect(BaseModel):
@@ -316,9 +316,7 @@ class TestSpec(BaseModel):
         simulation = self.simulation or Simulation()
         return Expectations.of_test(
             [
-                ReplyExpectations(
-                    response=r.response, tool_calls=r.tool_calls, retrievals=r.retrievals
-                )
+                ReplyExpectations(response=r.response, tool_calls=r.tool_calls, context=r.context)
                 for r in replies
             ],
             scripted=self.simulation is None,

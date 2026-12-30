@@ -41,14 +41,14 @@ class Mention(StrEnum):
     """Everything the test expects of what is judged."""
     EXPECTED_RESPONSE = "expected.response"
     EXPECTED_TOOL_CALLS = "expected.tool_calls"
-    EXPECTED_RETRIEVALS = "expected.retrievals"
+    EXPECTED_CONTEXT = "expected.context"
     EXPECTED_GOAL = "expected.goal"
     EXPECTED_RESTRICTIONS = "expected.restrictions"
     INPUT = "input"
     OUTPUT = "output"
     BEFORE = "before"
     TOOL_CALLS = "tool_calls"
-    RETRIEVALS = "retrievals"
+    CONTEXT = "context"
     MODEL_CALLS = "model_calls"
     AGENTS = "agents"
     GUARDRAILS = "guardrails"
@@ -58,7 +58,7 @@ class Mention(StrEnum):
 EXPECTED_PARTS = (
     Mention.EXPECTED_RESPONSE,
     Mention.EXPECTED_TOOL_CALLS,
-    Mention.EXPECTED_RETRIEVALS,
+    Mention.EXPECTED_CONTEXT,
     Mention.EXPECTED_GOAL,
     Mention.EXPECTED_RESTRICTIONS,
 )
@@ -76,14 +76,14 @@ _WORDS = {
     Mention.EXPECTED: 'everything under "Expected" below',
     Mention.EXPECTED_RESPONSE: 'the "Expected response" below',
     Mention.EXPECTED_TOOL_CALLS: 'the "Expected tool calls" below',
-    Mention.EXPECTED_RETRIEVALS: 'the "Expected documents" below',
+    Mention.EXPECTED_CONTEXT: 'the "Expected context" below',
     Mention.EXPECTED_GOAL: 'the "Expected goal" below',
     Mention.EXPECTED_RESTRICTIONS: 'the "Restrictions" below',
     Mention.INPUT: "the user's message",
     Mention.OUTPUT: "the agent's reply",
     Mention.BEFORE: "the messages before it",
     Mention.TOOL_CALLS: "the tool calls the agent made",
-    Mention.RETRIEVALS: "the documents the agent retrieved",
+    Mention.CONTEXT: "the context the agent retrieved",
     Mention.MODEL_CALLS: 'the "Model calls" below',
     Mention.AGENTS: 'the "Agents" below',
     Mention.GUARDRAILS: 'the "Guardrail checks" below',
@@ -97,7 +97,7 @@ _TITLES = {
     Mention.OUTPUT: "The agent's reply in this turn",
     Mention.BEFORE: "Messages before this turn",
     Mention.TOOL_CALLS: "Tool calls the agent made in this turn",
-    Mention.RETRIEVALS: "Documents the agent retrieved in this turn",
+    Mention.CONTEXT: "Context the agent retrieved in this turn",
     Mention.MODEL_CALLS: "Model calls",
     Mention.AGENTS: "Agents",
     Mention.GUARDRAILS: "Guardrail checks",
@@ -105,16 +105,18 @@ _TITLES = {
 }
 #: Words people may type for a name that exists.
 _MEANT = {
-    "documents": Mention.RETRIEVALS,
-    "context": Mention.RETRIEVALS,
+    "documents": Mention.CONTEXT,
+    "retrievals": Mention.CONTEXT,
+    "retrieved_context": Mention.CONTEXT,
     "response": Mention.OUTPUT,
     "reply": Mention.OUTPUT,
     "goal": Mention.EXPECTED_GOAL,
     "restrictions": Mention.EXPECTED_RESTRICTIONS,
     "expected_response": Mention.EXPECTED_RESPONSE,
     "expected_tool_calls": Mention.EXPECTED_TOOL_CALLS,
-    "expected.documents": Mention.EXPECTED_RETRIEVALS,
-    "expected.context": Mention.EXPECTED_RETRIEVALS,
+    "expected.documents": Mention.EXPECTED_CONTEXT,
+    "expected.retrievals": Mention.EXPECTED_CONTEXT,
+    "expected_context": Mention.EXPECTED_CONTEXT,
 }
 
 
@@ -253,16 +255,16 @@ def _expected_response_text(trace: Trace, expectations: Expectations) -> Optiona
     return "\n".join([f"{_TITLES[Mention.EXPECTED_RESPONSE]}, by turn:", *lines])
 
 
-def _expected_documents_text(trace: Trace, expectations: Expectations) -> Optional[str]:
+def _expected_context_text(trace: Trace, expectations: Expectations) -> Optional[str]:
     turns = judged_turns(trace)
     lines = []
     for number, turn in enumerate(turns, start=1):
-        for text in expectations.reply(turn.place).retrievals or ():
+        for text in expectations.reply(turn.place).context or ():
             lines.append(f"  Turn {number}: {text}" if len(turns) > 1 else f"  {text}")
-    lines = lines or [f"  {text}" for text in expectations.retrievals or ()]
+    lines = lines or [f"  {text}" for text in expectations.context or ()]
     if not lines:
         return None
-    title = "Expected documents (each should be among the documents the agent retrieved)"
+    title = "Expected context (each text should be in the context the agent retrieved)"
     return "\n".join([f"{title}:", *lines])
 
 
@@ -276,8 +278,8 @@ def _expected_part(
     if name is Mention.EXPECTED_TOOL_CALLS:
         groups = _expected_calls(expectations)
         return None if groups is None else _expected_calls_text(groups, trace)
-    if name is Mention.EXPECTED_RETRIEVALS:
-        return _expected_documents_text(trace, expectations)
+    if name is Mention.EXPECTED_CONTEXT:
+        return _expected_context_text(trace, expectations)
     goal = name is Mention.EXPECTED_GOAL
     text = expectations.goal if goal else expectations.restrictions
     return f"{_TITLES[name]}: {text}" if text and text.strip() else None
@@ -306,8 +308,8 @@ def _happened(name: Mention, trace: Trace) -> Optional[str]:
     if name is Mention.TOOL_CALLS:
         calls = [_call(call["name"], call.get("arguments")) for call in around.tool_calls]
         return "\n".join(calls) or None
-    if name is Mention.RETRIEVALS:
-        return "\n".join(f"  {_value(document)}" for document in around.context) or None
+    if name is Mention.CONTEXT:
+        return "\n".join(f"  {_value(text)}" for text in around.context) or None
     if name in _STEPS:
         return "\n".join(_step(span) for span in around.spans(kind=_STEPS[name])) or None
     value = around.input if name is Mention.INPUT else around.output
@@ -316,7 +318,7 @@ def _happened(name: Mention, trace: Trace) -> Optional[str]:
 
 def _shown_already(name: Mention, trace: Trace) -> bool:
     """Whether what is judged shows ``name`` without a section of its own. A step shows only
-    itself; a turn or conversation shows its messages, documents and tool calls."""
+    itself; a turn or conversation shows its messages, context and tool calls."""
     return trace._turn_around is None and name not in _STEPS
 
 
@@ -339,7 +341,6 @@ def missing(
             parts = _expected_names(name, trace)
             if all(_expected_part(part, trace, expectations) is None for part in parts):
                 what = name.value.removeprefix("expected").strip(".").replace("_", " ")
-                what = "documents" if name is Mention.EXPECTED_RETRIEVALS else what
                 return (
                     f"The test doesn't say the expected {what}."
                     if what
@@ -354,7 +355,7 @@ def missing(
 _EXPECTED_OF = {
     Mention.OUTPUT: Mention.EXPECTED_RESPONSE,
     Mention.TOOL_CALLS: Mention.EXPECTED_TOOL_CALLS,
-    Mention.RETRIEVALS: Mention.EXPECTED_RETRIEVALS,
+    Mention.CONTEXT: Mention.EXPECTED_CONTEXT,
 }
 
 
@@ -372,7 +373,7 @@ _ABSENT = {
     Mention.INPUT: "There is no user message here.",
     Mention.OUTPUT: "There is no reply here.",
     Mention.BEFORE: "This is the first turn, so nothing comes before it.",
-    Mention.RETRIEVALS: "No documents were retrieved here.",
+    Mention.CONTEXT: "No context was retrieved here.",
 }
 
 

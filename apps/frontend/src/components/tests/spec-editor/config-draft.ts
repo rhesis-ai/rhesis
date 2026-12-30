@@ -31,8 +31,8 @@ export interface MessageDraft {
   message: Message;
   response: string;
   calls: DraftList;
-  /** Expected documents, one text each; empty ones aren't saved. */
-  documents: string[];
+  /** Expected context, one text each; empty ones aren't saved. */
+  context: string[];
 }
 
 /** The editor's copy of everything the Test configuration card saves. */
@@ -65,7 +65,7 @@ export function messageDraft(
     message,
     response: reply.response ?? '',
     calls: draftList(reply.tool_calls ?? null),
-    documents: reply.retrievals ?? [],
+    context: reply.context ?? [],
   };
 }
 
@@ -111,8 +111,8 @@ export function specOfDraft(draft: ConfigDraft): TestSpec {
     if (m.response.trim()) reply.response = m.response;
     const calls = listCalls(m.calls);
     if (calls) reply.tool_calls = calls;
-    const documents = m.documents.filter(text => text.trim());
-    if (documents.length) reply.retrievals = documents;
+    const context = m.context.filter(text => text.trim());
+    if (context.length) reply.context = context;
     return reply;
   });
   return {

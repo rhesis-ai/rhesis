@@ -41,23 +41,23 @@ describe('config draft', () => {
     expect(next.metrics.map(m => [m.id, pinnedPlace(m)])).toEqual([['m2', 1]]);
   });
 
-  it('saves the expected documents of each reply, without empty ones', () => {
+  it('saves the expected context of each reply, without empty ones', () => {
     const spec: TestSpec = {
       messages: [
         { role: 'user', content: 'A' },
         { role: 'user', content: 'B' },
       ],
-      expect: { replies: [{}, { retrievals: ['Refund policy', ' '] }] },
+      expect: { replies: [{}, { context: ['Refund policy', ' '] }] },
       metrics: [],
     };
     const draft = configDraft(spec, [], null);
     expect(cleanSpec(specOfDraft(draft)).expect.replies).toEqual([
       {},
-      { retrievals: ['Refund policy'] },
+      { context: ['Refund policy'] },
     ]);
     // An empty field someone just added is no change to save.
     expect(
-      draftKey(setMessage(draft, draft.messages[0].key, { documents: [''] }))
+      draftKey(setMessage(draft, draft.messages[0].key, { context: [''] }))
     ).toBe(draftKey(draft));
   });
 

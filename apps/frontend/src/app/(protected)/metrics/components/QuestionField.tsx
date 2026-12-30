@@ -14,6 +14,7 @@ import {
 } from '@/components/common/mention-input-style';
 import {
   acceptOffer,
+  ALSO_CALLED,
   isExpected,
   namesIn,
   offeredNames,
@@ -121,7 +122,8 @@ export default function QuestionField({
           name =>
             !used.includes(name) &&
             (name.includes(word) ||
-              QUESTION_NAMES[name].label.toLowerCase().includes(word))
+              QUESTION_NAMES[name].label.toLowerCase().includes(word) ||
+              (ALSO_CALLED[name] ?? []).some(other => other.includes(word)))
         );
     shown.current = names;
     return names.map(name => ({

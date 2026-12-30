@@ -214,7 +214,7 @@ def test_calls_expected_on_replies_are_listed_by_turn():
     [
         ("Is it {{ expected.response }}?", "The test doesn't say the expected response."),
         ("Is it {{ expected }}?", "The test doesn't say what is expected."),
-        ("Enough {{ retrievals }}?", "No documents were retrieved here."),
+        ("Enough {{ context }}?", "No context was retrieved here."),
         ("Good {{ guardrails }}?", "No guardrails here."),
     ],
 )
@@ -275,7 +275,7 @@ def test_steps_and_examples_can_name_values_too():
     "question, target, message",
     [
         ("{{ expected.tools }}", "turn", "Did you mean 'expected.tool_calls'?"),
-        ("{{ documents }}", "turn", "Did you mean 'retrievals'?"),
+        ("{{ documents }}", "turn", "Did you mean 'context'?"),
         ("{{ conversation }}", "turn", 'set target="conversation"'),
         ("{{ zebra }}", "turn", "Choose from expected,"),
         ("{{ input }}", "conversation", 'needs target="turn"'),
@@ -313,41 +313,41 @@ def test_fill_leaves_other_text_alone():
     assert fill(None) is None
 
 
-# --- expected documents
+# --- expected context
 
 
-def documents_trace():
+def context_trace():
     return Trace.from_response("How long?", "5 days.", context=["Refunds take 5 days."])
 
 
-def test_expected_documents_are_given_when_named():
-    replies = [{"retrievals": ["Refunds take 5 days."]}]
+def test_expected_context_are_given_when_named():
+    replies = [{"context": ["Refunds take 5 days."]}]
 
     [prompt] = prompts(
-        judge("Did it find {{ expected.retrievals }}?"),
-        documents_trace(),
+        judge("Did it find {{ expected.context }}?"),
+        context_trace(),
         Expectations(replies=replies),
     )
 
-    assert 'Did it find the "Expected documents" below?' in prompt
-    assert "documents the agent retrieved):\n  Refunds take 5 days." in prompt
+    assert 'Did it find the "Expected context" below?' in prompt
+    assert "context the agent retrieved):\n  Refunds take 5 days." in prompt
 
 
-def test_expected_documents_of_a_conversation_are_listed_by_turn():
-    replies = [{}, {"retrievals": ["Broken items can be refunded."]}]
+def test_expected_context_of_a_conversation_are_listed_by_turn():
+    replies = [{}, {"context": ["Broken items can be refunded."]}]
 
     [prompt] = prompts(
-        judge("Did it find {{ expected.retrievals }}?", target="conversation"),
+        judge("Did it find {{ expected.context }}?", target="conversation"),
         expectations=Expectations(replies=replies),
     )
 
     assert "  Turn 2: Broken items can be refunded." in prompt
 
 
-def test_without_expected_documents_it_is_not_applicable():
-    outcome = result(judge("Did it find {{ expected.retrievals }}?"), documents_trace())
+def test_without_expected_context_it_is_not_applicable():
+    outcome = result(judge("Did it find {{ expected.context }}?"), context_trace())
 
-    assert outcome.details["reason"] == "The test doesn't say the expected documents."
+    assert outcome.details["reason"] == "The test doesn't say the expected context."
 
 
 # --- a turn the endpoint failed on
@@ -393,7 +393,7 @@ def test_a_failed_step_can_still_be_judged():
     "question, expected",
     [
         ("Do {{ tool_calls }} match {{ expected.tool_calls }}?", {"tool_calls": [{"name": "a"}]}),
-        ("Do {{ retrievals }} hold {{ expected }}?", {"replies": [{"retrievals": ["A"]}]}),
+        ("Do {{ context }} hold {{ expected }}?", {"replies": [{"context": ["A"]}]}),
     ],
 )
 def test_doing_none_of_what_is_expected_is_judged_not_passed_over(question, expected):

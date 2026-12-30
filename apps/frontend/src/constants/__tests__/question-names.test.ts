@@ -50,9 +50,9 @@ it('says why a question cannot be saved', () => {
 });
 
 it('says when the metric runs', () => {
-  expect(
-    questionRuns('{{ expected.response }} {{retrievals}}', 'turn')
-  ).toContain('an expected response and documents were found');
+  expect(questionRuns('{{ expected.response }} {{context}}', 'turn')).toContain(
+    'an expected response and context was retrieved'
+  );
   expect(questionRuns('Polite?', 'turn')).toContain('expected response');
   expect(questionRuns('Polite?', 'conversation')).toContain('the goal');
 });
@@ -61,6 +61,8 @@ describe('plain words', () => {
   it.each([
     ['Same as the expected answer?', 'expected.response'],
     ['Did it use the right tools?', 'expected.tool_calls'],
+    ['Did it find the expected documents?', 'expected.context'],
+    ['Did it find the expected context?', 'expected.context'],
     ['Same as @expected response', 'expected.response'],
     ['Is it as @expected', 'expected'],
   ])('offers a name for "%s"', (text, name) => {

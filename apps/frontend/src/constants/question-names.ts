@@ -10,14 +10,14 @@ export const QUESTION_NAME = {
   EXPECTED: 'expected',
   EXPECTED_RESPONSE: 'expected.response',
   EXPECTED_TOOL_CALLS: 'expected.tool_calls',
-  EXPECTED_RETRIEVALS: 'expected.retrievals',
+  EXPECTED_CONTEXT: 'expected.context',
   EXPECTED_GOAL: 'expected.goal',
   EXPECTED_RESTRICTIONS: 'expected.restrictions',
   INPUT: 'input',
   OUTPUT: 'output',
   BEFORE: 'before',
   TOOL_CALLS: 'tool_calls',
-  RETRIEVALS: 'retrievals',
+  CONTEXT: 'context',
   MODEL_CALLS: 'model_calls',
   AGENTS: 'agents',
   GUARDRAILS: 'guardrails',
@@ -45,10 +45,10 @@ export const QUESTION_NAMES: Record<QuestionName, NameCopy> = {
     hint: 'The tools the endpoint should call',
     when: 'the test has expected tool calls',
   },
-  [QUESTION_NAME.EXPECTED_RETRIEVALS]: {
-    label: 'Expected documents',
-    hint: 'What the search should find',
-    when: 'the test has expected documents',
+  [QUESTION_NAME.EXPECTED_CONTEXT]: {
+    label: 'Expected context',
+    hint: 'Text from the documents the search should find',
+    when: 'the test has expected context',
   },
   [QUESTION_NAME.EXPECTED_GOAL]: {
     label: 'Goal',
@@ -65,10 +65,10 @@ export const QUESTION_NAMES: Record<QuestionName, NameCopy> = {
     hint: 'All of the above that the test has',
     when: 'the test expects something',
   },
-  [QUESTION_NAME.RETRIEVALS]: {
-    label: 'Documents found',
-    hint: 'What the search returned',
-    when: 'documents were found',
+  [QUESTION_NAME.CONTEXT]: {
+    label: 'Retrieved context',
+    hint: 'The documents the search returned',
+    when: 'context was retrieved',
   },
   [QUESTION_NAME.TOOL_CALLS]: {
     label: 'Tool calls made',
@@ -112,16 +112,22 @@ export const QUESTION_NAMES: Record<QuestionName, NameCopy> = {
   },
 };
 
+/** Other words people look for a value by, which its label doesn't hold. */
+export const ALSO_CALLED: Partial<Record<QuestionName, string[]>> = {
+  [QUESTION_NAME.EXPECTED_CONTEXT]: ['expected documents', 'expected sources'],
+  [QUESTION_NAME.CONTEXT]: ['documents found', 'sources'],
+};
+
 const FROM_TEST: QuestionName[] = [
   QUESTION_NAME.EXPECTED_RESPONSE,
   QUESTION_NAME.EXPECTED_TOOL_CALLS,
-  QUESTION_NAME.EXPECTED_RETRIEVALS,
+  QUESTION_NAME.EXPECTED_CONTEXT,
   QUESTION_NAME.EXPECTED_GOAL,
   QUESTION_NAME.EXPECTED_RESTRICTIONS,
   QUESTION_NAME.EXPECTED,
 ];
 const FROM_CONVERSATION: QuestionName[] = [
-  QUESTION_NAME.RETRIEVALS,
+  QUESTION_NAME.CONTEXT,
   QUESTION_NAME.TOOL_CALLS,
   QUESTION_NAME.AGENTS,
   QUESTION_NAME.MODEL_CALLS,
@@ -224,8 +230,8 @@ const PLAIN_WORDS: [QuestionName, RegExp][] = [
     /@?\b(?:expected|right|correct) (?:tool calls?|tools?|calls)\b/i,
   ],
   [
-    QUESTION_NAME.EXPECTED_RETRIEVALS,
-    /@?\b(?:expected|reference) (?:documents?|docs?|sources?)\b/i,
+    QUESTION_NAME.EXPECTED_CONTEXT,
+    /@?\b(?:expected|reference) (?:contexts?|documents?|docs?|sources?)\b/i,
   ],
   [QUESTION_NAME.EXPECTED, /(?<!\S)@expected\b/i],
 ];

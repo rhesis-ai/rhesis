@@ -41,7 +41,7 @@ const KEYS = {
   } satisfies Record<keyof TestSpec, 1>,
   Message: { role: 1, content: 1, files: 1 } satisfies Record<keyof Message, 1>,
   Expect: { tool_calls: 1, replies: 1 } satisfies Record<keyof Expect, 1>,
-  ReplyExpect: { response: 1, tool_calls: 1, retrievals: 1 } satisfies Record<
+  ReplyExpect: { response: 1, tool_calls: 1, context: 1 } satisfies Record<
     keyof ReplyExpect,
     1
   >,

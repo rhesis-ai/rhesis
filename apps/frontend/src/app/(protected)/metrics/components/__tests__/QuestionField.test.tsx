@@ -51,6 +51,15 @@ it('saves the name picked after typing @', async () => {
   );
 });
 
+it('finds context by the word documents', async () => {
+  const user = userEvent.setup();
+  render(<Question />);
+  await user.type(field(), '@doc');
+  expect(await screen.findByText('Expected context')).toBeInTheDocument();
+  expect(screen.getByText('Retrieved context')).toBeInTheDocument();
+  expect(screen.queryByText('Expected response')).toBeNull();
+});
+
 it('leaves an email address alone', async () => {
   const user = userEvent.setup();
   render(<Question />);

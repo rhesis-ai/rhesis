@@ -294,7 +294,7 @@ def test_what_is_said_once_is_counted_over_tests(coverage, test_db):
     message = [{"role": "user", "content": "Hi"}]
     requirement("Calls", messages=message, expect={"tool_calls": [{"name": "refund"}]})
     requirement("No calls", messages=message, expect={"tool_calls": []})
-    requirement("Documents", messages=message, expect={"replies": [{"retrievals": ["Refunds"]}]})
+    requirement("Context", messages=message, expect={"replies": [{"context": ["Refunds"]}]})
     requirement("Simulated", messages=message, simulate=True)
     requirement("Nothing", messages=message)
 
@@ -302,7 +302,7 @@ def test_what_is_said_once_is_counted_over_tests(coverage, test_db):
     missing = {name: (gap.missing, gap.total) for name, gap in gaps.items()}
     assert missing == {
         "response": (4, 4),
-        "retrievals": (3, 4),
+        "context": (3, 4),
         "tool_calls": (3, 5),
         "goal": (4, 5),
         "restrictions": (5, 5),

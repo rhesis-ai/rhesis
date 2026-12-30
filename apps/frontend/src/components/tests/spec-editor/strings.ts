@@ -92,17 +92,17 @@ export const SPEC_COPY = {
   TOOL_CALLS_HINT:
     'The tools your endpoint should call anywhere in the test, in order. Tool call metrics compare with them.',
   REPLY_TOOL_CALLS: (place: number) => `Tool calls in reply ${place + 1}`,
-  DOCUMENTS: 'Expected documents',
-  DOCUMENTS_HINT:
-    'Texts your endpoint should find when it searches, such as a sentence from the right page.',
-  DOCUMENT: (place: number, index: number) =>
-    `Expected document ${index + 1} for message ${place + 1}`,
-  DOCUMENTS_FOR: (place: number, says: string) =>
+  CONTEXT: 'Expected context',
+  CONTEXT_HINT:
+    'Text the search should find, such as “Refunds are possible within 30 days”.',
+  CONTEXT_ITEM: (place: number, index: number) =>
+    `Expected context ${index + 1} for message ${place + 1}`,
+  CONTEXT_FOR: (place: number, says: string) =>
     `Message ${place + 1}: “${says}”`,
-  ADD_DOCUMENT: 'Add a document',
-  REMOVE_DOCUMENT: (place: number, index: number) =>
-    `Remove expected document ${index + 1} for message ${place + 1}`,
-  NO_DOCUMENTS: 'None expected.',
+  ADD_CONTEXT: 'Add context',
+  REMOVE_CONTEXT: (place: number, index: number) =>
+    `Remove expected context ${index + 1} for message ${place + 1}`,
+  NO_CONTEXT: 'None expected.',
   NO_CALLS_HINT: 'The endpoint is expected to call no tools.',
   NO_TOOL_CALLS: 'None expected.',
   INTERPRETATION: 'How the goal and restrictions are read',
