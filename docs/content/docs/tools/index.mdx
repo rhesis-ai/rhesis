@@ -64,6 +64,15 @@ The `repo` scope also lets Rhesis create issues from [tasks](/docs/tasks). A fin
 
 <ToolPurposeChip text="Create an issue from a Rhesis task" />
 
+1. In Rhesis, choose Jira and click **Connect with Jira**.
+2. On Atlassian's page, pick your site and approve Rhesis. You come back to Tools with the connection saved.
+
+Rhesis may then read Jira and create issues as the person who approved it. You choose the project each time you create an issue from a [task](/docs/tasks).
+
+If Atlassian says that Rhesis is not allowed, an Atlassian admin has to add it once: in [Atlassian Administration](https://admin.atlassian.com), go to **Connectors → Atlassian MCP server → Add domain** and enter the address of your Rhesis app followed by `/**`, for example `https://app.rhesis.ai/**`.
+
+If you prefer an API token, click **Paste a key or token instead**:
+
 1. Go to [id.atlassian.com/manage-profile/security](https://id.atlassian.com/manage-profile/security).
 2. Under API tokens, click "Create API token" (not "Create API token with scopes" — Rhesis needs the classic unscoped token). Verify your identity, name the token, and set an expiration.
 3. In Rhesis, also enter your Atlassian email and workspace URL (`yourorg.atlassian.net`), then paste the token.
@@ -73,6 +82,15 @@ The `repo` scope also lets Rhesis create issues from [tasks](/docs/tasks). A fin
 <summary id="confluence"><img src="/integrations/providers/confluence.svg" width="20" height="20" alt="" style={{ display: "inline", verticalAlign: "middle", marginRight: "6px" }} /> Confluence</summary>
 
 <ToolPurposeChip text="Export knowledge into Rhesis" />
+
+1. In Rhesis, choose Confluence and click **Connect with Confluence**.
+2. On Atlassian's page, pick your site and approve Rhesis. You come back to Tools with the connection saved.
+
+Rhesis gets read-only access and renews it on its own. Paste the link of a published page to import it, or the link of a space to import its home page. Tick **Include subpages** to import everything below it too.
+
+If Atlassian says that Rhesis is not allowed, an Atlassian admin has to add it once: in [Atlassian Administration](https://admin.atlassian.com), go to **Connectors → Atlassian MCP server → Add domain** and enter the address of your Rhesis app followed by `/**`, for example `https://app.rhesis.ai/**`.
+
+If you prefer an API token, click **Paste a key or token instead**. Subpages are not included then.
 
 1. Go to [id.atlassian.com/manage-profile/security](https://id.atlassian.com/manage-profile/security).
 2. Under API tokens, click "Create API token" (not "Create API token with scopes"). Verify your identity, name the token, and set an expiration.
