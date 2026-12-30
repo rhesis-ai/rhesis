@@ -225,8 +225,12 @@ class TestImport:
                 await limited.fetch_all(f"{BASE}/{path}")
         assert len(server.calls) == 1
 
-    async def test_a_refusal(self, server, monday):
-        server.answers = ["Error: Max allowed complexity per request exceeded"]
+    @pytest.mark.parametrize(
+        "answer",
+        ["Error: Max allowed complexity per request exceeded", "Something else", {"errors": []}],
+    )
+    async def test_an_answer_without_the_board(self, server, monday, answer):
+        server.answers = [answer]
         with pytest.raises(ValueError, match="could not return this"):
             await monday.fetch_all(f"{BASE}/boards/1")
 
@@ -237,6 +241,12 @@ class TestConnection:
         server.answers = [{"me": {"account": {"name": "Acme"}}}]
         answer = await monday.health_check(tool_metadata=None)
         assert answer == {"is_authenticated": "Yes", "message": "Connected to Acme"}
+
+    async def test_an_answer_without_an_account(self, server, monday):
+        server.answers = [{"errors": []}]
+        answer = await monday.health_check()
+        assert answer["is_authenticated"] == "No"
+        assert "could not return this" in answer["message"]
 
     async def test_fails(self, server, monday):
         server.client.connect.side_effect = ConnectionError("401 Unauthorized")

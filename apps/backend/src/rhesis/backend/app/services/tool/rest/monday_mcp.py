@@ -30,6 +30,7 @@ _LINK = re.compile(
     r"|boards/(?P<board>\d+)(?:/views/(?P<view>\d+))?(?:/pulses/(?P<item>\d+)(?:/posts/\d+)?)?)/?$"
 )
 _WRONG_LINK = "Paste the link of a monday.com board, item or doc."
+_REFUSED = "monday.com could not return this. Try again."
 _NOTHING = "monday.com has nothing at this link, or you cannot open it."
 
 _COLUMNS = (
@@ -80,22 +81,28 @@ class MondayMcpClient(McpServiceClient):
         text = "".join(getattr(block, "text", "") for block in result.content)
         if result.isError:
             logger.warning("monday.com refused %s: %s", tool, text[:300])
-            raise ValueError("monday.com could not return this. Try again.")
+            raise ValueError(_REFUSED)
         try:
             return json.loads(text)
         except json.JSONDecodeError:
-            return {}  # A sentence saying that nothing was found.
+            # ``read_docs`` says in a sentence that nothing was found.
+            logger.info("monday.com answered %s with text: %s", tool, text[:300])
+            return {}
 
-    async def _query(self, query: str, **variables: Any) -> Dict[str, Any]:
-        """Run a fixed query. The tool refuses anything that would change data."""
+    async def _query(self, field: str, query: str, **variables: Any) -> Any:
+        """Run a fixed query and return its *field*. The tool refuses to change data."""
         arguments = {"query": query, "variables": json.dumps(variables)}
-        return await self._call("all_api_read", arguments)
+        answer = (await self._call("all_api_read", arguments)).get(field)
+        if answer is None:
+            logger.warning("monday.com answered without %s", field)
+            raise ValueError(_REFUSED)
+        return answer
 
     async def health_check(self, tool_metadata: Dict[str, Any] | None = None) -> Dict[str, Any]:
         """Verify the connection by asking whose it is."""
         try:
             async with self._connected():
-                me = (await self._query("query { me { account { name } } }"))["me"]
+                me = await self._query("me", "query { me { account { name } } }")
         except ValueError as e:
             return {"is_authenticated": "No", "message": str(e)}
         return {"is_authenticated": "Yes", "message": f"Connected to {me['account']['name']}"}
@@ -140,7 +147,7 @@ class MondayMcpClient(McpServiceClient):
         )
 
     async def _item(self, item_id: str) -> Optional[FetchedSource]:
-        items = (await self._query(_ITEM_QUERY, id=[item_id]))["items"]
+        items = await self._query("items", _ITEM_QUERY, id=[item_id])
         if not items:
             return None
         item = items[0]
@@ -148,7 +155,7 @@ class MondayMcpClient(McpServiceClient):
         return FetchedSource(id=item["id"], title=item["name"], content=content, url=item["url"])
 
     async def _board(self, board_id: str) -> Optional[FetchedSource]:
-        boards = (await self._query(_BOARD_QUERY, id=[board_id]))["boards"]
+        boards = await self._query("boards", _BOARD_QUERY, id=[board_id])
         if not boards:
             return None
         board = boards[0]
@@ -163,7 +170,7 @@ class MondayMcpClient(McpServiceClient):
             parts += [await self._describe(item, level=2) for item in page["items"]]
             if not page["cursor"]:
                 break
-            page = (await self._query(_NEXT_ITEMS_QUERY, cursor=page["cursor"]))["next_items_page"]
+            page = await self._query("next_items_page", _NEXT_ITEMS_QUERY, cursor=page["cursor"])
         return FetchedSource(
             id=board["id"], title=board["name"], content=_join(parts), url=board["url"]
         )
@@ -198,7 +205,7 @@ class MondayMcpClient(McpServiceClient):
         number = 1
         while len(page) == _PART_PAGE:
             number += 1
-            page = read((await self._query(query, id=[item["id"]], page=number))["items"][0])
+            page = read((await self._query("items", query, id=[item["id"]], page=number))[0])
             found = found + page
         return found
 
