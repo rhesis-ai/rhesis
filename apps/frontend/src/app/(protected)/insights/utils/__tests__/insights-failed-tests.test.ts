@@ -1,4 +1,5 @@
 import {
+  insightsTestsQuery,
   buildInsightsFailedTestsUrl,
   formatInsightsFailedTestsBanner,
   formatInsightsRunFilterLabel,
@@ -298,5 +299,46 @@ describe('insights-failed-tests', () => {
         'My Endpoint'
       )
     ).toContain('evaluated for "Toxicity"');
+  });
+});
+
+describe('insightsTestsQuery', () => {
+  const filters = {
+    endpointId: 'ep-1',
+    runFilterMode: 'timeRange' as const,
+    timeRange: 'always' as const,
+    testRunIds: [],
+    includeExperiments: true,
+    runTags: [],
+  };
+  const runs = { tags: [], include_experiments: true };
+
+  it('asks for the failed tests by default', () => {
+    expect(insightsTestsQuery(filters)).toEqual({
+      entity: 'test_result',
+      outcome: 'fail',
+      filters: { endpoint_ids: ['ep-1'] },
+      runs,
+    });
+  });
+
+  it('narrows to the row that was clicked', () => {
+    expect(
+      insightsTestsQuery({
+        ...filters,
+        metricName: 'Accuracy',
+        requirementId: 'req-1',
+        outcome: 'all',
+      })
+    ).toEqual({
+      entity: 'metric',
+      outcome: 'all',
+      filters: {
+        endpoint_ids: ['ep-1'],
+        requirement_ids: ['req-1'],
+        metric_names: ['Accuracy'],
+      },
+      runs,
+    });
   });
 });

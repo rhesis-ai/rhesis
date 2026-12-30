@@ -24,12 +24,13 @@ from sqlalchemy import Integer, String, cast, column, func, literal_column, or_,
 from sqlalchemy import true as sa_true
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Row
-from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy.orm import Query, Session, joinedload, selectinload
 
 from rhesis.backend.app import models, schemas
-from rhesis.backend.app.constants import AISpanAttributes, MetricEntryKey
+from rhesis.backend.app.constants import AISpanAttributes, EntityType, MetricEntryKey
 from rhesis.backend.app.crud.trace_usage import run_model_pairs, run_usage_totals
 from rhesis.backend.app.outcomes import INCONCLUSIVE_RESULT, Verdict
+from rhesis.backend.app.schemas.insights import InsightsRunScope
 from rhesis.backend.app.scope import bypass_tenant_filter
 from rhesis.backend.app.services.telemetry.providers import resolve_provider
 from rhesis.backend.app.utils.crud_utils import (
@@ -86,6 +87,30 @@ _TEST_RUN_RELATED_FIELDS = (
         models.TaggedItem.tag,
     ),
 )
+
+
+def run_ids_in_scope(
+    db: Session, scope: InsightsRunScope, organization_id: str | None = None
+) -> Query:
+    """A query for the ids of the runs in scope, to use inside another query."""
+    query = db.query(models.TestRun.id).filter(models.TestRun.deleted_at.is_(None))
+    if organization_id is not None:
+        query = query.filter(models.TestRun.organization_id == organization_id)
+    if scope.created_after is not None:
+        query = query.filter(models.TestRun.created_at >= scope.created_after)
+    if not scope.include_experiments:
+        query = query.filter(models.TestRun.experiment_id.is_(None))
+    if scope.tags:
+        tagged = (
+            db.query(models.TaggedItem.entity_id)
+            .join(models.Tag, models.Tag.id == models.TaggedItem.tag_id)
+            .filter(
+                models.TaggedItem.entity_type == EntityType.TEST_RUN.value,
+                func.lower(models.Tag.name).in_([tag.strip().lower() for tag in scope.tags]),
+            )
+        )
+        query = query.filter(models.TestRun.id.in_(tagged))
+    return query
 
 
 def _defer_endpoint_last_token(q):

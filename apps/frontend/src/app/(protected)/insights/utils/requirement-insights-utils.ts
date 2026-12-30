@@ -1,6 +1,9 @@
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { PassFailStats } from '@/utils/api-client/interfaces/test-results';
-import { InsightsRow } from '@/utils/api-client/interfaces/insights';
+import type {
+  InsightsRow,
+  InsightsRunScope,
+} from '@/utils/api-client/interfaces/insights';
 import {
   readInsightsEndpointId,
   writeInsightsEndpointId,
@@ -147,18 +150,56 @@ export function isRequirementRowExpandable(
   return row.some(isRequirementColumnExpandable);
 }
 
-export function buildTestRunTimeFilter(timeRange: InsightsTimeRange): string {
+/** When the oldest run in the time range started, or nothing for all time. */
+function runsCreatedAfter(timeRange: InsightsTimeRange): string | undefined {
   const params = timeRangeToStatsParams(timeRange);
-  if (params.start_date) {
-    return `created_at ge '${params.start_date}'`;
+  if (params.start_date) return params.start_date;
+  if (!params.months) return undefined;
+  const start = new Date();
+  start.setUTCDate(start.getUTCDate() - 30 * params.months);
+  return start.toISOString();
+}
+
+export function buildTestRunTimeFilter(timeRange: InsightsTimeRange): string {
+  const createdAfter = runsCreatedAfter(timeRange);
+  return createdAfter ? `created_at ge '${createdAfter}'` : '';
+}
+
+export type InsightsRunFilters = Pick<
+  InsightsFilters,
+  | 'endpointId'
+  | 'runFilterMode'
+  | 'timeRange'
+  | 'testRunIds'
+  | 'includeExperiments'
+  | 'runTags'
+>;
+
+/**
+ * The part of an Insights query that says which runs count. It describes them, so it
+ * stays small however many match. Only runs picked by hand are listed.
+ */
+export function insightsRunQuery(filters: InsightsRunFilters): {
+  filters: Record<string, string[]>;
+  runs?: InsightsRunScope;
+} {
+  if (filters.runFilterMode === 'testRuns' && filters.testRunIds.length > 0) {
+    return { filters: { test_run_ids: filters.testRunIds } };
   }
-  if (params.months) {
-    const end = new Date();
-    const start = new Date(end);
-    start.setUTCDate(start.getUTCDate() - 30 * params.months);
-    return `created_at ge '${start.toISOString()}'`;
-  }
-  return '';
+  return {
+    filters: { endpoint_ids: [filters.endpointId] },
+    runs: {
+      tags: filters.runTags,
+      include_experiments: filters.includeExperiments,
+      ...(filters.runFilterMode === 'timeRange'
+        ? {
+            created_after: runsCreatedAfter(
+              resolveInsightsTimeRange(filters.timeRange)
+            ),
+          }
+        : {}),
+    },
+  };
 }
 
 /**
@@ -211,6 +252,23 @@ export function buildRunTagFilter(tags: string[]): string {
 /** The run fields Insights reads: ids for queries, name and date for the run picker. */
 const INSIGHTS_RUN_FIELDS = ['id', 'name', 'created_at'];
 
+function buildInsightsRunsFilter(
+  endpointId: string,
+  timeRange: InsightsTimeRange | undefined,
+  includeExperiments: boolean,
+  runTags: string[]
+): string {
+  const tags = runTags.filter(tag => tag.trim());
+  return [
+    buildEndpointRunFilter(endpointId),
+    includeExperiments ? '' : 'experiment_id eq null',
+    tags.length > 0 ? buildRunTagFilter(tags) : '',
+    timeRange ? buildTestRunTimeFilter(timeRange) : '',
+  ]
+    .filter(Boolean)
+    .join(' and ');
+}
+
 export async function fetchTestRunsForEndpoint(
   endpointId: string,
   timeRange?: InsightsTimeRange,
@@ -219,21 +277,12 @@ export async function fetchTestRunsForEndpoint(
   runTags: string[] = []
 ): Promise<Pick<TestRun, 'id' | 'name' | 'created_at'>[]> {
   const client = factory.getTestRunsClient();
-  const filterParts = [buildEndpointRunFilter(endpointId)];
-  if (!includeExperiments) {
-    filterParts.push('experiment_id eq null');
-  }
-  const tags = runTags.filter(tag => tag.trim());
-  if (tags.length > 0) {
-    filterParts.push(buildRunTagFilter(tags));
-  }
-  if (timeRange) {
-    const timeFilter = buildTestRunTimeFilter(timeRange);
-    if (timeFilter) {
-      filterParts.push(timeFilter);
-    }
-  }
-  const filter = filterParts.join(' and ');
+  const filter = buildInsightsRunsFilter(
+    endpointId,
+    timeRange,
+    includeExperiments,
+    runTags
+  );
   const runs: Pick<TestRun, 'id' | 'name' | 'created_at'>[] = [];
   let skip = 0;
   const limit = 100;
@@ -286,83 +335,38 @@ export async function findEndpointIdsWithRuns(
   return endpointIds.filter((_id, i) => hasRuns[i]);
 }
 
-export async function fetchTestRunIdsForEndpoint(
-  endpointId: string,
-  timeRange: InsightsTimeRange | undefined,
-  includeExperiments: boolean,
-  runTags: string[],
-  factory?: ApiClientFactory
-): Promise<string[]> {
-  const runs = await fetchTestRunsForEndpoint(
-    endpointId,
-    timeRange,
-    factory,
-    includeExperiments,
-    runTags
-  );
-  return runs.map(run => run.id);
-}
-
-/** Soft cap for `/insights/query`, which takes the run IDs in a POST body. */
-export const MAX_INSIGHTS_QUERY_TEST_RUN_IDS = 1000;
-
-/**
- * Most run IDs per `/insights/ids` request, which takes them as query params.
- * Beyond this, GET URLs risk proxy/browser length limits.
- */
-export const MAX_INSIGHTS_URL_TEST_RUN_IDS = 100;
-
-export function assertInsightsTestRunIdsWithinLimit(
-  testRunIds: string[]
-): void {
-  if (testRunIds.length > MAX_INSIGHTS_QUERY_TEST_RUN_IDS) {
-    throw new Error(
-      `Too many test runs to query at once (${testRunIds.length}; max ${MAX_INSIGHTS_QUERY_TEST_RUN_IDS}). Narrow your selection or use a shorter time range.`
-    );
+/** The newest runs that count, up to `limit`, and how many there are in all. */
+export async function fetchNewestInsightsRunIds(
+  filters: InsightsRunFilters,
+  limit: number
+): Promise<{ ids: string[]; total: number }> {
+  if (filters.runFilterMode === 'testRuns' && filters.testRunIds.length > 0) {
+    return {
+      ids: filters.testRunIds.slice(0, limit),
+      total: filters.testRunIds.length,
+    };
   }
-}
-
-/**
- * Resolve which test run IDs to query based on Insights filter state.
- * `factory` is only passed by the server prefetch; client callers use the
- * default no-arg factory (BFF proxy).
- */
-export async function resolveInsightsQueryTestRunIds(
-  filters: Pick<
-    InsightsFilters,
-    | 'endpointId'
-    | 'runFilterMode'
-    | 'timeRange'
-    | 'testRunIds'
-    | 'includeExperiments'
-    | 'runTags'
-  >,
-  factory?: ApiClientFactory
-): Promise<string[]> {
-  let testRunIds: string[];
-
-  if (filters.runFilterMode === 'timeRange') {
-    testRunIds = await fetchTestRunIdsForEndpoint(
-      filters.endpointId,
-      resolveInsightsTimeRange(filters.timeRange),
-      filters.includeExperiments,
-      filters.runTags,
-      factory
-    );
-  } else if (filters.testRunIds.length > 0) {
-    testRunIds = filters.testRunIds;
-  } else {
-    testRunIds = await fetchTestRunIdsForEndpoint(
-      filters.endpointId,
-      undefined,
-      filters.includeExperiments,
-      filters.runTags,
-      factory
-    );
-  }
-
-  assertInsightsTestRunIdsWithinLimit(testRunIds);
-  return testRunIds;
+  const response = await new ApiClientFactory()
+    .getTestRunsClient()
+    .getTestRuns({
+      filter: buildInsightsRunsFilter(
+        filters.endpointId,
+        filters.runFilterMode === 'timeRange'
+          ? resolveInsightsTimeRange(filters.timeRange)
+          : undefined,
+        filters.includeExperiments,
+        filters.runTags
+      ),
+      skip: 0,
+      limit,
+      sort_by: 'created_at',
+      sort_order: 'desc',
+      select: ['id'],
+    });
+  return {
+    ids: response.data.map(run => run.id),
+    total: response.pagination.totalCount,
+  };
 }
 
 /** Map key for a group id; the null group (no impact / no parent) gets its own. */
@@ -503,22 +507,9 @@ export interface RequirementInsightsResult {
  */
 export async function fetchRequirementInsights(
   filters: InsightsFilters,
-  testRunIds: string[],
   factory: ApiClientFactory = new ApiClientFactory()
 ): Promise<RequirementInsightsResult> {
-  if (testRunIds.length === 0) {
-    return {
-      summary: EMPTY_INSIGHTS_SUMMARY,
-      columns: [],
-      requirementOptions: [],
-      noRuns: true,
-    };
-  }
-
-  const timeParams =
-    filters.runFilterMode === 'timeRange'
-      ? timeRangeToStatsParams(resolveInsightsTimeRange(filters.timeRange))
-      : {};
+  const { filters: runFilters, runs } = insightsRunQuery(filters);
   const measures = ['passed', 'failed', 'pass_rate'];
 
   // `null` means "no filter" (default); `[]` means the user explicitly
@@ -561,8 +552,8 @@ export async function fetchRequirementInsights(
   // requirement checkbox list (with counts), independent of which
   // requirements are currently checked.
   const optionsQuery = {
-    filters: { test_run_ids: testRunIds, ...testResultFilterExtras },
-    ...timeParams,
+    filters: { ...runFilters, ...testResultFilterExtras },
+    runs,
   };
 
   // Actual display/summary scope for the test_result entity -- also narrowed
@@ -570,17 +561,23 @@ export async function fetchRequirementInsights(
   // filter, not just which columns are shown.
   const testResultQuery = {
     filters: { ...optionsQuery.filters, ...requirementFilter },
-    ...timeParams,
+    runs,
   };
 
   // The `metric` entity's registry filters don't include status_ids
   // (see services/insights/registry.py) -- sending it would 400.
   const metricQuery = {
-    filters: { test_run_ids: testRunIds, ...requirementFilter },
-    ...timeParams,
+    filters: { ...runFilters, ...requirementFilter },
+    runs,
   };
 
   const results = await factory.getInsightsClient().getInsightsQuery({
+    runs: {
+      entity: 'test_run',
+      measures: ['count'],
+      filters: runFilters,
+      runs,
+    },
     summary: {
       entity: 'test_result',
       group_by: [],
@@ -623,6 +620,15 @@ export async function fetchRequirementInsights(
         }
       : {}),
   });
+
+  if (!results.runs.rows[0]?.count) {
+    return {
+      summary: EMPTY_INSIGHTS_SUMMARY,
+      columns: [],
+      requirementOptions: [],
+      noRuns: true,
+    };
+  }
 
   const requirementOptions = buildRequirementOptions(
     results.allRequirements.rows

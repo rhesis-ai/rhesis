@@ -65,10 +65,8 @@ export interface EntityGridProps<
   initialTotalCount?: number;
   /** Bumped by the page (e.g. after a create) to trigger a re-fetch. */
   refreshTrigger?: number;
-  /** OData clauses the toolbar doesn't own — project scoping, insights ids. */
+  /** OData clauses the toolbar doesn't own — such as project scoping. */
   extraFilters?: (string | undefined)[];
-  /** Extra fetch gate AND'd with the auth gate. */
-  enabled?: boolean;
   /** Live polling — see `usePaginatedList`. */
   pollMs?: (data: T[]) => number | false;
   /** Fires whenever the page data or total changes (Annotations' count callback). */

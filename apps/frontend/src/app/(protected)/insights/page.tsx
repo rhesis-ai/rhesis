@@ -17,7 +17,6 @@ import { DEFAULT_INSIGHTS_FILTERS, normalizeInsightsFilters } from './types';
 import {
   fetchRequirementInsights,
   pickEndpointId,
-  resolveInsightsQueryTestRunIds,
 } from './utils/requirement-insights-utils';
 
 // Must match the params `InsightsPage` passes to `useEndpoints`, or the
@@ -61,12 +60,7 @@ export default async function InsightsRoutePage() {
       endpointId,
     });
     try {
-      const testRunIds = await resolveInsightsQueryTestRunIds(filters, factory);
-      const insights = await fetchRequirementInsights(
-        filters,
-        testRunIds,
-        factory
-      );
+      const insights = await fetchRequirementInsights(filters, factory);
       return { endpoints, endpointId, insights };
     } catch {
       // Still seed the endpoints; the client fetches the insights itself.

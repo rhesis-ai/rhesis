@@ -41,7 +41,13 @@ from .endpoint import (
     EndpointUpdate,
 )
 from .file import FileCreate, FileEntityType, FileResponse, FileUpdate
-from .insights import InsightsIdsResponse, InsightsQuery, InsightsResponse
+from .insights import (
+    InsightsIdsResponse,
+    InsightsQuery,
+    InsightsResponse,
+    InsightsRunScope,
+    InsightsTestsQuery,
+)
 from .job import ActivityLogEntry, Job, JobActivity
 from .metric import (
     ConditionOperatorChoice,

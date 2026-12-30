@@ -1,3 +1,4 @@
+import type { InsightsTestsQuery } from '../interfaces/insights';
 import { TestsClient } from '../tests-client';
 
 function makeFetchResponse(
@@ -67,8 +68,12 @@ describe('TestsClient', () => {
       expect(result.pagination.totalCount).toBe(2);
     });
 
-    it('sends ids in the body, however many there are', async () => {
-      const ids = Array.from({ length: 1000 }, (_, i) => `test-${i}`);
+    it('asks for the tests behind an Insights number', async () => {
+      const insights: InsightsTestsQuery = {
+        entity: 'test_result',
+        outcome: 'fail',
+        filters: { endpoint_ids: ['ep-1'] },
+      };
       fetchMock.mockResolvedValueOnce({
         ok: true,
         headers: new Headers({ 'x-total-count': '0' }),
@@ -76,17 +81,16 @@ describe('TestsClient', () => {
       });
 
       await client.getTests({
-        ids,
+        insights,
         skip: 0,
         limit: 25,
         filter: "topic/name eq 'A'",
       });
 
       const [url, options] = fetchMock.mock.calls[0];
-      expect(url).toMatch(/\/tests\/by-ids\/?\?.*limit=25.*topic/);
-      expect(url).not.toContain('test-999');
+      expect(url).toMatch(/\/tests\/by-insights\/?\?.*limit=25.*topic/);
       expect(options.method).toBe('POST');
-      expect(JSON.parse(options.body)).toEqual({ ids });
+      expect(JSON.parse(options.body)).toEqual({ insights });
     });
 
     it('converts numeric priority 1 to Medium', async () => {

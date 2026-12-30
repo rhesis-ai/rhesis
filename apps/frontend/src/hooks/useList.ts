@@ -62,8 +62,7 @@ interface UseListOptions<T, S extends FilterSpecMap> {
    */
   extraFilters?: (string | undefined)[];
   /**
-   * Extra fetch gate AND'd with the auth gate -- e.g. Tests waiting for its
-   * Insights deep-link filter to resolve. Defaults to `true`.
+   * Extra fetch gate AND'd with the auth gate. Defaults to `true`.
    */
   enabled?: boolean;
   initialData?: T[];

@@ -64,7 +64,6 @@ export default function EntityGrid<
   initialTotalCount,
   refreshTrigger,
   extraFilters,
-  enabled,
   pollMs,
   onDataChange,
   mapRows,
@@ -156,7 +155,7 @@ export default function EntityGrid<
   } = useList(descriptor, {
     filters,
     extraFilters,
-    enabled: skeleton ? false : enabled,
+    enabled: !skeleton,
     initialData,
     initialTotalCount,
     pollMs,

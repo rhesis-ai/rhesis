@@ -1,11 +1,13 @@
+import { TestRunsClient } from '@/utils/api-client/test-runs-client';
 import type { ApiClientFactory } from '@/utils/api-client/client-factory';
 import type { Endpoint } from '@/utils/api-client/interfaces/endpoint';
 import type { InsightsRow } from '@/utils/api-client/interfaces/insights';
 import {
-  assertInsightsTestRunIdsWithinLimit,
+  fetchNewestInsightsRunIds,
+  insightsRunQuery,
+  type InsightsRunFilters,
   buildRequirementColumns,
   fetchTestRunsForEndpoint,
-  MAX_INSIGHTS_QUERY_TEST_RUN_IDS,
   type RequirementInsightColumn,
   resolveEndpointId,
   rowToPassFailStats,
@@ -428,27 +430,86 @@ describe('requirement-insights-utils', () => {
     });
   });
 
-  describe('assertInsightsTestRunIdsWithinLimit', () => {
-    it('allows selections at or below the cap', () => {
-      expect(() =>
-        assertInsightsTestRunIdsWithinLimit(
-          Array.from(
-            { length: MAX_INSIGHTS_QUERY_TEST_RUN_IDS },
-            (_, i) => `run-${i}`
-          )
-        )
-      ).not.toThrow();
+  describe('insightsRunQuery', () => {
+    const filters: InsightsRunFilters = {
+      endpointId: 'ep-1',
+      runFilterMode: 'timeRange',
+      timeRange: 'always',
+      testRunIds: [],
+      includeExperiments: false,
+      runTags: ['nightly'],
+    };
+
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date('2026-06-30T12:00:00Z') });
+    });
+    afterEach(() => {
+      jest.useRealTimers();
     });
 
-    it('throws when the allowlist exceeds the cap', () => {
-      expect(() =>
-        assertInsightsTestRunIdsWithinLimit(
-          Array.from(
-            { length: MAX_INSIGHTS_QUERY_TEST_RUN_IDS + 1 },
-            (_, i) => `run-${i}`
-          )
-        )
-      ).toThrow(/Too many test runs/);
+    it('describes the runs instead of listing them', () => {
+      expect(insightsRunQuery(filters)).toEqual({
+        filters: { endpoint_ids: ['ep-1'] },
+        runs: { tags: ['nightly'], include_experiments: false },
+      });
+    });
+
+    it.each([
+      ['7d', '2026-06-23T12:00:00.000Z'],
+      ['1m', '2026-05-31T12:00:00.000Z'],
+    ] as const)('starts %s at %s', (timeRange, createdAfter) => {
+      const { runs } = insightsRunQuery({ ...filters, timeRange });
+      expect(runs?.created_after).toBe(createdAfter);
+    });
+
+    it('lists only runs picked by hand', () => {
+      expect(
+        insightsRunQuery({
+          ...filters,
+          runFilterMode: 'testRuns',
+          testRunIds: ['run-1'],
+        })
+      ).toEqual({ filters: { test_run_ids: ['run-1'] } });
+    });
+  });
+
+  describe('fetchNewestInsightsRunIds', () => {
+    const filters: InsightsRunFilters = {
+      endpointId: 'ep-1',
+      runFilterMode: 'testRuns',
+      timeRange: 'always',
+      testRunIds: ['a', 'b', 'c'],
+      includeExperiments: false,
+      runTags: [],
+    };
+
+    it('keeps the order of runs picked by hand', async () => {
+      expect(await fetchNewestInsightsRunIds(filters, 2)).toEqual({
+        ids: ['a', 'b'],
+        total: 3,
+      });
+    });
+
+    it('asks for one page of the newest runs and their total', async () => {
+      const getTestRuns = jest.spyOn(TestRunsClient.prototype, 'getTestRuns');
+      getTestRuns.mockResolvedValue({
+        data: [{ id: 'new', created_at: '', updated_at: '' }],
+        pagination: { totalCount: 5000 },
+      } as unknown as Awaited<ReturnType<TestRunsClient['getTestRuns']>>);
+
+      const found = await fetchNewestInsightsRunIds(
+        { ...filters, testRunIds: [] },
+        50
+      );
+
+      expect(found).toEqual({ ids: ['new'], total: 5000 });
+      expect(getTestRuns).toHaveBeenCalledTimes(1);
+      expect(getTestRuns.mock.calls[0][0]).toMatchObject({
+        limit: 50,
+        sort_by: 'created_at',
+        sort_order: 'desc',
+      });
+      getTestRuns.mockRestore();
     });
   });
 });

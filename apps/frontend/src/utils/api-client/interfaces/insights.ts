@@ -8,12 +8,21 @@ export type InsightsEntity =
   /** One row per span or turn a per-unit metric judged, from tests and production. */
   | 'metric_unit';
 
+/** Which test runs count. The backend finds them, so any number can match. */
+export interface InsightsRunScope {
+  created_after?: string;
+  /** Runs carrying any of these, ignoring case. */
+  tags?: string[];
+  include_experiments?: boolean;
+}
+
 /** One named sub-query in a POST /insights/query request. */
 export interface InsightsQuery {
   entity: InsightsEntity;
   group_by?: string[];
   measures?: string[];
   filters?: Record<string, string[]>;
+  runs?: InsightsRunScope;
   months?: number;
   start_date?: string;
   end_date?: string;
@@ -52,33 +61,10 @@ export type InsightsQueryResponse = Record<string, InsightsResponse>;
 
 export type InsightsOutcome = 'pass' | 'fail' | 'all';
 
-export interface InsightsIdsParams {
-  entity: InsightsEntity;
-  outcome?: InsightsOutcome;
-  months?: number;
-  start_date?: string;
-  end_date?: string;
-  test_run_ids?: string[];
-  requirement_ids?: string[];
-  impact_ids?: string[];
-  requirement_parent_ids?: string[];
-  category_ids?: string[];
-  topic_ids?: string[];
-  status_ids?: string[];
-  test_ids?: string[];
-  test_type_ids?: string[];
-  user_ids?: string[];
-  assignee_ids?: string[];
-  owner_ids?: string[];
-  prompt_ids?: string[];
-  test_set_ids?: string[];
-  tags?: string[];
-  metric_names?: string[];
-  endpoint_ids?: string[];
-  executor_ids?: string[];
-}
-
-export interface InsightsIdsResponse {
-  entity: string;
-  ids: string[];
+/** The tests behind an Insights number, for POST /tests/by-insights. */
+export interface InsightsTestsQuery {
+  entity: 'test_result' | 'metric';
+  outcome: InsightsOutcome;
+  filters: Record<string, string[]>;
+  runs?: InsightsRunScope;
 }

@@ -46,10 +46,8 @@ jest.mock('@/utils/api-client/client-factory', () => ({
   })),
 }));
 
-const mockFailedTestIds = jest.fn();
-jest.mock('@/hooks/useInsightsFailedTestIds', () => ({
-  useInsightsFailedTestIds: (filter: unknown) =>
-    filter ? mockFailedTestIds() : {},
+jest.mock('@/hooks/useInsightsTestCount', () => ({
+  useInsightsTestCount: () => ({ data: 5000 }),
 }));
 
 jest.mock('@/utils/api-client/test-sets-client', () => ({
@@ -467,12 +465,8 @@ describe('TestsTable', () => {
     expect(screen.queryByTestId('action-Add Tests')).not.toBeInTheDocument();
   });
 
-  it('lists the failed tests from Insights by id', async () => {
-    const ids = Array.from({ length: 500 }, (_, i) => `t-${i}`);
-    mockFailedTestIds.mockReturnValue({ data: ids, isSuccess: true });
-    mockGetTests.mockResolvedValue(
-      makePaginatedResponse([makeTest('t-1')], 500)
-    );
+  it('lists the failed tests from Insights', async () => {
+    mockGetTests.mockResolvedValue(makePaginatedResponse([makeTest('t-1')]));
 
     const table = () => (
       <TestsTable
@@ -490,11 +484,37 @@ describe('TestsTable', () => {
 
     expect(await screen.findByTestId('row-t-1')).toBeInTheDocument();
     expect(mockGetTests).toHaveBeenLastCalledWith(
-      expect.objectContaining({ ids, filter: undefined })
+      expect.objectContaining({
+        insights: expect.objectContaining({
+          outcome: 'fail',
+          filters: { endpoint_ids: ['e-1'] },
+        }),
+      })
     );
+    expect(screen.getByText(/Showing 5000 failed test cases/)).toBeVisible();
 
     // The page builds the filter again when its address changes, as on a page change.
     rerender(table());
     await waitFor(() => expect(mockGetTests).toHaveBeenCalledTimes(1));
+  });
+
+  it('does not suggest creating a first test when Insights matches none', async () => {
+    mockGetTests.mockResolvedValue(makePaginatedResponse([]));
+
+    render(
+      <TestsTable
+        insightsFailedFilter={{
+          endpointId: 'e-1',
+          runFilterMode: 'timeRange',
+          timeRange: 'always',
+          testRunIds: [],
+          includeExperiments: false,
+          runTags: [],
+        }}
+      />
+    );
+
+    expect(await screen.findByText('No matching tests')).toBeInTheDocument();
+    expect(screen.queryByText('No test yet')).not.toBeInTheDocument();
   });
 });

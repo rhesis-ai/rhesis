@@ -171,16 +171,6 @@ export const architectSessionKeys = {
     ['architect-sessions', userScope, projectId] as const,
 };
 
-export const insightsTestRunIdsKeys = {
-  all: () => ['insights-test-run-ids'] as const,
-  scope: (filters: {
-    endpointId: string;
-    runFilterMode: string;
-    timeRange: string;
-    testRunIds: readonly string[];
-  }) => [...insightsTestRunIdsKeys.all(), filters] as const,
-};
-
 export const insightsSpanKeys = {
   all: () => ['insights-by-span'] as const,
   scope: (scope: {
@@ -192,18 +182,10 @@ export const insightsSpanKeys = {
   }) => [...insightsSpanKeys.all(), scope] as const,
 };
 
-export const insightsFailedTestIdsKeys = {
-  all: () => ['insights-failed-test-ids'] as const,
-  scope: (filters: {
-    endpointId: string;
-    runFilterMode: string;
-    timeRange: string;
-    testRunIds: readonly string[];
-    requirementId?: string;
-    metricName?: string;
-    topicName?: string;
-    outcome?: string;
-  }) => [...insightsFailedTestIdsKeys.all(), filters] as const,
+export const insightsTestCountKeys = {
+  all: () => ['insights-test-count'] as const,
+  scope: (filter: object | null) =>
+    [...insightsTestCountKeys.all(), filter] as const,
 };
 
 // Deployment-wide (not user-scoped): status of the Rhesis platform API key on
