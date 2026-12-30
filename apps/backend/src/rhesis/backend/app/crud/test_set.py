@@ -165,6 +165,24 @@ def get_file_test_set(
     )
 
 
+def get_other_files(
+    db: Session, project_id: uuid.UUID, repo: Optional[str], test_set_id: uuid.UUID
+) -> List[Tuple[str, Optional[str]]]:
+    """The name and path of the repository's test sets kept in files, besides this one."""
+    source = models.TestSet.file_source
+    rows = (
+        db.query(models.TestSet.name, source["path"].astext)
+        .filter(
+            models.TestSet.project_id == project_id,
+            models.TestSet.id != test_set_id,
+            source["repo"].astext.is_not_distinct_from(repo),
+            is_kept_in_file(),
+        )
+        .all()
+    )
+    return [(name, path) for name, path in rows]
+
+
 def get_linked_test_ids(db: Session, test_set_id: uuid.UUID) -> Set[uuid.UUID]:
     """Every test linked to the set, deleted ones too."""
     association = models.test_test_set_association

@@ -177,7 +177,9 @@ def _metric_failures(db: Session, test_run_id: Any) -> List[Failure]:
 def _output_error(output: Any) -> Tuple[Optional[str], Optional[str]]:
     if not isinstance(output, dict):
         return None, None
-    message = output.get("error") or output.get("message")
+    error = output.get("error")
+    # An invoker's error says only ``True`` here, and why in the message.
+    message = error if error and error is not True else output.get("message")
     if not message:
         return _conversation_error(output)
     return output.get("error_type"), str(message)

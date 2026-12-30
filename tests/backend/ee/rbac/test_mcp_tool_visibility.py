@@ -205,7 +205,8 @@ class TestMcpServer:
         result = _in_mcp_request(_mcp_request(user), lambda: handler(call))
 
         body = json.loads(result.root.content[0].text)
-        assert body["error"] is True
+        # What `rhesis tool` makes its exit code from.
+        assert result.root.isError and body["error"] is True
         assert "not available" in body["detail"]
 
 

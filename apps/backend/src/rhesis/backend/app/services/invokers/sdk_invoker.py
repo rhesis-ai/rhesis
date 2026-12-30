@@ -231,7 +231,7 @@ class SdkEndpointInvoker(BaseEndpointInvoker):
             return self._create_error_response(
                 error_type="sdk_not_connected",
                 output_message=f"SDK not connected: {project_id} in {environment}",
-                message="SDK client is not currently connected",
+                message="The agent is not connected: it stopped, or was restarting",
                 request_details=self._safe_request_details(locals(), "SDK"),
             )
 

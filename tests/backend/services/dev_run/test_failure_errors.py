@@ -10,6 +10,11 @@ def test_a_single_turn_error_is_read_from_the_output():
     assert _output_error(output) == ("sdk_function_error", "boom")
 
 
+def test_an_invokers_error_says_why_in_its_message():
+    output = {"error": True, "error_type": "sdk_not_connected", "message": "Not connected"}
+    assert _output_error(output) == ("sdk_not_connected", "Not connected")
+
+
 def test_a_conversation_keeps_its_error_in_the_last_failed_message():
     # The newcomer run showed "execution_error:" with nothing after it for these.
     failed = {

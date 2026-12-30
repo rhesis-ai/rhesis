@@ -23,6 +23,7 @@ from rhesis.backend.app.crud.file import entity_ids_with_files
 from rhesis.backend.app.database import advisory_xact_lock
 from rhesis.backend.app.schemas.test_set import (
     FileSource,
+    OtherFile,
     PulledTestSet,
     SyncedMetricVersion,
     SyncedTest,
@@ -69,12 +70,13 @@ def sync_test_set(
     if shown:
         _show(db, data, test_set, tests, metrics, organization_id, user_id)
     db.flush()
+    others = _other_files(db, test_set, project_id) if data.source.on_default_branch else []
     return schemas.TestSetSyncResponse(
         id=test_set.id,
         key=data.key,
         name=test_set.name,
         created=created,
-        shown=shown,
+        shown=shown or _shows_the_same(db, data, test_set, tests, metrics),
         shown_branch=(test_set.file_source or {}).get("branch"),
         tests=tests,
         metrics=[
@@ -82,6 +84,7 @@ def sync_test_set(
             for m in metrics
         ],
         holdout=data.holdout,
+        other_files=others,
         warnings=warnings,
     )
 
@@ -102,7 +105,38 @@ def _file_source(data: schemas.TestSetSync) -> Dict[str, Any]:
 
 
 def _takes_over(test_set: models.TestSet, source: FileSource) -> bool:
-    return source.on_default_branch or test_set.file_source.get("branch") == source.branch
+    """The default branch always does. Another one, or a copy of the default branch that isn't
+    what the remote has, only updates what it showed itself."""
+    if source.on_default_branch:
+        return True
+    return not test_set.kept_in_file and test_set.file_source.get("branch") == source.branch
+
+
+def _shows_the_same(
+    db: Session,
+    data: schemas.TestSetSync,
+    test_set: models.TestSet,
+    tests: List[SyncedTestVersion],
+    metrics: List[models.Metric],
+) -> bool:
+    """Whether the test set, showing another branch's file, already says what this one does."""
+    source = test_set.file_source
+    return (
+        source.get("branch") is not None  # a pulled one waits for the default branch
+        and (test_set.name, test_set.description) == (data.name, data.description)
+        and source.get(HOLDOUT_KEY) == data.holdout
+        and test_set_crud.get_linked_test_ids(db, test_set.id) == {test.id for test in tests}
+        and test_set_crud.get_linked_metric_ids(db, test_set.id) == {m.id for m in metrics}
+    )
+
+
+def _other_files(db: Session, test_set: models.TestSet, project_id: UUID) -> List[OtherFile]:
+    """The repository's other test sets kept in files, so the SDK can name those whose file is
+    gone."""
+    rows = test_set_crud.get_other_files(
+        db, project_id, test_set.file_source.get("repo"), test_set.id
+    )
+    return [OtherFile(name=name, path=path) for name, path in rows if path]
 
 
 def _test_set(

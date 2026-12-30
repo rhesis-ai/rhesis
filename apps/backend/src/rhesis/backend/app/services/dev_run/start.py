@@ -174,7 +174,9 @@ def _resolve_tests(db: Session, work: DevWork, request: RunAgentRequest) -> tupl
             DevRunError.NO_TESTS,
             f"Test set {test_set.name!r} has no tests to run"
             + (f" tagged {', '.join(request.tests_tagged)}." if request.tests_tagged else "."),
-            "Add tests with add_tests_bulk, or drop tests_tagged.",
+            "Its tests are kept in a file, which holds no tags: run it without tags."
+            if test_set.key
+            else "Add tests with add_tests_bulk, or drop tests_tagged.",
         )
     return test_set, tests
 

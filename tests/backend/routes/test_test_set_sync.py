@@ -153,6 +153,50 @@ def test_the_first_branch_shows_until_the_default_branch_syncs(sync):
     assert not sync([a_test("a", "y")], branch="first")["shown"]
 
 
+def _source(branch="main", on_default_branch=False):
+    path = ".rhesis/test-sets/plans.yaml"
+    return {
+        "remote_url": REMOTE,
+        "path": path,
+        "branch": branch,
+        "on_default_branch": on_default_branch,
+    }
+
+
+def test_a_copy_of_the_default_branch_that_isnt_the_remotes_changes_nothing(sync, get):
+    """Someone on main with an edit that isn't pushed, or an old checkout."""
+    pushed = sync([a_test("a")])
+    edited = sync([a_test("a", "99 days")], source=_source())
+    assert not edited["shown"] and edited["shown_branch"] == "main"
+    assert shown(get, pushed) == {ids(pushed)["a"]}
+
+
+def test_unpushed_work_shows_until_the_default_branch_has_the_file(sync):
+    assert sync([a_test("a")], source=_source())["shown"]
+    assert sync([a_test("a", "x")], source=_source())["shown"]
+    assert sync([a_test("a", "y")])["shown"]
+    assert not sync([a_test("a", "x")], source=_source())["shown"]
+
+
+def test_a_branch_that_says_the_same_is_shown(sync):
+    sync([a_test("a")], metrics=[METRIC])
+    assert sync([a_test("a")], branch="feature", metrics=[METRIC])["shown"]
+    assert not sync([a_test("a")], branch="feature", metrics=[METRIC], name="Other")["shown"]
+    assert not sync([a_test("a")], branch="feature")["shown"]
+
+
+def test_the_default_branch_hears_of_the_repositorys_other_files(sync):
+    sync([a_test("a")])
+    other_repo = {**_source(on_default_branch=True), "remote_url": "https://github.com/acme/x"}
+    sync([a_test("a")], key="elsewhere", source=other_repo)
+    sync([a_test("a")], key="draft", branch="feature")
+    path = ".rhesis/test-sets/refunds.yaml"
+    source = {**_source(on_default_branch=True), "path": path}
+    main = sync([a_test("a")], key="refunds", name="Refunds", source=source)
+    assert main["other_files"] == [{"name": "Plans", "path": ".rhesis/test-sets/plans.yaml"}]
+    assert sync([a_test("a")], branch="feature")["other_files"] == []
+
+
 def test_old_versions_stay_out_of_lists_counts_and_filters(sync, get):
     sync([a_test("a", topic="Old topic")], metrics=[METRIC])
     now = sync([a_test("a", "30 days", topic="New topic")], metrics=[{**METRIC, "threshold": 0.5}])

@@ -365,6 +365,11 @@ class SyncedMetricVersion(BaseModel):
     created: bool
 
 
+class OtherFile(BaseModel):
+    name: str
+    path: str
+
+
 class TestSetSyncResponse(BaseModel):
     """The rows that hold this version of the file. A run takes them by id: the test set
     itself may show another branch's."""
@@ -373,12 +378,14 @@ class TestSetSyncResponse(BaseModel):
     key: str
     name: str
     created: bool
-    # Whether the test set now shows these versions, and else whose it shows.
+    # Whether the test set shows what the file says, and whose branch's it shows.
     shown: bool
     shown_branch: Optional[str] = None
     tests: List[SyncedTestVersion]
     metrics: List[SyncedMetricVersion]
     holdout: Optional[float] = None
+    # The repository's other test sets kept in files, for a sync from the default branch.
+    other_files: List[OtherFile] = Field(default_factory=list)
     warnings: List[str] = Field(default_factory=list)
 
 
