@@ -1,5 +1,6 @@
 """`rhesis failures` and `rhesis trace`: the list_failure_groups and get_trace_compact tools
-from a shell, and how `rhesis run` prints a comparison. `--json` prints the tool's JSON."""
+from a shell; `rhesis replies`; and how `rhesis run` prints a comparison. `--json` prints the
+route's JSON."""
 
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ from rhesis.sdk.cli.common import Api, CliError, api_parent, output
 
 #: Groups the route returns at a time, and samples when it returns one group.
 PAGE_SIZE = 10
+REPLIES_PAGE_SIZE = 20
 
 
 def _group_lines(group: dict[str, Any]) -> list[str]:
@@ -33,6 +35,8 @@ def _group_lines(group: dict[str, Any]) -> list[str]:
             f"  sample: {sample.get('test')} (repeat {sample.get('repeat')}) "
             f"trace {sample.get('trace_id')}{span}{reason}"
         )
+        if sample.get("reply"):
+            lines.append(f"    reply: {sample['reply']}")
     return lines
 
 
@@ -67,6 +71,23 @@ def _more_line(args: argparse.Namespace, result: Any) -> str | None:
     if len(shown) < PAGE_SIZE:
         return None
     return f"{len(shown)} groups shown. If there are more, --skip {seen} lists them."
+
+
+def cmd_replies(args: argparse.Namespace) -> None:
+    query = urlencode({"skip": args.skip, "limit": REPLIES_PAGE_SIZE})
+    replies = Api().request("GET", f"/test_runs/{args.run_id}/replies?{query}")
+    lines = [
+        f"{r.get('verdict') or 'error'}  {r['test']} (repeat {r['repeat']}) "
+        f"trace {r.get('trace_id') or 'none'}\n  {r.get('reply') or '(no reply)'}"
+        for r in replies
+    ]
+    more = f"For the next ones, add --skip {args.skip + len(replies)}."
+    output(
+        args,
+        replies,
+        *(lines or ["No replies."]),
+        more if len(replies) == REPLIES_PAGE_SIZE else None,
+    )
 
 
 def cmd_trace(args: argparse.Namespace) -> None:
@@ -133,9 +154,16 @@ def register(sub: argparse._SubParsersAction) -> None:
 
     p = sub.add_parser("failures", parents=parents, help="a run's failures grouped by cause")
     p.add_argument("run_id")
-    p.add_argument("--key", help="one group, with 10 samples and their reasons")
+    p.add_argument("--key", help="one group, with 10 samples, their reasons and replies")
     p.add_argument("--skip", type=int, default=0, help="groups to skip, or samples with --key")
     p.set_defaults(func=cmd_failures)
+
+    p = sub.add_parser(
+        "replies", parents=parents, help="what the agent replied, without held-out tests"
+    )
+    p.add_argument("run_id")
+    p.add_argument("--skip", type=int, default=0, help="replies to skip")
+    p.set_defaults(func=cmd_replies)
 
     p = sub.add_parser("trace", parents=parents, help="one trace as compact numbered text")
     p.add_argument("trace_id")
