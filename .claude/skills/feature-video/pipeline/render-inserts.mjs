@@ -48,10 +48,10 @@ function palette() {
     'blue-dark': pick(
       src,
       'dark blue',
-      /mainHover:\s*'(#[0-9a-f]{6})',\s*contrastText:\s*contrastTextFor/i
+      /main:\s*RHESIS_PRIMARY_AA,\s*mainHover:\s*'(#[0-9a-f]{6})'/i
     ),
-    'blue-light': pick(src, 'light blue', /onSurface:[^;]*?'(#[0-9a-f]{6})'/i),
-    orange: pick(src, 'secondary', /main:\s*'(#[0-9a-f]{6})',\s*mainHover/i),
+    'blue-light': pick(src, 'light blue', /onSurface:\s*mode === 'light'[^;]*?'(#[0-9a-f]{6})'/i),
+    orange: pick(src, 'secondary', /main:\s*'(#[0-9a-f]{6})',\s*onSurface/i),
     yellow: pick(src, 'accent yellow', /mainHover:\s*'(#[0-9a-f]{6})',\s*contrastText:\s*'/i),
     ink: pick(src, 'ink', /hoverContrastText:\s*'(#[0-9a-f]{6})'/i),
     // The designed light surface, which brand-palette records as lighten(primary, 0.95).
@@ -122,7 +122,7 @@ async function shoot(name, body, transparent) {
 }
 
 await shoot('title', card(script.title, script.subtitle), false);
-await shoot('outro', card(script.outro.insert, 'Available now'), false);
+await shoot('outro', card(script.outro.insert, script.outro.subtitle ?? 'Available now'), false);
 
 // The opening scene is the slide, so the numbered steps cover the rest.
 const stepped = script.scenes.filter(s => !s.slide);
