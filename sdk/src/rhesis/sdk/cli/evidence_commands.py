@@ -59,9 +59,10 @@ def cmd_trace(args: argparse.Namespace) -> None:
 
 def comparison_lines(result: dict[str, Any]) -> list[str]:
     baseline = result.get("baseline") or {}
+    branch = f" on {baseline['branch']}" if baseline.get("branch") else ""
     lines = [
         f"Verdict: {result.get('verdict')} against {baseline.get('kind')} run "
-        f"{baseline.get('id')} ({result.get('tests_matched')} tests matched)"
+        f"{baseline.get('id')}{branch} ({result.get('tests_matched')} tests matched)"
     ]
     for metric in result.get("metrics", []):
         lines.append(

@@ -4,6 +4,7 @@ import subprocess
 
 import pytest
 
+from rhesis.sdk import work_context
 from rhesis.sdk.work_context import file_source
 
 
@@ -39,6 +40,26 @@ def ci_clone(not_ci, repo, tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def not_ci(monkeypatch):
     monkeypatch.delenv("CI", raising=False)
+    monkeypatch.setattr(work_context, "REMOTE_CACHE_SECONDS", 0)
+
+
+@pytest.fixture
+def pushed(repo, tmp_path):
+    """The repository with a remote that has its main branch."""
+    folder, path = repo
+    git(tmp_path, "clone", "--bare", str(folder), "origin.git")
+    git(folder, "remote", "add", "origin", str(tmp_path / "origin.git"))
+    git(folder, "fetch", "origin")
+    return folder, path
+
+
+def on_default(path):
+    return file_source(path)["on_default_branch"]
+
+
+def commit(folder, path, text):
+    path.write_text(text)
+    git(folder, "commit", "-am", text)
 
 
 def test_names_the_file_and_the_commit(repo):
@@ -47,8 +68,54 @@ def test_names_the_file_and_the_commit(repo):
     source = file_source(path)
     assert source["remote_url"] == "https://github.com/acme/shop.git"
     assert source["path"] == ".rhesis/test-sets/plans.yaml"
-    assert (source["branch"], source["on_default_branch"]) == ("main", True)
-    assert len(source["commit"]) == 40
+    assert source["branch"] == "main" and len(source["commit"]) == 40
+
+
+def test_only_what_is_pushed_speaks_for_the_default_branch(pushed):
+    folder, path = pushed
+    assert on_default(path)
+    path.write_text("name: An edit")
+    assert not on_default(path)
+    git(folder, "commit", "-am", "edit")
+    assert not on_default(path)
+    git(folder, "push", "origin", "main")
+    assert on_default(path)
+    # Work on something else doesn't hold the file back.
+    (folder / "agent.py").write_text("x = 1")
+    git(folder, "add", "agent.py")
+    git(folder, "commit", "-m", "agent")
+    assert on_default(path)
+    assert not on_default(path.with_name("new.yaml"))
+
+
+def test_an_old_copy_does_not_speak_for_the_default_branch(pushed, tmp_path):
+    """Also one that hasn't fetched, so its own origin/main says it is up to date."""
+    folder, path = pushed
+    git(tmp_path, "clone", str(tmp_path / "origin.git"), "teammate")
+    teammate = tmp_path / "teammate"
+    commit(teammate, teammate / path.relative_to(folder), "name: Newer")
+    git(teammate, "push", "origin", "main")
+    assert not on_default(path)
+    git(folder, "fetch", "origin")
+    assert not on_default(path)
+    git(folder, "merge", "origin/main")
+    assert on_default(path)
+
+
+def test_a_remote_that_does_not_answer_leaves_what_was_fetched(pushed):
+    folder, path = pushed
+    git(folder, "remote", "set-url", "origin", str(folder / "gone.git"))
+    assert on_default(path)
+    commit(folder, path, "name: Not pushed")
+    assert not on_default(path)
+
+
+def test_without_a_remote_the_commit_counts(repo):
+    folder, path = repo
+    path.write_text("name: An edit")
+    assert not on_default(path)
+    git(folder, "commit", "-am", "edit")
+    assert on_default(path)
 
 
 def test_another_branch_is_not_the_default_one(repo):
@@ -91,3 +158,6 @@ def test_a_test_set_made_in_code_has_no_path(repo, monkeypatch):
     monkeypatch.chdir(repo[0])
     source = file_source(None)
     assert "path" not in source and source["branch"] == "main"
+    assert source["on_default_branch"]
+    repo[1].write_text("name: An edit")
+    assert not on_default(None)

@@ -106,7 +106,8 @@ def pull(api: Api, name_or_id: str, wanted: str | None = None) -> tuple[Path, di
 
 
 def cmd_pull(args: argparse.Namespace) -> None:
-    path, saved = pull(Api(), args.test_set, args.name)
+    api = Api()
+    path, saved = pull(api, args.test_set, args.name)
     copied = sum(test["created"] for test in saved["tests"])
     output(
         args,
@@ -117,7 +118,7 @@ def cmd_pull(args: argparse.Namespace) -> None:
         "results here."
         if copied
         else None,
-        not_shown_line(saved),
+        not_shown_line(saved, api.branch),
     )
 
 

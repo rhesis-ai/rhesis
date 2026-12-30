@@ -10,6 +10,7 @@ from typing import Any, Mapping
 
 import requests
 
+from rhesis.dev_cycle import BRANCH_HEADER
 from rhesis.sdk import credentials
 from rhesis.sdk.config import USER_AGENT, backend_headers
 from rhesis.sdk.repo_settings import RepoSettings, resolve
@@ -139,6 +140,11 @@ class Api:
             self.auth = self._auth()
         # Every call says which checkout and branch it is for, so Rhesis groups the work.
         self.work_headers = work_headers(Path(self.settings.repo_root))
+
+    @property
+    def branch(self) -> str | None:
+        """The branch checked out, as every call names it."""
+        return self.work_headers.get(BRANCH_HEADER)
 
     def _auth(self) -> credentials.Auth:
         try:

@@ -343,6 +343,13 @@ def test_a_wrong_holdout(problems, holdout):
     ]
 
 
+def test_the_files_own_problems_dont_hide_those_of_its_tests(problems):
+    found = problems("nam: Refunds\nholdout: 2.5\ntests: [{key: a, inputs: x}]")
+    assert "name is missing" in found
+    assert "holdout must be a share between 0 and 1, such as 0.25" in found
+    assert any(problem.startswith("test 'a': ") for problem in found)
+
+
 @pytest.fixture
 def api():
     """The platform's answer to a sync, and the call it got."""

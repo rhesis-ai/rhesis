@@ -7,12 +7,12 @@ import argparse
 import sys
 from http import HTTPStatus
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 from rhesis.sdk.cli.common import Api, CliError, api_parent, output
 from rhesis.sdk.entities.test_set import TOO_OLD_FOR_FILES, TestSet
 from rhesis.sdk.entities.test_set_yaml import TestSetFileError
-from rhesis.sdk.repo_settings import SETTINGS_DIR
+from rhesis.sdk.repo_settings import SETTINGS_DIR, run_git
 
 TEST_SETS_DIR = f"{SETTINGS_DIR}/test-sets"
 
@@ -64,18 +64,45 @@ def sync_test_set(
     return saved
 
 
-def synced_line(saved: dict[str, Any]) -> str:
+def synced_line(saved: dict[str, Any], branch: str | None) -> str:
     new = sum(test["created"] for test in saved["tests"])
     line = f"Synced {saved['key']}: {len(saved['tests'])} tests, {new} new or changed."
-    return " ".join(filter(None, [line, not_shown_line(saved)]))
+    return " ".join(filter(None, [line, not_shown_line(saved, branch)]))
 
 
-def not_shown_line(saved: dict[str, Any]) -> str | None:
+def not_shown_line(saved: dict[str, Any], branch: str | None) -> str | None:
+    """Why the test set on Rhesis doesn't show what ``branch``, the one checked out, says."""
     if saved["shown"]:
         return None
-    if branch := saved.get("shown_branch"):
-        return f"On Rhesis the test set still shows {branch}'s tests."
+    shown = saved.get("shown_branch")
+    if shown and shown == branch:
+        return (
+            f"On Rhesis the test set stays as it was: it follows what is pushed to {shown}, and "
+            "this checkout has changes that aren't, or is behind."
+        )
+    if shown:
+        return f"On Rhesis the test set still shows {shown}'s tests."
     return "On Rhesis the test set stays as it was until the default branch has the file."
+
+
+def left_over_lines(api: Api, synced: Iterable[dict[str, Any]]) -> list[str]:
+    """The repository's other test sets on Rhesis whose file is gone. Rhesis names the others
+    only to a checkout that is up to date with the default branch."""
+    others = {
+        other["path"]: other["name"] for saved in synced for other in saved.get("other_files") or []
+    }
+    if not others:
+        return []
+    top = run_git(Path(api.settings.repo_root), "rev-parse", "--show-toplevel")
+    if top is None or top.returncode != 0:
+        return []
+    return [
+        f"{name!r} is still on Rhesis, but its file {path} is gone. If you renamed it, the new "
+        "file is a test set of its own, without the earlier runs. Delete the old one on Rhesis "
+        "if you no longer need it."
+        for path, name in sorted(others.items())
+        if not (Path(top.stdout.strip()) / path).exists()
+    ]
 
 
 def run_versions(saved: dict[str, Any]) -> dict[str, Any]:
@@ -89,15 +116,35 @@ def run_versions(saved: dict[str, Any]) -> dict[str, Any]:
 
 
 def file_to_run(files: dict[str, Path], test_set: str | None) -> str | None:
-    """The key of the file to run; None when the run is of a test set made on Rhesis."""
+    """The key of the file to run, given by its file name or the name in it; None when the run
+    is of a test set made on Rhesis."""
     if test_set is not None:
-        return test_set if test_set in files else None
+        return test_set if test_set in files else _file_named(files, test_set)
     if len(files) > 1:
         raise CliError(
             f"{TEST_SETS_DIR}/ has {len(files)} test sets: {', '.join(files)}.",
             "Run again with --test-set <name>.",
         )
     return next(iter(files), None)
+
+
+def _file_named(files: dict[str, Path], wanted: str) -> str | None:
+    by_path = [key for key, path in files.items() if path.name == Path(wanted).name]
+    if by_path:
+        return by_path[0]
+    named = []
+    for key, path in files.items():
+        try:
+            if str(TestSet.from_yaml(path).name).casefold() == wanted.strip().casefold():
+                named.append(key)
+        except (TestSetFileError, OSError):
+            continue  # told when the files are synced
+    if len(named) > 1:
+        raise CliError(
+            f"{len(named)} files are named {wanted!r}: {', '.join(named)}.",
+            "Run again with --test-set <file name>.",
+        )
+    return next(iter(named), None)
 
 
 def cmd_sync(args: argparse.Namespace) -> None:
@@ -108,7 +155,8 @@ def cmd_sync(args: argparse.Namespace) -> None:
             f"No test sets in {TEST_SETS_DIR}/.", "Add one as a YAML file, such as refunds.yaml."
         )
     synced = list(sync_files(api, files).values())
-    output(args, synced, *(synced_line(saved) for saved in synced))
+    lines = [synced_line(saved, api.branch) for saved in synced]
+    output(args, synced, *lines, *left_over_lines(api, synced))
 
 
 def register(sub: argparse._SubParsersAction) -> None:

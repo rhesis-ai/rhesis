@@ -208,6 +208,8 @@ def run_git(root: Path, *args: str) -> subprocess.CompletedProcess[str] | None:
             errors="surrogateescape",
             check=False,
             timeout=GIT_TIMEOUT_S,
+            # Fail rather than ask for a password: nobody sees the question.
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
         )
     except (OSError, subprocess.SubprocessError):
         return None

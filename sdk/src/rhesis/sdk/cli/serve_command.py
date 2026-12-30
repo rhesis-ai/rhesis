@@ -10,6 +10,8 @@ the connector from their own startup (`client.start_connector()`) don't need it.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import os
 import signal
 import subprocess
@@ -34,6 +36,7 @@ from rhesis.sdk.repo_settings import (
 LOG_FILE = "serve.log"
 PID_FILE = "serve.pid"
 EXIT_FILE = "serve.exit"  # the agent's exit code, while it is down
+SEEN_FILE = "serve.seen"  # the source files the agent was last started on
 EXITED = "The agent exited with"
 LOG_TAIL_LINES = 15
 WATCHED = (".py", ".md", ".txt", ".yaml", ".yml", ".json", ".toml", ".j2", ".jinja")
@@ -72,14 +75,19 @@ def source_files(root: Path) -> Iterator[Path]:
 
 
 def snapshot(root: Path) -> dict[str, float]:
-    """Each source file's change time, so an edit, a new file or a removed one shows."""
+    """Each source file's change time by its path in *root*, so an edit, a new file or a
+    removed one shows."""
     seen = {}
     for path in source_files(root):
         try:
-            seen[str(path)] = path.stat().st_mtime
+            seen[str(path.relative_to(root))] = path.stat().st_mtime
         except OSError:
             continue
     return seen
+
+
+def _digest(files: dict[str, float]) -> str:
+    return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
 
 
 def env_file_for(root: Path, requested: str) -> Path | None:
@@ -101,14 +109,14 @@ class Supervisor:
 
     def __init__(
         self,
-        spawn: Callable[[], subprocess.Popen],
+        spawn: Callable[[dict[str, float]], subprocess.Popen],
         changes: Callable[[], dict[str, float]],
         say: Callable[[str], None],
         exited: Callable[[int], None] = lambda code: None,
     ):
         self.spawn, self.changes, self.say, self.exited = spawn, changes, say, exited
         self.seen = changes()
-        self.child = spawn()
+        self.child = spawn(self.seen)
         self.exit_told = False
 
     def tick(self) -> None:
@@ -117,7 +125,7 @@ class Supervisor:
             self.seen = now
             self.say("Code changed: restarting the agent.")
             self.stop_child()
-            self.child = self.spawn()
+            self.child = self.spawn(now)
             self.exit_told = False
         elif self.child.poll() is not None and not self.exit_told:
             self.say(f"{EXITED} {self.child.returncode}; waiting for a change.")
@@ -139,10 +147,12 @@ def supervise(root: Path, target: str, env_file: Path) -> None:
 
     exit_file = root / SETTINGS_DIR / EXIT_FILE
 
-    def spawn() -> subprocess.Popen:
+    def spawn(files: dict[str, float]) -> subprocess.Popen:
         exit_file.unlink(missing_ok=True)
         command = [*launcher(root), "-c", RUNNER, target]
-        return subprocess.Popen(command, cwd=root, env=agent_environment(root, env_file))
+        child = subprocess.Popen(command, cwd=root, env=agent_environment(root, env_file))
+        (root / SETTINGS_DIR / SEEN_FILE).write_text(_digest(files))
+        return child
 
     def exited(code: int) -> None:
         exit_file.write_text(str(code))
@@ -159,19 +169,24 @@ def supervise(root: Path, target: str, env_file: Path) -> None:
 def _state_dir(root: Path) -> Path:
     folder = root / SETTINGS_DIR
     folder.mkdir(exist_ok=True)
-    for name in (LOG_FILE, PID_FILE, EXIT_FILE):
+    for name in (LOG_FILE, PID_FILE, EXIT_FILE, SEEN_FILE):
         ensure_git_excluded(root, folder / name)
     return folder
 
 
+def _supervisor_pid(root: Path) -> int | None:
+    try:
+        return int((root / SETTINGS_DIR / PID_FILE).read_text().strip())
+    except (OSError, ValueError):
+        return None
+
+
 def stop(root: Path) -> bool:
     """Stop this checkout's supervisor and its agent. False when none was running."""
-    pid_file = root / SETTINGS_DIR / PID_FILE
-    try:
-        pid = int(pid_file.read_text().strip())
-    except (OSError, ValueError):
+    pid = _supervisor_pid(root)
+    if pid is None:
         return False
-    pid_file.unlink(missing_ok=True)
+    (root / SETTINGS_DIR / PID_FILE).unlink(missing_ok=True)
     try:
         os.killpg(pid, signal.SIGTERM)
     except (ProcessLookupError, PermissionError):
@@ -212,16 +227,20 @@ def _log_tail(log: Path, start: int) -> str:
     return "\n".join(lines[-LOG_TAIL_LINES:])
 
 
-def _agent_crashed(exit_file: Path, log: Path, log_start: int) -> CliError | None:
+def _agent_crashed(
+    exit_file: Path,
+    log: Path,
+    log_start: int = 0,
+    then: str = "then run `rhesis serve` again",
+) -> CliError | None:
     try:
         code = exit_file.read_text().strip()
     except OSError:
         return None
     tail, shown = _log_tail(log, log_start), os.path.relpath(log)
     return CliError(
-        f"The agent exited with {code} before it registered."
-        + (f" Last lines of {shown}:\n{tail}" if tail else ""),
-        f"Fix the error (full log: {shown}), then run `rhesis serve` again.",
+        f"The agent exited with {code}." + (f" Last lines of {shown}:\n{tail}" if tail else ""),
+        f"Fix the error (full log: {shown}), {then}.",
     )
 
 
@@ -245,6 +264,61 @@ def _wait_until_registered(
     )
 
 
+def _is_running(root: Path) -> bool:
+    pid = _supervisor_pid(root)
+    if pid is None:
+        return False
+    try:
+        os.kill(pid, 0)
+    except (ProcessLookupError, PermissionError):
+        return False
+    return True
+
+
+def _on_current_code(root: Path) -> bool:
+    """Whether the agent was started on the files as they are now. True without a record: a
+    supervisor of an older SDK keeps none."""
+    try:
+        seen = (root / SETTINGS_DIR / SEEN_FILE).read_text()
+    except OSError:
+        return True
+    return seen == _digest(snapshot(root))
+
+
+def wait_for_restart(
+    api: Api, root: Path, function: str | None, say: Callable[[str], None]
+) -> None:
+    """After an edit, `rhesis serve` takes a moment to restart the agent, and a run started
+    before that finds nobody to answer. Does nothing for an agent started another way."""
+    if not _is_running(root):
+        return
+    folder = root / SETTINGS_DIR
+    seen_file = folder / SEEN_FILE
+    deadline = time.monotonic() + READY_SECONDS
+    told = False
+    while time.monotonic() < deadline:
+        if _on_current_code(root):
+            again = "then run again: `rhesis serve` restarts the agent"
+            if crashed := _agent_crashed(folder / EXIT_FILE, folder / LOG_FILE, then=again):
+                raise crashed
+            started = seen_file.stat().st_mtime if seen_file.exists() else 0.0
+            if time.time() - started > READY_SECONDS or _answers(api, function):
+                return
+        if not told:
+            say("Waiting for the agent to restart on the current code.")
+            told = True
+        time.sleep(POLL_SECONDS)
+
+
+def _answers(api: Api, function: str | None) -> bool:
+    """Whether the function is connected; without one, whether any is, since a function that
+    was renamed never connects again."""
+    if function:
+        return _registered(api, function)
+    result = api.request("GET", "/connector/check")
+    return any(f.get("connected") for f in result.get("functions", []))
+
+
 def start_supervisor(root: Path, target: str, env_file: Path, log: Path) -> subprocess.Popen:
     """The supervisor in its own process group, so `--stop` ends it and its agent together."""
     command = [sys.executable, "-m", "rhesis.sdk.cli.serve_command", target, str(env_file)]
@@ -266,7 +340,8 @@ def cmd_serve(args: argparse.Namespace) -> None:
     stop(root)
     folder = _state_dir(root)
     log = folder / LOG_FILE
-    (folder / EXIT_FILE).unlink(missing_ok=True)
+    for name in (EXIT_FILE, SEEN_FILE):
+        (folder / name).unlink(missing_ok=True)
     log_start = log.stat().st_size if log.exists() else 0
     process = start_supervisor(root, args.target, env_file, log)
     (folder / PID_FILE).write_text(str(process.pid))

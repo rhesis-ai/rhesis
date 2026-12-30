@@ -162,15 +162,13 @@ def read_test_set(path: Path) -> Dict[str, Any]:
     if not isinstance(data, dict):
         raise TestSetFileError([f"{path}: must hold a name and tests"])
     problems = _field_problems(data, _SET_FIELDS, required=("name", "tests"))
-    if not problems and not data["tests"]:
-        problems = ["tests is empty"]
+    if data.get("tests") == []:
+        problems.append("tests is empty")
     holdout = data.get("holdout")
-    if not problems and holdout is not None and not 0 < holdout < 1:
-        problems = [f"holdout must be {_SHOWN_TYPES[float]}"]
-    if problems:
-        raise TestSetFileError([f"{path}: {problem}" for problem in problems])
-    metrics = _each(data.get("metrics") or [], "metric", "name", _metric, problems)
-    tests = _each(data["tests"], "test", "key", _test, problems)
+    if isinstance(holdout, float) and not 0 < holdout < 1:
+        problems.append(f"holdout must be {_SHOWN_TYPES[float]}")
+    metrics = _each(_list(data, "metrics"), "metric", "name", _metric, problems)
+    tests = _each(_list(data, "tests"), "test", "key", _test, problems)
     problems += [f"two tests have the key {key!r}" for key in _repeated(t.key for t in tests)]
     names = (m if isinstance(m, str) else m.name for m in metrics)
     problems += [f"two metrics are named {n!r}" for n in _repeated(n.casefold() for n in names)]
@@ -191,6 +189,11 @@ def read_test_set(path: Path) -> Dict[str, Any]:
         "test_count": len(tests),
         "test_set_type": tests[0].test_type,
     }
+
+
+def _list(data: Dict[str, Any], name: str) -> List[Any]:
+    """The list, or none when the field isn't one, which is told as the file's own problem."""
+    return data[name] if isinstance(data.get(name), list) else []
 
 
 def _each(entries: List[Any], kind: str, label: str, build: Any, problems: List[str]) -> List[Any]:

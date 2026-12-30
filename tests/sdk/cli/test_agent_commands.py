@@ -113,7 +113,32 @@ def test_the_first_run_is_the_baseline(api, api_key, capsys, monkeypatch):
 
     assert main(["run"]) == 0
 
-    assert "First run on this branch: it is the baseline." in capsys.readouterr().out
+    assert "this one is the baseline" in capsys.readouterr().out
+
+
+def test_a_run_that_fails_fails_the_command(api, api_key, monkeypatch, capsys):
+    """Every conversation errored, so there is nothing to compare."""
+    _finished(api, monkeypatch)
+    failed = {**DONE, "run": {**DONE["run"], "status": "failed"}}
+    api.route("GET", "/test_runs/r-1/summary", Reply(body=failed))
+    for args in (["run"], ["run", "--fail-on", "worse"]):
+        assert main(args) == agent_commands.RUN_FAILED
+    assert "No comparison: the run did not complete." in capsys.readouterr().out
+
+
+def test_fail_on_needs_a_comparison(api, api_key, monkeypatch):
+    broken = Reply(500, {"detail": "Internal error"})
+    _finished(api, monkeypatch, compare=broken)
+    assert main(["run", "--fail-on", "worse"]) == agent_commands.RUN_FAILED
+    _finished(api, monkeypatch, compare=broken)
+    assert main(["run"]) == 0
+
+
+def test_the_verdict_names_the_baselines_branch(api, api_key, monkeypatch, capsys):
+    baseline = {**COMPARED["baseline"], "branch": "main"}
+    _finished(api, monkeypatch, compare=Reply(body={**COMPARED, "baseline": baseline}))
+    assert main(["run"]) == 0
+    assert "against previous run r-0 on main (2 tests matched)" in capsys.readouterr().out
 
 
 def test_run_passes_what_is_named(api, api_key, monkeypatch):

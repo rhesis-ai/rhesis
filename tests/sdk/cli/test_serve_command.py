@@ -2,12 +2,15 @@
 function is registered."""
 
 import json
+import os
 import subprocess
+import threading
 import time
 
 import pytest
 
 from rhesis.sdk.cli import main, serve_command
+from rhesis.sdk.cli.common import Api, CliError
 from rhesis.sdk.cli.serve_command import Supervisor, env_file_for, launcher, snapshot
 from tests.sdk.cli.conftest import Reply
 
@@ -52,7 +55,7 @@ def test_a_snapshot_sees_source_edits_and_skips_tooling(tmp_path):
     (tmp_path / ".venv" / "lib.py").write_text("")
     (tmp_path / "agent.log").write_text("")
     before = snapshot(tmp_path)
-    assert list(before) == [str(tmp_path / "bot.py")]
+    assert list(before) == ["bot.py"]
 
     (tmp_path / "prompt.md").write_text("Be brief.\n")
     assert snapshot(tmp_path) != before
@@ -62,7 +65,7 @@ def test_a_change_restarts_the_agent_and_an_exit_is_told_once():
     children, said = [], []
     state = {"files": {"bot.py": 1.0}}
 
-    def spawn():
+    def spawn(files):
         children.append(_Child())
         return children[-1]
 
@@ -152,7 +155,7 @@ def test_an_agent_that_crashes_at_import_fails_fast_with_its_traceback(
 
     assert time.monotonic() - started < 15
     err = capsys.readouterr().err
-    assert "exited with 1 before it registered" in err
+    assert "The agent exited with 1." in err
     assert "RuntimeError: needs a client" in err
     assert "serve.log" in err
     assert "waiting for a change" not in err
@@ -195,3 +198,62 @@ def test_the_runner_holds_the_connection(tmp_path):
         text=True,
     )
     assert result.stdout.strip() == "connected", result.stderr
+
+
+@pytest.fixture
+def serving(repo, api, api_key, monkeypatch):
+    """A checkout whose agent `rhesis serve` started on the files as they are."""
+    monkeypatch.setattr(serve_command, "POLL_SECONDS", 0.01)
+    folder = repo / ".rhesis"
+    folder.mkdir()
+    (repo / "bot.py").write_text("x = 1\n")
+    (folder / "serve.pid").write_text(str(os.getpid()))
+
+    def restart():
+        (folder / "serve.seen").write_text(serve_command._digest(snapshot(repo)))
+
+    restart()
+    return restart
+
+
+def _wait(repo, function="ask"):
+    said = []
+    serve_command.wait_for_restart(Api(), repo, function, said.append)
+    return said
+
+
+def test_a_run_waits_until_the_agent_is_back_on_the_current_code(serving, repo, api):
+    asked = []
+
+    def check(request):
+        asked.append(request)
+        return Reply(body=CONNECTED if len(asked) > 1 else {"functions": []})
+
+    api.route("GET", "/connector/check", check)
+    (repo / "bot.py").write_text("x = 2\nprint(x)\n")
+    threading.Timer(0.2, serving).start()
+    assert _wait(repo) == ["Waiting for the agent to restart on the current code."]
+    # Asked only once the supervisor had restarted it: before, the old agent still answers.
+    assert len(asked) == 2
+
+
+def test_a_run_does_not_wait_for_an_agent_that_is_up(serving, repo, api):
+    api.route("GET", "/connector/check", Reply(body=CONNECTED))
+    assert _wait(repo) == [] and _wait(repo, function=None) == []
+    long_ago = time.time() - 1000
+    os.utime(repo / ".rhesis" / "serve.seen", (long_ago, long_ago))
+    before = len(api.requests)
+    assert _wait(repo) == [] and len(api.requests) == before
+
+
+def test_a_run_says_the_agent_crashed(serving, repo, api):
+    (repo / ".rhesis" / "serve.exit").write_text("1")
+    (repo / ".rhesis" / "serve.log").write_text("NameError: x\n")
+    with pytest.raises(CliError, match="NameError: x"):
+        _wait(repo)
+
+
+def test_a_run_does_not_wait_without_rhesis_serve(serving, repo, api):
+    (repo / "bot.py").write_text("changed = True\n")
+    (repo / ".rhesis" / "serve.pid").unlink()
+    assert _wait(repo) == [] and not api.requests
