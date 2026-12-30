@@ -1,17 +1,22 @@
 """Creating an issue in a connected tool from a task."""
 
+import asyncio
 import json
 import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import AsyncMock, Mock, patch
 
+import anyio
 import httpx
 import pytest
 
 from rhesis.backend.app import models
+from rhesis.backend.app.database import get_db_with_tenant_variables
 from rhesis.backend.app.services.tool import issues
 from rhesis.backend.app.services.tool.rest.github import GitHubRestClient
 from tests.backend._helpers import records_thread
+from tests.backend.fixtures.database import AdminSessionLocal
 
 CREATED = {"issue_key": "RHE-7", "issue_url": "https://tracker.example.com/RHE-7"}
 METADATA = {"github": {"repository": {"owner": "acme", "repo": "bot"}}, "jira": {"space_key": "QA"}}
@@ -201,6 +206,57 @@ def test_the_older_jira_route_still_works(authenticated_client, test_db, make_to
     assert _metadata(test_db, task)["jira_issue"]["issue_key"] == "RHE-7"
 
     assert create(make_tool("github", METADATA["github"]), make_task()).status_code == 400
+
+
+@pytest.mark.integration
+def test_requests_at_the_same_moment_create_one_issue(real_commit_test_db):
+    """Each request has its own connection, so the database decides."""
+    admin = AdminSessionLocal()
+    try:
+        org = models.Organization(name=f"issue-race-{uuid.uuid4().hex[:8]}")
+        admin.add(org)
+        admin.flush()
+        status = models.Status(name="Open", organization_id=org.id)
+        admin.add(status)
+        admin.flush()
+        task = models.Task(title="t", organization_id=org.id, status_id=status.id)
+        admin.add(task)
+        admin.commit()
+        org_id, task_id = str(org.id), task.id
+    finally:
+        admin.close()
+    real_commit_test_db.info["_owned_org_ids"].append(org_id)
+
+    created: list = []
+
+    class SlowClient:
+        async def create_issue(self, *args):
+            created.append(args)
+            await anyio.sleep(0.3)  # wide enough for unguarded requests to overlap
+            return CREATED
+
+    connection = issues._Connection("linear", SlowClient(), None, False)
+    start = threading.Barrier(4)
+
+    def request(_):
+        start.wait()
+        try:
+            with get_db_with_tenant_variables(org_id) as db:
+                asyncio.run(
+                    issues.create_issue_from_task(
+                        db, task_id, "tool", org_id, "", link="l", destination_id="team-1"
+                    )
+                )
+            return "created"
+        except ValueError as e:
+            return str(e)
+
+    with patch.object(issues, "_connection", return_value=connection):
+        with ThreadPoolExecutor(4) as pool:
+            answers = sorted(pool.map(request, range(4)))
+    refused = "This task already has an issue. Reload the page to see it."
+    assert answers == [refused] * 3 + ["created"]
+    assert len(created) == 1
 
 
 @pytest.mark.unit

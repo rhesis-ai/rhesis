@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app import schemas
 from rhesis.backend.app.crud import task as task_crud
 from rhesis.backend.app.crud import tool as tool_crud
+from rhesis.backend.app.database import advisory_xact_lock
 from rhesis.backend.app.services.tool.actions import resolve_provider, route
 from rhesis.backend.app.services.tool.mcp.linear import LinearIssues
 from rhesis.backend.app.services.tool.oauth import renew_if_needed
@@ -92,19 +93,21 @@ def _draft(
     db: Session, task_id: uuid.UUID, tool_id: str, organization_id: str, user_id: str
 ) -> _Draft:
     """Read the task and its connection. Runs in a worker thread."""
+    connection = _connection(db, tool_id, organization_id, user_id)
+    if connection.needs_write_approval:
+        name = get_manifest(connection.provider).display_name
+        raise ValueError(f"Approve write access to {name} first.")
+
+    # Held until the issue is saved, so a second request waits here and then sees it.
+    # After the connection, whose renewal commits and would let go of the lock.
+    advisory_xact_lock(db, f"task-issue:{task_id}")
     task = task_crud.get_task(db, task_id, organization_id, user_id)
     if not task:
         raise ValueError(f"Task '{task_id}' not found")
     metadata = task.task_metadata or {}
     if metadata.get(ISSUE_KEY) or metadata.get(JIRA_ISSUE_KEY):
         raise ValueError("This task already has an issue. Reload the page to see it.")
-    title, description = task.title, task.description or ""
-
-    connection = _connection(db, tool_id, organization_id, user_id)
-    if connection.needs_write_approval:
-        name = get_manifest(connection.provider).display_name
-        raise ValueError(f"Approve write access to {name} first.")
-    return _Draft(connection, title, description)
+    return _Draft(connection, task.title, task.description or "")
 
 
 def _record(
