@@ -481,6 +481,35 @@ class TestGrouping:
         again = sync("other", "30 days")
         assert again["shown"] and again["shown_branch"] == "other"
 
+    @pytest.mark.parametrize(("run_status", "kept"), [("Queued", True), ("Completed", False)])
+    def test_what_another_branchs_unfinished_run_plays_is_kept(
+        self, file_work, test_db, test_organization, authenticated_user_id, begun, run_status, kept
+    ):
+        """This branch saved the version first; the other one plays the same."""
+        sync, discard, live = file_work
+        ours = sync("feature", "21 days", "ours alone")
+        theirs = sync("other", "21 days")
+        assert theirs["tests"][0]["id"] == ours["tests"][0]["id"]
+        versions = {kind: [row["id"] for row in theirs[kind]] for kind in ("tests", "metrics")}
+        with scoped(test_db, test_organization.id, authenticated_user_id, begun["project"]["id"]):
+            endpoint = models.Endpoint(name="Agent", connection_type="REST", url="http://a.test")
+            state = models.Status(name=run_status)
+            test_db.add_all([endpoint, state])
+            test_db.flush()
+            config = models.TestConfiguration(
+                endpoint_id=endpoint.id,
+                test_set_id=uuid.UUID(theirs["id"]),
+                attributes={"versions": versions},
+            )
+            test_db.add(config)
+            test_db.flush()
+            test_db.add(models.TestRun(test_configuration_id=config.id, status_id=state.id))
+            test_db.flush()
+
+        discard("feature")
+
+        assert live(theirs) == ({"set", "t0", "requirement", "metric"} if kept else set())
+
     def test_a_requirement_another_test_uses_is_kept(
         self, authenticated_client, test_db, test_organization, authenticated_user_id, begun
     ):
