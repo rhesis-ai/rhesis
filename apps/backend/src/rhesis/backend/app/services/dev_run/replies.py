@@ -8,7 +8,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
-from rhesis.backend.app.services.dev_run.failures import clip, prune, reply_of, test_labels
+from rhesis.backend.app.services.dev_run.failures import (
+    clip,
+    first_roots,
+    prune,
+    reply_of,
+    test_labels,
+)
 from rhesis.backend.app.services.dev_run.holdout import held_out_tests
 
 PAGE_SIZE = 20
@@ -20,7 +26,7 @@ def run_replies(
 ) -> List[Dict[str, Any]]:
     """A page of the run's replies with their verdicts, a test's repeats together, without
     those of held-out tests."""
-    result, trace = models.TestResult, models.Trace
+    result = models.TestResult
     query = select(
         result.id, result.test_id, result.repeat_index, result.verdict, result.test_output
     ).where(result.test_run_id == test_run.id, result.deleted_at.is_(None))
@@ -29,14 +35,7 @@ def run_replies(
     rows = db.execute(
         query.order_by(result.test_id, result.repeat_index, result.id).offset(skip).limit(limit)
     ).all()
-    traces = dict(
-        db.execute(
-            select(trace.test_result_id, trace.trace_id)
-            .where(trace.test_result_id.in_([row.id for row in rows]))
-            .order_by(trace.test_result_id, trace.start_time)
-            .distinct(trace.test_result_id)
-        ).all()
-    )
+    roots = first_roots(db, [row.id for row in rows])
     labels = test_labels(db, (str(row.test_id) for row in rows))
     return [
         prune(
@@ -45,7 +44,7 @@ def run_replies(
                 "repeat": row.repeat_index,
                 "verdict": row.verdict,
                 "reply": clip(reply_of(row.test_output), REPLY_CHARS),
-                "trace_id": traces.get(row.id),
+                "trace_id": roots.get(str(row.id), (None,))[0],
             }
         )
         for row in rows

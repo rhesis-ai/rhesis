@@ -274,10 +274,13 @@ class TestSetBulkCreate(BaseModel):
         )
 
 
+FileKey = Annotated[str, Field(max_length=100, pattern=r"^[a-z0-9]+(?:[._-][a-z0-9]+)*$")]
+
+
 class SyncedTest(TestData):
     """A test kept in a file. Its key names it for good; its content decides its version."""
 
-    key: str = Field(max_length=100, pattern=r"^[a-z0-9]+(?:[._-][a-z0-9]+)*$")
+    key: FileKey
 
     # The turn limits the file gives, before the platform's default fills one in.
     _own_limits: frozenset = PrivateAttr(default=frozenset())
@@ -330,11 +333,7 @@ class PulledTestSet(BaseModel):
 class TestSetSync(TestSetBulkCreate):
     """A test set kept as a file, whole: a test it no longer lists leaves the test set."""
 
-    key: str = Field(
-        max_length=100,
-        pattern=r"^[a-z0-9]+(?:[._-][a-z0-9]+)*$",
-        description="The file's name without its extension",
-    )
+    key: FileKey = Field(description="The file's name without its extension")
     source: FileSource = Field(default_factory=FileSource)
     tests: List[SyncedTest] = Field(min_length=1)
     metrics: List[Union[str, MetricCreate]] = Field(

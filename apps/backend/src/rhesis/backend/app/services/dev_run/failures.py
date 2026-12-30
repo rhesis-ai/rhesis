@@ -230,19 +230,24 @@ def _error_failures(db: Session, test_run_id: Any) -> List[Failure]:
     return failures
 
 
+def first_roots(db: Session, result_ids: Iterable[Any]) -> Dict[str, Tuple[str, str]]:
+    """The trace and span id of each result's first root span."""
+    span = models.Trace
+    rows = db.execute(
+        select(span.test_result_id, span.trace_id, span.span_id)
+        .where(span.test_result_id.in_(result_ids), span.parent_span_id.is_(None))
+        .order_by(span.test_result_id, span.start_time)
+        .distinct(span.test_result_id)
+    ).all()
+    return {str(result_id): (trace_id, span_id) for result_id, trace_id, span_id in rows}
+
+
 def _first_trace_of_results(db: Session, failures: Sequence[Failure]) -> None:
     """An errored test has no judged span; its sample points at its trace's first root."""
     missing = {f.test_result_id for f in failures if f.trace_id is None}
     if not missing:
         return
-    span = models.Trace
-    rows = db.execute(
-        select(span.test_result_id, span.trace_id, span.span_id)
-        .where(span.test_result_id.in_(missing), span.parent_span_id.is_(None))
-        .order_by(span.test_result_id, span.start_time)
-        .distinct(span.test_result_id)
-    ).all()
-    found = {str(result_id): (trace_id, span_id) for result_id, trace_id, span_id in rows}
+    found = first_roots(db, missing)
     for failure in failures:
         if failure.trace_id is None and failure.test_result_id in found:
             failure.trace_id, failure.span_id = found[failure.test_result_id]

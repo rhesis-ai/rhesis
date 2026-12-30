@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import datetime, timezone
-from typing import Collection, Iterable, Optional
+from typing import Any, Collection, Iterable, Optional
 
 from sqlalchemy import or_, select, union, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -198,42 +198,30 @@ def file_tests_used_outside(
     )
 
 
+def _used_outside(
+    db: Session, column: Any, ids: list[uuid.UUID], user: Any, inside: Collection[uuid.UUID]
+) -> set[uuid.UUID]:
+    """Of *ids*, those a live row holds in *column* whose *user* isn't in *inside*."""
+    if not ids:
+        return set()
+    is_live = column.class_.deleted_at.is_(None)
+    return set(
+        db.scalars(select(column).where(column.in_(ids), user.not_in(inside), is_live).distinct())
+    )
+
+
 def requirements_used_outside(
     db: Session, requirement_ids: list[uuid.UUID], inside: Collection[uuid.UUID]
 ) -> set[uuid.UUID]:
     """Of *requirement_ids*, those of a live test not in *inside*."""
-    if not requirement_ids:
-        return set()
-    return set(
-        db.scalars(
-            select(Test.requirement_id)
-            .where(
-                Test.requirement_id.in_(requirement_ids),
-                Test.id.not_in(inside),
-                Test.deleted_at.is_(None),
-            )
-            .distinct()
-        )
-    )
+    return _used_outside(db, Test.requirement_id, requirement_ids, Test.id, inside)
 
 
 def saved_targets_used_outside(
     db: Session, saved_target_ids: list[uuid.UUID], inside: Collection[uuid.UUID]
 ) -> set[uuid.UUID]:
     """Of *saved_target_ids*, those a live metric not in *inside* follows."""
-    if not saved_target_ids:
-        return set()
-    return set(
-        db.scalars(
-            select(Metric.saved_target_id)
-            .where(
-                Metric.saved_target_id.in_(saved_target_ids),
-                Metric.id.not_in(inside),
-                Metric.deleted_at.is_(None),
-            )
-            .distinct()
-        )
-    )
+    return _used_outside(db, Metric.saved_target_id, saved_target_ids, Metric.id, inside)
 
 
 def metrics_used_outside(
@@ -272,16 +260,4 @@ def tags_used_outside(
     db: Session, tag_ids: list[uuid.UUID], inside: Collection[uuid.UUID]
 ) -> set[uuid.UUID]:
     """Of *tag_ids*, those on a live item not in *inside*."""
-    if not tag_ids:
-        return set()
-    return set(
-        db.scalars(
-            select(TaggedItem.tag_id)
-            .where(
-                TaggedItem.tag_id.in_(tag_ids),
-                TaggedItem.entity_id.not_in(inside),
-                TaggedItem.deleted_at.is_(None),
-            )
-            .distinct()
-        )
-    )
+    return _used_outside(db, TaggedItem.tag_id, tag_ids, TaggedItem.entity_id, inside)
