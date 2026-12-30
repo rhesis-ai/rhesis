@@ -11,6 +11,7 @@ from rhesis.backend.app.services.tool.exceptions import ToolConfigurationError
 from rhesis.backend.app.services.tool.mcp.linear import extract_linear
 from rhesis.backend.app.services.tool.rest.atlassian_mcp import ConfluenceMcpClient
 from rhesis.backend.app.services.tool.rest.gitlab_mcp import GitLabMcpClient
+from rhesis.backend.app.services.tool.rest.monday_mcp import MondayMcpClient
 from rhesis.backend.app.services.tool.rest.schemas import FetchedSource
 from rhesis.backend.app.utils.user_model_utils import resolve_default_hosted_model
 from rhesis.sdk.agents.mcp import MCPAgent, MCPClient
@@ -254,16 +255,20 @@ def _parse_fetched_sources(answer: str) -> List[FetchedSource]:
 _DIRECT_EXTRACT = {"linear": extract_linear}
 
 #: The same, but only for connections approved on the provider's page.
-_APPROVED_CLIENTS = {"confluence": ConfluenceMcpClient, "gitlab": GitLabMcpClient}
+_APPROVED_CLIENTS = {
+    "confluence": ConfluenceMcpClient,
+    "gitlab": GitLabMcpClient,
+    "monday": MondayMcpClient,
+}
 
 
 def _approved_client(
-    provider: str, client: MCPClient
-) -> Optional[ConfluenceMcpClient | GitLabMcpClient]:
+    provider: str, client: MCPClient, scope_context: Optional[Dict[str, str]] = None
+) -> Optional[ConfluenceMcpClient | GitLabMcpClient | MondayMcpClient]:
     """None for a pasted token, which runs a local server that only the agent knows."""
     if provider not in _APPROVED_CLIENTS or client.transport_type != "http":
         return None
-    return _APPROVED_CLIENTS[provider](client)
+    return _APPROVED_CLIENTS[provider](client, scope_context)
 
 
 async def mcp_extract(
@@ -292,7 +297,7 @@ async def mcp_extract(
     )
     if direct_extract := _DIRECT_EXTRACT.get(provider):
         return await direct_extract(client, identifier)
-    if approved := _approved_client(provider, client):
+    if approved := _approved_client(provider, client, scope_context):
         return await approved.fetch_all(identifier, include_children)
 
     query = f"Extract the full content of: {identifier}"
