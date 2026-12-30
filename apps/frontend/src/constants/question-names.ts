@@ -195,7 +195,7 @@ export function questionProblem(text: string, on: string): string | null {
   return null;
 }
 
-/** When a metric asking `text` runs. */
+/** When a metric asking `text` runs or, with no name in it, what its judge gets anyway. */
 export function questionRuns(text: string, on: string): string {
   const names = namesIn(text);
   if (names.length) {
@@ -203,18 +203,21 @@ export function questionRuns(text: string, on: string): string {
     return `Runs only when ${when}. Otherwise the result is Not applicable.`;
   }
   if (isWhole(on)) {
-    return 'Runs on every conversation. If the test has an expected response or a goal, the judge gets it too.';
+    return 'The judge also gets the expected response and the goal, if the test has them.';
   }
   return on === METRIC_TARGET.TURN
-    ? 'Runs on every turn. If the test has an expected response, the judge gets it too.'
+    ? 'The judge also gets the expected response, if the test has one.'
     : 'Runs on every step the target picks.';
 }
 
-/** Plain words that name a value. An "@" nobody picked from the list counts too. */
+/**
+ * Plain words that name a value. An "@" nobody picked from the list counts too. "Correct
+ * answer" doesn't: a question that needs no reference asks for one as well.
+ */
 const PLAIN_WORDS: [QuestionName, RegExp][] = [
   [
     QUESTION_NAME.EXPECTED_RESPONSE,
-    /@?\b(?:expected|reference|correct) (?:response|answer|reply|output)\b/i,
+    /@?\b(?:expected|reference) (?:response|answer|reply|output)\b/i,
   ],
   [
     QUESTION_NAME.EXPECTED_TOOL_CALLS,
@@ -222,7 +225,7 @@ const PLAIN_WORDS: [QuestionName, RegExp][] = [
   ],
   [
     QUESTION_NAME.EXPECTED_RETRIEVALS,
-    /@?\b(?:expected|right|correct) (?:documents?|docs?|sources?)\b/i,
+    /@?\b(?:expected|reference) (?:documents?|docs?|sources?)\b/i,
   ],
   [QUESTION_NAME.EXPECTED, /(?<!\S)@expected\b/i],
 ];

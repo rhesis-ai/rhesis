@@ -33,8 +33,7 @@ const COPY = {
   FROM_TEST: 'From the test',
   FROM_CONVERSATION: 'From the conversation',
   TYPE_AT_BEFORE: 'Type ',
-  TYPE_AT_AFTER: ' to use something from the test or conversation',
-  TYPE_AT_STEP: ' to use something from around this step',
+  TYPE_AT_AFTER: ' to ask for more',
   LIST: 'What the judge can be given',
   ONLY_WHERE: 'Only run where the test has one?',
   NOT_GIVEN: (label: string) =>
@@ -257,19 +256,22 @@ export default function QuestionField({
           display: 'flex',
           flexWrap: 'wrap',
           alignItems: 'baseline',
-          columnGap: 2,
+          columnGap: 1,
           mt: 0.75,
         }}
       >
+        <FormHelperText id={`${id}-hint`} error={!!message} sx={{ m: 0 }}>
+          {message ?? questionRuns(value, target)}
+        </FormHelperText>
         {offer ? (
           <>
-            <Typography variant="body2" color="text.secondary">
+            <Typography variant="caption" color="text.secondary">
               {offerText(offer.name, value)}
             </Typography>
             <Link
               component="button"
               type="button"
-              variant="body2"
+              variant="caption"
               onClick={() => {
                 onChange(acceptOffer(value, offer));
                 inputRef.current?.focus();
@@ -280,7 +282,7 @@ export default function QuestionField({
             <Link
               component="button"
               type="button"
-              variant="body2"
+              variant="caption"
               color="text.secondary"
               onClick={() => {
                 setKept(prev => [...prev, offer.name]);
@@ -294,7 +296,7 @@ export default function QuestionField({
           <Link
             component="button"
             type="button"
-            variant="body2"
+            variant="caption"
             color="text.secondary"
             underline="hover"
             // Keeps the cursor where it is in the question.
@@ -308,15 +310,10 @@ export default function QuestionField({
             >
               @
             </Box>
-            {offeredNames(target).some(isExpected)
-              ? COPY.TYPE_AT_AFTER
-              : COPY.TYPE_AT_STEP}
+            {COPY.TYPE_AT_AFTER}
           </Link>
         )}
       </Box>
-      <FormHelperText id={`${id}-hint`} error={!!message} sx={{ mt: 0.5 }}>
-        {message ?? questionRuns(value, target)}
-      </FormHelperText>
     </Box>
   );
 }

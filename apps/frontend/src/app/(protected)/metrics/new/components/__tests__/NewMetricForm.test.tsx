@@ -333,16 +333,16 @@ describe('NewMetricForm question', () => {
     ).not.toBeInTheDocument();
     expect(
       screen.getByLabelText(/Evaluation Prompt/)
-    ).toHaveAccessibleDescription(/Runs on every turn/);
+    ).toHaveAccessibleDescription(/also gets the expected response/);
   });
 
-  it('puts the target before the question, which depends on it', () => {
+  it('puts the question before the target, which most metrics leave alone', () => {
     render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
 
     const target = screen.getByTestId('target-section');
     const question = screen.getByLabelText(/Evaluation Prompt/);
     expect(
-      target.compareDocumentPosition(question) &
+      question.compareDocumentPosition(target) &
         Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
   });

@@ -53,8 +53,8 @@ it('says when the metric runs', () => {
   expect(
     questionRuns('{{ expected.response }} {{retrievals}}', 'turn')
   ).toContain('an expected response and documents were found');
-  expect(questionRuns('Polite?', 'turn')).toContain('every turn');
-  expect(questionRuns('Polite?', 'conversation')).toContain('or a goal');
+  expect(questionRuns('Polite?', 'turn')).toContain('expected response');
+  expect(questionRuns('Polite?', 'conversation')).toContain('the goal');
 });
 
 describe('plain words', () => {
@@ -69,6 +69,8 @@ describe('plain words', () => {
 
   it.each([
     ['Is it polite?', 'turn'],
+    ['Is this a correct answer?', 'turn'],
+    ['Does it cite the correct sources?', 'turn'],
     ['Same as the expected answer {{ expected.response }}?', 'turn'],
     ['Same as the expected answer?', 'tool_call'],
     ['Mail me@expected.com', 'turn'],

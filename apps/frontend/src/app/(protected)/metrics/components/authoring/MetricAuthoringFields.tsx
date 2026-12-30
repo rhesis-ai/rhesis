@@ -304,9 +304,7 @@ export default function MetricAuthoringFields({
         </Box>
       ) : (
         <>
-          {/* First, since it decides what the question can ask for. */}
-          {targetSection}
-          <Box sx={{ mt: 5, mb: 5 }}>
+          <Box sx={{ mb: 5 }}>
             <SectionTitle>Evaluation Process</SectionTitle>
             <Box sx={{ mb: 3 }}>
               <JudgeModelSelect
@@ -367,6 +365,8 @@ export default function MetricAuthoringFields({
               />
             </Box>
           )}
+
+          {targetSection}
         </>
       )}
     </>
