@@ -515,17 +515,6 @@ async def extract_tool_item(
         raise handle_mcp_exception(e, "extract") from e
 
 
-def _ensure_mcp_saved_credential_override(provider: str) -> None:
-    """Reject tool_id + partial credentials for REST test-connection paths."""
-    if route(provider, ToolAction.TEST_CONNECTION) is not Transport.MCP:
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "Partial credential overrides with tool_id are only supported for MCP providers"
-            ),
-        )
-
-
 class _ConnectionTarget(NamedTuple):
     """What a connection test needs, resolved off the event loop."""
 
@@ -556,7 +545,6 @@ def _apply_saved_tool_override(
         raise HTTPException(status_code=404, detail="Tool not found")
 
     provider = existing_tool.tool_provider_type.type_value
-    _ensure_mcp_saved_credential_override(provider)
     manifest = _manifest_or_400(provider)
     try:
         credentials = prepare_credentials(
