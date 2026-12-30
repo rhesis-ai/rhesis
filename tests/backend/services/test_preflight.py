@@ -717,7 +717,7 @@ class TestCheckMetricEndpointIssues:
         caps = _caps()
         issues = _check_metric_endpoint_issues([metric], caps, _gaps(5, 5))
         assert len(issues) == 1
-        assert "needs an expected response" in issues[0]
+        assert "have no expected response" in issues[0]
         assert "5 of 5" in issues[0]
 
     def test_ground_truth_required_partial_missing(self):
@@ -784,8 +784,7 @@ def test_a_question_naming_what_the_tests_leave_unsaid_is_warned_about():
     gaps = {"tool_calls": ExpectationGap("test(s)", total=4, missing=3)}
 
     assert _check_metric_endpoint_issues([metric], _caps(), gaps) == [
-        "Right tools needs expected tool calls, and 3 of 4 test(s) have none. "
-        "It is not applicable to those."
+        "3 of 4 test(s) have no expected tool calls, so Right tools is not applicable to those."
     ]
 
 

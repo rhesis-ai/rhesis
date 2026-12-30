@@ -124,7 +124,7 @@ test('R7 preflight warns about a metric that cannot be judged on an endpoint', c
       metric_mode: 'define_custom', selected_metrics: [{ id: judge.id, name: judge.name }] }));
     const check = counted.checks.metric_compatibility;
     expect.soft(check?.status).toBe('warning');
-    expect.soft(`${check?.message} ${check?.detail ?? ''}`).toContain('needs an expected response, and 1 of 3 sent message(s) have none');
+    expect.soft(`${check?.message} ${check?.detail ?? ''}`).toContain('1 of 3 sent message(s) have no expected response');
     await sc.api('DELETE', `/metrics/${judge.id}`);
   });
 

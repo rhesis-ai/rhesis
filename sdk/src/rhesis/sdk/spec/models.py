@@ -387,7 +387,22 @@ def _metric_problems(metrics: List[TestMetric]) -> List[str]:
         problems.append("metrics: two metrics share an id")
     if len(set(names)) != len(names):
         problems.append("metrics: two metrics share a name")
+    for metric in metrics:
+        problems.extend(f"metrics.{metric.name}: {p}" for p in _question_problems(metric))
     return problems
+
+
+def _question_problems(metric: TestMetric) -> List[str]:
+    from rhesis.sdk.metrics.mentions import judge_problems
+    from rhesis.sdk.metrics.metric_input import MENTIONING_TEXT
+    from rhesis.sdk.metrics.providers.native.factory import RhesisMetricFactory
+
+    factory = RhesisMetricFactory()
+    if metric.class_name not in factory.list_supported_metrics():
+        return []
+    texts = [getattr(metric, key) for key in MENTIONING_TEXT]
+    on = metric.target.on.value if metric.target else None
+    return judge_problems(factory.metric_class(metric.class_name), texts, on)
 
 
 def spec_problems(spec: TestSpec) -> List[str]:

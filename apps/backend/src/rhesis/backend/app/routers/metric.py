@@ -30,6 +30,7 @@ from rhesis.backend.app.quota.enforcement import QuotaExceededError
 from rhesis.backend.app.routers.base import RhesisRouter
 from rhesis.backend.app.schemas.endpoint_report import TargetAvailabilityReport
 from rhesis.backend.app.schemas.metric import (
+    check_names_on,
     check_updated_config,
     check_updated_names,
     check_updated_score_fields,
@@ -135,7 +136,10 @@ def _follow_saved_target(
     config = metric.config if metric.config is not None else (stored.config if stored else None)
     try:
         check_same_project(stored.project_id if stored else project_id_from_scope(db), saved)
-        metric.config = linked_config(_class_of(metric, stored), saved.target, config)
+        linked = linked_config(_class_of(metric, stored), saved.target, config)
+        if stored is None:
+            check_names_on(metric, linked)
+        metric.config = linked
     except (ValueError, TypeError) as e:
         raise HTTPException(
             status_code=422, detail=f"The saved target “{saved.name}” doesn't fit: {e}"
@@ -467,6 +471,10 @@ def improve_metric(
                 improved["config"] = {**(db_metric.config or {}), "target": {"on": target}}
 
         update_data = schemas.MetricUpdate(**improved)
+        try:
+            check_updated_names(update_data, db_metric)
+        except ValueError as e:
+            raise GeneratedMetricRejected(str(e)) from e
         result = metric_crud.update_metric(
             db=db,
             metric_id=metric_id,
@@ -994,10 +1002,6 @@ def update_metric(
         check_updated_score_fields(metric, db_metric)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=f"Invalid score fields: {e}") from e
-    try:
-        check_updated_names(metric, db_metric)
-    except ValueError as e:
-        raise HTTPException(status_code=422, detail=str(e)) from e
     detaching = "saved_target_id" in metric.model_fields_set and metric.saved_target_id is None
     if metric.saved_target_id is not None or metric.saved_target_name:
         _follow_saved_target(db, organization_id, metric, db_metric)
@@ -1006,6 +1010,11 @@ def update_metric(
             refuse_diverging_target(db_metric, metric.config, detaching)
         except ValueError as e:
             raise HTTPException(status_code=422, detail=str(e)) from e
+    # After the target is known, which decides what a question can name.
+    try:
+        check_updated_names(metric, db_metric)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
     config = metric.config if metric.config is not None else db_metric.config
     warnings = [
         *target_key_warnings(db, organization_id, db_metric.project_id, metric.config),

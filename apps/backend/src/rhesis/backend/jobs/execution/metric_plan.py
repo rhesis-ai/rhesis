@@ -26,7 +26,8 @@ Each group holds the metrics of one scope (``MetricScope``) that judge some test
 picks, the project's defaults, the set's, one requirement's, or the tests' own. Only a
 requirement group has an ``id``. ``test_ids`` are the tests its metrics judge, so a row never
 claims another requirement's columns. A test no metric judges goes under its requirement's
-group, so it still shows in the grid.
+group, so it still shows in the grid. So does a metric comparing with something none of the
+tests state: it is listed in its group, in no test's ``applies``.
 
 A metric's ``key`` and ``metric_ref`` are its id, or its name when it has none. ``applies``
 lists, per test, the refs of the metrics that judge it; a metric missing from a test's list
@@ -52,6 +53,7 @@ from rhesis.backend.app.services.metric_scope import (
     scope_kept,
 )
 from rhesis.backend.app.services.run_models import metric_backends
+from rhesis.backend.metrics.applicability import missing_expectation, stated_expectations
 
 
 class PlanSource(str, Enum):
@@ -168,6 +170,8 @@ class _Grid:
         self.groups: Dict[Tuple[MetricScope, Optional[str]], Dict[str, Any]] = {}
         self.applies: Dict[str, List[str]] = {}
         self.judging: Dict[str, Any] = {}
+        # Metrics a test left out for not stating what they compare with, and their group.
+        self.lacking: Dict[str, Tuple[MetricScope, Optional[str], Any]] = {}
         # Whether a scope besides the project's defaults gives some test a metric.
         self.chosen = False
 
@@ -181,10 +185,15 @@ class _Grid:
             self._group(MetricScope.REQUIREMENT, requirement_id)["test_ids"].append(test_id)
             return
         refs = []
-        for s in scopes.applying(test):
-            group = self._group(
-                s.scope, requirement_id if s.scope is MetricScope.REQUIREMENT else None
-            )
+        scoped = scopes.for_test(test)
+        applying = scopes.applying(test, scoped)
+        for s in scoped:
+            owner = requirement_id if s.scope is MetricScope.REQUIREMENT else None
+            if s not in applying:
+                if missing_expectation(s.subject, stated_expectations(test)):
+                    self.lacking.setdefault(s.ref, (s.scope, owner, s.subject))
+                continue
+            group = self._group(s.scope, owner)
             group["metrics"].setdefault(s.ref, s.subject)
             if test_id not in group["test_ids"]:
                 group["test_ids"].append(test_id)
@@ -194,8 +203,14 @@ class _Grid:
             self.applies[test_id] = refs
         else:
             self._group(MetricScope.REQUIREMENT, requirement_id)["test_ids"].append(test_id)
-        if any(s.scope is not MetricScope.PROJECT for s in scopes.for_test(test)):
+        if any(s.scope is not MetricScope.PROJECT for s in scoped):
             self.chosen = True
+
+    def list_lacking(self):
+        """List the metrics no test states enough for, so the grid can say so."""
+        for ref, (scope, owner, metric) in self.lacking.items():
+            if ref not in self.judging:
+                self._group(scope, owner)["metrics"][ref] = metric
 
     def payload(self, requirement_names: Dict[str, str]) -> List[Dict[str, Any]]:
         keys = sorted(
@@ -229,6 +244,7 @@ def _build_metric_plan(
     grid = _Grid()
     for test_id, requirement_id in ordered:
         grid.place(test_id, requirement_id, tests.get(test_id), scopes)
+    grid.list_lacking()
 
     requirement_ids = sorted({r for _, r in grid.groups if r is not None})
     return {

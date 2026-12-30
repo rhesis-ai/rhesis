@@ -180,16 +180,38 @@ def _compares_with_response(metric: Any) -> bool:
 ANY_EXPECTATION = "expected"
 
 
-def _asked_expectations(metric: Any) -> List[str]:
-    """The expectations a judge's question names: ``response`` for ``{{ expected.response }}``,
-    and ``ANY_EXPECTATION`` for ``{{ expected }}``."""
-    if not hasattr(metric_class(metric), "mentions"):
+def _named(metric: Any) -> List[Any]:
+    """What a judge's question asks for (``Mention``)."""
+    if not getattr(metric_class(metric), "TAKES_NAMES", False):
         return []
     from rhesis.sdk.metrics.mentions import mentions
     from rhesis.sdk.metrics.metric_input import MENTIONING_TEXT
 
-    names = mentions(*(_column(metric, key) for key in MENTIONING_TEXT))
+    return mentions(*(_column(metric, key) for key in MENTIONING_TEXT))
+
+
+def _asked_expectations(metric: Any) -> List[str]:
+    """The expectations a judge's question names: ``response`` for ``{{ expected.response }}``,
+    and ``ANY_EXPECTATION`` for ``{{ expected }}``."""
+    names = _named(metric)
     return [n.value.removeprefix("expected.") for n in names if n.startswith("expected")]
+
+
+#: The kind of step behind each value a question or an expectation can name.
+_STEP_OF = {
+    "tool_calls": "tool_call",
+    "context": "retrieval",
+    "model_calls": "model_call",
+    "agents": "agent",
+    "guardrails": "guardrail",
+}
+
+
+def named_steps(metric: Any) -> List[str]:
+    """The kinds of step a judge's question reads besides its target: ``retrieval`` for
+    ``{{ context }}`` or ``{{ expected.context }}``."""
+    names = [name.value.removeprefix("expected.") for name in _named(metric)]
+    return list(dict.fromkeys(_STEP_OF[name] for name in names if name in _STEP_OF))
 
 
 def required_expectations(metric: Any) -> tuple[str, ...]:
@@ -221,15 +243,13 @@ def metric_needs(metric: Any) -> list[str]:
 def missing_expectation(metric: Any, expectations: Optional[Expectations]) -> Optional[str]:
     """The first expectation the metric compares with that the test doesn't give, if any."""
     required = required_expectations(metric)
-    return next((f for f in required if not _has_expectation(expectations, f)), None)
+    return next((f for f in required if not has_expectation(expectations, f)), None)
 
 
-_ALL_EXPECTATIONS = ("response", "tool_calls", "context", "goal", "restrictions")
-
-
-def _has_expectation(expectations: Optional[Expectations], field: str) -> bool:
+def has_expectation(expectations: Optional[Expectations], field: str) -> bool:
     if field == ANY_EXPECTATION:
-        return any(_has_expectation(expectations, name) for name in _ALL_EXPECTATIONS)
+        names = (name for name in EXPECTATION_NOUNS if name != ANY_EXPECTATION)
+        return any(has_expectation(expectations, name) for name in names)
     if getattr(expectations, field, None) is not None:
         return True
     # One turn's counts: a unit without its own is the metric's to report.
@@ -308,16 +328,10 @@ def _unreported_target(
 ) -> Optional[str]:
     """The target kind the metric compares with (a trajectory metric's tool calls) that
     the endpoint can't report, if any."""
-    from rhesis.sdk.metrics.targets import ExpectationName, TargetKind
-
-    by_expectation = {
-        ExpectationName.TOOL_CALLS.value: TargetKind.TOOL_CALL.value,
-        ExpectationName.CONTEXT.value: TargetKind.RETRIEVAL.value,
-    }
     required = required_expectations(metric)
     if ANY_EXPECTATION in required:  # it compares with everything the test states
-        required = (*required, *(f for f in by_expectation if _has_expectation(expectations, f)))
-    return next((by_expectation[f] for f in required if by_expectation.get(f) in unreported), None)
+        required = (*required, *(f for f in _STEP_OF if has_expectation(expectations, f)))
+    return next((_STEP_OF[f] for f in required if _STEP_OF.get(f) in unreported), None)
 
 
 def _plural(kind: str) -> str:

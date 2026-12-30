@@ -230,19 +230,26 @@ def check_metric_config(
 
 def _name_problems(read: Callable[[str], Any], config: Any) -> List[str]:
     """What is wrong with the ``{{ names }}`` in a judge's texts, in the SDK's words. ``read``
-    gives a metric's field; other classes take none, so their braces are only text."""
+    gives a metric's field."""
     try:
-        from rhesis.sdk.metrics.mentions import mention_problems
+        from rhesis.sdk.metrics.mentions import judge_problems
         from rhesis.sdk.metrics.metric_input import MENTIONING_TEXT
 
         cls = builtin_metric_class(read("class_name") or default_judge_class(read("score_type")))
     except ImportError:  # a core install, which runs no metric
         return []
-    if not hasattr(cls, "mentions"):
-        return []
     target = config.get(MetricConfigKey.TARGET.value) if isinstance(config, dict) else None
     kind = target.get("on") if isinstance(target, dict) else target
-    return list(mention_problems([read(key) for key in MENTIONING_TEXT], kind))
+    return judge_problems(cls, [read(key) for key in MENTIONING_TEXT], kind)
+
+
+def check_names_on(metric: Any, config: Any) -> None:
+    """Refuse a ``config`` whose target can't give what the metric's question names
+    (ValueError). What was wrong with its own target already is left alone."""
+    read = partial(getattr, metric)
+    before = _name_problems(read, metric.config)
+    if problems := [p for p in _name_problems(read, config) if p not in before]:
+        raise ValueError("; ".join(problems))
 
 
 def check_updated_names(update: "MetricUpdate", stored: Any) -> None:

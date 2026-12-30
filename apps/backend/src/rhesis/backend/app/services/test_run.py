@@ -438,7 +438,6 @@ def get_verdict_matrix(
             chars: List[str] = []
             override_chars: List[str] = []
             passed = failed = pending = 0
-            judged: List[str] = []
 
             for test_id in test_order:
                 if test_id not in group_test_ids:
@@ -478,7 +477,6 @@ def get_verdict_matrix(
                     chars.append(VERDICT_CHAR[Outcome.PENDING])
                     override_chars.append("0")
                     pending += 1
-                judged.append(chars[-1])
 
             rows_payload.append(
                 schemas.VerdictRow(
@@ -493,7 +491,6 @@ def get_verdict_matrix(
                     passed=passed,
                     failed=failed,
                     pending=pending,
-                    checked_nothing=set(judged) == {NOT_APPLICABLE_CHAR},
                 )
             )
 

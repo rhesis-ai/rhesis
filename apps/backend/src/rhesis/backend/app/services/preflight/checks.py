@@ -75,7 +75,13 @@ from rhesis.backend.app.utils.model_errors import (
     ModelNotConfiguredError,
     describe_model_error,
 )
-from rhesis.backend.metrics.applicability import ANY_EXPECTATION, required_expectations
+from rhesis.backend.metrics.applicability import (
+    EXPECTATION_NOUNS,
+    has_expectation,
+    named_steps,
+    required_expectations,
+    stated_expectations,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -951,15 +957,7 @@ async def _validate_metrics_loadable(
 
 
 TOOL_CALLS_CLASS_NAMES = {"DeepEvalToolUse"}
-
-_NEEDED_WORDS = {
-    "response": "an expected response",
-    "tool_calls": "expected tool calls",
-    "context": "expected context",
-    "goal": "a goal",
-    "restrictions": "restrictions",
-    ANY_EXPECTATION: "something the test expects",
-}
+_SAID_PER_MESSAGE = ("response", "context")
 
 
 @dataclass
@@ -992,8 +990,8 @@ def _check_metric_endpoint_issues(
             gap = gaps.get(need)
             if gap and gap.missing:
                 issues.append(
-                    f"{name} needs {_NEEDED_WORDS[need]}, and {gap.missing} of {gap.total} "
-                    f"{gap.counted} have none. It is not applicable to those."
+                    f"{gap.missing} of {gap.total} {gap.counted} have no "
+                    f"{EXPECTATION_NOUNS[need]}, so {name} is not applicable to those."
                 )
         tool_calls = MappedField.TOOL_CALLS in capabilities.mapped
         if m.class_name in TOOL_CALLS_CLASS_NAMES and not tool_calls:
@@ -1020,6 +1018,8 @@ def _metric_target_issues(db: Session, endpoint: Endpoint, metrics: List[Metric]
                 score_type=m.score_type,
             )
             warnings = check_target_on_endpoint(endpoint, target, load_report, supported)
+            for step in named_steps(m):
+                warnings += check_target_on_endpoint(endpoint, step, load_report)
         except TargetNotPossible as e:
             warnings = [str(e)]
         except ValueError:  # a target this SDK can't read; loading the metric reports it
@@ -1042,7 +1042,14 @@ def _expectation_gaps(db: Session, test_set_id: UUID) -> Dict[str, ExpectationGa
     message, so they are counted over the messages sent by tests without a simulation; the
     rest is said once per test."""
     rows = (
-        db.query(Test.messages, Test.expect_data, Test.simulate, Test.goal, Test.restrictions)
+        db.query(
+            Test.messages,
+            Test.expect_data,
+            Test.simulate,
+            Test.goal,
+            Test.instructions,
+            Test.restrictions,
+        )
         .join(test_test_set_association, Test.id == test_test_set_association.c.test_id)
         .filter(
             test_test_set_association.c.test_set_id == test_set_id,
@@ -1050,31 +1057,17 @@ def _expectation_gaps(db: Session, test_set_id: UUID) -> Dict[str, ExpectationGa
         )
         .all()
     )
-    per_message = {name: ExpectationGap("sent message(s)") for name in ("response", "context")}
-    per_test = {
-        name: ExpectationGap("test(s)")
-        for name in ("tool_calls", "goal", "restrictions", ANY_EXPECTATION)
+    gaps = {
+        name: ExpectationGap("sent message(s)" if name in _SAID_PER_MESSAGE else "test(s)")
+        for name in EXPECTATION_NOUNS
     }
-    for messages, expect, simulate, goal, restrictions in rows:
-        stored = (expect or {}).get("replies") or []
-        replies = [reply if isinstance(reply, dict) else {} for reply in stored]
-        if not simulate:
-            for place in _sent_places(messages):
-                reply = replies[place] if place < len(replies) else {}
-                for name, gap in per_message.items():
-                    gap.count(bool(reply.get(name)))
-        calls = [(expect or {}).get("tool_calls"), *(reply.get("tool_calls") for reply in replies)]
-        said = {
-            # An empty list says that no calls are expected.
-            "tool_calls": any(value is not None for value in calls),
-            "goal": bool(goal),
-            "restrictions": bool(restrictions),
-        }
-        per_reply = any(reply.get(name) for reply in replies for name in per_message)
-        said[ANY_EXPECTATION] = per_reply or any(said.values())
-        for name, gap in per_test.items():
-            gap.count(said[name])
-    return {**per_message, **per_test}
+    for row in rows:
+        stated = stated_expectations(row)
+        sent = [] if row.simulate else [stated.reply(p) for p in _sent_places(row.messages)]
+        for name, gap in gaps.items():
+            for said_by in sent if name in _SAID_PER_MESSAGE else [stated]:
+                gap.count(has_expectation(said_by, name))
+    return gaps
 
 
 def _sent_places(messages: Any) -> list[int]:
@@ -1305,7 +1298,7 @@ def _names(requirement_map: Dict[str, str], ids: List[str]) -> str:
 
 def _goal_needers(scopes: MetricScopes, test: Any) -> set[str]:
     """Names of the test's metrics left out because it has no simulation goal."""
-    from rhesis.backend.metrics.applicability import lacks_what_it_needs, stated_expectations
+    from rhesis.backend.metrics.applicability import lacks_what_it_needs
 
     expectations = stated_expectations(test)
     return {s.name for s in scopes.for_test(test) if lacks_what_it_needs(s.subject, expectations)}

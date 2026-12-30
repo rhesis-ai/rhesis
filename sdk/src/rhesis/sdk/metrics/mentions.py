@@ -157,6 +157,21 @@ def mention_problems(texts: Iterable[Any], target: Optional[str] = None) -> Iter
             )
 
 
+def judge_problems(cls: Any, texts: Iterable[Any], target: Optional[str] = None) -> List[str]:
+    """``mention_problems`` of a metric of class ``cls``. Only a judge's braces are names;
+    those of other metrics are text."""
+    takes = getattr(cls, "TAKES_NAMES", None)
+    if takes is None:
+        return []
+    if takes:
+        return list(mention_problems(texts, target))
+    return [
+        f"{cls.__name__} can't be given {{{{ {name} }}}}. It already reads the whole path and "
+        "the expected tool calls; for anything else, use a NumericJudge or CategoricalJudge"
+        for name in mentions(*texts)
+    ]
+
+
 def _suggestion(word: str) -> str:
     from rhesis.sdk.metrics.metric_input import did_you_mean
     from rhesis.sdk.metrics.targets import TargetKind

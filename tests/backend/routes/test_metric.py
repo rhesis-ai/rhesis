@@ -930,6 +930,26 @@ class TestMetricImprove(MetricTestMixin, BaseEntityTests):
         assert data["id"] == metric_id
         assert data["threshold"] == 4.0
 
+    @patch("rhesis.sdk.metrics.synthesizer.MetricSynthesizer.improve")
+    def test_improving_a_step_metric_cant_compare_it_with_the_test(
+        self, mock_improve, metric_factory
+    ):
+        """The model doesn't see the step target it keeps, so its question is checked here."""
+        metric = metric_factory.create(
+            {**self.get_sample_data(), "config": {"target": {"on": "tool_call"}}}
+        )
+        mock_improve.return_value = {
+            **_IMPROVED_NUMERIC,
+            "evaluation_prompt": "Same as {{ expected.response }}?",
+        }
+
+        response = metric_factory.client.post(
+            self.endpoints.improve(metric["id"]), json={"prompt": "compare it"}
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+        assert "expects nothing of a single step" in response.text
+
     def test_improve_metric_not_found(self, metric_factory):
         """Improve endpoint returns 404 for non-existent metric."""
         fake_id = str(uuid.uuid4())

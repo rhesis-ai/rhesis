@@ -46,8 +46,6 @@ class VerdictRow(BaseModel):
     passed: int = 0
     failed: int = 0
     pending: int = 0
-    # Judged none of its tests: each lacks something it needs, so it says nothing about them.
-    checked_nothing: bool = False
 
 
 class VerdictMatrix(Base):
