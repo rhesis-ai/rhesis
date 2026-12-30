@@ -74,7 +74,7 @@ Before showing the menu, detect intent:
 | Endpoint named + test/explore | `references/phases/discovery.md` |
 | Run / compare / analyze | `references/phases/execution.md` + `analysis.md` |
 | Audit log, who changed or deleted something | `references/audit-log.md` |
-| Agent code in the repo + test it, fix it, "prove it" | `references/dev-cycle.md` |
+| Agent code in the repo + test it, fix it, "show me the evidence", "prove it" | `references/dev-cycle.md` |
 | OpenAPI or a hosted endpoint only | Quick exploration of implied endpoint |
 | Otherwise | Menu below |
 

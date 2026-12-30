@@ -1,8 +1,8 @@
 # Build or change an agent with Rhesis
 
 Use this when the developer has an agent's code in the repo and asks you to test it, fix it, or
-prove a change helped. You read the code, change it, and run `rhesis` commands. Rhesis plays the
-users, judges the answers, records what the agent changed in the world, and tells a real
+show evidence that a change helped. You read the code, change it, and run `rhesis` commands. Rhesis
+plays the users, judges the answers, records what the agent changed in the world, and tells a real
 improvement from noise. You tell the developer the plan in the chat and start.
 
 Everything here is the `rhesis` command line. Install it once with `uv tool install rhesis-sdk`
@@ -254,9 +254,10 @@ Rhesis then shows the merged tests, and the next branch has a run to compare wit
 - `Held-out tests`: `worse` while the other tests are `better` means the change fits the tests you
   see and not the agent's job. Don't call it a win; look for a more general fix.
   `not_distinguishable` there is common, as they are few: compare the last run with the first one,
-  and if it stays undecided, report both numbers and say the held-out gain is not proven.
-- `too_few_tests`: fewer than 6 tests matched, so no change could show. It is not proof either
-  way. Add tests, run the old code and the new code again.
+  and if it stays undecided, report both numbers and say there is not enough evidence yet that the
+  held-out tests improved.
+- `too_few_tests`: fewer than 6 tests matched, so no change could show. It is not evidence
+  either way. Add tests, run the old code and the new code again.
 - Seconds per conversation has no verdict (time moves with a busy machine); report it as before
   and after.
 
