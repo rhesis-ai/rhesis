@@ -69,6 +69,37 @@ def test_fresh_copy_matches_source(world):
     assert builtin["id"] in world.dst.set_metrics[core["id"]]
 
 
+def test_a_test_set_kept_in_a_file_is_left_to_its_sync(world):
+    kept = {"repo": "github.com/acme/shop", "path": ".rhesis/test-sets/plans.yaml"}
+    src, pid = world.src, world.seed["project_id"]
+    plans = src.insert("test_sets", project_id=pid, name="Plans", kept_in_file=kept)["id"]
+    own = {"project_id": pid, "kept_in_file": kept, "score_type": "numeric"}
+    alone, needed = (src.insert("metrics", name=n, **own)["id"] for n in ("Alone", "Needed"))
+    requirement = next(r for r in src.db["requirements"].values() if r["name"] == "Answers")
+    src.req_metric.add((requirement["id"], needed))
+    src.set_metrics[plans] = [alone]
+    prompts = [src.insert("prompts", project_id=pid, content=c)["id"] for c in ("one", "two")]
+    one, two = (
+        src.insert("tests", project_id=pid, prompt_id=p, kept_in_file=kept)["id"] for p in prompts
+    )
+    src.set_tests[plans] = [one, two]
+    core = next(s["id"] for s in src.db["test_sets"].values() if s["name"] == "Core")
+    src.set_tests[core].append(two)
+
+    snap = world.snapshot()
+    report = world.run(snap)
+
+    assert {r["name"] for r in world.rows("test_sets")} == {"Core", "Regression"}
+    assert {"one", "two"} & {p["content"] for p in world.rows("prompts")} == {"two"}
+    assert {"Alone", "Needed"} & {r["name"] for r in world.rows("metrics")} == {"Needed"}
+    [note] = [n for n in report.notes if "rhesis sync" in n]
+    assert "Plans" in note and kept["path"] in note and kept["repo"] in note
+    # Also once the sync has made it there.
+    world.dst.insert("test_sets", project_id=world.dst_pid, name="Plans", kept_in_file=kept)
+    counts = count_table(world.run(snap, dry=True), world.api("dst"))
+    assert all(expected == actual for _, expected, actual in counts), counts
+
+
 def test_endpoint_secrets_are_not_copied(world):
     snap = world.snapshot()
     report = world.run(snap)

@@ -9,7 +9,7 @@ from typing import Any
 from urllib.parse import urlencode
 from uuid import UUID
 
-from rhesis.sdk.cli.common import Api, CliError, api_parent, output
+from rhesis.sdk.cli.common import Api, CliError, api_parent, counted, output
 from rhesis.sdk.cli.sync_command import (
     TEST_SETS_DIR,
     not_shown_line,
@@ -112,8 +112,8 @@ def cmd_pull(args: argparse.Namespace) -> None:
     output(
         args,
         saved,
-        f"Wrote {TEST_SETS_DIR}/{path.name}: {len(saved['tests'])} tests. Commit it, and change "
-        "the test set there from now on.",
+        f"Wrote {TEST_SETS_DIR}/{path.name}: {counted(len(saved['tests']), 'test')}. "
+        "Commit it, and change the test set there from now on.",
         f"{copied} of them also belong to another file's test set, so they start without past "
         "results here."
         if copied

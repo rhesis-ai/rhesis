@@ -264,7 +264,7 @@ def test_summary_shows_effects_and_probe_failures(api, api_key, capsys):
     assert main(["summary", "r-1"]) == 0
     out = capsys.readouterr().out
     assert "Effects of refunds: 3 changes in 2 conversations" in out
-    assert "probe_failed refunds (1 tests): ConnectionError: gone" in out
+    assert "probe_failed refunds (1 test): ConnectionError: gone" in out
 
 
 def test_summary_shows_a_warning_that_names_no_probe(api, api_key, capsys):

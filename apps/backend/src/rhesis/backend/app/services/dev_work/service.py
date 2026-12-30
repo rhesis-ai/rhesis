@@ -5,6 +5,7 @@ Callers run these with the session scoped to the group's project.
 
 from collections import defaultdict
 from dataclasses import dataclass, field
+from uuid import UUID
 
 from sqlalchemy.orm import Session
 
@@ -13,6 +14,8 @@ from rhesis.backend.app.auth.capabilities import Permission
 from rhesis.backend.app.constants import DevWorkStatus, EntityType
 from rhesis.backend.app.crud import dev_work as dev_work_crud
 from rhesis.backend.app.models.dev_work import DevWork
+from rhesis.backend.app.services.test_run import TERMINAL_RUN_STATUSES
+from rhesis.backend.app.services.test_set import run_versions
 from rhesis.backend.app.utils.crud_utils import bulk_delete_by_ids
 
 # Runs first, so their results go before the tests and metrics they point at.
@@ -77,13 +80,29 @@ def open_or_join(
     return group
 
 
+def _playing_outside(db: Session, inside: set) -> set[UUID]:
+    """The test sets, and the versions of tests and metrics, that unfinished runs outside the
+    group play: a queued one reads them when it starts."""
+    playing = set()
+    for test_set_id, attributes in dev_work_crud.file_versions_to_run(
+        db, TERMINAL_RUN_STATUSES, inside
+    ):
+        versions = run_versions(attributes) or {}
+        playing.add(test_set_id)
+        playing.update(UUID(i) for i in versions.get("tests", []) + versions.get("metrics", []))
+    return playing
+
+
 def _used_outside(db: Session, group: DevWork, by_type: dict[str, list]) -> dict[str, set]:
     """What the group created that something outside it uses, by type."""
     inside = {entity_id for ids in by_type.values() for entity_id in ids}
+    playing = _playing_outside(db, inside)
+    test_sets = by_type[EntityType.TEST_SET.value]
     kept = {
         EntityType.TEST_SET.value: dev_work_crud.test_sets_shown_elsewhere(
-            db, by_type[EntityType.TEST_SET.value], group.branch
+            db, test_sets, group.branch
         )
+        | playing.intersection(test_sets)
     }
     inside -= kept[EntityType.TEST_SET.value]
     # In this order: what one keeps is outside for the next, as a kept test needs its
@@ -95,7 +114,8 @@ def _used_outside(db: Session, group: DevWork, by_type: dict[str, list]) -> dict
         (EntityType.SAVED_TARGET.value, dev_work_crud.saved_targets_used_outside),
         (EntityType.TAG.value, dev_work_crud.tags_used_outside),
     ):
-        kept[entity_type] = used_outside(db, by_type[entity_type], inside)
+        ids = by_type[entity_type]
+        kept[entity_type] = used_outside(db, ids, inside) | playing.intersection(ids)
         inside -= kept[entity_type]
     return kept
 

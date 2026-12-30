@@ -60,6 +60,11 @@ def print_lines(*lines: str | None) -> None:
             print(line)
 
 
+def counted(count: int | None, noun: str) -> str:
+    """`counted(1, "test")` as "1 test", `counted(2, "test")` as "2 tests"."""
+    return f"{count} {noun}{'' if count == 1 else 's'}"
+
+
 def output(args: argparse.Namespace, data: Any, *lines: str | None) -> None:
     if getattr(args, "json", False):
         print_json(data)

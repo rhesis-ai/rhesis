@@ -9,7 +9,7 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import Any, Iterable
 
-from rhesis.sdk.cli.common import Api, CliError, api_parent, output
+from rhesis.sdk.cli.common import Api, CliError, api_parent, counted, output
 from rhesis.sdk.entities.test_set import TOO_OLD_FOR_FILES, TestSet
 from rhesis.sdk.entities.test_set_yaml import TestSetFileError
 from rhesis.sdk.repo_settings import SETTINGS_DIR, run_git
@@ -65,16 +65,16 @@ def sync_test_set(
 
 
 def synced_line(saved: dict[str, Any], branch: str | None) -> str:
-    counts = [_count(saved["tests"], "tests")]
+    counts = [_count(saved["tests"], "test")]
     if saved["metrics"]:
-        counts.append(_count(saved["metrics"], "metrics"))
+        counts.append(_count(saved["metrics"], "metric"))
     line = f"Synced {saved['key']}: {'; '.join(counts)}."
     return " ".join(filter(None, [line, not_shown_line(saved, branch)]))
 
 
 def _count(versions: list[dict[str, Any]], what: str) -> str:
     new = sum(version["created"] for version in versions)
-    return f"{len(versions)} {what}, {new} new or changed"
+    return f"{counted(len(versions), what)}, {new} new or changed"
 
 
 def not_shown_line(saved: dict[str, Any], branch: str | None) -> str | None:

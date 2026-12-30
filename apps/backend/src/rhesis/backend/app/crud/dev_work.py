@@ -14,6 +14,7 @@ from rhesis.backend.app.constants import DevWorkStatus, EntityType, WorkItemRole
 from rhesis.backend.app.models.dev_work import ACTIVE_GROUP_INDEX, DevWork, DevWorkItem
 from rhesis.backend.app.models.metric import Metric, requirement_metric_association
 from rhesis.backend.app.models.requirement import Requirement
+from rhesis.backend.app.models.status import Status
 from rhesis.backend.app.models.tag import TaggedItem
 from rhesis.backend.app.models.test import Test, test_test_set_association
 from rhesis.backend.app.models.test_configuration import TestConfiguration
@@ -173,6 +174,25 @@ def test_sets_shown_elsewhere(
             )
         )
     )
+
+
+def file_versions_to_run(
+    db: Session, finished: Collection[str], inside: Collection[uuid.UUID]
+) -> list[tuple[uuid.UUID, dict]]:
+    """The test set, and the attributes naming the versions, of each run of a file that isn't
+    in *inside* and has no status in *finished* yet."""
+    rows = db.execute(
+        select(TestConfiguration.test_set_id, TestConfiguration.attributes)
+        .join(TestRun, TestRun.test_configuration_id == TestConfiguration.id)
+        .outerjoin(Status, Status.id == TestRun.status_id)
+        .where(
+            TestConfiguration.attributes.has_key("versions"),
+            TestRun.id.not_in(inside),
+            TestRun.deleted_at.is_(None),
+            or_(Status.name.is_(None), Status.name.not_in(finished)),
+        )
+    )
+    return [(test_set_id, attributes) for test_set_id, attributes in rows]
 
 
 def file_tests_used_outside(

@@ -73,7 +73,7 @@ def test_sync_saves_every_file_and_says_where_it_is(platform, repo, add_file, ca
     call = platform.calls("POST", "/test_sets/sync")[1]
     assert call.json["source"]["path"] == ".rhesis/test-sets/refunds.yaml"
     assert call.json["source"]["branch"] == call.headers["x-rhesis-branch"] == "fix/refunds"
-    said = "Synced refunds: 1 tests, 1 new or changed; 1 metrics, 0 new or changed."
+    said = "Synced refunds: 1 test, 1 new or changed; 1 metric, 0 new or changed."
     assert said in capsys.readouterr().out
 
 
