@@ -214,7 +214,7 @@ class TestReadingTheTrace:
         trace_text = prompt.split("Trace (spans are numbered [n]):\n")[1].split(
             "\n\nExpected Response:"
         )[0]
-        shown = prompt.split("Content to Evaluate:\n")[1].split("\n\n\nEvaluation Form")[0]
+        shown = prompt.split("<content>\n")[1].split("\n</content>")[0]
 
         assert bare in prompt
         assert len(trace_text) + len(shown) <= 3000

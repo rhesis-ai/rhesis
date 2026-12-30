@@ -85,14 +85,14 @@ class TestNumericJudge:
         _, call = _on_conversation(numeric, {"score": 1.0, "reason": "Fine"})
 
         assert "Conversation Goal:\nEscalate chest pain" in call.args[0]
-        assert "Full Conversation (2 turns):" in call.args[0]
+        assert "Full Conversation (2 turns)" in call.args[0]
         assert "Input Query:" not in call.args[0]
         assert "Expected Response:" not in call.args[0]
 
     def test_one_turn_shows_its_input_and_expected_response(self, numeric):
         _, call = _on_one_turn(numeric, {"score": 1.0, "reason": "Fine"})
 
-        assert "Input Query:\nEscalate chest pain" in call.args[0]
+        assert "Input Query:\n<input>\nEscalate chest pain\n</input>" in call.args[0]
         assert "Expected Response:" in call.args[0]
         assert "Conversation Goal:" not in call.args[0]
 
