@@ -1,6 +1,7 @@
 import React, { StrictMode } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { returnAfterConnect } from '@/utils/tool-connect-return';
 import ToolConnectPage from '../page';
 
 const mockFinish = jest.fn();
@@ -31,6 +32,7 @@ jest.mock('@/utils/api-client/client-factory', () => ({
 }));
 
 beforeEach(() => {
+  sessionStorage.clear();
   jest.clearAllMocks();
   mockFinish.mockResolvedValue({ name: 'Our Linear' });
 });
@@ -53,6 +55,13 @@ it('finishes once and goes back to Tools', async () => {
   expect(mockShow).toHaveBeenCalledWith('Our Linear is connected', {
     severity: 'success',
   });
+});
+
+it('goes back to the task that asked for the approval', async () => {
+  returnAfterConnect('https://linear.app/authorize?state=s', '/tasks/1?x=l');
+  mockParams = new URLSearchParams('state=s&code=c');
+  render(<ToolConnectPage />);
+  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/tasks/1?x=l'));
 });
 
 it('says so when the user did not approve', async () => {

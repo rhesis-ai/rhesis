@@ -15,7 +15,7 @@ import type { Status, Priority } from '@/utils/api-client/interfaces/task';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { isNotFoundApiError } from '@/utils/api-client/is-not-found-error';
 import { useNotifications } from '@/components/common/NotificationContext';
-import CreateJiraIssueButton from '../../components/CreateJiraIssueButton';
+import CreateIssueButton from '../../components/CreateIssueButton';
 import TaskDetailTabs from './TaskDetailTabs';
 import type { Comment } from '@/types/comments';
 import DetailEntityMissingState from '@/components/common/DetailEntityMissingState';
@@ -146,9 +146,7 @@ export default function TaskDetailClient({
         { label: task.title, href: `/tasks/${taskId}` },
       ]}
       metadata={metadataStrip}
-      actions={
-        <CreateJiraIssueButton task={task} onIssueCreated={reloadTask} />
-      }
+      actions={<CreateIssueButton task={task} onIssueCreated={reloadTask} />}
     >
       {error && (
         <Alert

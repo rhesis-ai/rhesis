@@ -36,7 +36,7 @@ export default function TaskDetailLoading() {
         pendingCrumbs={1}
         title={<PageTitlePlaceholder />}
         metadata={<CreatedMetadataPlaceholder />}
-        // CreateJiraIssueButton: create or open the linked issue.
+        // CreateIssueButton: create or open the linked issue.
         actions={
           <FabGroup>
             <Fab icon={null} />

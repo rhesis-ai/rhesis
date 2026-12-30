@@ -110,24 +110,6 @@ describe('ServicesClient', () => {
     expect(result.is_authenticated).toBe('Yes');
   });
 
-  it('creates a Jira ticket from task with POST', async () => {
-    fetchMock.mockResolvedValue(
-      makeFetch({
-        issue_key: 'PROJ-1',
-        issue_url: 'http://jira.com/PROJ-1',
-        message: 'Created',
-      })
-    );
-    await client.createJiraTicketFromTask('task-id', 'tool-id');
-    const [url, opts] = fetchMock.mock.calls[0];
-    expect(url).toContain('/tools/jira/create-ticket-from-task');
-    expect(opts.method).toBe('POST');
-    expect(JSON.parse(opts.body)).toMatchObject({
-      task_id: 'task-id',
-      tool_id: 'tool-id',
-    });
-  });
-
   describe('generateTestPipelineStream', () => {
     const request: TestPipelineRequest = { prompt: 'Test the login flow' };
 

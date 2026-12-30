@@ -20,6 +20,11 @@ export const ToolAuthKind = {
 
 export type ToolAuthKind = (typeof ToolAuthKind)[keyof typeof ToolAuthKind];
 
+/** What a provider can do. Mirrors the backend `ToolAction`. */
+export const ToolAction = {
+  CREATE_TICKET: 'create_ticket',
+} as const;
+
 export interface ToolAuthMethod {
   kind: ToolAuthKind;
   label: string;
