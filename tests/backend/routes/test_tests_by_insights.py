@@ -9,6 +9,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from rhesis.backend.app import models
+from rhesis.backend.app.auth import rbac
+from rhesis.backend.app.auth.capabilities import Permission
 from rhesis.backend.app.crud import test as test_crud
 from rhesis.backend.app.schemas import InsightsRunScope
 from rhesis.backend.app.services.insights import ids_query
@@ -137,6 +139,14 @@ def test_experiments_can_be_left_out(add_run, ask, count_results, experiment):
     assert count_results({"include_experiments": False}) == (1, 1)
 
 
+def test_deleted_runs_stay_out(add_run, ask, count_results):
+    kept = add_run("fail")
+    add_run("fail", deleted_at=NOW)
+
+    assert ask(runs={}) == (kept, 1)
+    assert count_results({}) == (1, 1)
+
+
 def test_the_period_goes_by_when_the_run_started(add_run, ask, count_results):
     """A run counts as a whole: a result that came in later doesn't split it."""
     recent = add_run("fail", created_at=NOW - timedelta(days=6))
@@ -197,6 +207,22 @@ def test_hides_what_the_list_hides(add_run, ask, test_db, test_organization):
         add_run("fail", test_fields=fields)
 
     assert ask() == ([], 0)
+
+
+@pytest.mark.parametrize("missing", [Permission.Test.READ, Permission.Insights.READ])
+def test_needs_both_permissions(authenticated_client, monkeypatch, missing):
+    allowed = rbac.authorize
+    monkeypatch.setattr(
+        rbac,
+        "authorize",
+        lambda principal, capability, **kwargs: (
+            str(capability) != str(missing) and allowed(principal, capability, **kwargs)
+        ),
+    )
+
+    response = authenticated_client.post("/tests/by-insights", json={"insights": {}})
+
+    assert response.status_code == 403
 
 
 def test_an_unknown_filter_is_refused(authenticated_client):
