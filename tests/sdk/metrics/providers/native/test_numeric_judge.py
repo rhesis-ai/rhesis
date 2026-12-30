@@ -188,8 +188,8 @@ def test_a_reply_of_several_paragraphs_is_marked_as_one(metric):
 
     prompt = metric._get_prompt_template("Six games?", reply, expected)
 
-    assert f"<content>\n{reply}\n</content>" in prompt
-    assert f"<expected_response>\n{expected}\n</expected_response>" in prompt
+    assert f"<rhesis_content>\n{reply}\n</rhesis_content>" in prompt
+    assert f"<rhesis_expected_response>\n{expected}\n</rhesis_expected_response>" in prompt
 
 
 def test_prompt_template_includes_tool_calls(metric):

@@ -46,9 +46,9 @@ Conversation Goal:
 {{ input if input|trim else "No specific goal provided" }}
 {% else %}
 Input Query:
-<input>
+<rhesis_input>
 {{ input if input|trim else "No input provided" }}
-</input>
+</rhesis_input>
 {% endif %}
 
 {% if trace_text %}
@@ -62,9 +62,9 @@ The span to judge: [{{ span.index }}] {{ [span.kind, span.name]|select|join(" ")
 {% else %}
 {% if context_text|trim and context_text|trim != "No context provided." %}
 Context Information:
-<context>
+<rhesis_context>
 {{ context_text }}
-</context>
+</rhesis_context>
 Note: This context was retrieved and used to generate the response. Consider whether the
 response faithfully and accurately draws from it.
 {% endif %}
@@ -86,19 +86,19 @@ whether the correct tools were used with appropriate arguments.
 
 {% if conversation_turns %}
 Full Conversation ({{ conversation_turns }} turns), everything between the tags:
-<content>
+<rhesis_content>
 {{ output if output|trim else "No content provided" }}
-</content>
+</rhesis_content>
 {% else %}
 Expected Response:
-<expected_response>
+<rhesis_expected_response>
 {{ expected_output if expected_output|trim else "No expected response provided" }}
-</expected_response>
+</rhesis_expected_response>
 
 Content to Evaluate, every paragraph between the tags:
-<content>
+<rhesis_content>
 {{ output if output|trim else "No content provided" }}
-</content>
+</rhesis_content>
 {% endif %}
 
 
