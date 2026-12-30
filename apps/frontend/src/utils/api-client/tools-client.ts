@@ -1,6 +1,9 @@
 import { BaseApiClient } from './base-client';
 import { API_ENDPOINTS } from './config';
 import {
+  CreatedIssue,
+  CreateIssueRequest,
+  IssueDestinations,
   Tool,
   ToolConnectFinish,
   ToolConnectRequest,
@@ -62,10 +65,13 @@ export class ToolsClient extends BaseApiClient {
   }
 
   /** Same, for a tool that already exists. */
-  async startReconnect(id: string): Promise<ToolConnectStart> {
+  async startReconnect(
+    id: string,
+    access: { write: boolean } = { write: false }
+  ): Promise<ToolConnectStart> {
     return this.fetch<ToolConnectStart>(
       `${API_ENDPOINTS.tools}/${id}/reconnect`,
-      { method: 'POST' }
+      { method: 'POST', body: JSON.stringify(access) }
     );
   }
 
@@ -73,6 +79,22 @@ export class ToolsClient extends BaseApiClient {
     return this.fetch<Tool>(`${API_ENDPOINTS.tools}/connect/finish`, {
       method: 'POST',
       body: JSON.stringify(answer),
+    });
+  }
+
+  async getIssueDestinations(id: string): Promise<IssueDestinations> {
+    return this.fetch<IssueDestinations>(
+      `${API_ENDPOINTS.tools}/${id}/issue-destinations`
+    );
+  }
+
+  async createIssue(
+    id: string,
+    request: CreateIssueRequest
+  ): Promise<CreatedIssue> {
+    return this.fetch<CreatedIssue>(`${API_ENDPOINTS.tools}/${id}/issues`, {
+      method: 'POST',
+      body: JSON.stringify(request),
     });
   }
 

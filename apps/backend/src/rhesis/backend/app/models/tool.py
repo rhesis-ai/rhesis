@@ -1,3 +1,5 @@
+import json
+
 from sqlalchemy import Column, ForeignKey, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
@@ -47,3 +49,8 @@ class Tool(Base, ProjectMixin, OrganizationAndUserMixin):
     def auth_kind(self) -> str:
         """How the tool is connected, as an ``AuthKind`` value."""
         return "oauth2" if self.oauth else "api_token"
+
+    @property
+    def needs_write_approval(self) -> bool:
+        """Whether the person approved reading only. What a pasted token allows is not known."""
+        return bool(self.oauth) and not json.loads(self.oauth).get("write", False)

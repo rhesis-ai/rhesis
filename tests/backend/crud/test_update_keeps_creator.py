@@ -4,7 +4,7 @@ import pytest
 from fastapi import status
 
 from rhesis.backend.app.models.task import Task
-from rhesis.backend.app.services.tool.rest.jira import _record_jira_issue_on_task
+from rhesis.backend.app.services.tool.issues import _record
 from rhesis.backend.app.utils.crud_utils import update_item
 
 
@@ -36,20 +36,19 @@ def test_an_assignees_edit_keeps_the_creator(authenticated_client, assigned_task
 
 
 @pytest.mark.integration
-def test_creating_a_jira_issue_keeps_the_creator(
+def test_creating_an_issue_keeps_the_creator(
     test_db, assigned_task, db_user, test_organization, authenticated_user_id
 ):
-    _record_jira_issue_on_task(
+    _record(
         test_db,
-        assigned_task,
         assigned_task.id,
-        "tool",
+        "issue",
         {"issue_key": "QA-1", "issue_url": "https://jira.example.com/browse/QA-1"},
         str(test_organization.id),
         str(authenticated_user_id),
     )
 
-    assert assigned_task.task_metadata["jira_issue"]["issue_key"] == "QA-1"
+    assert assigned_task.task_metadata["issue"]["issue_key"] == "QA-1"
     assert assigned_task.user_id == db_user.id
 
 

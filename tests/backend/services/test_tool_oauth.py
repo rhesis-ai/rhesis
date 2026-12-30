@@ -29,6 +29,7 @@ class FakeLinear:
     def __init__(self):
         self.issuer = ISSUER
         self.token_status = 200
+        self.scope = None  # left out of the answer, as a server may
         self.registrations: list[dict] = []
         self.token_forms: list[dict] = []
 
@@ -59,6 +60,7 @@ class FakeLinear:
                 "access_token": f"access-{number}",
                 "refresh_token": f"refresh-{number}",
                 "expires_in": 86100,
+                **({"scope": self.scope} if self.scope else {}),
             },
         )
 
@@ -218,6 +220,49 @@ def test_reconnecting_keeps_the_tool(authenticated_client, test_db, linear, redi
     test_db.refresh(tool)
     assert json.loads(tool.credentials) == {"LINEAR_API_TOKEN": "access-1"}
     assert json.loads(tool.oauth)["refresh_token"] == "refresh-1"
+
+
+def test_write_access_is_asked_for_and_kept(
+    authenticated_client, test_db, test_org_id, linear, redis, make_tool
+):
+    tool = make_tool(expires_in=-1)
+    assert tool.needs_write_approval
+    # The second time is an ordinary Reconnect, which must not take the access away.
+    for body in ({"write": True}, None):
+        query = _query(authenticated_client.post(f"/tools/{tool.id}/reconnect", json=body))
+        assert query["scope"] == "read write"
+        assert query["resource"] == f"{ISSUER}/mcp"
+        finished = _finish(authenticated_client, query["state"])
+        assert finished.json()["needs_write_approval"] is False
+        assert linear.token_forms[-1]["resource"] == f"{ISSUER}/mcp"
+        test_db.refresh(tool)
+
+    tool.oauth = json.dumps({**json.loads(tool.oauth), "expires_at": 0})
+    test_db.commit()
+    oauth.renew_if_needed(test_db, tool)
+    assert linear.token_forms[-1]["resource"] == f"{ISSUER}/mcp"
+    assert not tool.needs_write_approval
+
+
+def test_write_access_turned_down_on_the_page(
+    authenticated_client, test_db, linear, redis, make_tool
+):
+    tool = make_tool(expires_in=3600)
+    linear.scope = "read"
+    response = authenticated_client.post(f"/tools/{tool.id}/reconnect", json={"write": True})
+    finished = _finish(authenticated_client, _query(response)["state"])
+    assert finished.status_code == 400
+    assert "read-only access" in finished.json()["detail"]
+    test_db.refresh(tool)
+    assert json.loads(tool.credentials) == {"LINEAR_API_TOKEN": "access-0"}
+
+
+def test_a_provider_we_only_read_from_is_not_asked_for_more(
+    authenticated_client, linear, redis, notion_tool
+):
+    response = authenticated_client.post(f"/tools/{notion_tool.id}/reconnect", json={"write": True})
+    assert response.status_code == 502
+    assert response.json()["detail"] == "Rhesis only reads from Notion."
 
 
 def test_a_pasted_key_replaces_the_approval(authenticated_client, test_db, make_tool):

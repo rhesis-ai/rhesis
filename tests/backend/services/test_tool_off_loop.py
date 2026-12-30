@@ -1,8 +1,7 @@
 """``services/tool`` must not query the database on the event loop.
 
-``POST /tools/test-connection`` and ``POST /tools/jira/create-ticket-from-task``
-are ``async def`` handlers holding an ``OffLoopSession``. The session work they
-delegate to these services has to run inside ``anyio.to_thread.run_sync``.
+``POST /tools/test-connection`` is an ``async def`` handler holding an
+``OffLoopSession``. The session work it delegates to these services has to run inside ``anyio.to_thread.run_sync``.
 ``tests/backend/test_no_sync_db_on_loop.py`` cannot see inside a handler; these
 tests are the check that the work actually left the loop.
 """
@@ -16,8 +15,6 @@ import pytest
 from rhesis.backend.app.routers import tools as tools_router
 from rhesis.backend.app.services.tool.mcp import operations as mcp_operations
 from rhesis.backend.app.services.tool.rest import health as rest_health
-from rhesis.backend.app.services.tool.rest import jira as rest_jira
-from rhesis.backend.app.services.tool.rest.jira import JiraRestClient
 from tests.backend._helpers import records_thread as _recorder
 
 
@@ -58,43 +55,6 @@ class TestRestHealthCheckRunsDatabaseWorkOffTheLoop:
             )
 
         assert threads and threading.get_ident() not in threads
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-class TestJiraTicketCreationRunsDatabaseWorkOffTheLoop:
-    async def test_reads_and_writeback_happen_in_worker_threads(self):
-        threads: list = []
-        task_id = uuid.uuid4()
-        tool_id = str(uuid.uuid4())
-
-        task = MagicMock(title="Fix it", description="details", task_metadata={})
-        tool = MagicMock(tool_metadata={"space_key": "PROJ"})
-        client = MagicMock(spec=JiraRestClient)
-        client.create_issue = AsyncMock(
-            return_value={"issue_key": "PROJ-1", "issue_url": "https://j/browse/PROJ-1"}
-        )
-
-        with (
-            patch.object(rest_jira, "task_crud") as task_crud,
-            patch.object(rest_jira, "tool_crud") as tool_crud,
-            patch(
-                "rhesis.backend.app.services.tool.rest.config.get_rest_client",
-                return_value=client,
-            ),
-        ):
-            task_crud.get_task.side_effect = _recorder(threads, task)
-            task_crud.update_task.side_effect = _recorder(threads)
-            tool_crud.get_tool.return_value = tool
-
-            result = await rest_jira.create_jira_ticket_from_task(
-                task_id, tool_id, MagicMock(), "org", "user"
-            )
-
-        assert result["issue_key"] == "PROJ-1"
-        assert task.task_metadata["jira_issue"]["issue_key"] == "PROJ-1"
-        assert len(threads) == 2  # the load segment and the write-back segment
-        assert threading.get_ident() not in threads
 
 
 @pytest.mark.unit

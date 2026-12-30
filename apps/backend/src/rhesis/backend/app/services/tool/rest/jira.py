@@ -1,16 +1,9 @@
 """Jira REST API client for deterministic issue creation."""
 
 import logging
-import uuid
-from datetime import datetime, timezone
-from typing import Any, Dict, List, NamedTuple
+from typing import Any, Dict, List
 
-import anyio
-from sqlalchemy.orm import Session
-
-from rhesis.backend.app import schemas
-from rhesis.backend.app.crud import task as task_crud
-from rhesis.backend.app.crud import tool as tool_crud
+from rhesis.backend.app.services.tool.rest.schemas import TASK_LINK_TEXT, IssueDestination
 from rhesis.backend.app.services.tool.url_validation import validate_base_url
 from rhesis.backend.app.utils.ssrf_http_client import guarded_async_client
 
@@ -23,6 +16,8 @@ class JiraRestClient:
     Uses HTTP Basic Auth (username + API token) against the customer's
     Atlassian cloud instance.
     """
+
+    destination_label = "Project"
 
     def __init__(self, base_url: str, username: str, api_token: str):
         validate_base_url(base_url, "JIRA_URL")
@@ -77,11 +72,18 @@ class JiraRestClient:
             result["additional_metadata"] = {"spaces": spaces}
         return result
 
+    def configured_destination(self, tool_metadata: Dict[str, Any]) -> IssueDestination:
+        space_key = tool_metadata.get("space_key")
+        if not space_key:
+            raise ValueError("Jira tool is not configured with a space_key")
+        return IssueDestination(id=space_key, name=space_key)
+
     async def create_issue(
         self,
         project_key: str,
         summary: str,
         description: str = "",
+        link: str = "",
         issue_type: str = "Task",
     ) -> Dict[str, Any]:
         """Create a Jira issue and return its key and URL.
@@ -90,6 +92,7 @@ class JiraRestClient:
             project_key: Jira project key (e.g. "PROJ").
             summary: Issue summary / title.
             description: Optional plain-text description.
+            link: Where the task is in Rhesis.
             issue_type: Issue type name, defaults to "Task".
 
         Returns:
@@ -99,6 +102,12 @@ class JiraRestClient:
             ValueError: On authentication failure or API error.
         """
         url = f"{self._base_url}/rest/api/3/issue"
+        content = [{"type": "text", "text": description or summary}]
+        paragraphs = [{"type": "paragraph", "content": content}]
+        if link:
+            mark = {"type": "link", "attrs": {"href": link}}
+            content = [{"type": "text", "text": TASK_LINK_TEXT, "marks": [mark]}]
+            paragraphs.append({"type": "paragraph", "content": content})
         payload = {
             "fields": {
                 "project": {"key": project_key},
@@ -106,12 +115,7 @@ class JiraRestClient:
                 "description": {
                     "type": "doc",
                     "version": 1,
-                    "content": [
-                        {
-                            "type": "paragraph",
-                            "content": [{"type": "text", "text": description or summary}],
-                        }
-                    ],
+                    "content": paragraphs,
                 },
                 "issuetype": {"name": issue_type},
             }
@@ -138,120 +142,3 @@ class JiraRestClient:
         issue_key = data["key"]
         issue_url = f"{self._base_url}/browse/{issue_key}"
         return {"issue_key": issue_key, "issue_url": issue_url}
-
-
-class _JiraTicketInputs(NamedTuple):
-    """Everything the Jira call needs, read while off the event loop."""
-
-    task: Any
-    client: "JiraRestClient"
-    space_key: str
-    summary: str
-    description: str
-
-
-def _load_jira_ticket_inputs(
-    db: Session,
-    task_id: uuid.UUID,
-    tool_id: str,
-    organization_id: str,
-    user_id: str,
-) -> _JiraTicketInputs:
-    """Load the task and its Jira client. Runs in a worker thread."""
-    task = task_crud.get_task(db, task_id, organization_id, user_id)
-    if not task:
-        raise ValueError(f"Task '{task_id}' not found")
-
-    from rhesis.backend.app.services.tool.rest import config  # avoid circular import
-
-    # Raises ToolConfigurationError if tool not found, deleted, or misconfigured.
-    client = config.get_rest_client(db, tool_id, organization_id, user_id)
-    if not isinstance(client, JiraRestClient):
-        raise ValueError(f"Tool '{tool_id}' is not a Jira integration")
-
-    tool = tool_crud.get_tool(db, uuid.UUID(tool_id), organization_id, user_id)
-    if not tool.tool_metadata or "space_key" not in tool.tool_metadata:
-        raise ValueError("Jira tool is not configured with a space_key")
-
-    return _JiraTicketInputs(
-        task=task,
-        client=client,
-        space_key=tool.tool_metadata["space_key"],
-        summary=task.title,
-        description=task.description or "",
-    )
-
-
-def _record_jira_issue_on_task(
-    db: Session,
-    task: Any,
-    task_id: uuid.UUID,
-    tool_id: str,
-    response_data: Dict[str, Any],
-    organization_id: str,
-    user_id: str,
-) -> None:
-    """Write the created issue back onto the task. Runs in a worker thread."""
-    # A new dict: SQLAlchemy misses in-place edits to a JSON dict.
-    task.task_metadata = {
-        **(task.task_metadata or {}),
-        "jira_issue": {
-            "issue_key": response_data["issue_key"],
-            "issue_url": response_data["issue_url"],
-            "tool_id": tool_id,
-            "created_at": datetime.now(timezone.utc).isoformat(),
-        },
-    }
-
-    task_crud.update_task(
-        db=db,
-        task_id=task_id,
-        task=schemas.TaskUpdate(task_metadata=task.task_metadata),
-        organization_id=organization_id,
-        user_id=user_id,
-    )
-
-
-async def create_jira_ticket_from_task(
-    task_id: uuid.UUID,
-    tool_id: str,
-    db: Session,
-    organization_id: str,
-    user_id: str,
-) -> Dict[str, Any]:
-    """Create a Jira issue from a task via the Jira REST API.
-
-    The two database segments run in a worker thread, so the awaited Jira call
-    in between is the only thing on the event loop.
-
-    Returns:
-        Dict with ``issue_key`` and ``issue_url``.
-
-    Raises:
-        ValueError: If task/tool not found, misconfigured, or the API call fails.
-    """
-    inputs = await anyio.to_thread.run_sync(
-        _load_jira_ticket_inputs, db, task_id, tool_id, organization_id, user_id
-    )
-
-    response_data = await inputs.client.create_issue(
-        project_key=inputs.space_key,
-        summary=inputs.summary,
-        description=inputs.description,
-    )
-
-    await anyio.to_thread.run_sync(
-        _record_jira_issue_on_task,
-        db,
-        inputs.task,
-        task_id,
-        tool_id,
-        response_data,
-        organization_id,
-        user_id,
-    )
-
-    return {
-        **response_data,
-        "message": f"Jira ticket {response_data['issue_key']} created successfully",
-    }

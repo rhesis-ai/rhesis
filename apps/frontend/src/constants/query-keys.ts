@@ -285,3 +285,9 @@ export const spanAttributeKeys = {
 export const organizationSettingsKeys = {
   all: () => ['organization-settings'] as const,
 };
+
+// What the Create issue drawer of a task can choose from.
+export const issueToolKeys = {
+  tools: () => ['issue-tools'] as const,
+  destinations: (toolId: string) => ['issue-tools', toolId] as const,
+};

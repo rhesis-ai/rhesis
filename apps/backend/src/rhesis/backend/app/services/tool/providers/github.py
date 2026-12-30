@@ -18,7 +18,7 @@ from rhesis.backend.app.services.tool.rest.github import GitHubRestClient
 MANIFEST = ProviderManifest(
     key="github",
     display_name="GitHub",
-    description="Pull files and docs from your repositories into your knowledge base",
+    description="Import files and docs from your repositories, and create issues from Rhesis tasks",
     auth_methods=(
         ApiTokenAuth(
             label="Personal access token",
@@ -41,6 +41,7 @@ MANIFEST = ProviderManifest(
         ),
     ),
     actions={
+        ToolAction.CREATE_TICKET: Transport.REST,
         ToolAction.EXTRACT: Transport.REST,
         ToolAction.TEST_CONNECTION: Transport.REST,
     },

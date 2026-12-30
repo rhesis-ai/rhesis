@@ -8,6 +8,7 @@ import { PageLayout } from '@/components/layout/PageLayout';
 import { PAGE_HEADERS } from '@/constants/page-headers';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { getErrorMessage } from '@/utils/entity-error-handler';
+import { connectReturnPath } from '@/utils/tool-connect-return';
 import ToolsLoading from '../(list)/loading';
 
 const TOOLS_PATH = '/tools';
@@ -36,7 +37,7 @@ export default function ToolConnectPage() {
       .finishConnect({ state, code, iss: searchParams.get('iss') ?? undefined })
       .then(tool => {
         show(`${tool.name} is connected`, { severity: 'success' });
-        router.replace(TOOLS_PATH);
+        router.replace(connectReturnPath(state) ?? TOOLS_PATH);
       })
       .catch(err => {
         setError(getErrorMessage(err) || 'Failed to connect the tool.');
@@ -46,13 +47,17 @@ export default function ToolConnectPage() {
   // The page this ends on, still loading, so nothing jumps on the way there.
   if (!error) return <ToolsLoading />;
 
+  const returnPath = connectReturnPath(searchParams.get('state'));
   return (
     <PageLayout {...PAGE_HEADERS.tools} breadcrumbs={[]}>
       <Alert
         severity="error"
         action={
-          <Button color="inherit" onClick={() => router.replace(TOOLS_PATH)}>
-            Back to Tools
+          <Button
+            color="inherit"
+            onClick={() => router.replace(returnPath ?? TOOLS_PATH)}
+          >
+            {returnPath ? 'Back to the task' : 'Back to Tools'}
           </Button>
         }
       >

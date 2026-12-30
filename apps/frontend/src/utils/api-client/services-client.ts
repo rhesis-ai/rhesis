@@ -145,17 +145,6 @@ export interface TestToolConnectionResponse {
   };
 }
 
-export interface CreateJiraTicketFromTaskRequest {
-  task_id: string;
-  tool_id: string;
-}
-
-export interface CreateJiraTicketFromTaskResponse {
-  issue_key: string;
-  issue_url: string;
-  message: string;
-}
-
 export class ServicesClient extends BaseApiClient {
   /** Reads one chunk, erroring out if none arrives within `idleTimeoutMs`.
    * Mirrors `ExplorerClient`'s identical guard on the same NDJSON pattern. */
@@ -342,31 +331,6 @@ export class ServicesClient extends BaseApiClient {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(request),
-      }
-    );
-  }
-
-  /**
-   * Create a Jira ticket from a task
-   * @param taskId - ID of the task to create a ticket from
-   * @param toolId - ID of the Jira MCP tool integration
-   * @returns Promise with issue key, URL, and message
-   */
-  async createJiraTicketFromTask(
-    taskId: string,
-    toolId: string
-  ): Promise<CreateJiraTicketFromTaskResponse> {
-    return this.fetch<CreateJiraTicketFromTaskResponse>(
-      `${API_ENDPOINTS.tools}/jira/create-ticket-from-task`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          task_id: taskId,
-          tool_id: toolId,
-        }),
       }
     );
   }

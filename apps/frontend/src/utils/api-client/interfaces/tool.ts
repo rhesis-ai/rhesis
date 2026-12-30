@@ -31,6 +31,8 @@ export interface Tool {
   description?: string;
   tool_metadata?: ToolMetadata;
   auth_kind?: ToolAuthKind;
+  /** The user approved reading only, so writing needs another approval. */
+  needs_write_approval?: boolean;
 
   // Relationships
   tool_provider_type?: TypeLookup;
@@ -64,6 +66,22 @@ export interface ToolConnectFinish {
   state: string;
   code: string;
   iss?: string;
+}
+
+/** Where a tool can create issues, and what the provider calls such a place. */
+export interface IssueDestinations {
+  label: string;
+  destinations: { id: string; name: string }[];
+}
+
+export interface CreateIssueRequest {
+  task_id: string;
+  destination_id?: string;
+}
+
+export interface CreatedIssue {
+  issue_key: string;
+  issue_url: string;
 }
 
 export interface ToolUpdate {
