@@ -485,6 +485,35 @@ class CreateJiraTicketFromTaskResponse(BaseModel):
     message: str
 
 
+class IssueDestination(BaseModel):
+    """A team, repository or project that issues can be created in."""
+
+    id: str
+    name: str
+
+
+class IssueDestinationsResponse(BaseModel):
+    """Where a connection can create issues, and what the provider calls such a place."""
+
+    label: str
+    destinations: List[IssueDestination]
+
+
+class CreateIssueRequest(BaseModel):
+    """Request to create an issue from a task."""
+
+    task_id: UUID4
+    # Not needed when the connection is limited to one project or repository.
+    destination_id: Optional[str] = None
+
+
+class CreateIssueResponse(BaseModel):
+    """The issue that was created, as the provider names it."""
+
+    issue_key: str
+    issue_url: str
+
+
 # Endpoint Exploration Schemas
 
 

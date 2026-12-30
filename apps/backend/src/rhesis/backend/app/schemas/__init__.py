@@ -262,6 +262,7 @@ from .tool import (
     ToolConnectStart,
     ToolCreate,
     ToolDetail,
+    ToolReconnectRequest,
     ToolUpdate,
 )
 from .topic import Topic, TopicBase, TopicCreate, TopicDetail, TopicUpdate
@@ -443,6 +444,7 @@ __all__ = [
     "ToolConnectFinish",
     "ToolConnectRequest",
     "ToolConnectStart",
+    "ToolReconnectRequest",
     "ToolCreate",
     "ToolDetail",
     "ToolUpdate",

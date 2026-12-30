@@ -70,6 +70,7 @@ class Tool(Base, ServerIdentity):
     tool_metadata: Optional[Dict[str, Any]] = None
 
     auth_kind: str = "api_token"
+    needs_write_approval: bool = False
 
     # Sensitive field excluded from response:
     # credentials - can be set via Create/Update but is never returned
@@ -88,6 +89,7 @@ class ToolDetail(ToolBase, ServerIdentity):
     updated_at: Union[datetime, str]
     name: Optional[str] = None
     auth_kind: str = "api_token"
+    needs_write_approval: bool = False
 
     tool_provider_type: Optional[TypeLookupReference] = None
 
@@ -100,6 +102,13 @@ class ToolConnectRequest(Base):
     name: str
     description: Optional[str] = None
     tool_provider_type_id: UUID4
+
+
+class ToolReconnectRequest(Base):
+    """What to ask the provider for when reconnecting"""
+
+    # Left out, the connection keeps the access it has.
+    write: bool = False
 
 
 class ToolConnectStart(Base):

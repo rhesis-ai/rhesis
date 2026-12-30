@@ -1,6 +1,7 @@
 import functools
 import logging
 import uuid
+from contextlib import asynccontextmanager
 from dataclasses import asdict
 from typing import List, NamedTuple, Optional
 
@@ -28,10 +29,13 @@ from rhesis.backend.app.models.user import User
 from rhesis.backend.app.quota.enforcement import QuotaExceededError
 from rhesis.backend.app.routers.base import RhesisRouter
 from rhesis.backend.app.schemas.services import (
+    CreateIssueRequest,
+    CreateIssueResponse,
     CreateJiraTicketFromTaskRequest,
     CreateJiraTicketFromTaskResponse,
     ExtractToolRequest,
     ExtractToolResponse,
+    IssueDestinationsResponse,
     TestToolConnectionRequest,
     TestToolConnectionResponse,
 )
@@ -43,6 +47,11 @@ from rhesis.backend.app.services.tool.actions import (
     route,
 )
 from rhesis.backend.app.services.tool.exceptions import ToolConfigurationError
+from rhesis.backend.app.services.tool.issues import (
+    JIRA_ISSUE_KEY,
+    create_issue_from_task,
+    list_issue_destinations,
+)
 from rhesis.backend.app.services.tool.mcp import (
     handle_mcp_exception,
     mcp_extract,
@@ -58,7 +67,6 @@ from rhesis.backend.app.services.tool.providers import (
     validate_store,
 )
 from rhesis.backend.app.services.tool.rest import (
-    create_jira_ticket_from_task,
     get_rest_client,
     run_rest_health_check,
 )
@@ -261,8 +269,18 @@ def read_tools(
     return tools
 
 
+def _has_write_access(db: Session, tool_id: str, organization_id: str, user_id: str) -> bool:
+    """Whether the tool was approved for writing. Runs in a worker thread."""
+    tool = tool_crud.get_tool(db, uuid.UUID(tool_id), organization_id, user_id)
+    return bool(tool.oauth) and not tool.needs_write_approval
+
+
 async def _start_connect(
-    request: Request, db: Session, tenant_context: tuple[str, str], draft: dict
+    request: Request,
+    db: Session,
+    tenant_context: tuple[str, str],
+    draft: dict,
+    write: bool = False,
 ) -> schemas.ToolConnectStart:
     organization_id, user_id = tenant_context
     try:
@@ -276,12 +294,17 @@ async def _start_connect(
                 user_id=user_id,
             )
         )
+        if draft.get("tool_id") and not write:
+            write = await anyio.to_thread.run_sync(
+                _has_write_access, db, draft["tool_id"], organization_id, user_id
+            )
         authorize_url = await tool_oauth.start(
             _manifest_or_400(provider),
             redirect_uri=f"{frontend_base(request)}{tool_oauth.CALLBACK_PATH}",
             organization_id=organization_id,
             user_id=user_id,
             draft=draft,
+            write=write,
         )
     except ToolConfigurationError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
@@ -318,11 +341,13 @@ async def start_tool_connect(
 async def start_tool_reconnect(
     request: Request,
     tool_id: uuid.UUID,
+    access: Optional[schemas.ToolReconnectRequest] = None,
     db: OffLoopSession = Depends(get_off_loop_tenant_session),
     tenant_context=Depends(get_tenant_context),
 ):
     """Like ``/tools/connect/start``, for a tool that already exists."""
-    return await _start_connect(request, db, tenant_context, {"tool_id": str(tool_id)})
+    write = access is not None and access.write
+    return await _start_connect(request, db, tenant_context, {"tool_id": str(tool_id)}, write)
 
 
 # Only needs read access: the state was issued to this person after the check for
@@ -661,43 +686,99 @@ async def test_tool_connection(
         raise handle_mcp_exception(e, "test connection") from e
 
 
-@router.post("/jira/create-ticket-from-task", response_model=CreateJiraTicketFromTaskResponse)
-async def create_jira_ticket_from_task_endpoint(
-    request: CreateJiraTicketFromTaskRequest,
-    db: OffLoopSession = Depends(get_off_loop_tenant_session),
-    tenant_context=Depends(get_tenant_context),
-    current_user: User = Depends(require_current_user_or_token),
-):
-    """
-    Create a Jira issue from a task using the configured Jira REST integration.
-
-    Args:
-        request: CreateJiraTicketFromTaskRequest with task_id and tool_id
-
-    Returns:
-        CreateJiraTicketFromTaskResponse with issue key, URL, and message
-    """
+@asynccontextmanager
+async def _issue_errors():
+    """Answer what can go wrong with an issue in words the person can act on."""
     try:
-        organization_id, user_id = tenant_context
-        provider = await anyio.to_thread.run_sync(
-            functools.partial(
-                resolve_provider, db, organization_id, tool_id=request.tool_id, user_id=user_id
-            )
-        )
-        # Validate the provider supports ticket creation (raises if not).
-        route(provider, ToolAction.CREATE_TICKET)
-        return await create_jira_ticket_from_task(
-            task_id=request.task_id,
-            tool_id=request.tool_id,
-            db=db,
-            organization_id=organization_id,
-            user_id=user_id,
-        )
+        yield
     except ToolConfigurationError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
     except ValueError as e:
-        logger.warning(f"Invalid request for Jira ticket creation: {str(e)}")
         raise HTTPException(status_code=400, detail=str(e)) from e
+    except httpx.HTTPError as e:
+        logger.warning("Issue request to a provider failed: %s", type(e).__name__)
+        raise UpstreamHTTPException(
+            status_code=502,
+            detail="Could not reach the provider. Check there that no issue was created, "
+            "then try again.",
+        ) from e
+    except MCPError as e:
+        raise handle_mcp_exception(e, "create issue") from e
+
+
+@router.get(
+    "/{tool_id}/issue-destinations",
+    response_model=IssueDestinationsResponse,
+    dependencies=[per_user_rate_limit(PROBE_RATE_LIMIT)],
+)
+async def read_issue_destinations(
+    tool_id: uuid.UUID,
+    db: OffLoopSession = Depends(get_off_loop_tenant_session),
+    tenant_context=Depends(get_tenant_context),
+):
+    """List the teams, repositories or projects the tool can create issues in."""
+    organization_id, user_id = tenant_context
+    async with _issue_errors():
+        found = await list_issue_destinations(db, str(tool_id), organization_id, user_id)
+    return IssueDestinationsResponse(
+        label=found["label"], destinations=[asdict(item) for item in found["destinations"]]
+    )
+
+
+@router.post(
+    "/{tool_id}/issues",
+    response_model=CreateIssueResponse,
+    dependencies=[per_user_rate_limit(PROBE_RATE_LIMIT)],
+)
+async def create_issue(
+    request: Request,
+    tool_id: uuid.UUID,
+    issue: CreateIssueRequest,
+    db: OffLoopSession = Depends(get_off_loop_tenant_session),
+    tenant_context=Depends(get_tenant_context),
+):
+    """Create an issue from a task, and link the two."""
+    organization_id, user_id = tenant_context
+    async with _issue_errors():
+        return await create_issue_from_task(
+            db,
+            issue.task_id,
+            str(tool_id),
+            organization_id,
+            user_id,
+            link=_task_link(request, issue.task_id),
+            destination_id=issue.destination_id,
+        )
+
+
+def _task_link(request: Request, task_id: uuid.UUID) -> str:
+    return f"{frontend_base(request)}/tasks/{task_id}"
+
+
+@router.post(
+    "/jira/create-ticket-from-task",
+    response_model=CreateJiraTicketFromTaskResponse,
+    deprecated=True,
+)
+async def create_jira_ticket_from_task_endpoint(
+    http_request: Request,
+    request: CreateJiraTicketFromTaskRequest,
+    db: OffLoopSession = Depends(get_off_loop_tenant_session),
+    tenant_context=Depends(get_tenant_context),
+):
+    """Create a Jira issue from a task. Use ``POST /tools/{tool_id}/issues`` instead."""
+    organization_id, user_id = tenant_context
+    async with _issue_errors():
+        created = await create_issue_from_task(
+            db,
+            request.task_id,
+            request.tool_id,
+            organization_id,
+            user_id,
+            link=_task_link(http_request, request.task_id),
+            metadata_key=JIRA_ISSUE_KEY,
+        )
+    return {**created, "message": f"Jira ticket {created['issue_key']} created successfully"}
 
 
 @router.delete("/{tool_id}", status_code=204)

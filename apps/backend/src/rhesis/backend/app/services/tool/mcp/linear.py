@@ -1,4 +1,4 @@
-"""Read a Linear item straight from Linear's MCP server, without a model.
+"""Read Linear items and create issues on Linear's MCP server, without a model.
 
 One call returns the whole item in well under a second. A model in between has to
 guess the shape of the request, retypes the text, and can leave parts out.
@@ -6,12 +6,18 @@ guess the shape of the request, retypes the text, and can leave parts out.
 
 import logging
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from contextlib import asynccontextmanager
+from typing import Any, AsyncIterator, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
 
 import yaml
+from mcp.shared.exceptions import McpError
 
-from rhesis.backend.app.services.tool.rest.schemas import FetchedSource
+from rhesis.backend.app.services.tool.rest.schemas import (
+    TASK_LINK_TEXT,
+    FetchedSource,
+    IssueDestination,
+)
 from rhesis.sdk.agents.mcp import MCPClient
 
 logger = logging.getLogger(__name__)
@@ -108,3 +114,75 @@ async def extract_linear(client: MCPClient, identifier: str) -> List[FetchedSour
             url=entity.get("url"),
         )
     ]
+
+
+class LinearIssues:
+    """Creates Linear issues. *url* is the server that *token* is for."""
+
+    destination_label = "Team"
+
+    def __init__(self, token: str, url: str):
+        headers = {"Authorization": f"Bearer {token}"}
+        self._client = MCPClient("linear", "http", {"url": url, "headers": headers})
+
+    def configured_destination(self, tool_metadata: Dict[str, Any]) -> Optional[IssueDestination]:
+        return None
+
+    @asynccontextmanager
+    async def _connected(self) -> AsyncIterator[None]:
+        try:
+            await self._client.connect()
+        except ConnectionError as e:
+            logger.warning("Could not connect to Linear: %s", e)
+            raise ValueError(
+                "Linear no longer accepts this connection. Reconnect it on the Tools page."
+                if str(e).startswith("401")
+                else "Could not reach Linear. Try again."
+            ) from e
+        try:
+            yield
+        finally:
+            await self._client.disconnect()
+
+    async def _call(self, tool: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            result = await self._client.call_tool(tool, arguments)
+        except McpError as e:
+            raise ValueError(f"Linear refused the request. {e}") from e
+        answer = "\n".join(getattr(block, "text", "") for block in result.content)
+        if result.isError:
+            raise ValueError(f"Linear refused the request. {answer[:300]}")
+        return yaml.safe_load(answer) or {}
+
+    async def list_destinations(self) -> List[IssueDestination]:
+        teams: List[Dict[str, Any]] = []
+        async with self._connected():
+            while True:
+                answer = await self._call("ListTeams", {"limit": 50, "skip": len(teams)})
+                found = answer["teams"] or []
+                teams += found
+                if not (answer["page"]["hasMore"] and found):
+                    break
+        return [IssueDestination(id=str(team["id"]), name=str(team["name"])) for team in teams]
+
+    async def create_issue(
+        self, team_id: str, title: str, description: str, link: str
+    ) -> Dict[str, Any]:
+        """Create an issue and return its ``issue_key`` and ``issue_url``."""
+        arguments = {
+            "team": {"id": team_id},
+            "title": title,
+            "description": f"{description}\n\n[{TASK_LINK_TEXT}]({link})".strip(),
+        }
+        async with self._connected():
+            issue = (await self._call("CreateIssue", arguments))["issue"]
+            key = str(issue["identifier"])
+            return {"issue_key": key, "issue_url": await self._url(str(issue["id"]), key)}
+
+    async def _url(self, issue_id: str, key: str) -> str:
+        """The issue's address, which Linear leaves out when it creates one."""
+        try:
+            return str((await _retrieve(self._client, "issue", issue_id))["url"])
+        except Exception as e:  # The issue exists by now, so the task must still get it.
+            logger.warning("Linear did not return the address of %s: %s", key, type(e).__name__)
+            return f"https://linear.app/issue/{key}"

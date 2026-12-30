@@ -67,14 +67,19 @@ async def start(
     organization_id: str,
     user_id: str,
     draft: dict[str, Any],
+    write: bool = False,
 ) -> str:
     """Register with the provider and return its approval page.
 
-    *draft* describes the tool to create, or names the one to reconnect.
+    *draft* describes the tool to create, or names the one to reconnect. *write*
+    asks for write access too.
     """
     auth = manifest.oauth
     if auth is None:
         raise ToolConnectError(f"{manifest.display_name} connects with a token.")
+    if write and not auth.write_scope:
+        raise ToolConnectError(f"Rhesis only reads from {manifest.display_name}.")
+    scope = auth.write_scope if write else auth.scope
     try:
         async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as http:
             server = await _json(
@@ -92,7 +97,7 @@ async def start(
                         "grant_types": ["authorization_code", "refresh_token"],
                         "response_types": [OAUTH_RESPONSE_TYPE],
                         "token_endpoint_auth_method": "none",
-                        "scope": auth.scope,
+                        "scope": scope,
                     },
                 )
             )
@@ -114,6 +119,7 @@ async def start(
         "redirect_uri": redirect_uri,
         "client_id": client_id,
         "token_endpoint": token_endpoint,
+        "write": write,
     }
     try:
         await store_one_use(_STATE_PREFIX, state, pending, _STATE_TTL_SECONDS)
@@ -124,11 +130,11 @@ async def start(
             "response_type": OAUTH_RESPONSE_TYPE,
             "client_id": client_id,
             "redirect_uri": redirect_uri,
-            "scope": auth.scope,
+            "scope": scope,
             "state": state,
             "code_challenge": challenge,
             "code_challenge_method": OAUTH_PKCE_METHOD,
-            "resource": auth.resource,
+            "resource": auth.resource_for(write),
         }
     )
     return f"{authorization_endpoint}?{query}"
@@ -167,15 +173,22 @@ async def exchange(pending: dict[str, Any], code: str, issuer: Optional[str]) ->
         "redirect_uri": pending["redirect_uri"],
         "client_id": pending["client_id"],
         "code_verifier": pending["code_verifier"],
-        "resource": auth.resource,
+        "resource": auth.resource_for(pending["write"]),
     }
     try:
         async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as http:
             tokens = await _json(await http.post(pending["token_endpoint"], data=form))
-        return _stored(auth.credential_key, tokens, pending)
+        stored = _stored(auth.credential_key, tokens, pending)
     except (httpx.HTTPError, ValueError, KeyError) as exc:
         logger.warning("Tool connect: %s gave no token: %s", manifest.key, type(exc).__name__)
         raise ToolConnectError(failed) from exc
+    # People can turn write access down on the provider's page.
+    if pending["write"] and "write" not in str(tokens.get("scope", auth.write_scope)):
+        raise ToolConnectError(
+            f"{manifest.display_name} gave Rhesis read-only access, so the connection stays as "
+            "it was. Approve write access to create issues."
+        )
+    return stored
 
 
 def _stored(
@@ -191,6 +204,7 @@ def _stored(
             # A provider that does not rotate the refresh token leaves it out.
             "refresh_token": tokens.get("refresh_token") or connection.get("refresh_token"),
             "expires_at": int(time.time()) + int(expires_in) if expires_in else None,
+            "write": connection.get("write", False),
         },
     }
 
@@ -247,7 +261,7 @@ def renew_if_needed(db: Session, tool: models.Tool) -> None:
                 "grant_type": "refresh_token",
                 "refresh_token": connection["refresh_token"] or "",
                 "client_id": connection["client_id"],
-                "resource": auth.resource,
+                "resource": auth.resource_for(connection.get("write", False)),
             },
             timeout=_HTTP_TIMEOUT_SECONDS,
         )

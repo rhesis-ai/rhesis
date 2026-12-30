@@ -149,6 +149,12 @@ class OAuth2Auth:
     label: str
     help_url: str = ""
     kind: AuthKind = AuthKind.OAUTH2
+    #: What to ask for instead when Rhesis also has to write. Empty when it never does.
+    write_resource: str = ""
+    write_scope: str = ""
+
+    def resource_for(self, write: bool) -> str:
+        return self.write_resource if write else self.resource
 
 
 #: The first method is the one the UI leads with.

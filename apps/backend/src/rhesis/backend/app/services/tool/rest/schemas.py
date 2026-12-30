@@ -25,3 +25,15 @@ class FetchedSource:
     content: str
     url: Optional[str] = None
     skipped: List[SkippedItem] = field(default_factory=list)
+
+
+#: Text of the link an issue carries back to its task.
+TASK_LINK_TEXT = "Open the task in Rhesis"
+
+
+@dataclass
+class IssueDestination:
+    """A team, repository or project that issues can be created in."""
+
+    id: str
+    name: str

@@ -3,16 +3,23 @@
 import base64
 import codecs
 import logging
+import re
 from typing import Any, Dict, List, Tuple
 from urllib.parse import unquote, urlparse
 
 import httpx
 
-from rhesis.backend.app.services.tool.rest.schemas import FetchedSource
+from rhesis.backend.app.services.tool.rest.schemas import (
+    TASK_LINK_TEXT,
+    FetchedSource,
+    IssueDestination,
+)
 
 logger = logging.getLogger(__name__)
 
 _GITHUB_API = "https://api.github.com"
+_BAD_TOKEN = "Invalid GitHub token. Please check your GITHUB_PERSONAL_ACCESS_TOKEN credentials."
+_REPOSITORY = re.compile(r"[\w-]+/(?!\.{1,2}$)[\w.-]+")
 _MAX_FILE_MB = 5  # the same limit as for uploaded files
 
 
@@ -66,8 +73,31 @@ def _to_text(raw: bytes) -> str | None:
     return raw.decode("utf-8", errors="replace")
 
 
+def _issue_refusal(repository: str, response: httpx.Response) -> str:
+    """Why GitHub did not create an issue, and what to do about it."""
+    status = response.status_code
+    try:
+        message = response.json().get("message", "")
+    except ValueError:  # an error page
+        message = "no reason given"
+    if status == 401:
+        return _BAD_TOKEN
+    if status == 410:
+        return f"Issues are turned off in {repository}."
+    if status == 429 or "rate limit" in message.lower():
+        return "GitHub is limiting requests. Try again in a few minutes."
+    if status in (403, 404):  # 404 also stands for a repository the token cannot see
+        return (
+            f"GitHub did not let this token create an issue in {repository}. A classic token needs "
+            "the repo scope, a fine-grained one needs write access to Issues."
+        )
+    return f"GitHub could not create the issue ({status}): {message}"
+
+
 class GitHubRestClient:
-    """Fetches GitHub file content directly via the REST API."""
+    """Reads GitHub files and creates issues directly via the REST API."""
+
+    destination_label = "Repository"
 
     def __init__(self, token: str):
         self._headers = {
@@ -107,6 +137,45 @@ class GitHubRestClient:
                     message = f"Connected as {login}; verified access to {owner}/{repo}"
 
         return {"is_authenticated": "Yes", "message": message}
+
+    def configured_destination(self, tool_metadata: Dict[str, Any]) -> IssueDestination | None:
+        """The repository the connection is limited to, if any."""
+        repository = tool_metadata.get("repository") or {}
+        if not (repository.get("owner") and repository.get("repo")):
+            return None
+        name = f"{repository['owner']}/{repository['repo']}"
+        return IssueDestination(id=name, name=name)
+
+    async def list_destinations(self) -> List[IssueDestination]:
+        """The repositories that take issues, the most recently used 100."""
+        async with httpx.AsyncClient(headers=self._headers, timeout=30) as client:
+            response = await client.get(
+                f"{_GITHUB_API}/user/repos", params={"sort": "pushed", "per_page": 100}
+            )
+        if response.status_code == 401:
+            raise ValueError(_BAD_TOKEN)
+        response.raise_for_status()
+        return [
+            IssueDestination(id=repo["full_name"], name=repo["full_name"])
+            for repo in response.json()
+            if repo["has_issues"] and not repo["archived"]
+        ]
+
+    async def create_issue(
+        self, repository: str, title: str, description: str, link: str
+    ) -> Dict[str, Any]:
+        """Create an issue and return its ``issue_key`` and ``issue_url``."""
+        if not _REPOSITORY.fullmatch(repository):
+            raise ValueError("Choose a GitHub repository for the issue.")
+        body = f"{description}\n\n[{TASK_LINK_TEXT}]({link})".strip()
+        async with httpx.AsyncClient(headers=self._headers, timeout=30) as client:
+            response = await client.post(
+                f"{_GITHUB_API}/repos/{repository}/issues", json={"title": title, "body": body}
+            )
+        if response.status_code != 201:
+            raise ValueError(_issue_refusal(repository, response))
+        data = response.json()
+        return {"issue_key": f"#{data['number']}", "issue_url": data["html_url"]}
 
     async def fetch(self, url: str) -> str:
         """Fetch a single file or top-level directory listing from a GitHub URL."""
@@ -151,9 +220,7 @@ class GitHubRestClient:
         if response.status_code == 404:
             return None
         if response.status_code == 401:
-            raise ValueError(
-                "Invalid GitHub token. Please check your GITHUB_PERSONAL_ACCESS_TOKEN credentials."
-            )
+            raise ValueError(_BAD_TOKEN)
 
         response.raise_for_status()
         data = response.json()
