@@ -105,9 +105,24 @@ export function userDrafts(
   return draft.messages.filter(m => isUser(m.message));
 }
 
+/** The user messages the test sends, with their places: history has a reply already. */
+export function sentDrafts(
+  draft: Pick<ConfigDraft, 'messages'>
+): { item: MessageDraft; place: number }[] {
+  const given = new Set(
+    historyPlaces({ messages: draft.messages.map(m => m.message) })
+  );
+  return userDrafts(draft)
+    .map((item, place) => ({ item, place }))
+    .filter(({ place }) => !given.has(place));
+}
+
 export function specOfDraft(draft: ConfigDraft): TestSpec {
+  const sent = new Set(sentDrafts(draft).map(({ item }) => item));
   const replies: ReplyExpect[] = userDrafts(draft).map(m => {
     const reply: ReplyExpect = {};
+    // Nothing is expected of history; the draft keeps what was typed in case it is sent again.
+    if (!sent.has(m)) return reply;
     if (m.response.trim()) reply.response = m.response;
     const calls = listCalls(m.calls);
     if (calls) reply.tool_calls = calls;
@@ -142,10 +157,7 @@ export function parsedParameters(
 
 /** Every tool-call list the draft saves parses. History replies save none. */
 export function callsAreValid(draft: ConfigDraft): boolean {
-  const given = new Set(historyPlaces(specOfDraft(draft)));
-  const replyLists = userDrafts(draft)
-    .filter((_, place) => !given.has(place))
-    .map(m => m.calls);
+  const replyLists = sentDrafts(draft).map(({ item }) => item.calls);
   return draftIsValid([draft.calls, ...replyLists]);
 }
 
@@ -193,15 +205,10 @@ function repinMetrics(
 }
 
 /**
- * The draft without the message at `index`. A user message goes with its written reply,
- * and metrics pinned to its reply go too.
+ * The draft without the turn whose user message is at `index`: its history reply and the
+ * metrics pinned to it go too.
  */
-export function removeMessage(draft: ConfigDraft, index: number): ConfigDraft {
-  const target = draft.messages[index];
-  if (!target) return draft;
-  if (!isUser(target.message)) {
-    return { ...draft, messages: draft.messages.filter((_, i) => i !== index) };
-  }
+export function removeTurn(draft: ConfigDraft, index: number): ConfigDraft {
   const next = draft.messages[index + 1];
   const removeReply = !!next && !isUser(next.message);
   const place = draft.messages
@@ -220,20 +227,31 @@ export function removeMessage(draft: ConfigDraft, index: number): ConfigDraft {
   };
 }
 
-export function addUserMessage(draft: ConfigDraft): ConfigDraft {
+export function addTurn(draft: ConfigDraft): ConfigDraft {
   return {
     ...draft,
     messages: [...draft.messages, messageDraft(userMessage())],
   };
 }
 
-/** A written reply after the user message at `index`, which makes that message history. */
-export function addWrittenReply(
-  draft: ConfigDraft,
-  index: number
-): ConfigDraft {
+/**
+ * Turns the turn whose user message is at `index` into history, or back into one that is
+ * sent. Its text moves along: the expected response becomes the history's reply, and back.
+ */
+export function toggleHistory(draft: ConfigDraft, index: number): ConfigDraft {
   const messages = [...draft.messages];
-  messages.splice(index + 1, 0, messageDraft(assistantMessage()));
+  const turn = messages[index];
+  const reply = messages[index + 1];
+  if (reply && !isUser(reply.message)) {
+    messages.splice(index, 2, { ...turn, response: reply.message.content });
+  } else {
+    messages.splice(
+      index,
+      1,
+      { ...turn, response: '' },
+      messageDraft(assistantMessage(turn.response))
+    );
+  }
   return { ...draft, messages };
 }
 

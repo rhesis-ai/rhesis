@@ -147,7 +147,7 @@ describe('TestConfigurationCard', () => {
     async name => {
       const { container } = renderCard(SHAPES[name]);
       for (const tab of [
-        'Messages',
+        'Conversation',
         'Simulation',
         'Evaluation',
         'Parameters',
@@ -157,7 +157,7 @@ describe('TestConfigurationCard', () => {
       }
       startEditing();
       for (const tab of [
-        'Messages',
+        'Conversation',
         'Simulation',
         'Evaluation',
         'Parameters',
@@ -168,11 +168,11 @@ describe('TestConfigurationCard', () => {
     }
   );
 
-  it('shows written replies as history, without a turn or facet label', () => {
+  it('shows history with the reply it holds, without a facet label', () => {
     renderCard(SHAPES.given_history);
     expect(screen.getAllByText('History, not sent')).toHaveLength(2);
-    expect(screen.getAllByText('Written reply')).toHaveLength(2);
-    expect(screen.queryByText(/turn|scripted|simulated/i)).toBeNull();
+    expect(screen.getAllByText('Reply in the history')).toHaveLength(2);
+    expect(screen.queryByText(/scripted|simulated/i)).toBeNull();
   });
 
   it('sets up a simulation from view mode and needs a goal to save', async () => {
@@ -213,7 +213,7 @@ describe('TestConfigurationCard', () => {
         'Answer Correctness compares each reply with its expected response.'
       )
     ).toBeVisible();
-    expect(screen.getByText('Paris')).toBeVisible();
+    expect(screen.queryByText(/no expected response/)).toBeNull();
   });
 
   it('lists a project default only when the test has what it reads', async () => {
@@ -235,13 +235,13 @@ describe('TestConfigurationCard', () => {
     ).toBeVisible();
   });
 
-  it('writes an edited expected response into the reply by place', async () => {
+  it('writes the expected response in the turn', async () => {
     renderCard(SHAPES.one_message);
-    openTab('Evaluation');
-    await screen.findByText('from the test set Core');
+    expect(screen.getByText('Paris')).toBeVisible();
     startEditing();
+    expect(screen.queryByRole('button', { name: 'Use as history' })).toBeNull();
     fireEvent.change(
-      screen.getByRole('textbox', { name: /expected response to message 1/i }),
+      screen.getByRole('textbox', { name: 'Expected response' }),
       { target: { value: 'Paris, France' } }
     );
     fireEvent.click(screen.getByRole('button', { name: /save/i }));
@@ -254,6 +254,39 @@ describe('TestConfigurationCard', () => {
     expect(screen.getByRole('button', { name: /edit/i })).toBeVisible();
   });
 
+  it('says which turn has no expected response, and opens it to write', async () => {
+    renderCard({ ...SHAPES.one_message, expect: {} });
+    openTab('Evaluation');
+    expect(
+      await screen.findByText(/Turn 1 has no expected response\./)
+    ).toBeVisible();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Write an expected response' })
+    );
+    expect(
+      screen.getByRole('textbox', { name: 'Expected response' })
+    ).toHaveFocus();
+  });
+
+  it('says plainly why a test whose last turn is history is refused', async () => {
+    renderCard(SHAPES.one_message);
+    startEditing();
+    fireEvent.click(screen.getByRole('button', { name: 'Add turn' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use as history' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Remove turn: Turn 2' })
+    );
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    expect(mockSave).not.toHaveBeenCalled();
+    expect(await screen.findByText(/^The last turn is history/)).toBeVisible();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Send this turn instead' })
+    );
+    expect(
+      screen.getByRole('textbox', { name: 'Expected response' })
+    ).toHaveValue('Paris');
+  });
+
   it('adds expected context to a reply', async () => {
     renderCard(SHAPES.one_message);
     openTab('Evaluation');
@@ -262,7 +295,7 @@ describe('TestConfigurationCard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add context' }));
     fireEvent.change(
       screen.getByRole('textbox', {
-        name: 'Expected context 1 for message 1',
+        name: 'Expected context 1 in turn 1',
       }),
       { target: { value: 'France facts' } }
     );
@@ -281,22 +314,25 @@ describe('TestConfigurationCard', () => {
     const add = () => screen.getByRole('button', { name: 'Add context' });
     fireEvent.click(add());
     expect(
-      screen.getByRole('textbox', { name: 'Expected context 1 for message 1' })
+      screen.getByRole('textbox', { name: 'Expected context 1 in turn 1' })
     ).toHaveFocus();
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Remove expected context 1 for message 1',
+        name: 'Remove expected context 1 in turn 1',
       })
     );
     expect(add()).toHaveFocus();
   });
 
-  it.each(['{{ expected.response }}', '{{ expected }}'])(
+  it.each([
+    ['{{ expected.response }}', /Turn 1 has no expected response\./],
+    ['{{ expected }}', /nothing to compare with yet/],
+  ])(
     'asks for the response a metric just written needs (%s)',
-    async name => {
-      const { expect: _none, ...bare } = SHAPES.one_message;
+    async (name, asked) => {
       renderCard({
-        ...bare,
+        ...SHAPES.one_message,
+        expect: {},
         metrics: [
           {
             id: 'aaaaaaaa-0000-4000-8000-000000000001',
@@ -307,13 +343,9 @@ describe('TestConfigurationCard', () => {
           },
         ],
       } as any);
+      mockEvaluation.mockResolvedValue([]);
       openTab('Evaluation');
-      startEditing();
-      expect(
-        await screen.findByRole('textbox', {
-          name: /expected response to message 1/i,
-        })
-      ).toBeVisible();
+      expect((await screen.findAllByText(asked)).length).toBeGreaterThan(0);
     }
   );
 
@@ -336,7 +368,7 @@ describe('TestConfigurationCard', () => {
   it('shows a test metric pinned to one reply read-only', async () => {
     renderCard(SHAPES.metric_on_reply);
     openTab('Evaluation');
-    expect(await screen.findAllByText('on reply 2')).not.toHaveLength(0);
+    expect(await screen.findAllByText('on turn 2')).not.toHaveLength(0);
     expect(screen.getAllByText('written for this test')).not.toHaveLength(0);
   });
 

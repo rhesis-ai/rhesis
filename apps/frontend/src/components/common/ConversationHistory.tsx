@@ -484,7 +484,7 @@ export default function ConversationHistory({
                         : 'text.secondary',
                   }}
                 >
-                  {SPEC_COPY.MESSAGE(turn.turn - 1)}
+                  {SPEC_COPY.TURN(turn.turn - 1)}
                 </Typography>
               </Tooltip>
 
@@ -564,10 +564,10 @@ export default function ConversationHistory({
               )}
 
               {onCreateTestFromTurn && isSentTurn(turn) && (
-                <Tooltip title="Create a test from this message">
+                <Tooltip title="Create a test from this turn">
                   <IconButton
                     size="small"
-                    aria-label={`Create a test from message ${turn.turn}`}
+                    aria-label={`Create a test from turn ${turn.turn}`}
                     onClick={() => onCreateTestFromTurn(turn.turn)}
                     sx={{
                       padding: 0.5,

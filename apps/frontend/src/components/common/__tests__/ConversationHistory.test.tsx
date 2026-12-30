@@ -131,8 +131,8 @@ describe('ConversationHistory', () => {
     });
     expect(screen.getByText('Penelope message 1')).toBeInTheDocument();
     expect(screen.getByText('Penelope message 2')).toBeInTheDocument();
-    expect(screen.getByText('Message 1')).toBeInTheDocument();
-    expect(screen.getByText('Message 2')).toBeInTheDocument();
+    expect(screen.getByText('Turn 1')).toBeInTheDocument();
+    expect(screen.getByText('Turn 2')).toBeInTheDocument();
   });
 
   it('calls onResponseClick when target response is clicked', async () => {
@@ -151,7 +151,7 @@ describe('ConversationHistory', () => {
   it('ends with a divider saying how many turns there were', () => {
     renderConversation({ conversationSummary: [makeTurn(1), makeTurn(2)] });
     expect(
-      screen.getByText('Conversation ended after 2 messages')
+      screen.getByText('Conversation ended after 2 turns')
     ).toBeInTheDocument();
   });
 
@@ -159,9 +159,9 @@ describe('ConversationHistory', () => {
     const { container } = renderConversation({
       conversationSummary: [makeTurn(1)],
     });
-    expect(screen.getByText('Message 1')).toBeInTheDocument();
+    expect(screen.getByText('Turn 1')).toBeInTheDocument();
     expect(
-      screen.getByText('Conversation ended after 1 message')
+      screen.getByText('Conversation ended after 1 turn')
     ).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });
@@ -442,7 +442,7 @@ describe('ConversationHistory', () => {
           name: 'See turn 2 for Red Flag Escalation',
         })
       );
-      expect(screen.getByRole('heading', { name: 'Message 2' })).toHaveFocus();
+      expect(screen.getByRole('heading', { name: 'Turn 2' })).toHaveFocus();
     });
 
     it('links only to cited turns that are shown', () => {
@@ -649,7 +649,7 @@ describe('ConversationHistory', () => {
 
       await user.click(
         screen.getByRole('button', {
-          name: 'Create a test from message 2',
+          name: 'Create a test from turn 2',
         })
       );
       expect(onCreateTestFromTurn).toHaveBeenCalledWith(2);
@@ -661,10 +661,10 @@ describe('ConversationHistory', () => {
         onCreateTestFromTurn: jest.fn(),
       });
       expect(
-        screen.queryByRole('button', { name: 'Create a test from message 1' })
+        screen.queryByRole('button', { name: 'Create a test from turn 1' })
       ).not.toBeInTheDocument();
       expect(
-        screen.getByRole('button', { name: 'Create a test from message 2' })
+        screen.getByRole('button', { name: 'Create a test from turn 2' })
       ).toBeInTheDocument();
     });
   });

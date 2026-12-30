@@ -61,7 +61,7 @@ import { PAGE_HEADERS, directoryCrumb } from '@/constants/page-headers';
 import { runTestsTagged } from '@/utils/test-run-utils';
 import {
   simulationFilterValue,
-  sortedMessageCounts,
+  sortedTurnCounts,
 } from '@/constants/test-facets';
 import {
   resultAsk,
@@ -225,7 +225,7 @@ export default function TestRunMainView({
   );
 
   const availableMessageCounts = useMemo(
-    () => sortedMessageCounts(testResults.map(resultSentMessages)),
+    () => sortedTurnCounts(testResults.map(resultSentMessages)),
     [testResults]
   );
 

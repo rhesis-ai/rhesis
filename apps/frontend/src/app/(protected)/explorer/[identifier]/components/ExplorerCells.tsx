@@ -44,7 +44,7 @@ export function TestCell({
           color="text.secondary"
           sx={{ ...KEEP, whiteSpace: 'nowrap' }}
         >
-          {SPEC_COPY.MESSAGE_COUNT(sent)}
+          {SPEC_COPY.TURN_COUNT(sent)}
         </Typography>
       )}
       {hasHistory(test) && (

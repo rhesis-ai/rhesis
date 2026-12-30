@@ -72,7 +72,7 @@ function Counts({
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
       <Typography variant="body1">
-        {traces} ({plural(preview.turns, 'message')},{' '}
+        {traces} ({plural(preview.turns, 'turn')},{' '}
         {plural(preview.conversations, 'conversation')}) will be judged again
         {ofTestRun
           ? ' by the metrics that judge its tests.'

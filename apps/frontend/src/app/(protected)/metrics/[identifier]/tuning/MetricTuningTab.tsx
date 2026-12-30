@@ -158,16 +158,14 @@ function InputCell({ params }: { params: GridRenderCellParams }) {
     >
       {earlier > 0 && (
         <Tooltip
-          title={
-            earlier === 1 ? '1 earlier message' : `${earlier} earlier messages`
-          }
+          title={earlier === 1 ? '1 earlier turn' : `${earlier} earlier turns`}
         >
           <Typography
             variant="caption"
             color="text.secondary"
             sx={{ flexShrink: 0 }}
           >
-            Message {earlier + 1}
+            Turn {earlier + 1}
           </Typography>
         </Tooltip>
       )}

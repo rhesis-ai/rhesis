@@ -1,15 +1,20 @@
 import shapes from '../../../../../../../tests/fixtures/test_shapes.json';
 import type { TestSpec } from '@/utils/api-client/interfaces/test-spec';
-import { cleanSpec, pinnedPlace, replyTarget } from '@/utils/test-spec';
 import {
-  addUserMessage,
-  addWrittenReply,
+  cleanSpec,
+  pinnedPlace,
+  replyTarget,
+  specProblems,
+} from '@/utils/test-spec';
+import {
+  addTurn,
   configDraft,
   draftKey,
   parsedParameters,
-  removeMessage,
+  removeTurn,
   setMessage,
   specOfDraft,
+  toggleHistory,
 } from '../config-draft';
 
 const SHAPES = shapes as unknown as Record<string, TestSpec>;
@@ -35,7 +40,7 @@ describe('config draft', () => {
         { id: 'm2', name: 'On C', class_name: 'X', target: replyTarget(2) },
       ],
     };
-    const next = specOfDraft(removeMessage(configDraft(spec, [], null), 1));
+    const next = specOfDraft(removeTurn(configDraft(spec, [], null), 1));
     expect(next.messages.map(m => m.content)).toEqual(['A', 'C']);
     expect(next.expect.replies).toEqual([{}, { response: 'c' }]);
     expect(next.metrics.map(m => [m.id, pinnedPlace(m)])).toEqual([['m2', 1]]);
@@ -61,9 +66,9 @@ describe('config draft', () => {
     ).toBe(draftKey(draft));
   });
 
-  it('removes a user message together with its written reply', () => {
+  it('removes a turn together with its history reply', () => {
     const draft = configDraft(SHAPES.given_history, [], null);
-    const next = specOfDraft(removeMessage(draft, 0));
+    const next = specOfDraft(removeTurn(draft, 0));
     expect(next.messages.map(m => m.role)).toEqual([
       'user',
       'assistant',
@@ -71,15 +76,39 @@ describe('config draft', () => {
     ]);
   });
 
-  it('adds a written reply after a user message and a user message at the end', () => {
-    const draft = addUserMessage(
-      addWrittenReply(configDraft(SHAPES.one_message, [], null), 0)
-    );
-    expect(specOfDraft(draft).messages.map(m => m.role)).toEqual([
+  it('turns a turn into history and back, taking its text along', () => {
+    const start = configDraft(SHAPES.one_message, [], null);
+    const history = toggleHistory(addTurn(start), 0);
+    expect(specOfDraft(history).messages.map(m => m.role)).toEqual([
       'user',
       'assistant',
       'user',
     ]);
+    expect(history.messages[1].message.content).toBe('Paris');
+    const back = toggleHistory(history, 0);
+    expect(specOfDraft(back).messages.map(m => m.role)).toEqual([
+      'user',
+      'user',
+    ]);
+    expect(back.messages[0].response).toBe('Paris');
+  });
+
+  it('expects nothing of history, whatever the turn expected before', () => {
+    const draft = configDraft(
+      {
+        messages: [
+          { role: 'user', content: 'A' },
+          { role: 'user', content: 'B' },
+        ],
+        expect: { replies: [{ response: 'a', context: ['Policy'] }] },
+        metrics: [],
+      },
+      [],
+      null
+    );
+    const spec = specOfDraft(toggleHistory(draft, 0));
+    expect(spec.expect.replies).toEqual([{}, {}]);
+    expect(specProblems(spec)).toEqual([]);
   });
 
   it('counts attached metrics and parameters as changes', () => {

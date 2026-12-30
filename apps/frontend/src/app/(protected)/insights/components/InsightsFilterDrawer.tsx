@@ -53,8 +53,8 @@ import InsightsTestRunFilterSection from './InsightsTestRunFilterSection';
 import InsightsTimeRangeFilterSection from './InsightsTimeRangeFilterSection';
 import {
   SIMULATION_FILTER_TITLE,
-  messageCountLabel,
-  sortedMessageCounts,
+  turnCountLabel,
+  sortedTurnCounts,
 } from '@/constants/test-facets';
 import { SPAN_SOURCE, type SpanSource } from '../utils/span-insights';
 
@@ -244,10 +244,10 @@ export default function InsightsFilterDrawer({
   // A count the applied filter keeps stays on offer, so it can be unchecked.
   const messageCheckboxOptions = React.useMemo(
     () =>
-      sortedMessageCounts([
+      sortedTurnCounts([
         ...messageOptions,
         ...(filters.sentMessages ?? []).map(Number).filter(Number.isInteger),
-      ]).map(count => ({ id: String(count), name: messageCountLabel(count) })),
+      ]).map(count => ({ id: String(count), name: turnCountLabel(count) })),
     [messageOptions, filters.sentMessages]
   );
 
@@ -555,7 +555,7 @@ export default function InsightsFilterDrawer({
           />
 
           <InsightsStatusFilterSection
-            title="Written messages sent"
+            title="Written turns sent"
             // One count is no choice, unless a filter on it needs undoing.
             options={
               messageCheckboxOptions.length > 1 || filters.sentMessages !== null

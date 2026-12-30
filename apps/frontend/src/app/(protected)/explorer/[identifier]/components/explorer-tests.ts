@@ -14,8 +14,8 @@ import { TOPIC_SEPARATOR } from '@/utils/topic-path';
 import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 
 export const EXPLORER_COPY = {
-  REPLY_MESSAGES: (messages: number, reply: string) =>
-    `${SPEC_COPY.MESSAGE_COUNT(messages)} · ${reply}`,
+  REPLY_TURNS: (turns: number, reply: string) =>
+    `${SPEC_COPY.TURN_COUNT(turns)} · ${reply}`,
   HISTORY: 'History',
   NOT_RUN: 'Not run',
   RUNNING: 'Running…',
@@ -47,7 +47,7 @@ export const EXPLORER_COPY = {
   NO_TOPIC: 'No topic',
   FIRST_MESSAGE: 'The first message the test sends',
   ADD_TEST_HINT:
-    'The test runs once it is added. Open it from the grid to add more messages, history or a simulation.',
+    'The test runs once it is added. Open it from the grid to add more turns, history or a simulation.',
   CANCEL: 'Cancel',
   CREATE: 'Create',
 } as const;
@@ -84,7 +84,7 @@ export function replyText(
   if (result.error) return result.error;
   const reply = result.reply ?? '';
   return result.sent_messages > 0
-    ? EXPLORER_COPY.REPLY_MESSAGES(result.sent_messages, reply)
+    ? EXPLORER_COPY.REPLY_TURNS(result.sent_messages, reply)
     : reply;
 }
 

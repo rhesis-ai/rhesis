@@ -1058,7 +1058,7 @@ def _expectation_gaps(db: Session, test_set_id: UUID) -> Dict[str, ExpectationGa
         .all()
     )
     gaps = {
-        name: ExpectationGap("sent message(s)" if name in _SAID_PER_MESSAGE else "test(s)")
+        name: ExpectationGap("sent turn(s)" if name in _SAID_PER_MESSAGE else "test(s)")
         for name in EXPECTATION_NOUNS
     }
     for row in rows:

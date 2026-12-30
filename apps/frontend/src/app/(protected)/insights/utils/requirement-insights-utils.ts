@@ -8,7 +8,7 @@ import {
 import { Endpoint } from '@/utils/api-client/interfaces/endpoint';
 import { TestRun } from '@/utils/api-client/interfaces/test-run';
 import { escapeODataValue } from '@/utils/odata-filter';
-import { sortedMessageCounts } from '@/constants/test-facets';
+import { sortedTurnCounts } from '@/constants/test-facets';
 import {
   DEFAULT_INSIGHTS_GROUP_BY,
   INSIGHTS_NONE_GROUP_LABELS,
@@ -409,7 +409,7 @@ export interface RequirementOption {
 
 /** The distinct message counts in `sent_messages`-grouped rows, ascending. */
 export function buildMessageOptions(rows: InsightsRow[]): number[] {
-  return sortedMessageCounts(
+  return sortedTurnCounts(
     rows
       .map(row => row.sent_messages)
       .filter((count): count is number => typeof count === 'number')

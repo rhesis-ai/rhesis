@@ -127,6 +127,10 @@ function simulationProblems(
   return problems;
 }
 
+/** Worded as the SDK words it. */
+export const LAST_IS_HISTORY =
+  "messages: without a simulation the last message is the user's, so something is sent";
+
 function orderProblems(spec: TestSpec): string[] {
   const { messages } = spec;
   const problems: string[] = [];
@@ -140,9 +144,7 @@ function orderProblems(spec: TestSpec): string[] {
   }
   const last = messages.at(-1);
   if (!spec.simulation && last && !isUser(last)) {
-    problems.push(
-      "messages: without a simulation the last message is the user's, so something is sent"
-    );
+    problems.push(LAST_IS_HISTORY);
   }
   if (userMessages(spec).length > MAX_MESSAGES) {
     problems.push(`messages: at most ${MAX_MESSAGES} user messages`);

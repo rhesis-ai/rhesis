@@ -403,7 +403,7 @@ function notScoredText(
   if (runError?.kind === ERROR_KIND.SIMULATION) {
     return {
       title: 'Not scored: the conversation was stopped before it finished',
-      body: 'Only part of the planned conversation took place, so no verdict was recorded. See the Messages tab for the messages that did run.',
+      body: 'Only part of the planned conversation took place, so no verdict was recorded. See the Conversation tab for the turns that did run.',
       detail: runError.message,
     };
   }
@@ -415,7 +415,7 @@ function notScoredText(
         endpointFailure.statusCode !== undefined
           ? `Not scored: target endpoint returned HTTP ${endpointFailure.statusCode}`
           : 'Not scored: target endpoint did not return a response',
-      body: 'No metrics were evaluated, because there was no response to evaluate them against. See the Messages tab for what the endpoint returned.',
+      body: 'No metrics were evaluated, because there was no response to evaluate them against. See the Conversation tab for what the endpoint returned.',
     };
   }
   // Not run, or the run or its judging failed.

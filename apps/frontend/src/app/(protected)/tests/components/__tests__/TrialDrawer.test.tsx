@@ -150,7 +150,7 @@ describe('TrialDrawer', () => {
       OUTPUTS.one_message_output
     );
     expect(await screen.findByTestId('turns')).toHaveTextContent('1:script');
-    expect(screen.getByText(/1 message completed/)).toBeInTheDocument();
+    expect(screen.getByText(/1 turn completed/)).toBeInTheDocument();
   });
 
   it('marks history and counts only the sent messages', async () => {
@@ -158,7 +158,7 @@ describe('TrialDrawer', () => {
     expect(await screen.findByTestId('turns')).toHaveTextContent(
       '1:given 2:given 3:script'
     );
-    expect(screen.getByText(/1 message completed/)).toBeInTheDocument();
+    expect(screen.getByText(/1 turn completed/)).toBeInTheDocument();
   });
 
   it("shows a simulation's messages", async () => {
@@ -174,7 +174,7 @@ describe('TrialDrawer', () => {
     expect(await screen.findByTestId('turns')).toHaveTextContent(
       '1:script 2:simulated 3:simulated'
     );
-    expect(screen.getByText(/3 messages completed/)).toBeInTheDocument();
+    expect(screen.getByText(/3 turns completed/)).toBeInTheDocument();
   });
 
   it("won't run given history on an endpoint that can't take it, and says why", async () => {

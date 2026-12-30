@@ -665,7 +665,7 @@ class TestValidateMetricsLoadable:
 def _gaps(total, missing):
     from rhesis.backend.app.services.preflight.checks import ExpectationGap
 
-    return {"response": ExpectationGap("sent message(s)", total=total, missing=missing)}
+    return {"response": ExpectationGap("sent turn(s)", total=total, missing=missing)}
 
 
 def _caps(*mapped):
@@ -1022,7 +1022,7 @@ class TestCheckMetricCompatibility:
         result, _ = await self._check([self._response_metric()], ground_truth=(10, 3))
 
         assert result.status == PreflightCheckStatus.WARNING
-        assert "3 of 10 sent message(s)" in result.message
+        assert "3 of 10 sent turn(s)" in result.message
 
     @pytest.mark.asyncio
     async def test_no_ground_truth_metric_skips_the_query(self):

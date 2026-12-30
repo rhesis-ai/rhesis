@@ -275,14 +275,12 @@ describe('ExplorerDetail', () => {
     if (!oneTurn || !conversation || !simulated) throw new Error('no rows');
 
     expect(
-      within(oneTurn).getByText('1 message · Open the Billing page.')
+      within(oneTurn).getByText('1 turn · Open the Billing page.')
     ).toBeInTheDocument();
-    expect(within(oneTurn).getByText('1 message')).toBeInTheDocument();
-    expect(within(conversation).getByText('2 messages')).toBeInTheDocument();
+    expect(within(oneTurn).getByText('1 turn')).toBeInTheDocument();
+    expect(within(conversation).getByText('2 turns')).toBeInTheDocument();
     expect(within(conversation).getByText('History')).toBeInTheDocument();
-    expect(
-      within(conversation).getByText('2 messages · No.')
-    ).toBeInTheDocument();
+    expect(within(conversation).getByText('2 turns · No.')).toBeInTheDocument();
     expect(within(simulated).getByText('Simulation')).toBeInTheDocument();
     expect(within(simulated).getByText('Not run')).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();

@@ -62,14 +62,14 @@ function MessageLimits({
   if (!isEditing) {
     return (
       <Typography variant="body2">
-        {SPEC_COPY.MESSAGE_LIMITS_SUMMARY(min, max)}
+        {SPEC_COPY.TURN_LIMITS_SUMMARY(min, max)}
       </Typography>
     );
   }
   return (
     <Box>
       <Typography variant="subtitle2" component="p">
-        {SPEC_COPY.MESSAGE_LIMITS}: {SPEC_COPY.MESSAGE_RANGE(min, max)}
+        {SPEC_COPY.TURN_LIMITS}: {SPEC_COPY.TURN_RANGE(min, max)}
       </Typography>
       <Box sx={{ px: 1 }}>
         <Slider
@@ -81,7 +81,7 @@ function MessageLimits({
           valueLabelDisplay="auto"
           disableSwap
           getAriaLabel={i =>
-            i === 0 ? SPEC_COPY.MIN_MESSAGES : SPEC_COPY.MAX_MESSAGES
+            i === 0 ? SPEC_COPY.MIN_TURNS : SPEC_COPY.MAX_TURNS
           }
           onChange={(_e, value) => {
             const [nextMin, nextMax] = value as number[];
@@ -98,7 +98,7 @@ function MessageLimits({
         />
       </Box>
       <Typography variant="caption" color="text.secondary">
-        {SPEC_COPY.MESSAGE_LIMITS_HINT}
+        {SPEC_COPY.TURN_LIMITS_HINT}
       </Typography>
     </Box>
   );

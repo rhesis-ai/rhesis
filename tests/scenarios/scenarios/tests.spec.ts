@@ -49,7 +49,7 @@ test('T3 edit a test expected response and tool calls, reload, nothing dropped',
   const input = named('T3 what is your refund policy?');
   const t = await sc.must('POST', '/tests/', { ...h.question(input, { expected: 'Old answer.', toolCalls: [{ name: 'lookup_order' }], topic: 'Reliability › Refunds' }), project_id: sc.project });
   await sc.step('Edit the expected response', () => h.editExpectedResponse(sc, t.id, 'Refunds within 30 days of delivery.'));
-  await sc.step('Edit the expected tool calls', () => h.editExpectedToolCalls(sc, t.id, ['lookup_order', 'issue_refund', 'send_email'], 'Tool calls in reply 1'));
+  await sc.step('Edit the expected tool calls', () => h.editExpectedToolCalls(sc, t.id, ['lookup_order', 'issue_refund', 'send_email'], 'Tool calls in turn 1'));
   expect.soft(sc.fact('after_edit', await h.readTest(sc, t.id))).toMatchObject({
     input: clean(input), expected_response: 'Refunds within 30 days of delivery.', topic: 'Refunds',
     reply_tool_calls: ['lookup_order', 'issue_refund', 'send_email'],

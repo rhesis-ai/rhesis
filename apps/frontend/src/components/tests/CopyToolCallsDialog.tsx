@@ -136,7 +136,7 @@ function Side({
       {lists.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
           {wholeTest
-            ? 'No calls are set reply by reply.'
+            ? 'No calls are set turn by turn.'
             : (noExpectation ?? NO_EXPECTATION)}
         </Typography>
       ) : (
@@ -147,12 +147,12 @@ function Side({
             <Box key={index}>
               {perReply && (
                 <Typography variant="caption" color="text.secondary">
-                  Reply {index + 1}
+                  Turn {index + 1}
                 </Typography>
               )}
               <ExpectedToolCallsList
                 calls={calls}
-                label={perReply ? `${heading}, reply ${index + 1}` : heading}
+                label={perReply ? `${heading}, turn ${index + 1}` : heading}
                 noExpectation={noExpectation}
               />
             </Box>

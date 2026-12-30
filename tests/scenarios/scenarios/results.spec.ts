@@ -7,7 +7,7 @@ const UT8 = () => seed.UT8;
 
 test('A1 open the result of a one-message test, then of a three-message test', core, async ({ sc }) => {
   const q = sc.fact('one_message', await sc.step('One-message result', () => h.resultView(sc, UT8().single_run, /Answer in JSON/)));
-  expect.soft(q.tabs).toEqual(expect.arrayContaining(['Messages', 'Evaluation', 'Traces', 'Annotations']));
+  expect.soft(q.tabs).toEqual(expect.arrayContaining(['Conversation', 'Evaluation', 'Traces', 'Annotations']));
   expect.soft(q.checks_line, 'the JSON answer passes every check').toBe('4 of 4 checks passed');
   expect.soft(q.has_override).toBe(true);
   expect.soft(q.messages, 'one message shown').toBe(1);

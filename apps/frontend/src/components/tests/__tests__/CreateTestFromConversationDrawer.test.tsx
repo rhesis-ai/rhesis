@@ -54,7 +54,7 @@ describe('CreateTestFromConversationDrawer', () => {
       />
     );
     expect(
-      await screen.findByRole('radio', { name: /send every message again/i })
+      await screen.findByRole('radio', { name: /send every turn again/i })
     ).toBeChecked();
     fireEvent.click(
       screen.getByRole('radio', {
@@ -91,7 +91,7 @@ describe('CreateTestFromConversationDrawer', () => {
         onSuccess={onSuccess}
       />
     );
-    await screen.findByRole('radio', { name: /send every message again/i });
+    await screen.findByRole('radio', { name: /send every turn again/i });
 
     fireEvent.click(screen.getByRole('button', { name: 'Create Test' }));
     await waitFor(() => expect(onSuccess).toHaveBeenCalled());

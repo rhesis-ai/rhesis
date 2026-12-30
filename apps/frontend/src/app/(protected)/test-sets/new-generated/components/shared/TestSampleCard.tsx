@@ -184,7 +184,7 @@ function WrittenMessages({ sample }: { sample: TestSample }) {
           return (
             <ReplyBubble
               key={key}
-              label={SPEC_COPY.WRITTEN_REPLY}
+              label={SPEC_COPY.HISTORY_REPLY}
               text={message.content}
             />
           );
@@ -200,7 +200,7 @@ function WrittenMessages({ sample }: { sample: TestSample }) {
                 color="text.secondary"
                 sx={{ display: 'block', mb: 0.5 }}
               >
-                {SPEC_COPY.MESSAGE(place)}
+                {SPEC_COPY.TURN(place)}
               </Typography>
             )}
             <Paper elevation={0} sx={BUBBLE_SX}>

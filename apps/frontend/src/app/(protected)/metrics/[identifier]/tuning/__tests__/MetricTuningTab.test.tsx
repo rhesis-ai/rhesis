@@ -196,9 +196,9 @@ describe('MetricTuningTab', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /add case/i }));
     fireEvent.click(
-      await screen.findByRole('button', { name: /add an earlier message/i })
+      await screen.findByRole('button', { name: /add an earlier turn/i })
     );
-    const turn = screen.getByRole('region', { name: 'Message 1' });
+    const turn = screen.getByRole('region', { name: 'Turn 1' });
     fireEvent.change(within(turn).getByLabelText(/^input/i), {
       target: { value: 'Hi' },
     });
@@ -279,7 +279,7 @@ describe('MetricTuningTab', () => {
     ]);
     render(<MetricTuningTab metricId={METRIC_ID} />);
 
-    expect(await screen.findByText('Message 2')).toBeInTheDocument();
+    expect(await screen.findByText('Turn 2')).toBeInTheDocument();
     expect(screen.getByText('How are you?')).toBeInTheDocument();
   });
 

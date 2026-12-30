@@ -107,9 +107,9 @@ export const QUESTION_NAMES: Record<QuestionName, NameCopy> = {
     when: 'there is a response',
   },
   [QUESTION_NAME.BEFORE]: {
-    label: 'Earlier messages',
-    hint: 'The messages before this turn',
-    when: 'there are earlier messages',
+    label: 'Earlier turns',
+    hint: 'The turns before this one',
+    when: 'there are earlier turns',
   },
 };
 

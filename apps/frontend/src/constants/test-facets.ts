@@ -38,12 +38,10 @@ export function simulationClause(filter: string): string | undefined {
     : `${HAS_SIMULATION_FIELD} eq ${value}`;
 }
 
-/** A count of user messages sent, as filters show it. */
-export const messageCountLabel = (count: number): string =>
-  count === 0
-    ? 'No written messages'
-    : `${count} message${count === 1 ? '' : 's'}`;
+/** A count of the turns a test sends, as filters show it. */
+export const turnCountLabel = (count: number): string =>
+  count === 0 ? 'No written turns' : `${count} turn${count === 1 ? '' : 's'}`;
 
-/** Distinct message counts, ascending. */
-export const sortedMessageCounts = (counts: Iterable<number>): number[] =>
+/** Distinct turn counts, ascending. */
+export const sortedTurnCounts = (counts: Iterable<number>): number[] =>
   [...new Set(counts)].sort((a, b) => a - b);

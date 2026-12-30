@@ -130,7 +130,7 @@ export function buildInsightsSummarizePrompt(
   }
   if (sentMessages !== null && sentMessages.length > 0) {
     lines.push(
-      `Written messages sent (sent_messages): ${sentMessages.join(', ')}`
+      `Written turns sent (sent_messages): ${sentMessages.join(', ')}`
     );
   }
 

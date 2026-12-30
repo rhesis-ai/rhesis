@@ -53,7 +53,7 @@ async function fillWriterRow(sc: Scenario, kind: 'question' | 'conversation', sp
     if (m.restrictions) await page.getByRole('textbox', { name: `Restrictions, ${r}` }).fill(m.restrictions);
     if (m.instructions) await page.getByRole('textbox', { name: `How Penelope plays the user, ${r}` }).fill(m.instructions);
     if (m.scenario) await page.getByRole('textbox', { name: `Situation, ${r}` }).fill(m.scenario);
-    if (m.maxMessages) await page.getByRole('spinbutton', { name: 'Maximum messages' }).fill(String(m.maxMessages));
+    if (m.maxMessages) await page.getByRole('spinbutton', { name: 'Maximum turns' }).fill(String(m.maxMessages));
   }
   await freeSolo(page, page.getByRole('combobox', { name: `Topic *, ${r}` }), `${spec.category}${SEP}${spec.topic}`);
   await freeSolo(page, page.getByRole('combobox', { name: `Requirement *, ${r}` }), spec.requirement);
@@ -87,7 +87,7 @@ export async function writeTestInManualWriter(sc: Scenario, kind: 'question' | '
   }
 }
 
-/** Fill a question in the writer, export it, then send the row to the editor with "More messages
+/** Fill a question in the writer, export it, then send the row to the editor with "More turns
  *  in the editor". Returns the exported records and the test page the row landed on. */
 export async function writerExportThenEditor(sc: Scenario, spec: QuestionSpec) {
   const page = sc.page;
@@ -97,7 +97,7 @@ export async function writerExportThenEditor(sc: Scenario, spec: QuestionSpec) {
     page.getByRole('button', { name: 'Export test cases' }).click(),
   ]);
   const exported = JSON.parse(fs.readFileSync((await dl.path())!, 'utf8'));
-  await page.getByRole('button', { name: 'More messages in the editor, row 1' }).click();
+  await page.getByRole('button', { name: 'More turns in the editor, row 1' }).click();
   await page.waitForURL(/\/tests\/[0-9a-f-]{36}(?:[?#]|$)/, { timeout: 60_000 });
   await expect(configTabs(page)).toBeVisible({ timeout: 60_000 });
   await sc.checkpoint('writer row in the editor');
@@ -106,7 +106,7 @@ export async function writerExportThenEditor(sc: Scenario, spec: QuestionSpec) {
 
 // ------------------------------------------------------------------ test page (UI)
 
-type ConfigTab = 'Messages' | 'Simulation' | 'Evaluation' | 'Parameters';
+type ConfigTab = 'Conversation' | 'Simulation' | 'Evaluation' | 'Parameters';
 
 const configTabs = (scope: Page | Locator) => scope.getByRole('tablist', { name: 'Test configuration' });
 /** The Test configuration card: its tabs, the open tab's panel, and one Edit and Save for all. */
@@ -152,21 +152,21 @@ async function setSlider(scope: Locator, name: string, value: number) {
 
 async function setMinMessages(sc: Scenario, id: string, min: number) {
   const panel = await editTest(sc.page, id, 'Simulation');
-  await panel.getByRole('button', { name: 'More options: message limits' }).click();
-  await setSlider(panel, 'Minimum messages', min);
+  await panel.getByRole('button', { name: 'More options: turn limits' }).click();
+  await setSlider(panel, 'Minimum turns', min);
   await sc.checkpoint('min messages set');
   await saveTest(sc.page);
 }
 
-/** Edit what the reply to message 1 should say, on the Evaluation tab. */
+/** Edit what the reply in turn 1 should say, on the Conversation tab. */
 export async function editExpectedResponse(sc: Scenario, id: string, text: string) {
-  const panel = await editTest(sc.page, id, 'Evaluation');
-  await panel.getByRole('textbox', { name: /^Expected response to message 1:/ }).fill(text);
+  const panel = await editTest(sc.page, id, 'Conversation');
+  await panel.getByRole('textbox', { name: 'Expected response' }).first().fill(text);
   await sc.checkpoint('expected response edited');
   await saveTest(sc.page);
 }
 
-/** Replace a list of expected tool calls on the Evaluation tab: the whole test's, or a reply's. */
+/** Replace a list of expected tool calls on the Evaluation tab: the whole test's, or a turn's. */
 export async function editExpectedToolCalls(sc: Scenario, id: string, names: string[], list = 'Tool calls for the whole test') {
   const panel = await editTest(sc.page, id, 'Evaluation');
   const calls = panel.getByRole('textbox', { name: /^Tool name \(call \d+\)$/ });
@@ -231,7 +231,7 @@ export async function runTestDrawerFacts(sc: Scenario, testId: string, endpoints
   for (const endpoint of endpoints) {
     await choose(drawer, /^Endpoint/, new RegExp(`^${endpoint.replace(/[()]/g, '\\$&')}`));
     await expect(drawer.getByRole('combobox', { name: /^Endpoint/ })).toHaveValue(endpoint);
-    await expect(drawer.getByRole('heading', { name: 'Message 1' })).toBeVisible({ timeout: 30_000 });
+    await expect(drawer.getByRole('heading', { name: 'Turn 1' })).toBeVisible({ timeout: 30_000 });
     const captioned = await configCard(drawer).getByText(HISTORY_REFUSED, { exact: true }).count();
     const enabled = await run.isEnabled();
     let tooltip: string | null = null;
@@ -444,14 +444,14 @@ export async function playgroundSaveConversation(sc: Scenario, goal: string) {
   await expect(dlg).toBeHidden({ timeout: 30_000 });
 }
 
-const KEEP_AS = { written: /^Send every message again/, history: /^History, then check the last reply/ };
+const KEEP_AS = { written: /^Send every turn again/, history: /^History, then check the last reply/ };
 
 /** How many user messages a test writes, and whether it opens with history. */
 const userCount = (t: any) => (t?.messages ?? []).filter((m: any) => m.role === 'user').length;
 const opensWithHistory = (t: any) => t?.messages?.[1]?.role === 'assistant';
 
 /** "Save as test, up to this message" on user message n: a test whose last reply is the expected
- *  response. `written` sends every message again; `history` keeps the earlier ones as history.
+ *  response. `written` sends every turn again; `history` keeps the earlier ones as history.
  *  Returns that test. */
 export async function playgroundSaveUpTo(sc: Scenario, n: number, keep: keyof typeof KEEP_AS = 'written') {
   const page = sc.page;
@@ -480,18 +480,18 @@ export async function createTestFromResultMessage(sc: Scenario, runId: string, r
   const view = result.getByRole('group', { name: 'Trace view' });
   await expect(view).toBeVisible({ timeout: 60_000 });
   await view.getByRole('button', { name: 'Conversation', exact: true }).click();
-  const create = result.getByRole('button', { name: /^Create a test from message \d+$/ });
+  const create = result.getByRole('button', { name: /^Create a test from turn \d+$/ });
   await expect(create.first()).toBeVisible({ timeout: 30_000 });
   const offered = (await create.evaluateAll(es => es.map(e => e.getAttribute('aria-label') ?? ''))).map(l => Number(l.match(/\d+$/)?.[0]));
   await sc.checkpoint('result conversation');
   const before = new Date(Date.now() - 5_000).toISOString();
-  await result.getByRole('button', { name: `Create a test from message ${message}`, exact: true }).click();
+  await result.getByRole('button', { name: `Create a test from turn ${message}`, exact: true }).click();
   const dlg = saveDrawer(page);
   // The button shows once the suggestions are in, or have failed (core has no model).
   const save = dlg.getByRole('button', { name: 'Create Test' });
   await expect(save).toBeEnabled({ timeout: 120_000 });
   const drawer = {
-    messages: (await dlg.getByRole('list', { name: 'The chosen messages' }).getByRole('listitem').allInnerTexts()).map(t => clean(t).slice(0, 80)),
+    messages: (await dlg.getByRole('list', { name: 'The chosen turns' }).getByRole('listitem').allInnerTexts()).map(t => clean(t).slice(0, 80)),
     kept_as_history: await dlg.getByRole('radio', { name: KEEP_AS.history }).isChecked(),
   };
   const topicBox = dlg.getByRole('combobox', { name: 'Topic' });
@@ -535,9 +535,9 @@ export async function importIntoSession(sc: Scenario, sourceSetId: string, endpo
   return { session, imported: r.imported as number, skippedFiles: r.skipped_files as number };
 }
 
-/** Change what the user says in message n on the test page's Messages tab. */
+/** Change what the user says in message n on the test page's Conversation tab. */
 export async function editUserMessage(sc: Scenario, testId: string, n: number, text: string) {
-  const panel = await editTest(sc.page, testId, 'Messages');
+  const panel = await editTest(sc.page, testId, 'Conversation');
   await panel.getByRole('textbox', { name: 'What the user says' }).nth(n - 1).fill(text);
   await sc.checkpoint('message edited');
   await saveTest(sc.page);
