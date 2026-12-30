@@ -1,0 +1,76 @@
+name: "[Build & Deploy] Code Runner (K8s)"
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'apps/code-runner/**'
+      - '.github/workflows/code-runner-k8s.yml'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Environment to build and push to'
+        required: true
+        default: 'dev'
+        type: choice
+        options:
+          - dev
+          - stg
+          - prd
+      tag:
+        description: 'Image tag override (default: short git SHA)'
+        required: false
+        default: ''
+        type: string
+      deploy:
+        description: 'Patch values file to trigger ArgoCD deploy after build'
+        required: false
+        default: false
+        type: boolean
+  workflow_call:
+    inputs:
+      environment:
+        description: 'Environment to build and push to'
+        required: true
+        type: string
+      tag:
+        description: 'Image tag override (default: short git SHA)'
+        required: false
+        type: string
+        default: ''
+      deploy:
+        description: 'Patch values file to trigger ArgoCD deploy after build'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    permissions:
+      contents: read
+      id-token: write  # k8s-build-push.yml logs in keylessly
+    uses: ./.github/workflows/k8s-build-push.yml
+    with:
+      image: rhesis-code-runner
+      dockerfile: apps/code-runner/Dockerfile
+      context: apps/code-runner/
+      environment: ${{ inputs.environment || 'dev' }}
+      tag: ${{ inputs.tag }}
+    secrets: inherit
+
+  # Only on request: the chart has the runner off, so there is no Deployment to sync yet.
+  deploy:
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' && inputs.deploy }}
+    permissions:
+      contents: read
+      id-token: write  # k8s-deploy.yml logs in keylessly
+    uses: ./.github/workflows/k8s-deploy.yml
+    with:
+      environment: ${{ inputs.environment || 'dev' }}
+      tag: ${{ needs.build.outputs.tag }}
+      service: codeRunner
+    secrets: inherit

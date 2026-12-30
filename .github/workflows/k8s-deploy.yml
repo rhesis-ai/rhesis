@@ -37,7 +37,7 @@ on:
       service:
         description: |
           Values key for a per-service deploy (e.g. backend, workers, frontend,
-          chatbot, polyphemus, otelCollector, telemetryProcessor, docs).
+          chatbot, polyphemus, otelCollector, telemetryProcessor, codeRunner, docs).
           Leave empty to roll all deploy-all services (see deploy-all-k8s.yml).
         required: false
         type: string

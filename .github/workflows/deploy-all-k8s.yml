@@ -147,6 +147,18 @@ jobs:
       deploy: false
     secrets: inherit
 
+  code-runner-build:
+    needs: gate
+    permissions:
+      contents: read
+      id-token: write  # k8s-build-push.yml logs in keylessly
+    uses: ./.github/workflows/code-runner-k8s.yml
+    with:
+      environment: ${{ inputs.environment || 'dev' }}
+      tag: ${{ needs.gate.outputs.tag }}
+      deploy: false
+    secrets: inherit
+
   # After all images are pushed, k8s-deploy.yml sets per-service image tags and
   # syncs ArgoCD (see .github/scripts/argocd-set-image-tags.sh for why
   # global.imageTag is not used).
@@ -160,6 +172,7 @@ jobs:
       - polyphemus-build
       - otel-collector-build
       - telemetry-processor-build
+      - code-runner-build
     permissions:
       contents: read
       id-token: write  # k8s-deploy.yml logs in keylessly

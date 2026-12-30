@@ -1,0 +1,39 @@
+name: "[Check] Code runner updates"
+
+# Wasmtime and the WebAssembly build of Python are pinned downloads in apps/code-runner/Dockerfile,
+# where no dependency scanner looks. This opens an issue when a newer patch release is out.
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Compare the pinned versions with the newest patch releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          for repo in bytecodealliance/wasmtime brettcannon/cpython-wasi-build; do
+            pinned=$(grep -oE "$repo/releases/download/v[0-9.]+" apps/code-runner/Dockerfile | sed 's|.*/v||' | sort -u)
+            newest=$(git ls-remote --tags --refs "https://github.com/$repo" "v${pinned%.*}.*" \
+              | sed 's|.*refs/tags/v||' | grep -E '^[0-9.]+$' | sort -V | tail -n1)
+            echo "$repo: pinned $pinned, newest $newest"
+            [ "$newest" = "$pinned" ] && continue
+            title="Update ${repo#*/} to $newest in the code runner"
+            if [ -z "$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[].number')" ]; then
+              gh issue create --title "$title" --body "apps/code-runner/Dockerfile pins $pinned. Release notes: https://github.com/$repo/releases/tag/v$newest"
+            fi
+          done

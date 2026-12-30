@@ -36,7 +36,7 @@ SERVICE="${SERVICE:-}"
 # chatbot is excluded (9GB image, deployed by chatbot-k8s.yml).
 # Keep this list in sync with the build jobs in deploy-all-k8s.yml.
 case "$SERVICE" in
-  "") KEYS='["backend.image.tag","frontend.image.tag","docs.image.tag","polyphemus.image.tag","otelCollector.image.tag","telemetryProcessor.image.tag","workers[0].image.tag"]' ;;
+  "") KEYS='["backend.image.tag","frontend.image.tag","docs.image.tag","polyphemus.image.tag","otelCollector.image.tag","telemetryProcessor.image.tag","codeRunner.image.tag","workers[0].image.tag"]' ;;
   workers) KEYS='["workers[0].image.tag"]' ;;
   *) KEYS=$(jq -nc --arg s "$SERVICE" '[$s + ".image.tag"]') ;;
 esac
