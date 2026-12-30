@@ -123,25 +123,21 @@ export default function EndpointConnectionTab() {
             rowSpacing={SECTION_GRID.rowSpacing}
           >
             <Grid size={{ xs: 12, md: 8 }}>
-              <EditableField
-                fullWidth
-                editing={isEditing}
-                label="URL"
-                placeholder={
-                  isEditing
-                    ? 'api.example.com or https://api.example.com'
-                    : undefined
-                }
-                helperText={
-                  isEditing
-                    ? 'https:// will be added automatically if omitted'
-                    : undefined
-                }
-                value={isEditing ? draft.url : endpoint.url || '—'}
-                onChange={e =>
-                  setDraft(prev => ({ ...prev, url: e.target.value }))
-                }
-              />
+              {isEditing ? (
+                <EditableField
+                  fullWidth
+                  editing
+                  label="URL"
+                  placeholder="api.example.com or https://api.example.com"
+                  helperText="https:// will be added automatically if omitted"
+                  value={draft.url}
+                  onChange={e =>
+                    setDraft(prev => ({ ...prev, url: e.target.value }))
+                  }
+                />
+              ) : (
+                <ViewField label="URL" value={endpoint.url} />
+              )}
             </Grid>
             <Grid size={{ xs: 12, md: 4 }}>
               {isEditing ? (
