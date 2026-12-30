@@ -201,6 +201,7 @@ class TestRefusals:
         [
             f"{BASE}/9/v/li/5",
             f"{BASE}/9/home",
+            f"{BASE}/docs/d-1",
             "https://clickup.com/t/a1",
             "https://app.clickup.com.example.com/t/a1",
             "a1",

@@ -61,6 +61,8 @@ class ClickUpMcpClient(McpServiceClient):
         if parts.hostname != "app.clickup.com" or not link:
             raise ValueError(_WRONG_LINK)
         workspace = link["workspace"] or link["task_workspace"]
+        if link["doc"] and not workspace:  # ClickUp's doc links always have one.
+            raise ValueError(_WRONG_LINK)
         where = {"workspace_id": workspace} if workspace else {}
         async with self._connected():
             if link["doc"]:
