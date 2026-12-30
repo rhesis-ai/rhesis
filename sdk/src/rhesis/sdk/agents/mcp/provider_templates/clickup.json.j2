@@ -1,6 +1,13 @@
 {
   "mcpServers": {
     "clickup": {
+      {% if CLICKUP_ACCESS_TOKEN %}
+      "transport": "http",
+      "url": "https://mcp.clickup.com/mcp",
+      "headers": {
+        "Authorization": {{ ("Bearer " + CLICKUP_ACCESS_TOKEN) | tojson }}
+      }
+      {% else %}
       "transport": "stdio",
       "command": "npx",
       "args": ["-y", "@hauptsache.net/clickup-mcp@1.9.0"],
@@ -9,6 +16,7 @@
         "CLICKUP_TEAM_ID": {{ CLICKUP_TEAM_ID | tojson }},
         "CLICKUP_MCP_MODE": "read"
       }
+      {% endif %}
     }
   }
 }
