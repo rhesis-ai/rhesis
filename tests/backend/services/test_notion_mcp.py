@@ -2,17 +2,16 @@
 
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from rhesis.backend.app.error_handlers import UserFacingValueError
-from rhesis.backend.app.services.tool.rest import notion_mcp
 from rhesis.backend.app.services.tool.rest.config import build_client
 from rhesis.backend.app.services.tool.rest.notion import NotionRestClient
 from rhesis.backend.app.services.tool.rest.notion_markdown import to_markdown
 from rhesis.backend.app.services.tool.rest.notion_mcp import NotionMcpClient
 from rhesis.sdk.agents.mcp import MCPClientFactory
+from tests.backend.services._mcp import mcp_answer, mcp_client
 
 PAGE = "30515268a407818fa99bce93e0a7f172"
 CHILD = "40515268a407818fa99bce93e0a7f172"
@@ -30,7 +29,7 @@ def _subpage(page_id: str) -> str:
 
 
 @pytest.fixture
-def notion(monkeypatch):
+def notion():
     """Notion's server: page id to answer; an unknown page is refused."""
     pages: dict[str, dict] = {}
 
@@ -40,19 +39,16 @@ def notion(monkeypatch):
         else:
             answer = pages.get(arguments["id"].replace("-", ""))
         text = json.dumps(answer or {"code": "object_not_found"})
-        return SimpleNamespace(isError=answer is None, content=[SimpleNamespace(text=text)])
+        return mcp_answer(text, refused=answer is None)
 
-    client = MagicMock(connect=AsyncMock(), disconnect=AsyncMock(), call_tool=call_tool)
-    factory = MagicMock()
-    factory.from_provider.return_value.create_client.return_value = client
-    monkeypatch.setattr(notion_mcp, "MCPClientFactory", factory)
-    return SimpleNamespace(pages=pages, client=client)
+    client = mcp_client(call_tool)
+    return SimpleNamespace(pages=pages, client=client, reader=NotionMcpClient(client))
 
 
 @pytest.mark.asyncio
 async def test_a_page_is_read_without_its_details(notion):
     notion.pages[PAGE] = _page("Refunds", "Within <b>14 days</b>.")
-    (source,) = await NotionMcpClient("t").fetch_all(f"https://app.notion.com/p/Refunds-{PAGE}")
+    (source,) = await notion.reader.fetch_all(f"https://app.notion.com/p/Refunds-{PAGE}")
     assert (source.title, source.content) == ("Refunds", "Within **14 days**.")
     assert source.url == f"https://www.notion.so/{PAGE}"
     notion.client.disconnect.assert_awaited_once()
@@ -61,7 +57,7 @@ async def test_a_page_is_read_without_its_details(notion):
 @pytest.mark.asyncio
 async def test_an_empty_page(notion):
     notion.pages[PAGE] = _page("", None)
-    (source,) = await NotionMcpClient("t").fetch_all(PAGE)
+    (source,) = await notion.reader.fetch_all(PAGE)
     assert (source.title, source.content) == ("Untitled", "")
 
 
@@ -69,7 +65,7 @@ async def test_an_empty_page(notion):
 async def test_subpages_are_read_once_and_only_when_asked_for(notion):
     notion.pages[PAGE] = _page("Parent", _subpage(CHILD))
     notion.pages[CHILD] = _page("Child", _subpage(PAGE))
-    client = NotionMcpClient("t")
+    client = notion.reader
     assert [s.title for s in await client.fetch_all(PAGE)] == ["Parent"]
     sources = await client.fetch_all(PAGE, include_children=True)
     assert [s.title for s in sources] == ["Parent", "Child"]
@@ -81,7 +77,7 @@ async def test_what_is_left_out_is_listed_with_the_reason(notion):
         f'<database url="https://app.notion.com/p/{OTHER}" inline="true">\nCases\n</database>'
     )
     notion.pages[PAGE] = _page("Parent", f"{_subpage(CHILD)}\n{database}")  # CHILD can't be opened
-    client = NotionMcpClient("t")
+    client = notion.reader
 
     (source,) = await client.fetch_all(PAGE)
     assert [(s.title, s.reason) for s in source.skipped] == [
@@ -104,25 +100,25 @@ async def test_a_page_with_a_part_missing_is_refused(notion, where):
     (page if where == "page" else page["metadata"])["truncated"] = True
     notion.pages[PAGE] = page
     with pytest.raises(UserFacingValueError, match="too long"):
-        await NotionMcpClient("t").fetch_all(PAGE)
+        await notion.reader.fetch_all(PAGE)
 
 
 @pytest.mark.asyncio
 async def test_a_database_and_an_unknown_page_are_refused(notion):
     notion.pages[PAGE] = {"metadata": {"type": "database"}, "title": "Docs", "text": ""}
     with pytest.raises(ValueError, match="leads to a Notion database"):
-        await NotionMcpClient("t").fetch_all(PAGE)
+        await notion.reader.fetch_all(PAGE)
     with pytest.raises(ValueError, match="no page at this link"):
-        await NotionMcpClient("t").fetch_all(OTHER)
+        await notion.reader.fetch_all(OTHER)
 
 
 @pytest.mark.asyncio
 async def test_refused_access_says_to_reconnect(notion):
-    assert (await NotionMcpClient("t").health_check())["message"] == "Connected as Ada"
+    assert (await notion.reader.health_check())["message"] == "Connected as Ada"
     notion.client.connect.side_effect = ConnectionError("401 Unauthorized")
-    with pytest.raises(UserFacingValueError, match="reconnect it"):
-        await NotionMcpClient("t").fetch_all(PAGE)
-    assert (await NotionMcpClient("t").health_check())["is_authenticated"] == "No"
+    with pytest.raises(ValueError, match="Reconnect it"):
+        await notion.reader.fetch_all(PAGE)
+    assert (await notion.reader.health_check())["is_authenticated"] == "No"
     assert notion.client.disconnect.await_count == 3
 
 

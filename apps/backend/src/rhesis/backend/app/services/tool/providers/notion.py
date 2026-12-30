@@ -10,14 +10,14 @@ from rhesis.backend.app.services.tool.providers.spec import (
     Transport,
 )
 from rhesis.backend.app.services.tool.rest.notion import NotionRestClient
-from rhesis.backend.app.services.tool.rest.notion_mcp import NotionMcpClient
+from rhesis.backend.app.services.tool.rest.notion_mcp import NOTION_MCP_URL, NotionMcpClient
 
 _ACCESS_TOKEN = "NOTION_ACCESS_TOKEN"
 
 
 def _client(credentials: Dict[str, str]) -> NotionMcpClient | NotionRestClient:
     if access_token := credentials.get(_ACCESS_TOKEN):
-        return NotionMcpClient(access_token)
+        return NotionMcpClient.from_token(access_token)
     return NotionRestClient(token=credentials.get("NOTION_TOKEN", ""))
 
 
@@ -29,8 +29,7 @@ MANIFEST = ProviderManifest(
         OAuth2Auth(
             label="Connect with Notion",
             issuer="https://mcp.notion.com",
-            # The server in the SDK's notion.json.j2.
-            resource="https://mcp.notion.com/mcp",
+            resource=NOTION_MCP_URL,
             scope="default",
             # Not NOTION_TOKEN: the two kinds of token work on different servers.
             credential_key=_ACCESS_TOKEN,

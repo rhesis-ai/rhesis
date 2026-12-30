@@ -11,9 +11,8 @@ from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import urlsplit
 
 from markdownify import markdownify
-from mcp.shared.exceptions import McpError
 
-from rhesis.backend.app.services.tool.rest.mcp_base import McpServiceClient
+from rhesis.backend.app.services.tool.rest.mcp_base import McpServiceClient, comment_markdown
 from rhesis.backend.app.services.tool.rest.schemas import FetchedSource
 
 logger = logging.getLogger(__name__)
@@ -73,21 +72,16 @@ class MondayMcpClient(McpServiceClient):
 
     name = "monday.com"
 
-    async def _call(self, tool: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
-        try:
-            result = await self._client.call_tool(tool, arguments)
-        except McpError as e:
-            raise ValueError(f"monday.com refused the request. {e}") from e
-        text = "".join(getattr(block, "text", "") for block in result.content)
-        if result.isError:
-            logger.warning("monday.com refused %s: %s", tool, text[:300])
-            raise ValueError(_REFUSED)
+    def _parse(self, text: str) -> Dict[str, Any]:
         try:
             return json.loads(text)
         except json.JSONDecodeError:
             # ``read_docs`` says in a sentence that nothing was found.
-            logger.info("monday.com answered %s with text: %s", tool, text[:300])
+            logger.info("monday.com answered with text: %s", text[:300])
             return {}
+
+    def _refusal(self, text: str) -> ValueError:
+        return ValueError(_REFUSED)
 
     async def _query(self, field: str, query: str, **variables: Any) -> Any:
         """Run a fixed query and return its *field*. The tool refuses to change data."""
@@ -98,14 +92,9 @@ class MondayMcpClient(McpServiceClient):
             raise ValueError(_REFUSED)
         return answer
 
-    async def health_check(self, tool_metadata: Dict[str, Any] | None = None) -> Dict[str, Any]:
-        """Verify the connection by asking whose it is."""
-        try:
-            async with self._connected():
-                me = await self._query("me", "query { me { account { name } } }")
-        except ValueError as e:
-            return {"is_authenticated": "No", "message": str(e)}
-        return {"is_authenticated": "Yes", "message": f"Connected to {me['account']['name']}"}
+    async def _check(self) -> str:
+        me = await self._query("me", "query { me { account { name } } }")
+        return f"Connected to {me['account']['name']}"
 
     async def fetch_all(self, url: str, include_children: bool = False) -> List[FetchedSource]:
         """The board, item or doc at *url*. A board comes with all its items.
@@ -215,9 +204,9 @@ def _join(parts: List[str]) -> str:
 
 
 def _comment(comment: Dict[str, Any]) -> str:
-    author = (comment.get("creator") or {}).get("name") or "Unknown"
     # monday.com puts invisible marks around its text.
-    return f"**{author}:** {markdownify(comment['body'].replace(chr(0xFEFF), '')).strip()}"
+    body = markdownify(comment["body"].replace(chr(0xFEFF), "")).strip()
+    return comment_markdown(comment.get("creator"), body)
 
 
 def _plain(blocks: List[Dict[str, Any]]) -> str:

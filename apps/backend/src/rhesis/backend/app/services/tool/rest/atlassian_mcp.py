@@ -5,23 +5,18 @@ on the REST APIs. The calls are fixed, so no model is involved.
 """
 
 import json
-import logging
 from typing import Any, Dict, List, NamedTuple, Optional
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
-from mcp.shared.exceptions import McpError
 
 from rhesis.backend.app.services.tool.rest.mcp_base import McpServiceClient
 from rhesis.backend.app.services.tool.rest.schemas import (
-    TASK_LINK_TEXT,
     FetchedSource,
     IssueDestination,
     SkippedItem,
+    with_task_link,
 )
-from rhesis.sdk.agents.mcp import MCPClient
-
-logger = logging.getLogger(__name__)
 
 #: The authorization server of ``ATLASSIAN_MCP_URL``.
 ATLASSIAN_ISSUER = "https://auth.atlassian.com/VCeDsk8ZHncYF1g234fKtc4lNipbBhu3"
@@ -51,36 +46,28 @@ class _Site(NamedTuple):
 
 
 class _AtlassianClient(McpServiceClient):
+    url = ATLASSIAN_MCP_URL
     access_hint = " If that does not help, ask your Atlassian admin whether Rhesis is allowed."
     #: The read operation that shows whether the product is there.
     probe: str
 
-    @classmethod
-    def from_token(cls, access_token: str) -> "_AtlassianClient":
-        headers = {"Authorization": f"Bearer {access_token}"}
-        params = {"url": ATLASSIAN_MCP_URL, "headers": headers}
-        return cls(MCPClient("atlassian", "http", params))
-
-    async def _call(self, tool: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
-        try:
-            result = await self._client.call_tool(tool, arguments)
-        except McpError as e:
-            raise AtlassianRefusal(f"{self.name} refused the request. {e}") from e
-        text = "".join(getattr(block, "text", "") for block in result.content)
-        try:
-            answer = json.loads(text)
-        except json.JSONDecodeError:
-            answer = {"message": text[:300]}
+    def _parse(self, text: str) -> Dict[str, Any]:
+        answer = _load(text)
         data = answer.get("data")
-        if not result.isError and isinstance(data, dict):
-            # A refused change comes back as a success with the error inside.
-            if not data.get("error"):
-                return data
-            answer = {**data, "statusCode": data.get("status")}
+        if not isinstance(data, dict):
+            raise self._refused(answer)
+        # A refused change comes back as a success with the error inside.
+        if data.get("error"):
+            raise self._refused({**data, "statusCode": data.get("status")})
+        return data
+
+    def _refusal(self, text: str) -> ValueError:
+        return self._refused(_load(text))
+
+    def _refused(self, answer: Dict[str, Any]) -> AtlassianRefusal:
         reasons = [p["reason"] for p in answer.get("problems") or [] if p.get("reason")]
         message = " ".join(reasons) or str(answer.get("message", ""))
-        logger.warning("%s refused %s: %s", self.name, tool, message[:300])
-        raise AtlassianRefusal(
+        return AtlassianRefusal(
             f"{self.name} refused the request. {message[:300]}", answer.get("statusCode")
         )
 
@@ -103,26 +90,19 @@ class _AtlassianClient(McpServiceClient):
             for site in answer.json()
         ]
 
-    async def health_check(self, tool_metadata: Dict[str, Any] | None = None) -> Dict[str, Any]:
-        """Verify the connection by reading something from each approved site."""
+    async def _check(self) -> str:
+        """Read something from each approved site."""
         try:
-            async with self._connected():
-                sites = await self._sites()
-                for site in sites:
-                    await self._read(self.probe, site.id, {})
+            sites = await self._sites()
+            for site in sites:
+                await self._read(self.probe, site.id, {})
         except AtlassianRefusal as e:
             if e.status != 404:
-                return {"is_authenticated": "No", "message": str(e)}
+                raise
             sites = []
-        except ValueError as e:
-            return {"is_authenticated": "No", "message": str(e)}
         if not sites:
-            return {
-                "is_authenticated": "No",
-                "message": f"The Atlassian site you approved does not have {self.name}.",
-            }
-        hosts = ", ".join(site.host for site in sites)
-        return {"is_authenticated": "Yes", "message": f"Connected to {hosts}"}
+            raise ValueError(f"The Atlassian site you approved does not have {self.name}.")
+        return f"Connected to {', '.join(site.host for site in sites)}"
 
 
 class JiraMcpClient(_AtlassianClient):
@@ -187,7 +167,7 @@ class JiraMcpClient(_AtlassianClient):
                 "projectKey": project_key,
                 "summary": title,
                 "issueType": await self._issue_type(site_id, project_key),
-                "description": f"{description}\n\n[{TASK_LINK_TEXT}]({link})".strip(),
+                "description": with_task_link(description, link),
             }
             created = await self._create("createJiraIssue", issue)
         key = created["key"]
@@ -280,6 +260,13 @@ class ConfluenceMcpClient(_AtlassianClient):
                     break
                 inputs = {**inputs, "cursor": next_page["cursor"][0]}
         return [i for i in found if i["type"] != "folder" and i["status"] == "current"]
+
+
+def _load(text: str) -> Dict[str, Any]:
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return {"message": text[:300]}
 
 
 def _page_url(host: str, page_id: str) -> str:

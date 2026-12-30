@@ -13,11 +13,11 @@ from rhesis.backend.app.crud import task as task_crud
 from rhesis.backend.app.crud import tool as tool_crud
 from rhesis.backend.app.database import advisory_xact_lock
 from rhesis.backend.app.services.tool.actions import resolve_provider, route
-from rhesis.backend.app.services.tool.mcp.linear import LinearIssues
 from rhesis.backend.app.services.tool.oauth import renew_if_needed
 from rhesis.backend.app.services.tool.providers import get_manifest
 from rhesis.backend.app.services.tool.providers.spec import ToolAction, Transport
 from rhesis.backend.app.services.tool.rest.config import get_rest_client
+from rhesis.backend.app.services.tool.rest.linear_mcp import LinearMcpClient
 from rhesis.backend.app.services.tool.rest.schemas import IssueDestination
 
 #: Where a task keeps its issue.
@@ -63,7 +63,9 @@ def _connection(db: Session, tool_id: str, organization_id: str, user_id: str) -
         renew_if_needed(db, tool)
         auth = get_manifest(provider).oauth
         token = json.loads(tool.credentials)[auth.credential_key]
-        client = LinearIssues(token, auth.resource_for(write=not needs_write_approval))
+        client = LinearMcpClient.from_token(
+            token, auth.resource_for(write=not needs_write_approval)
+        )
     return _Connection(
         provider, client, client.configured_destination(metadata), needs_write_approval
     )

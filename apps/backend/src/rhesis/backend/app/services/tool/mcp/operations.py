@@ -8,9 +8,9 @@ import anyio
 from rhesis.backend.app.config.settings import get_model_settings
 from rhesis.backend.app.database import get_db_with_tenant_variables
 from rhesis.backend.app.services.tool.exceptions import ToolConfigurationError
-from rhesis.backend.app.services.tool.mcp.linear import extract_linear
 from rhesis.backend.app.services.tool.rest.atlassian_mcp import ConfluenceMcpClient
 from rhesis.backend.app.services.tool.rest.gitlab_mcp import GitLabMcpClient
+from rhesis.backend.app.services.tool.rest.linear_mcp import LinearMcpClient
 from rhesis.backend.app.services.tool.rest.monday_mcp import MondayMcpClient
 from rhesis.backend.app.services.tool.rest.schemas import FetchedSource
 from rhesis.backend.app.utils.user_model_utils import resolve_default_hosted_model
@@ -251,24 +251,22 @@ def _parse_fetched_sources(answer: str) -> List[FetchedSource]:
     return sources
 
 
-#: Providers whose server returns a whole item in one known call.
-_DIRECT_EXTRACT = {"linear": extract_linear}
-
-#: The same, but only for connections approved on the provider's page.
-_APPROVED_CLIENTS = {
+#: Providers that are read with fixed calls on their own server, without the agent.
+_DIRECT_CLIENTS = {
     "confluence": ConfluenceMcpClient,
     "gitlab": GitLabMcpClient,
+    "linear": LinearMcpClient,
     "monday": MondayMcpClient,
 }
 
 
-def _approved_client(
+def _direct_client(
     provider: str, client: MCPClient, scope_context: Optional[Dict[str, str]] = None
-) -> Optional[ConfluenceMcpClient | GitLabMcpClient | MondayMcpClient]:
-    """None for a pasted token, which runs a local server that only the agent knows."""
-    if provider not in _APPROVED_CLIENTS or client.transport_type != "http":
+) -> Optional[ConfluenceMcpClient | GitLabMcpClient | LinearMcpClient | MondayMcpClient]:
+    """None when a pasted token runs a local server, which only the agent knows."""
+    if provider not in _DIRECT_CLIENTS or client.transport_type != "http":
         return None
-    return _APPROVED_CLIENTS[provider](client, scope_context)
+    return _DIRECT_CLIENTS[provider](client, scope_context)
 
 
 async def mcp_extract(
@@ -295,10 +293,8 @@ async def mcp_extract(
     client, provider, scope_context = await anyio.to_thread.run_sync(
         partial(_resolve_tool_client, organization_id, user_id, tool_id, project_id=project_id)
     )
-    if direct_extract := _DIRECT_EXTRACT.get(provider):
-        return await direct_extract(client, identifier)
-    if approved := _approved_client(provider, client, scope_context):
-        return await approved.fetch_all(identifier, include_children)
+    if direct := _direct_client(provider, client, scope_context):
+        return await direct.fetch_all(identifier, include_children)
 
     query = f"Extract the full content of: {identifier}"
     template = jinja_env.get_template("mcp_extract_prompt.jinja2")
@@ -379,8 +375,8 @@ async def mcp_health_check(
             "A saved tool_id or provider_type_id + credentials is required to test the connection."
         )
 
-    if approved := _approved_client(provider, client):
-        return await approved.health_check()
+    if direct := _direct_client(provider, client):
+        return await direct.health_check()
 
     system_prompt = jinja_env.get_template("mcp_test_auth_prompt.jinja2").render(
         provider=provider,

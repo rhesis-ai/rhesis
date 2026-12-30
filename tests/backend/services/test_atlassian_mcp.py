@@ -2,8 +2,7 @@
 
 import json
 from functools import partial
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import patch
 
 import httpx
 import pytest
@@ -20,6 +19,7 @@ from rhesis.backend.app.services.tool.rest.config import build_client
 from rhesis.backend.app.services.tool.rest.confluence import ConfluenceRestClient
 from rhesis.backend.app.services.tool.rest.jira import JiraRestClient
 from rhesis.sdk.agents.mcp import MCPClientFactory
+from tests.backend.services._mcp import mcp_answer, mcp_client
 
 pytestmark = pytest.mark.unit
 
@@ -45,12 +45,8 @@ class FakeAtlassian:
         self.answers = {}
         self.pages: dict[str, dict] = {}
         self.calls: list[tuple[str, dict]] = []
-        self.client = MagicMock(
-            connect=AsyncMock(),
-            disconnect=AsyncMock(),
-            call_tool=self.call_tool,
-            transport_type="http",
-            transport_params={"headers": {"Authorization": "Bearer t"}},
+        self.client = mcp_client(
+            self.call_tool, transport_params={"headers": {"Authorization": "Bearer t"}}
         )
 
     def handle(self, request: httpx.Request) -> httpx.Response:
@@ -72,7 +68,7 @@ class FakeAtlassian:
                 answer = answer.pop(0)
         refused = answer.get("error") is True
         text = json.dumps(answer if refused else {"data": answer})
-        return SimpleNamespace(isError=refused, content=[SimpleNamespace(text=text)])
+        return mcp_answer(text, refused)
 
     def called(self, name: str) -> list[dict]:
         return [inputs for tool, inputs in self.calls if tool == name]

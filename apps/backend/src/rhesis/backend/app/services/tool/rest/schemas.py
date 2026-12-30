@@ -31,6 +31,11 @@ class FetchedSource:
 TASK_LINK_TEXT = "Open the task in Rhesis"
 
 
+def with_task_link(description: str, link: str) -> str:
+    """An issue's text, ending in the link back to its task."""
+    return f"{description}\n\n[{TASK_LINK_TEXT}]({link})".strip()
+
+
 @dataclass
 class IssueDestination:
     """A team, repository or project that issues can be created in."""

@@ -10,9 +10,9 @@ from urllib.parse import unquote, urlparse
 import httpx
 
 from rhesis.backend.app.services.tool.rest.schemas import (
-    TASK_LINK_TEXT,
     FetchedSource,
     IssueDestination,
+    with_task_link,
 )
 
 logger = logging.getLogger(__name__)
@@ -167,7 +167,7 @@ class GitHubRestClient:
         """Create an issue and return its ``issue_key`` and ``issue_url``."""
         if not _REPOSITORY.fullmatch(repository):
             raise ValueError("Choose a GitHub repository for the issue.")
-        body = f"{description}\n\n[{TASK_LINK_TEXT}]({link})".strip()
+        body = with_task_link(description, link)
         async with httpx.AsyncClient(headers=self._headers, timeout=30) as client:
             response = await client.post(
                 f"{_GITHUB_API}/repos/{repository}/issues", json={"title": title, "body": body}
