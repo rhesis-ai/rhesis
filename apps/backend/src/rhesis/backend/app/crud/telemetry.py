@@ -327,7 +327,7 @@ def current_trace_ids(db: Session, trace_ids: List[str]) -> Dict[str, str]:
         moved = db.query(trace.source_trace_id, trace.trace_id).filter(
             trace.source_trace_id.in_(others)
         )
-        current.update(moved.distinct().tuples())
+        current.update(moved.distinct().all())
     return current
 
 
@@ -2182,7 +2182,7 @@ def newest_trace_ids(
     trace = models.Trace
     criteria = [trace.project_id == project_id, trace.parent_span_id.is_(None)]
     if trace_ids is not None:
-        criteria.append(trace.trace_id.in_(current_trace_ids(db, trace_ids).values()))
+        criteria.append(trace.trace_id.in_(set(current_trace_ids(db, trace_ids).values())))
     if since is not None:
         criteria.append(trace.start_time >= since)
     if until is not None:
