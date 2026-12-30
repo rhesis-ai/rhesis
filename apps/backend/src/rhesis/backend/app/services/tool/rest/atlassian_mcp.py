@@ -44,6 +44,7 @@ class AtlassianRefusal(ValueError):
         self.status = status
 
 
+# Atlassian takes either of these as the cloudId of a call.
 class _Site(NamedTuple):
     id: str
     host: str

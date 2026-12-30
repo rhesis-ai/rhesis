@@ -61,6 +61,7 @@ class FakeAtlassian:
     async def call_tool(self, tool, arguments):
         name = arguments["name"] if tool == "executeRead" else tool
         inputs = arguments["inputs"] if tool == "executeRead" else arguments
+        assert arguments["cloudId"] in ("site-1", HOST, "site-2", "other.atlassian.net")
         self.calls.append((name, inputs))
         if name == "getConfluenceContent":
             wanted = inputs.get("contentId") or inputs["contentUrl"].split("/pages/")[1]
