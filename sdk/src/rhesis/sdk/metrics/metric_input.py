@@ -225,7 +225,7 @@ def _reading_problems(settings: Dict[str, Any]) -> Iterator[str]:
     ):
         yield (
             "model must be a model or its name, such as Models.pull(name=...) or "
-            f"'openai/gpt-4o', not {model!r}"
+            f"'openai/gpt-6-luna', not {model!r}"
         )
     elif isinstance(model, str) and not model.strip():
         yield "model can't be empty. Leave it out for the default model"
