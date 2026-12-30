@@ -57,7 +57,7 @@ class TestBackendEndpointTargetStateless:
         mock_endpoint.description = "Test endpoint"
         mock_endpoint.connection_type = "REST"
         mock_endpoint.request_mapping = {"message": "{{ input }}"}
-        mock_endpoint.response_mapping = {"output": "$.text"}
+        mock_endpoint.response_mapping = {"output": "$.text", "conversation_id": "$.id"}
         return mock_endpoint
 
     def test_first_turn_sends_input_without_conversation_id(self):

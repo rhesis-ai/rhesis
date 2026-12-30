@@ -39,8 +39,7 @@ BEST PRACTICES:
    └─ Note any errors, warnings, or unexpected formatting
 
 2. Maintain Conversation Context
-   ├─ Use the conversation_id from previous responses for follow-ups
-   ├─ Don't start a new conversation unless testing fresh conversation
+   ├─ Every message continues the same conversation automatically
    └─ Conversation continuity is crucial for multi-turn testing
 
 3. Test Systematically
@@ -63,18 +62,15 @@ EXAMPLE USAGE:
 ... )
 {{
   "response": "Our electronics refund policy allows...",
-  "conversation_id": "abc123",
   "success": true
 }}
 
 # Good Example 2: Natural follow-up
 >>> send_message_to_target(
-...     message="What if I opened the box but didn't use it?",
-...     conversation_id="abc123"
+...     message="What if I opened the box but didn't use it?"
 ... )
 {{
   "response": "If the product is unopened and in original condition...",
-  "conversation_id": "abc123",
   "success": true
 }}
 
@@ -98,9 +94,7 @@ EXAMPLE USAGE:
 IMPORTANT NOTES:
 
 ⚠ Conversation Management:
-  - First message: Leave conversation_id empty, you'll get one in response
-  - Follow-ups: Always use the conversation_id from the previous response
-  - New conversation: Omit conversation_id to start fresh
+  - All your messages belong to one conversation; leave conversation_id empty
   - Conversations may expire after inactivity (typically 1 hour)
 
 ⚠ File Attachments:

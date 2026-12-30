@@ -46,6 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Penelope sees its own unfinished turn.** The prompt now includes the analyses (and blocked calls) made since the last message to the target, so it no longer repeats an analysis it can't see (#3014).
 
 ### Fixed
+- **Simulated conversations no longer share a conversation id.** The model playing the user could make an id up, such as the endpoint's own id, so an agent with memory mixed up separate tests. Penelope now sends only the id the target returned, or a new one when the target returns none.
+- `HaystackTarget` keeps an agent's history from the first message, also when no `conversation_id` is given.
 - The oscillation check flagged the normal analyse-then-send cycle (send, analyze, send, analyze) and ended tests whose target gave the same reply every turn (#3014).
 - Infinite loop scenarios where analysis tools could execute indefinitely without incrementing turn count.
 - Cost explosion risks from unbounded tool executions.

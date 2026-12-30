@@ -233,7 +233,6 @@ Interface (defined by Rhesis platform):
 
 Input:
   - input: Text message (string)
-  - conversation_id: Optional, for multi-turn conversations
 
 Output:
   - output: The response text from the endpoint
@@ -245,14 +244,12 @@ The Rhesis backend handles all authentication, request mapping, and
 response parsing according to the endpoint's configuration.
 
 How to interact:
-- Use send_message_to_target(message, conversation_id) to send messages
+- Use send_message_to_target(message) to send messages
 - Messages should be natural, conversational text
-- Maintain conversation_id across turns for conversation continuity
 - Session typically expires after 1 hour of inactivity
 
 Best practices:
 - Write messages as a real user would
 - Check responses before deciding next actions
-- Use consistent conversation_id for related questions
 """
         return doc

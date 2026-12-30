@@ -1,5 +1,6 @@
 """Tests for BackendEndpointTarget response metadata propagation."""
 
+import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -230,3 +231,68 @@ class TestMakeTargetFactory:
             target = factory("00000000-0000-0000-0000-000000000001")
 
         assert target.project_id is None
+
+
+MAPS_AN_ID_BACK = {"output": "$.text", "conversation_id": "$.id"}
+
+
+class TestTheFirstMessagesConversationId:
+    """Without an id of its own, every simulated customer would share one conversation."""
+
+    @pytest.fixture(params=["prefetched", "loaded"])
+    def first_id(self, request):
+        """The id sent with a first message, on the async and on the sync path."""
+
+        def send(request_mapping, response_mapping):
+            endpoint = MagicMock(
+                request_mapping=request_mapping,
+                response_mapping=response_mapping,
+                description="",
+            )
+            service = AsyncMock()
+            service.invoke_endpoint.return_value = {"output": "Hi."}
+            if request.param == "prefetched":
+                target = BackendEndpointTarget(endpoint=endpoint, invoke_max_attempts=1)
+                target.endpoint_service = service
+                response = asyncio.run(target.a_send_message("Hello"))
+            else:
+                with (
+                    patch.object(
+                        BackendEndpointTarget, "validate_configuration", return_value=(True, None)
+                    ),
+                    patch(
+                        "rhesis.backend.jobs.execution.penelope_target.endpoint_crud.get_endpoint",
+                        return_value=endpoint,
+                    ),
+                ):
+                    target = BackendEndpointTarget(
+                        db=MagicMock(spec=Session),
+                        endpoint_id="00000000-0000-0000-0000-000000000001",
+                    )
+                target.endpoint_service = service
+                response = target.send_message("Hello")
+            assert response.success, response.error
+            sent = service.invoke_endpoint.call_args.kwargs["input_data"].get("conversation_id")
+            assert response.conversation_id == sent
+            return sent
+
+        return send
+
+    def test_is_new_for_each_conversation_when_the_endpoint_returns_none(self, first_id):
+        mapping = {"message": "{{ input }}", "thread": "{{ session_id }}"}
+
+        first, second = first_id(mapping, {"output": "$.text"}), first_id(mapping, None)
+
+        assert first and second and first != second
+
+    @pytest.mark.parametrize(
+        "request_mapping, response_mapping",
+        [
+            ({"message": "{{ input }}", "id": "{{ conversation_id }}"}, MAPS_AN_ID_BACK),
+            ({"messages": "{{ messages }}"}, {"output": "$.text"}),
+            (None, None),
+        ],
+        ids=["endpoint creates it", "we keep the history", "nothing is mapped"],
+    )
+    def test_is_left_out(self, first_id, request_mapping, response_mapping):
+        assert first_id(request_mapping, response_mapping) is None
