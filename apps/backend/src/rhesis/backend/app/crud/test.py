@@ -103,8 +103,8 @@ def get_tests(
     )
 
 
-def with_ids(test_ids: List[uuid.UUID]) -> Callable[[Query], Query]:
-    """The tests with these ids, minus the metric-owned ones."""
+def with_ids(test_ids: Query) -> Callable[[Query], Query]:
+    """The tests whose id the given query returns, minus the metric-owned ones."""
     not_metric_owned = exclude_metric_owned(models.Test)
     return lambda query: not_metric_owned(query).filter(models.Test.id.in_(test_ids))
 

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app import models, schemas
 from rhesis.backend.app.auth.capabilities import Permission, capability
 from rhesis.backend.app.auth.quota_gates import require_quota
-from rhesis.backend.app.auth.rbac import project_id_from_scope
+from rhesis.backend.app.auth.rbac import project_id_from_scope, require_permission
 from rhesis.backend.app.auth.user_utils import require_current_user_or_token
 from rhesis.backend.app.crud import endpoint as endpoint_crud
 from rhesis.backend.app.crud import file as file_crud
@@ -26,8 +26,8 @@ from rhesis.backend.app.models.organization import Organization
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.routers.base import RhesisRouter
-from rhesis.backend.app.schemas.base import MAX_BULK_ITEMS
 from rhesis.backend.app.schemas.evaluation_contract import EvaluationContractStatus
+from rhesis.backend.app.services.insights import InsightsValidationError, ids_query
 from rhesis.backend.app.services.test import (
     bulk_create_tests,
     extract_test_from_conversation,
@@ -262,13 +262,13 @@ def read_tests(
 
 
 @router.post(
-    "/by-ids",
+    "/by-insights",
     response_model=List[schemas.TestDetail],
     **capability(Permission.Test.READ),
 )
-def read_tests_by_ids(
+def read_tests_by_insights(
     response: Response,
-    ids: Annotated[List[UUID], Body(embed=True, max_length=MAX_BULK_ITEMS)],
+    insights: Annotated[schemas.InsightsTestsQuery, Body(embed=True)],
     skip: int = 0,
     limit: int = 100,
     sort_by: str = "created_at",
@@ -276,14 +276,23 @@ def read_tests_by_ids(
     filter: str | None = Query(None, alias="$filter", description="OData filter expression"),
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
+    _insights_access=Depends(require_permission(Permission.Insights.READ)),
     current_user: User = Depends(require_current_user_or_token),
 ):
-    """Get the tests with these ids, paged, sorted and filtered like GET /tests.
-
-    A few hundred ids don't fit in a URL. Ids that match no visible test are left out.
-    """
+    """Get the tests behind an Insights number, paged, sorted and filtered like GET /tests."""
     organization_id, user_id = tenant_context
-    extra_filter = test_crud.with_ids(ids)
+    try:
+        test_ids = ids_query(
+            db,
+            entity=insights.entity,
+            filters=insights.filters,
+            outcome=insights.outcome,
+            organization_id=organization_id,
+            runs=insights.runs,
+        )
+    except InsightsValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    extra_filter = test_crud.with_ids(test_ids)
     response.headers["X-Total-Count"] = str(
         count_items(
             db,

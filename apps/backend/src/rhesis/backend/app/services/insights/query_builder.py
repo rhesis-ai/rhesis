@@ -11,6 +11,8 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy import Date, cast, func
 from sqlalchemy.orm import Session
 
+from rhesis.backend.app.crud.test_run import run_ids_in_scope
+from rhesis.backend.app.schemas.insights import InsightsRunScope
 from rhesis.backend.app.services.insights.registry import (
     DEFAULT_TIME_GRAIN,
     PERIOD,
@@ -71,6 +73,22 @@ def _apply_filters(q, db: Session, entity: str, cols: _Columns, filters: Optiona
     return q
 
 
+def _apply_run_scope(
+    q,
+    db: Session,
+    entity: str,
+    cols: _Columns,
+    runs: Optional[InsightsRunScope],
+    organization_id: Optional[str],
+):
+    if runs is None:
+        return q
+    flt = cols.entry.filters.get("test_run_ids")
+    if flt is None:
+        raise InsightsValidationError(f"Entity '{entity}' has no test runs to filter by")
+    return q.filter(cols(flt.column).in_(run_ids_in_scope(db, runs, organization_id)))
+
+
 def _apply_date_range(
     q, cols: _Columns, start_date: Optional[datetime], end_date: Optional[datetime]
 ):
@@ -89,6 +107,7 @@ def _base_query(
     start_date: Optional[datetime] = None,
     end_date: Optional[datetime] = None,
     organization_id: Optional[str] = None,
+    runs: Optional[InsightsRunScope] = None,
 ):
     """Filtered view query shared by aggregation and ID resolution.
 
@@ -104,6 +123,7 @@ def _base_query(
         q = q.filter(org_column == organization_id)
 
     q = _apply_filters(q, db, entity, cols, filters)
+    q = _apply_run_scope(q, db, entity, cols, runs, organization_id)
     q = _apply_date_range(q, cols, start_date, end_date)
     return cols, q
 
@@ -178,9 +198,10 @@ def build_query(
     order_by: Optional[List[str]] = None,
     limit: Optional[int] = None,
     min_count: Optional[int] = None,
+    runs: Optional[InsightsRunScope] = None,
 ):
     """Return a validated, filtered, grouped SQLAlchemy query to be executed."""
-    cols, q = _base_query(db, entity, filters, start_date, end_date, organization_id)
+    cols, q = _base_query(db, entity, filters, start_date, end_date, organization_id, runs)
     entry = cols.entry
 
     if not measures:
@@ -245,6 +266,7 @@ def run_query(
     order_by: Optional[List[str]] = None,
     limit: Optional[int] = None,
     min_count: Optional[int] = None,
+    runs: Optional[InsightsRunScope] = None,
 ) -> Dict[str, Any]:
     """Execute the query and shape results into the uniform insights envelope."""
     try:
@@ -264,6 +286,7 @@ def run_query(
         order_by=order_by,
         limit=limit,
         min_count=min_count,
+        runs=runs,
     )
 
     keys = _row_keys(REGISTRY[entity], group_by, measures)
@@ -305,35 +328,27 @@ def run_queries(
             order_by=q.order_by,
             limit=q.limit,
             min_count=q.min_count,
+            runs=q.runs,
         )
         for label, q in queries.items()
     }
 
 
-def run_ids(
+def ids_query(
     db: Session,
     entity: str,
     filters: Optional[Dict[str, list]] = None,
     outcome: str = "all",
-    months: Optional[int] = None,
-    start_date: Optional[str] = None,
-    end_date: Optional[str] = None,
+    start_date: Optional[datetime] = None,
+    end_date: Optional[datetime] = None,
     organization_id: Optional[str] = None,
-) -> Dict[str, Any]:
-    """Return distinct IDs matching the same filter universe as GET /insights.
+    runs: Optional[InsightsRunScope] = None,
+):
+    """A query for the distinct IDs, to run as is or to use inside another query.
 
     outcome ('pass'/'fail'/'all') uses the entity's registry apply_outcome when set.
     """
-    if outcome not in VALID_OUTCOMES:
-        raise InsightsValidationError(
-            f"Invalid outcome '{outcome}'. Available: {sorted(VALID_OUTCOMES)}"
-        )
-
-    try:
-        start_date_obj, end_date_obj = parse_date_range(start_date, end_date, months)
-    except ValueError as exc:
-        raise InsightsValidationError(str(exc)) from exc
-    cols, q = _base_query(db, entity, filters, start_date_obj, end_date_obj, organization_id)
+    cols, q = _base_query(db, entity, filters, start_date, end_date, organization_id, runs)
     entry = cols.entry
     if entry.id_column is None:
         raise InsightsValidationError(f"Entity '{entity}' does not support /insights/ids")
@@ -346,8 +361,32 @@ def run_ids(
                 f"Use entity={' or entity='.join(outcome_entities)}."
             )
         q = q.filter(entry.apply_outcome(entry.view, outcome))
+    return q.with_entities(entry.id_column).distinct()
 
-    rows = q.with_entities(entry.id_column).distinct().all()
+
+def run_ids(
+    db: Session,
+    entity: str,
+    filters: Optional[Dict[str, list]] = None,
+    outcome: str = "all",
+    months: Optional[int] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    organization_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Return distinct IDs matching the same filter universe as GET /insights."""
+    if outcome not in VALID_OUTCOMES:
+        raise InsightsValidationError(
+            f"Invalid outcome '{outcome}'. Available: {sorted(VALID_OUTCOMES)}"
+        )
+
+    try:
+        start_date_obj, end_date_obj = parse_date_range(start_date, end_date, months)
+    except ValueError as exc:
+        raise InsightsValidationError(str(exc)) from exc
+    rows = ids_query(
+        db, entity, filters, outcome, start_date_obj, end_date_obj, organization_id
+    ).all()
     return {
         "entity": entity,
         "ids": [str(row[0]) for row in rows if row[0] is not None],
