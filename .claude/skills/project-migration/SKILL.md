@@ -40,6 +40,10 @@ requests, and can't resume after a failure.
 **Not copied:**
 - **Endpoint secrets** (`auth_token`, `client_secret`). The API never returns them, so they
   must be pasted into the target UI afterwards.
+- **Test sets kept in a file** (`.rhesis/test-sets/`), with their tests and the metrics the file
+  defines. They come from the file: connect the repository to the target and run `rhesis sync`
+  after `apply`. They show as `skipped` with a note. A test that also sits in another test set, or
+  a metric a requirement uses too, is copied for that.
 - **SDK endpoints.** A running connector registers them, so point the connector at the target
   instead. They show as `skipped` with a note.
 - **A source's original file.** Only its extracted text is copied; the create route takes no file.

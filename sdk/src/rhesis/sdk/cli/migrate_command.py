@@ -166,6 +166,8 @@ def count_table(report: Report, dst: Api) -> list[tuple[str, int, int]]:
         if kind == "endpoint":
             # SDK endpoints are skipped, and a connector may since have registered them here.
             actual = [e for e in actual if not config.is_sdk_endpoint(e)]
+        # A sync makes these from their files; the plan leaves them out.
+        actual = [row for row in actual if not row.get("kept_in_file")]
         rows.append((label, expected, len(actual)))
     return rows
 

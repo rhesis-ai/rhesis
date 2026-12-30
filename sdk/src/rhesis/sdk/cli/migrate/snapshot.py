@@ -42,6 +42,7 @@ def take_snapshot(src: Api, log: Callable[[str], None] = print) -> dict:
     environments = _optional(lambda: src.get(f"{base}/parameters/environments"))
     metrics += _referenced_project_metrics(src, requirements, test_sets, metrics)
     org_metrics = _referenced_org_metrics(src, requirements, test_sets)
+    tests, test_sets, metrics, files = _leave_out_files(tests, test_sets, metrics, requirements)
     for t in tests:
         pid = t.get("prompt_id")
         t["_prompt"] = prompts.get(pid) or (src.get(f"/prompts/{pid}") if pid else None)
@@ -65,7 +66,30 @@ def take_snapshot(src: Api, log: Callable[[str], None] = print) -> dict:
         "environments": environments,
         "tests": tests,
         "test_sets": test_sets,
+        "file_test_sets": files,
     }
+
+
+def _leave_out_files(
+    tests: list[dict], test_sets: list[dict], metrics: list[dict], requirements: list[dict]
+) -> tuple[list[dict], list[dict], list[dict], list[dict]]:
+    """The tests, test sets and metrics to copy, and the test sets kept in a file. A sync makes
+    those from the file: a copy would be a second one. A file's test or metric that something
+    else uses too is copied for that."""
+    files = [ts for ts in test_sets if ts.get("kept_in_file")]
+    copied = [ts for ts in test_sets if not ts.get("kept_in_file")]
+    used = {tid for ts in copied for tid in ts["_test_ids"]}
+    used |= {m["id"] for m in _linked_metrics(requirements, copied)}
+
+    def goes(row: dict) -> bool:
+        return not row.get("kept_in_file") or row["id"] in used
+
+    return (
+        [t for t in tests if goes(t)],
+        copied,
+        [m for m in metrics if goes(m)],
+        [{"name": ts["name"], **ts["kept_in_file"]} for ts in files],
+    )
 
 
 def _add_referenced_requirements(

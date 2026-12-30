@@ -8,6 +8,13 @@ from rhesis.sdk.cli.migrate.engine import Migration, index_by_name
 
 
 def test_sets(m: Migration) -> None:
+    for kept in m.snap.get("file_test_sets") or []:
+        m.report.add("test set", "skipped")
+        m.report.notes.append(
+            f"test set '{kept['name']}' is kept in {kept['path']}: connect "
+            f"{kept.get('repo') or 'its repository'} to the target with `rhesis init`, then "
+            "run `rhesis sync` there"
+        )
     allowed = m.props("TestSetCreate")
     existing = index_by_name(m.dst.get_all("/test_sets/", **m.dst.project_filter()))
     for ts in m.snap["test_sets"]:
