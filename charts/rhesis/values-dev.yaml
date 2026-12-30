@@ -289,6 +289,22 @@ workers:
       - name: CELERY_ARCHITECT_CONCURRENCY
         value: "8"
 
+codeRunner:
+  enabled: true
+  # Half a CPU, so the old and new pod fit on one node during an update.
+  resources:
+    requests:
+      cpu: "500m"
+  hpa:
+    enabled: false
+  nodeSelector:
+    rhesis.ai/code-runner: "true"
+  tolerations:
+    - key: rhesis.ai/code-runner
+      operator: Equal
+      value: "true"
+      effect: NoSchedule
+
 telemetryProcessor:
   enabled: true
   resources:
