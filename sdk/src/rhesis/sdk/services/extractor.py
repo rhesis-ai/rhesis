@@ -268,7 +268,7 @@ class ImageExtractor(Extractor):
 
         # Vision description via any SDK provider
         from rhesis.sdk.models.factory import get_language_model
-        llm = get_language_model("openai/gpt-4o")
+        llm = get_language_model("openai/gpt-6-luna")
         extractor = ImageExtractor(model=llm)
     """
 

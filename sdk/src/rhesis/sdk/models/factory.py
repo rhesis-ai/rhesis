@@ -46,7 +46,7 @@ def _classify_model(provider: str, model_name: str) -> ModelType:
 
     Args:
         provider: The model provider (e.g., "openai", "anthropic")
-        model_name: The model name (e.g., "gpt-4o", "text-embedding-3-small")
+        model_name: The model name (e.g., "gpt-6-luna", "text-embedding-3-small")
 
     Returns:
         ModelType: The detected model type
@@ -266,7 +266,7 @@ class LanguageModelConfig:
 
     Args:
         provider: The provider name (e.g., "rhesis", "anthropic", "gemini", "openai", "ollama")
-        model_name: Specific model name (E.g gpt-4o, gemini-2.0-flash, claude-haiku-5-5, etc)
+        model_name: Specific model name (E.g gpt-6-luna, gemini-2.0-flash, claude-haiku-5-5, etc)
         api_key: The API key to use for the model.
         extra_params: Extra parameters to pass to the model.
     """
@@ -438,7 +438,7 @@ def get_model(
 
     Examples:
         >>> # Language model (auto-detected)
-        >>> llm = get_model("openai/gpt-4o")
+        >>> llm = get_model("openai/gpt-6-luna")
         >>> llm.generate("Hello!")
 
         >>> # Embedding model (auto-detected from name)
@@ -452,7 +452,7 @@ def get_model(
         >>> embedder = get_model("openai/text-embedding-3-small", dimensions=512)
 
         >>> # Explicit language type for type safety
-        >>> llm = get_model("openai/gpt-4o", model_type="language")
+        >>> llm = get_model("openai/gpt-6-luna", model_type="language")
     """
     # Extract values from config if provided
     if config:
@@ -464,7 +464,7 @@ def get_model(
         if config.extra_params:
             kwargs = {**config.extra_params, **kwargs}
 
-    # Parse shorthand notation (e.g., "openai/gpt-4o")
+    # Parse shorthand notation (e.g., "openai/gpt-6-luna")
     if provider and "/" in provider and model_name is None:
         prov, model = provider.split("/", 1)
         provider, model_name = prov, model
@@ -546,7 +546,7 @@ def get_language_model(
 
     Examples:
         >>> llm = get_language_model()
-        >>> llm = get_language_model("openai/gpt-4o")
+        >>> llm = get_language_model("openai/gpt-6-luna")
         >>> llm = get_language_model("anthropic", "claude-haiku-5-5")
     """
     return get_model(
