@@ -21,9 +21,18 @@ Every connection follows the same flow in Rhesis: on the **Tools** page, click *
 
 <ToolPurposeChip text="Export knowledge into Rhesis" />
 
+1. In Rhesis, choose Notion and click **Connect with Notion**.
+2. On Notion's page, pick your workspace and approve Rhesis. You come back to Tools with the connection saved.
+
+Everyone who can use this connection in Rhesis can then import any page you can open in Notion. Notion offers no read-only access, but Rhesis only reads. It renews the access on its own. If Notion stops accepting it, for example because you removed Rhesis from your Notion connections, open the connection and click **Reconnect**.
+
+To give access to chosen pages only, click **Paste a key or token instead** and use an integration token:
+
 1. Create a Notion integration at [notion.so/profile/integrations/internal](https://www.notion.so/profile/integrations/internal/).
-2. In the "Content access" tab, grant access to the pages and teamspaces you want to export from — required for the integration to reach your content.
+2. In the "Content access" tab, grant access to the pages and teamspaces you want to export from.
 3. In Rhesis, paste the token (starts with `ntn...`).
+
+A self-hosted Rhesis needs outgoing HTTPS access to `mcp.notion.com`, or to `api.notion.com` for an integration token.
 </details>
 
 <details>
@@ -130,7 +139,7 @@ For documents, provide a URL containing the document ID; search by title is not 
 
 Rhesis gets read-only access and renews it on its own. If Linear stops accepting it, for example because you removed Rhesis from your Linear apps, open the connection and click **Reconnect**.
 
-To use an API key, click **Use an API key instead** and paste a personal key from Linear under Settings → Account → Security & access.
+To use an API key, click **Paste a key or token instead** and paste a personal key from Linear under Settings → Account → Security & access.
 
 A self-hosted Rhesis needs outgoing HTTPS access to `mcp.linear.app`.
 </details>
