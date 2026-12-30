@@ -173,3 +173,29 @@ describe('EndpointConnectionTab — auth type', () => {
     );
   });
 });
+
+describe('EndpointConnectionTab — REST connection', () => {
+  beforeEach(() => {
+    mockEndpoint = oauthEndpoint;
+    mockSaveFields.mockReset().mockResolvedValue(undefined);
+  });
+
+  it('shows the URL as text until it is edited', async () => {
+    render(<EndpointConnectionTab />);
+    expect(screen.getByText('https://api.example.com/chat')).toBeVisible();
+    expect(screen.queryByRole('textbox', { name: 'URL' })).toBeNull();
+
+    fireEvent.click(screen.getAllByRole('button', { name: /edit/i })[0]);
+    fireEvent.change(screen.getByRole('textbox', { name: 'URL' }), {
+      target: { value: 'https://api.example.com/v2' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+
+    await waitFor(() =>
+      expect(mockSaveFields).toHaveBeenCalledWith({
+        url: 'https://api.example.com/v2',
+        method: 'POST',
+      })
+    );
+  });
+});
