@@ -181,6 +181,17 @@ def test_from_config_to_config(metric):
 # ============================================================================
 
 
+def test_a_reply_of_several_paragraphs_is_marked_as_one(metric):
+    """Without marks, a judge takes a later paragraph for a part of its instructions."""
+    reply = "No, you cannot.\n\nRule: up to 5 games at once."
+    expected = "No.\n\nThe limit is 5."
+
+    prompt = metric._get_prompt_template("Six games?", reply, expected)
+
+    assert f"<rhesis_content>\n{reply}\n</rhesis_content>" in prompt
+    assert f"<rhesis_expected_response>\n{expected}\n</rhesis_expected_response>" in prompt
+
+
 def test_prompt_template_includes_tool_calls(metric):
     """Tool Calls section appears in the prompt when tool_calls_text is provided."""
     prompt = metric._get_prompt_template(
