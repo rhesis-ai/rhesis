@@ -5,7 +5,7 @@ import {
   assertInsightsTestRunIdsWithinLimit,
   buildRequirementColumns,
   fetchTestRunsForEndpoint,
-  MAX_INSIGHTS_TEST_RUN_IDS,
+  MAX_INSIGHTS_QUERY_TEST_RUN_IDS,
   type RequirementInsightColumn,
   resolveEndpointId,
   rowToPassFailStats,
@@ -433,7 +433,7 @@ describe('requirement-insights-utils', () => {
       expect(() =>
         assertInsightsTestRunIdsWithinLimit(
           Array.from(
-            { length: MAX_INSIGHTS_TEST_RUN_IDS },
+            { length: MAX_INSIGHTS_QUERY_TEST_RUN_IDS },
             (_, i) => `run-${i}`
           )
         )
@@ -444,7 +444,7 @@ describe('requirement-insights-utils', () => {
       expect(() =>
         assertInsightsTestRunIdsWithinLimit(
           Array.from(
-            { length: MAX_INSIGHTS_TEST_RUN_IDS + 1 },
+            { length: MAX_INSIGHTS_QUERY_TEST_RUN_IDS + 1 },
             (_, i) => `run-${i}`
           )
         )

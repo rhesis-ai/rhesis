@@ -1,3 +1,4 @@
+import type { InsightsIdsParams } from '@/utils/api-client/interfaces/insights';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import {
   InsightsFilters,
@@ -6,7 +7,10 @@ import {
   cleanRunTags,
   resolveInsightsTimeRange,
 } from '../types';
-import { resolveInsightsQueryTestRunIds } from './requirement-insights-utils';
+import {
+  MAX_INSIGHTS_URL_TEST_RUN_IDS,
+  resolveInsightsQueryTestRunIds,
+} from './requirement-insights-utils';
 
 export const INSIGHTS_FAILED_TESTS_QUERY = 'failedFromInsights';
 export const INSIGHTS_OUTCOME_ALL = 'all';
@@ -258,9 +262,8 @@ export async function fetchFailedTestIdsForInsights(
   }
 
   const client = new ApiClientFactory().getInsightsClient();
-  const result = await client.getInsightsIds({
+  const params: Omit<InsightsIdsParams, 'test_run_ids'> = {
     entity: filters.metricName ? 'metric' : 'test_result',
-    test_run_ids: testRunIds,
     outcome: filters.outcome === 'all' ? 'all' : 'fail',
     ...(filters.requirementId
       ? { requirement_ids: [filters.requirementId] }
@@ -271,9 +274,18 @@ export async function fetchFailedTestIdsForInsights(
       : {}),
     ...(filters.metricName ? { metric_names: [filters.metricName] } : {}),
     ...(filters.topicId ? { topic_ids: [filters.topicId] } : {}),
-  });
+  };
 
-  return result.ids ?? [];
+  const batches: string[][] = [];
+  for (let i = 0; i < testRunIds.length; i += MAX_INSIGHTS_URL_TEST_RUN_IDS) {
+    batches.push(testRunIds.slice(i, i + MAX_INSIGHTS_URL_TEST_RUN_IDS));
+  }
+  const results = await Promise.all(
+    batches.map(ids => client.getInsightsIds({ ...params, test_run_ids: ids }))
+  );
+
+  // The same test can match in several batches.
+  return [...new Set(results.flatMap(result => result.ids ?? []))];
 }
 
 export function formatInsightsSummaryDetail(

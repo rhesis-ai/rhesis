@@ -303,18 +303,21 @@ export async function fetchTestRunIdsForEndpoint(
   return runs.map(run => run.id);
 }
 
+/** Soft cap for `/insights/query`, which takes the run IDs in a POST body. */
+export const MAX_INSIGHTS_QUERY_TEST_RUN_IDS = 1000;
+
 /**
- * Soft cap for `test_run_ids` query params on Insights endpoints.
+ * Most run IDs per `/insights/ids` request, which takes them as query params.
  * Beyond this, GET URLs risk proxy/browser length limits.
  */
-export const MAX_INSIGHTS_TEST_RUN_IDS = 100;
+export const MAX_INSIGHTS_URL_TEST_RUN_IDS = 100;
 
 export function assertInsightsTestRunIdsWithinLimit(
   testRunIds: string[]
 ): void {
-  if (testRunIds.length > MAX_INSIGHTS_TEST_RUN_IDS) {
+  if (testRunIds.length > MAX_INSIGHTS_QUERY_TEST_RUN_IDS) {
     throw new Error(
-      `Too many test runs to query at once (${testRunIds.length}; max ${MAX_INSIGHTS_TEST_RUN_IDS}). Narrow your selection or use a shorter time range.`
+      `Too many test runs to query at once (${testRunIds.length}; max ${MAX_INSIGHTS_QUERY_TEST_RUN_IDS}). Narrow your selection or use a shorter time range.`
     );
   }
 }
