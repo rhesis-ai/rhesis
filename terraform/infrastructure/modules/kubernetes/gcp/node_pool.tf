@@ -56,6 +56,8 @@ resource "google_container_node_pool" "code_runner" {
     oauth_scopes = [
       "https://www.googleapis.com/auth/logging.write",
       "https://www.googleapis.com/auth/monitoring",
+      # Pulling images
+      "https://www.googleapis.com/auth/devstorage.read_only",
     ]
     # The cluster's firewall rules select nodes by this tag.
     tags = ["gke-${var.environment}"]
@@ -80,5 +82,8 @@ resource "google_container_node_pool" "code_runner" {
     }
   }
 
-  depends_on = [google_project_iam_member.code_runner_nodes]
+  depends_on = [
+    google_project_iam_member.code_runner_nodes,
+    google_artifact_registry_repository_iam_member.code_runner_nodes,
+  ]
 }
