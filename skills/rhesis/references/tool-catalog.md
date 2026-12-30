@@ -180,7 +180,7 @@ List test sets in the organization. Test sets group related tests sharing a requ
 ### `list_tests`
 List individual tests. Each test defines a prompt and expected requirement.
 
-**Default fields returned:** `id`, `prompt`, `requirement`, `category`, `topic`, `test_set`
+**Default fields returned:** `id`, `prompt`, `requirement`, `category`, `topic`. To find the tests of one set, use `list_test_set_tests`
 
 ---
 
@@ -221,7 +221,7 @@ List evaluation metrics.
 ### `list_models`
 List the LLM configurations saved in this organization — the judge models a metric can be evaluated by, and the generation models a synthesizer can use.
 
-**Default fields returned:** `id`, `name`, `model_name`, `provider`, `model_type`, `is_protected`
+**Default fields returned:** `id`, `name`, `model_name`, `provider_type`, `model_type`, `is_protected`
 
 **Why it matters:** a metric naming a model the organization does not have passes creation and fails at evaluation. The name is stored as written, so a typo stays invisible until a run produces nothing. Resolve the name here and use the id.
 
@@ -247,13 +247,13 @@ Pass `trigger=schedule` for runs a schedule started, `trigger=manual` for runs a
 ---
 
 ### `list_test_results`
-List test results. Each result contains the prompt sent, the response, status, and evaluation scores.
+List test results, one per test and repeat.
 
-**Default fields returned:** `id`, `status`, `prompt`, `requirement`, `metric_scores` (excludes `response` by default)
+**Default fields returned:** `id`, `test` (its `prompt`, with `expected_response`, and `requirement`), `execution` (`ok` or `error`), `verdict` (`pass`, `fail` or `inconclusive`; empty when it errored)
 
-**Always filter by run:** `$filter=test_run_id eq '<uuid>'`
+**Always filter by run:** `$filter=test_run_id eq '<uuid>'`. Add `and verdict eq 'fail'` for the failures, or `and execution eq 'error'` for tests that got no answer.
 
-**Common mistakes:** Including `response` in `$select` without a specific reason — this makes payloads large and risks truncation.
+**Larger fields, only when named in `$select`:** `test_output` (the reply, in `test_output.output`), `test_metrics` (each metric's score, threshold and reason). A page can then hold fewer rows than asked for: continue from the answer's `next_skip`.
 
 ---
 
@@ -603,7 +603,7 @@ Use when the user mentions "based on our docs", "use the product spec", "I have 
 
 **The agent must never fetch or pass source content directly.** Pass source IDs to `generate_test_set` and the backend handles content injection automatically.
 
-**Default fields returned:** `id`, `title`, `description`, `url`, `source_type_id`, `status_id`
+**Default fields returned:** `id`, `title`, `description`, `source_type_id`
 
 **Key parameters:** `$filter` (search by title), `$select`
 

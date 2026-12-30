@@ -49,7 +49,7 @@ summarize just one run.
    Omit `group_by` for overall totals alone, and repeat with `entity=metric`,
    `group_by=[metric]` for per-metric pass rates.
 2. Identify the weak requirements and metrics from the pooled numbers.
-3. Failures: `list_test_results` with Failed status + requirement scope across the same `test_run_ids`;
+3. Failures: `list_test_results` with `verdict eq 'fail'` + requirement scope across the same `test_run_ids`;
    minimal `$select`. Call `get_test_result` only for a few samples.
 4. Present using the shape in `phases/analysis.md` — same sections and same caps, with
    "overall" meaning pooled across every run in scope rather than a single run.

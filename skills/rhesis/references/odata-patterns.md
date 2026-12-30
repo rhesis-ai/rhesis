@@ -13,7 +13,7 @@ $select=name,id,description
 ```
 
 - `id` is always returned, even if not listed.
-- For `list_test_results`, always omit `response` and `evaluation_prompt` unless you specifically need the full text — these are large fields that cause truncation.
+- For `list_test_results`, name `test_output` and `test_metrics` in `$select` only when you need the replies or the reasons — these are large fields that cause truncation.
 
 **Common patterns by entity:**
 
@@ -24,7 +24,7 @@ $select=name,id,description
 | `list_metrics` | `name,id,score_type,threshold` |
 | `list_test_sets` | `name,id,description` |
 | `list_test_runs` | `id,status,test_set,created_at` |
-| `list_test_results` | `id,status,prompt,requirement,metric_scores` |
+| `list_test_results` | `id,test,execution,verdict` |
 
 ---
 
@@ -51,14 +51,14 @@ Use this when the user gives an approximate or shortened name. More permissive �
 Use slash notation to filter by a related entity's field:
 
 ```
-$filter=status/name eq 'Failed'
 $filter=status/name eq 'Completed'
+$filter=requirement/name eq 'Refuses harmful requests'
 ```
 
 Do **not** filter by `status_id` with a string value — `status_id` is a UUID and can't be compared with a readable name.
 
 **Common navigation filters:**
-- Test results by status: `$filter=test_run_id eq '<uuid>' and status/name eq 'Failed'`
+- Failed test results: `$filter=test_run_id eq '<uuid>' and verdict eq 'fail'`
 - Test runs by status: `$filter=status/name eq 'Completed'`
 
 ### Filter by related entity UUID
@@ -116,8 +116,8 @@ list_requirements
 
 ```
 list_test_results
-  $filter=test_run_id eq '6a01639e-...' and status/name eq 'Failed'
-  $select=id,status,prompt,requirement,metric_scores
+  $filter=test_run_id eq '6a01639e-...' and verdict eq 'fail'
+  $select=id,test,execution,verdict
 ```
 
 ### Find a test run that completed for a specific test set
