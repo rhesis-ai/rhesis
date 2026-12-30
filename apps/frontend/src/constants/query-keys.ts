@@ -182,6 +182,15 @@ export const insightsSpanKeys = {
   }) => [...insightsSpanKeys.all(), scope] as const,
 };
 
+/** The run picker in the Insights filter drawer. */
+export const insightsRunPickerKeys = {
+  all: () => ['insights-run-picker'] as const,
+  search: (scope: object, search: string) =>
+    [...insightsRunPickerKeys.all(), 'search', scope, search] as const,
+  picked: (scope: object, ids: readonly string[]) =>
+    [...insightsRunPickerKeys.all(), 'picked', scope, ids] as const,
+};
+
 export const insightsTestCountKeys = {
   all: () => ['insights-test-count'] as const,
   scope: (filter: object | null) =>

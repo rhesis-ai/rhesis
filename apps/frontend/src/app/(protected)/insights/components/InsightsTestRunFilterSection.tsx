@@ -1,158 +1,135 @@
 'use client';
 
 import * as React from 'react';
+import { Autocomplete, TextField } from '@mui/material';
+import { useQuery } from '@tanstack/react-query';
 import {
-  Box,
-  Checkbox,
-  CircularProgress,
-  Link,
-  Typography,
-} from '@mui/material';
-import { FilterSection } from '@/components/common/FilterDrawer';
-import { InsightsTestRunOption } from '../utils/insights-filter-utils';
-import { rem } from '@/styles/theme-constants';
+  FilterSection,
+  filterDrawerTextFieldSx,
+} from '@/components/common/FilterDrawer';
+import { insightsRunPickerKeys } from '@/constants/query-keys';
+import { useDebouncedSearch } from '@/hooks/useDebouncedSearch';
+import { useIsAuthenticated } from '@/hooks/useIsAuthenticated';
+import {
+  fetchInsightsRunsByIds,
+  searchInsightsRuns,
+  type InsightsRunPickerScope,
+} from '../utils/requirement-insights-utils';
+import {
+  formatInsightsTestRunLabel,
+  InsightsTestRunOption,
+} from '../utils/insights-filter-utils';
 
-const DEFAULT_VISIBLE_COUNT = 5;
-
-const checkboxSx = {
-  p: '9px',
-  mr: 0,
-  '& .MuiSvgIcon-root': {
-    fontSize: rem(20),
-  },
-} as const;
-
-interface InsightsTestRunFilterSectionProps {
-  options: InsightsTestRunOption[];
-  checkedIds: string[];
-  onCheckedIdsChange: (ids: string[]) => void;
-  loading?: boolean;
-  disabled?: boolean;
+interface InsightsTestRunFilterSectionProps extends InsightsRunPickerScope {
+  /** Whether the drawer is open; nothing loads before that. */
+  open: boolean;
+  /** The picked runs. Empty means every run. */
+  selectedIds: string[];
+  onSelectedIdsChange: (ids: string[]) => void;
 }
 
-function TestRunCheckboxRow({
-  option,
-  checked,
-  disabled,
-  onToggle,
-}: {
-  option: InsightsTestRunOption;
-  checked: boolean;
-  disabled?: boolean;
-  onToggle: () => void;
-}) {
-  return (
-    <Box
-      sx={{
-        display: 'flex',
-        alignItems: 'center',
-        minHeight: 38,
-        width: '100%',
-      }}
-    >
-      <Checkbox
-        checked={checked}
-        disabled={disabled}
-        onChange={onToggle}
-        sx={checkboxSx}
-        inputProps={{ 'aria-label': option.label }}
-      />
-      <Typography
-        sx={{
-          fontSize: rem(14),
-          lineHeight: rem(22),
-          color: theme => theme.palette.greyscale.title,
-          wordBreak: 'break-word',
-        }}
-      >
-        {option.label}
-      </Typography>
-    </Box>
-  );
-}
-
+/** Picks single test runs, searching on the server as you type. */
 export default function InsightsTestRunFilterSection({
-  options,
-  checkedIds,
-  onCheckedIdsChange,
-  loading = false,
-  disabled = false,
+  open,
+  selectedIds,
+  onSelectedIdsChange,
+  endpointId,
+  timeRange,
+  includeExperiments,
+  runTags,
 }: InsightsTestRunFilterSectionProps) {
-  const [showAll, setShowAll] = React.useState(false);
-
-  const visibleOptions =
-    showAll || options.length <= DEFAULT_VISIBLE_COUNT
-      ? options
-      : options.slice(0, DEFAULT_VISIBLE_COUNT);
-
-  const toggleTestRun = (id: string) => {
-    if (disabled) return;
-    onCheckedIdsChange(
-      checkedIds.includes(id)
-        ? checkedIds.filter(value => value !== id)
-        : [...checkedIds, id]
-    );
-  };
-
-  const content = (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-        {loading ? (
-          <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
-            <CircularProgress size={24} />
-          </Box>
-        ) : options.length === 0 ? (
-          <Typography
-            sx={{
-              fontSize: rem(14),
-              lineHeight: rem(22),
-              color: 'text.secondary',
-            }}
-          >
-            {disabled
-              ? 'Select an endpoint to view test runs.'
-              : 'No test runs found for this endpoint.'}
-          </Typography>
-        ) : (
-          <Box sx={{ display: 'flex', flexDirection: 'column' }}>
-            {visibleOptions.map(option => (
-              <TestRunCheckboxRow
-                key={option.id}
-                option={option}
-                checked={checkedIds.includes(option.id)}
-                disabled={disabled}
-                onToggle={() => toggleTestRun(option.id)}
-              />
-            ))}
-          </Box>
-        )}
-      </Box>
-
-      {!loading && !showAll && options.length > DEFAULT_VISIBLE_COUNT ? (
-        <Link
-          component="button"
-          type="button"
-          underline="always"
-          disabled={disabled}
-          onClick={() => {
-            if (!disabled) setShowAll(true);
-          }}
-          sx={{
-            alignSelf: 'flex-start',
-            fontSize: rem(14),
-            lineHeight: rem(22),
-            color: theme => theme.palette.greyscale.body,
-            cursor: disabled ? 'default' : 'pointer',
-            textUnderlineOffset: '2px',
-            opacity: disabled ? 0.5 : 1,
-            pointerEvents: disabled ? 'none' : 'auto',
-          }}
-        >
-          Show all
-        </Link>
-      ) : null}
-    </Box>
+  const enabled = useIsAuthenticated() && open && !!endpointId;
+  const scope = { endpointId, timeRange, includeExperiments, runTags };
+  const [input, setInput] = React.useState('');
+  const search = useDebouncedSearch(input);
+  // Names for runs picked just now, until the lookup below includes them.
+  const [justPicked, setJustPicked] = React.useState<InsightsTestRunOption[]>(
+    []
   );
 
-  return <FilterSection title="Test Runs">{content}</FilterSection>;
+  const found = useQuery({
+    queryKey: insightsRunPickerKeys.search(scope, search),
+    queryFn: () => searchInsightsRuns(scope, search),
+    enabled,
+    // Runs finish all the time, so each opening of the drawer asks again.
+    staleTime: 0,
+  });
+  const options = (found.data?.runs ?? []).map(run => ({
+    id: run.id,
+    label: formatInsightsTestRunLabel(run),
+  }));
+
+  // The filter stores ids only, so the names of picked runs are looked up.
+  const picked = useQuery({
+    queryKey: insightsRunPickerKeys.picked(scope, selectedIds),
+    queryFn: () => fetchInsightsRunsByIds(scope, selectedIds),
+    enabled: enabled && selectedIds.length > 0,
+  });
+
+  // Drop picked runs outside the period, tags or experiments now chosen, so
+  // Apply never submits runs the drawer wouldn't offer.
+  React.useEffect(() => {
+    if (!picked.data) return;
+    const inScope = new Set<string>(picked.data.map(run => run.id));
+    const kept = selectedIds.filter(id => inScope.has(id));
+    if (kept.length < selectedIds.length) onSelectedIdsChange(kept);
+  }, [picked.data, selectedIds, onSelectedIdsChange]);
+
+  const labels = new Map<string, string>([
+    ...justPicked.map(run => [run.id, run.label] as const),
+    ...(picked.data ?? []).map(
+      run => [run.id, formatInsightsTestRunLabel(run)] as const
+    ),
+  ]);
+  const value = selectedIds.map(id => ({
+    id,
+    label: labels.get(id) ?? 'Test run',
+  }));
+
+  const total = found.data?.total ?? 0;
+  const helperText =
+    total > options.length
+      ? `${total.toLocaleString('en-GB')} runs. Search by run or test set name.`
+      : undefined;
+
+  return (
+    <FilterSection title="Test Runs">
+      <Autocomplete
+        multiple
+        filterSelectedOptions
+        disableCloseOnSelect
+        options={options}
+        value={value}
+        inputValue={input}
+        onInputChange={(_event, next, reason) => {
+          // MUI also resets the text when `value` is a new array, as on each render.
+          if (reason !== 'reset') setInput(next);
+        }}
+        onChange={(_event, next) => {
+          setJustPicked(next);
+          onSelectedIdsChange(next.map(run => run.id));
+        }}
+        // The server already searched.
+        filterOptions={runs => runs}
+        getOptionKey={option => option.id}
+        isOptionEqualToValue={(option, other) => option.id === other.id}
+        loading={found.isLoading}
+        noOptionsText={
+          found.isError ? 'Could not load test runs' : 'No test runs found'
+        }
+        disabled={!endpointId}
+        renderInput={params => (
+          <TextField
+            {...params}
+            placeholder={selectedIds.length === 0 ? 'All runs' : undefined}
+            helperText={helperText}
+            slotProps={{
+              htmlInput: { ...params.inputProps, 'aria-label': 'Test runs' },
+            }}
+            sx={filterDrawerTextFieldSx}
+          />
+        )}
+      />
+    </FilterSection>
+  );
 }

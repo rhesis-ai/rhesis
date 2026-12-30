@@ -1,23 +1,25 @@
+import type { TestRunDetail } from '@/utils/api-client/interfaces/test-run';
 import {
-  checkedIdsFromFilter,
   checkedIdsFromOptionalFilter,
-  idsFromCheckedSelection,
+  formatInsightsTestRunLabel,
   idsFromCheckedSelectionOptional,
   isOptionalFilterActive,
   isRunFilterActive,
 } from '../insights-filter-utils';
 
 describe('insights-filter-utils', () => {
-  it('treats empty filter as all checked in drawer', () => {
-    expect(checkedIdsFromFilter(['b1', 'b2'], [])).toEqual(['b1', 'b2']);
-  });
-
-  it('stores empty selection when everything remains checked', () => {
-    expect(idsFromCheckedSelection(['b1', 'b2'], ['b1', 'b2'])).toEqual([]);
-  });
-
-  it('stores subset when only some items remain checked', () => {
-    expect(idsFromCheckedSelection(['b1', 'b2', 'b3'], ['b2'])).toEqual(['b2']);
+  it('names the test set next to the run', () => {
+    const run = { name: 'brave-otter', created_at: '' };
+    expect(formatInsightsTestRunLabel(run)).toBe('brave-otter');
+    expect(
+      formatInsightsTestRunLabel({
+        ...run,
+        created_at: '2026-06-30T12:00:00Z',
+        test_configuration: {
+          test_set: { name: 'Billing' },
+        } as TestRunDetail['test_configuration'],
+      })
+    ).toMatch(/^brave-otter · Billing · 30 Jun 2026/);
   });
 
   describe('checkedIdsFromOptionalFilter / idsFromCheckedSelectionOptional', () => {

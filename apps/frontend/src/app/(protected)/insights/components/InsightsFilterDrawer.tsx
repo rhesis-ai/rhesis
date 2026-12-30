@@ -1,7 +1,6 @@
 'use client';
 
 import * as React from 'react';
-import { useSession } from 'next-auth/react';
 import {
   Autocomplete,
   Box,
@@ -14,7 +13,6 @@ import {
   Typography,
 } from '@mui/material';
 import { rem } from '@/styles/theme-constants';
-import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import {
   FilterDrawerShell,
   FilterSection,
@@ -30,17 +28,11 @@ import {
   DEFAULT_INSIGHTS_TIME_RANGE,
   InsightsFilters,
   InsightsTimeRange,
-  resolveInsightsTimeRange,
 } from '../types';
-import { fetchTestRunsForEndpoint } from '../utils/requirement-insights-utils';
 import {
-  checkedIdsFromFilter,
   checkedIdsFromOptionalFilter,
-  formatInsightsTestRunLabel,
-  idsFromCheckedSelection,
   idsFromCheckedSelectionOptional,
   InsightsRequirementOption,
-  InsightsTestRunOption,
   isOptionalFilterActive,
   isRunFilterActive,
 } from '../utils/insights-filter-utils';
@@ -163,7 +155,6 @@ export default function InsightsFilterDrawer({
   spanSource,
   onSpanSourceChange,
 }: InsightsFilterDrawerProps) {
-  const { status } = useSession();
   // Held as a draft, so Apply commits it and Reset drops it, like the rest.
   const [sourceDraft, setSourceDraft] = React.useState<SpanSource>(
     spanSource ?? SPAN_SOURCE.BOTH
@@ -179,11 +170,6 @@ export default function InsightsFilterDrawer({
     onApply,
     onClose
   );
-
-  const [testRunOptions, setTestRunOptions] = React.useState<
-    InsightsTestRunOption[]
-  >([]);
-  const [testRunsLoading, setTestRunsLoading] = React.useState(false);
 
   const { data: statuses = [] } = useStatuses(EntityType.TEST_RESULT, open);
   const { data: impactOptions = [] } = useRequirementImpacts(open);
@@ -206,11 +192,6 @@ export default function InsightsFilterDrawer({
     [impactOptions]
   );
 
-  const allTestRunIds = React.useMemo(
-    () => testRunOptions.map(option => option.id),
-    [testRunOptions]
-  );
-
   const allStatusIds = React.useMemo(
     () => statuses.map(option => option.id),
     [statuses]
@@ -219,11 +200,6 @@ export default function InsightsFilterDrawer({
   const checkedRequirementIds = React.useMemo(
     () => checkedIdsFromOptionalFilter(allRequirementIds, draft.requirementIds),
     [allRequirementIds, draft.requirementIds]
-  );
-
-  const checkedTestRunIds = React.useMemo(
-    () => checkedIdsFromFilter(allTestRunIds, draft.testRunIds),
-    [allTestRunIds, draft.testRunIds]
   );
 
   const checkedStatusIds = React.useMemo(
@@ -235,72 +211,6 @@ export default function InsightsFilterDrawer({
     () => checkedIdsFromOptionalFilter(allImpactIds, draft.impactIds),
     [allImpactIds, draft.impactIds]
   );
-
-  React.useEffect(() => {
-    if (!open || !isAuthenticated(status) || !draft.endpointId) {
-      if (!open) {
-        setTestRunOptions([]);
-      }
-      setTestRunsLoading(false);
-      return;
-    }
-
-    let cancelled = false;
-    setTestRunsLoading(true);
-
-    void (async () => {
-      try {
-        const allRuns = await fetchTestRunsForEndpoint(
-          draft.endpointId,
-          resolveInsightsTimeRange(draft.timeRange),
-          undefined,
-          draft.includeExperiments,
-          draft.runTags
-        );
-
-        if (cancelled) return;
-
-        const newOptions = allRuns.map(run => ({
-          id: run.id,
-          label: formatInsightsTestRunLabel(run),
-        }));
-        setTestRunOptions(newOptions);
-        // Drop any previously-checked runs that fell out of the new
-        // time-range window or tag, so an unchanged Apply doesn't silently submit
-        // runs outside the currently displayed scope.
-        setDraft(prev =>
-          prev.testRunIds.length === 0
-            ? prev
-            : {
-                ...prev,
-                testRunIds: prev.testRunIds.filter(id =>
-                  newOptions.some(option => option.id === id)
-                ),
-              }
-        );
-      } catch {
-        if (!cancelled) {
-          setTestRunOptions([]);
-        }
-      } finally {
-        if (!cancelled) {
-          setTestRunsLoading(false);
-        }
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    open,
-    status,
-    draft.endpointId,
-    draft.timeRange,
-    draft.includeExperiments,
-    draft.runTags,
-    setDraft,
-  ]);
 
   const handleCheckedRequirementIdsChange = React.useCallback(
     (checkedIds: string[]) => {
@@ -315,14 +225,11 @@ export default function InsightsFilterDrawer({
     [allRequirementIds, setDraft]
   );
 
-  const handleCheckedTestRunIdsChange = React.useCallback(
-    (checkedIds: string[]) => {
-      setDraft(prev => ({
-        ...prev,
-        testRunIds: idsFromCheckedSelection(allTestRunIds, checkedIds),
-      }));
+  const handleTestRunIdsChange = React.useCallback(
+    (testRunIds: string[]) => {
+      setDraft(prev => ({ ...prev, testRunIds }));
     },
-    [allTestRunIds, setDraft]
+    [setDraft]
   );
 
   const handleCheckedStatusIdsChange = React.useCallback(
@@ -414,11 +321,13 @@ export default function InsightsFilterDrawer({
       />
 
       <InsightsTestRunFilterSection
-        options={testRunOptions}
-        checkedIds={checkedTestRunIds}
-        onCheckedIdsChange={handleCheckedTestRunIdsChange}
-        loading={testRunsLoading}
-        disabled={!draft.endpointId}
+        open={open}
+        selectedIds={draft.testRunIds}
+        onSelectedIdsChange={handleTestRunIdsChange}
+        endpointId={draft.endpointId}
+        timeRange={draft.timeRange}
+        includeExperiments={draft.includeExperiments}
+        runTags={draft.runTags}
       />
 
       {scope === 'requirements' && (
