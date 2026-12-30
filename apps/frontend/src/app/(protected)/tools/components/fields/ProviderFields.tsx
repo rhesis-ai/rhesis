@@ -94,7 +94,11 @@ export function ProviderFields({
               if (isMasked(value)) onChange(field.key, '');
             }}
             onChange={e => onChange(field.key, e.target.value)}
-            helperText={helperFor(field.help_text, field.help_url)}
+            helperText={helperFor(
+              field.help_text,
+              field.help_url,
+              manifest.display_name
+            )}
             slotProps={{
               input: showReveal
                 ? {
@@ -128,7 +132,8 @@ export function ProviderFields({
 
 function helperFor(
   helpText: string,
-  helpUrl: string
+  helpUrl: string,
+  providerName: string
 ): React.ReactNode | undefined {
   if (!helpText && !helpUrl) return undefined;
   if (!helpUrl) return helpText;
@@ -136,7 +141,7 @@ function helperFor(
     <>
       {helpText ? `${helpText} ` : null}
       <Link href={helpUrl} target="_blank" rel="noopener noreferrer">
-        How to get this
+        Create one on {providerName}
       </Link>
     </>
   );

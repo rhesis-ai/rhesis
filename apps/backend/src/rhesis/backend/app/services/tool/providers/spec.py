@@ -104,6 +104,7 @@ class ProviderField:
     preserve_on_update: bool = False
     placeholder: str = ""
     help_text: str = ""
+    #: The provider's page where people create this value.
     help_url: str = ""
     #: Raises :class:`ValueError` with a user-facing message. The raised text is
     #: used as-is, so a validator owns its own wording.

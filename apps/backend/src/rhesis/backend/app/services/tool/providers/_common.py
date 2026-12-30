@@ -17,6 +17,7 @@ def api_token_field(
     label: str = "API token",
     required: bool = True,
     preserve_on_update: bool = False,
+    help_text: str = "",
     help_url: str = "",
 ) -> ProviderField:
     """The single secret most providers authenticate with."""
@@ -27,6 +28,7 @@ def api_token_field(
         required=required,
         secret=True,
         preserve_on_update=preserve_on_update,
+        help_text=help_text,
         help_url=help_url,
     )
 

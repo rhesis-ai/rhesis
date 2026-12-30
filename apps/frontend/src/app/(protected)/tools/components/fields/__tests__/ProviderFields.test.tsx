@@ -201,7 +201,7 @@ describe('ProviderFields', () => {
 
     expect(screen.getByText(/generate one in settings/i)).toBeInTheDocument();
     expect(
-      screen.getByRole('link', { name: /how to get this/i })
+      screen.getByRole('link', { name: /^create one on /i })
     ).toHaveAttribute('href', 'https://example.com/tokens');
   });
 
