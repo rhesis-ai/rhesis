@@ -28,7 +28,7 @@ resource "google_project_iam_member" "cluster_artifact_registry" {
   member  = "serviceAccount:${google_service_account.cluster.email}"
 }
 
-# The code runner's nodes only write logs and metrics; its image is public.
+# The code runner's nodes only write logs and metrics, and pull images.
 resource "google_service_account" "code_runner_nodes" {
   count = var.code_runner_pool == null ? 0 : 1
 
@@ -43,4 +43,14 @@ resource "google_project_iam_member" "code_runner_nodes" {
   project = var.project_id
   role    = each.value
   member  = "serviceAccount:${google_service_account.code_runner_nodes[0].email}"
+}
+
+resource "google_artifact_registry_repository_iam_member" "code_runner_nodes" {
+  count = var.code_runner_pool == null ? 0 : 1
+
+  project    = var.project_id
+  location   = "europe-west4"
+  repository = "rhesis"
+  role       = "roles/artifactregistry.reader"
+  member     = "serviceAccount:${google_service_account.code_runner_nodes[0].email}"
 }
