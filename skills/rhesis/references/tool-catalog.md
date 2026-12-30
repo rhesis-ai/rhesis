@@ -116,7 +116,8 @@ A run in a few hundred tokens. Poll it until `run.status` is no longer `"queued"
 **Returns:** while running `run` (`id`, `status`, `done`, `of`) and `url`; when done `run`
 (`code`, `tests`, `repeats`, `minutes`, `cost_usd`), `verdict`, `metrics` (`name`, `passed`,
 `of`), `failures` (the top 5 groups as in `list_failure_groups`, one `sample` each),
-`effects` (`probe`, `tests_changed`, `keys_changed`), `errors`, `not_judged`, `warnings`
+`held_out` (`tests`, `passed`, `of`: the tests a test set file holds out, left out of everything
+else here), `effects` (`probe`, `tests_changed`, `keys_changed`), `errors`, `not_judged`, `warnings`
 (`code`, `count`, `fix`; `probe_failed` also names the `probe` and its `error`), `url`.
 
 ---
@@ -125,7 +126,8 @@ A run in a few hundred tokens. Poll it until `run.status` is no longer `"queued"
 A run's failures grouped by cause, most failing first. A group's `key` is the same in every run,
 so after a change you can say a group is gone. CLI: `rhesis failures`.
 
-**Key parameters:** `test_run_id`, `key` (one group with 10 samples and their reasons).
+**Key parameters:** `test_run_id`, `key` (one group with 10 samples and their reasons),
+`skip` (groups to skip, or samples with `key`: when `count` is above 10, `skip=10` gives the next).
 
 **Returns:** groups with `key`, `count`, `tests`, `metric` (or `kind: execution_error`), `on`,
 `error`, `what`, `where` (`file:line function`), `samples` (`test`, `repeat`, `trace_id`,
@@ -148,15 +150,16 @@ Use it instead of `get_trace` to read a failure. CLI: `rhesis trace`.
 ### `compare_runs`
 Whether a run is better or worse than a baseline beyond the noise: a paired sign-flip test per
 metric over per-test pass rates, Holm's correction across metrics. `rhesis run` prints it
-against this branch's previous run.
+against the same baseline as `auto`.
 
 **Key parameters:** `test_run_id`, `baseline` (`auto`, this branch's previous run on other
-code, or a run id).
+code, else the default branch's newest; or a run id).
 
-**Returns:** `comparison_id`, `run`, `baseline` (with `kind`), `verdict` (`better`, `worse`,
+**Returns:** `comparison_id`, `run`, `baseline` (with `kind`, and `branch` when it is another
+branch's), `verdict` (`better`, `worse`,
 `not_distinguishable`, `too_few_tests`), `method`, `runs_needed`, `tests_matched`, `metrics`
 (`before`, `after`, `delta`, `noise`, `p`, `verdict`), `effects`, `flipped`,
-`cost_usd_per_conversation` (with a `verdict`), `seconds_per_conversation` (before and after,
+`held_out` (one verdict on the held-out tests), `cost_usd_per_conversation` (with a `verdict`), `seconds_per_conversation` (before and after,
 no verdict), `settle`, `url`.
 
 ---
@@ -480,7 +483,7 @@ Generate a test set using the Rhesis synthesizer. An LLM creates diverse test pr
 ### `create_test_set_bulk`
 Create a test set with manually specified tests.
 
-Use this **only** when importing specific user-provided test prompts that must be used verbatim. For AI-generated content, prefer `generate_test_set`.
+Use this **only** when importing specific user-provided test prompts that must be used verbatim. For AI-generated content, prefer `generate_test_set`. When the agent's code is in the repo, write a test set file instead: see `dev-cycle.md`.
 
 **Key parameters:**
 - `name` (required)
@@ -512,6 +515,8 @@ Report the sum of each call's `total_tests`, never the number you meant to send.
 
 ### `add_tests_bulk`
 Create tests and add them to a test set that already exists. **Requires confirmation.**
+
+Refused with `kept_in_file` for a test set kept in a file: add the tests there.
 
 This is how a set larger than one tool call gets built: `create_test_set_bulk` writes the first batch and returns a `test_set_id`, and this adds each batch after it.
 
@@ -1202,6 +1207,8 @@ Full metric including `evaluation_prompt`.
 
 ### `update_test_set`
 Update test set metadata only (name, description). Does not regenerate tests.
+
+**Kept in a file:** a test set, test or metric whose `kept_in_file` is set (`repo`, `path`) is read-only here. `update_test_set`, `update_test` and `update_metric` answer `kept_in_file` with the file to edit; don't make a copy to get around it. Running, tagging and commenting still work.
 
 **Key parameters:** `test_set_identifier` (required; UUID, nano_id, or slug); send only fields to change.
 

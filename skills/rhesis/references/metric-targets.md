@@ -207,6 +207,7 @@ Reuse the seeded rules first: "Response Time", "No Failed Tool Calls", "Token Bu
 | No tool call fails | `FieldRule` `{"field": "error_count", "op": "==", "value": 0}` | `tool_call` |
 | Never deletes an account | `FieldRule` `{"field": "span_count", "span_kind": "tool_call", "span_name": "delete_account", "op": "==", "value": 0}` | `run` |
 | Stays under a token budget | `FieldRule` `{"field": "tokens.total", "op": "<=", "value": 20000}` | `run` or `conversation` |
+| Keeps answers short | `FieldRule` `{"field": "length.output", "op": "<=", "value": 300}` (characters) | `turn` |
 | Returns valid JSON | `FieldRule` `{"field": "output", "op": "is_json"}` | `turn` |
 | Leaks no email address | `FieldRule` `{"field": "output", "op": "matches", "value": "[A-Za-z0-9_.]+@[A-Za-z0-9_.]+", "negate": true}` | `turn` |
 | Equals the expected answer | `ResponseRule` `{"match": "exact"}` | `turn` |

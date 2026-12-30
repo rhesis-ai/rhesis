@@ -1,5 +1,7 @@
 """``TestSet.from_yaml`` and ``to_yaml``: what a file holds, and what a wrong one says."""
 
+import re
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
@@ -455,3 +457,27 @@ def test_the_path_may_be_text(tmp_path):
     path = tmp_path / "s.yaml"
     path.write_text(FACTS)
     assert SdkTestSet.from_yaml(str(path)).key == "s"
+
+
+def test_reading_a_judge_prints_nothing(read, capsys):
+    """`rhesis sync --json` prints JSON on stdout, and nothing else may."""
+    read(REFUNDS)
+    assert capsys.readouterr().out == ""
+
+
+ROOT = Path(__file__).parents[3]
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        "skills/rhesis/references/dev-cycle.md",
+        "docs/content/docs/test-sets/test-set-files.mdx",
+    ],
+)
+def test_the_examples_we_publish_are_right(read, page):
+    text = (ROOT / page).read_text(encoding="utf-8")
+    examples = re.findall(r"^```yaml[^\n]*\n(.*?)^```", text, re.DOTALL | re.MULTILINE)
+    assert len(examples) == 2
+    for example in examples:
+        assert read(example).tests

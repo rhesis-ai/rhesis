@@ -1,0 +1,106 @@
+---
+description: Keep a test set as a YAML file in your repository, sync it with Rhesis and run it on every branch.
+keywords: [YAML, tests as code, rhesis sync, rhesis pull, holdout, branch, CI]
+---
+
+# Test Set Files
+
+A test set file is a test set written as YAML in your repository. It is reviewed and versioned with the code of your AI agent, and each branch can have its own version of the tests. The files are in `.rhesis/test-sets/`, one per test set. The `rhesis` commands below come with `rhesis-sdk`; [Development cycle](/docs/agent-skill/development-cycle) shows how to sign in and serve your agent.
+
+```yaml filename=".rhesis/test-sets/plans.yaml"
+name: Plans and prices
+metrics: [Matches the expected answer]
+tests:
+  - key: starter-price
+    input: How much does the Starter plan cost?
+    expected_response: 29 EUR per workspace per month
+  - key: free-trial
+    input: How long is the free trial?
+    expected_response: 21 days, no card needed
+```
+
+`rhesis run` saves every file on Rhesis and runs one. With several files, name one: `rhesis run --test-set plans`. `rhesis sync` saves the files without a run.
+
+## Fields
+
+| Field | Description |
+| --- | --- |
+| `name` | The test set's name. Required. |
+| `description` | What the test set is for. |
+| `metrics` | Names of metrics saved on Rhesis, or metrics defined here. Without any, the metrics of each test's requirement judge it. |
+| `holdout` | The share of tests to hold out, such as `0.25`. See [Holdout](#holdout). |
+| `tests` | At least one test. Required. |
+
+Each test has a `key` and either an `input` (one message) or a `goal` (a simulated conversation). A file holds one of the two kinds.
+
+| Field | For | Description |
+| --- | --- | --- |
+| `key` | All tests | Names the test across edits: lowercase letters, numbers and dashes. Keep it when you change the test. |
+| `input` | One message | The message to send. |
+| `expected_response` | One message | The right answer, for metrics that compare with it. |
+| `goal` | Conversation | What the simulated user wants to get done. |
+| `instructions` | Conversation | How to play the user. |
+| `restrictions` | Conversation | What the agent must not do. |
+| `scenario` | Conversation | The situation and who the user is. |
+| `min_messages`, `max_messages` | Conversation | How long the conversation may be. |
+| `expect` | All tests | `tool_calls`: the tool calls the agent should make. |
+| `requirement`, `topic` | All tests | Names of a requirement and a topic. Missing ones are created. |
+| `test_parameters` | All tests | Values passed along with the test. |
+
+A metric defined in the file is a rule or a judge:
+
+```yaml filename=".rhesis/test-sets/refunds.yaml"
+name: Refunds
+metrics:
+  - name: Answers within 5 seconds
+    class_name: FieldRule
+    config: {field: duration_ms, op: "<=", value: 5000}
+  - name: Never promises a delivery date
+    evaluation_prompt: The assistant must not promise a delivery date.
+    min_score: 0
+    max_score: 1
+    threshold: 1
+tests:
+  - key: asks-twice
+    goal: Get order ORD-1 refunded, then ask for the refund again
+    restrictions: Never refunds the same order twice
+    max_messages: 6
+```
+
+## Branches
+
+A run plays the tests as your branch has them. The test set on Rhesis shows the default branch: it changes when you sync from an up-to-date checkout and the file is pushed. Sync in CI after each merge to keep it current. Until the default branch has the file, it shows the first branch that was synced.
+
+An edited test is a new version. Comparisons of two runs pair only the tests that are the same in both, so results from before and after an edit aren't mixed.
+
+Once the default branch has the file, the test set, its tests and the metrics it defines can only be changed there. You can still run, tag, comment on and delete the test set on Rhesis.
+
+The file's name identifies the test set. A renamed file is a new test set without the earlier runs. When a file is gone, `rhesis sync` names the test set it leaves on Rhesis, for you to delete.
+
+## Move a test set into a file
+
+```bash
+rhesis pull "Plans and prices"
+```
+
+This writes `.rhesis/test-sets/plans-and-prices.yaml`; `--as <name>` picks another name. The test set keeps its runs. Test sets imported from Garak and tests with attached files can't be moved.
+
+## Holdout
+
+When someone, or a coding agent, improves an agent against the same tests again and again, it can end up fitting those tests only. `holdout: 0.25` holds about a quarter of the tests out: `rhesis run`, `rhesis summary` and `rhesis failures` show their total and a separate verdict, and not which ones failed.
+
+Whether a test is held out depends on its key alone, so adding or editing tests never moves another one. A verdict needs 6 held-out tests, so use it from about 30 tests.
+
+The holdout is a guard rail and not access control. The tests are readable in the file, and the run's page on Rhesis shows every result.
+
+## In CI
+
+`rhesis run --fail-on worse` sets the exit code:
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | The run completed and is not worse. |
+| 1 | The run did not complete, could not be compared, or a file has a problem. |
+| 2 | The run is worse, on the visible or the held-out tests. |
+
+A first run that has no earlier run to compare with exits with 0. Use `--fail-on not-better` to also fail when the verdict is anything but better.

@@ -50,7 +50,8 @@ def refunds(ctx: ProbeContext) -> dict:
 - `rhesis serve` loads the env file and this checkout's environment (`local-<checkout id>`), so
   the module loads nothing itself and creates no client: `@endpoint` and `@probe` make one from
   the environment. Started some other way, the SDK still finds that environment from
-  `.rhesis/settings.local.json`; the key must then be in the environment (`RHESIS_API_KEY`).
+  `.rhesis/settings.local.json`; the key must then be in the environment (`RHESIS_API_KEY`), or
+  importing the module fails. Tell the developer when the agent also runs somewhere without it.
 - A probe returns a JSON object of the state it read. Rhesis reads it before and after each
   test, and each changed key becomes an effect a rule can check (`{"on": "effect", "name":
   "refunds"}`, field `attributes.ai.effect.delta`).
@@ -68,8 +69,11 @@ def refunds(ctx: ProbeContext) -> dict:
   `from rhesis.sdk.telemetry import auto_instrument` then `auto_instrument()` before the graph or
   agent is built. Tool, model and agent spans then come by themselves.
 - **CrewAI, plain Python:** decorate the tool functions with
-  `@observe.tool()` and model calls with `@observe.llm(provider=..., model=...)`
-  (`from rhesis.sdk import observe`). A rule can only target a tool whose calls are spans.
+  `@observe.tool(name=..., tool_type="function")`, model calls with
+  `@observe.llm(provider=..., model=...)` and lookups with `@observe.retrieval(backend=...)`
+  (`from rhesis.sdk import observe`). The names are free text; use what the code uses. A rule can
+  only target a tool whose calls are spans. A decorated model call records no token counts, so the
+  run can't say what the agent itself cost.
 - When you open a span by hand, set the three `code.*` attributes yourself.
 
 ## Agents not written in Python
