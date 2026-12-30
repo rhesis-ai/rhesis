@@ -461,10 +461,19 @@ def _against_text(settle: Dict[str, Any]) -> str:
     )
 
 
-def _runs_needed(verdict: ComparisonVerdict, settle: List[Dict[str, Any]]) -> Optional[str]:
+def _runs_needed(
+    verdict: ComparisonVerdict, settle: List[Dict[str, Any]], measured: Sequence[Measured]
+) -> Optional[str]:
     """One line on what would settle the answer, for too_few_tests and not_distinguishable."""
     if verdict not in (ComparisonVerdict.TOO_FEW_TESTS, ComparisonVerdict.NOT_DISTINGUISHABLE):
         return None
+    moved = (ComparisonVerdict.BETTER, ComparisonVerdict.WORSE)
+    if alone := next((m for m in measured if m.verdict in moved), None):
+        return (
+            f"{alone.name} is {alone.verdict.value} on its own, but with {len(measured)} metrics "
+            "one can move by chance. Add tests: at least "
+            f"{noise.tests_for(len(measured))} have to move the same way on it."
+        )
     if not settle:
         return "No metric moved by 2 points or more; more runs would not change the answer."
     first = settle[0]
@@ -536,7 +545,7 @@ def comparison_result(
         "method": _method(
             len(matched), before, after, len(measured), all(m.flip.exact for m in measured)
         ),
-        "runs_needed": _runs_needed(verdict, settle),
+        "runs_needed": _runs_needed(verdict, settle, measured),
         "held_out": _held_out(before, after),
         "tests_matched": len(matched),
         "tests_only_in_one": len(set(before.all_tests) ^ set(after.all_tests)),
