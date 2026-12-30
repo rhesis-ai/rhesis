@@ -213,7 +213,7 @@ class RhesisLLM(BaseLLM):
     async def create_completion(
         self,
         prompt: str,
-        temperature: float = 0.7,
+        temperature: Optional[float] = None,
         max_tokens: int = 4000,
         schema: Optional[str] = None,
         **kwargs: Any,
@@ -222,7 +222,7 @@ class RhesisLLM(BaseLLM):
 
         Args:
             prompt: Combined prompt text (system + user prompt)
-            temperature: Sampling temperature (0-1)
+            temperature: Sampling temperature. Unset, the model's default.
             max_tokens: Maximum tokens to generate
             schema: Optional schema for structured output
             **kwargs: Additional parameters to pass to the API.
@@ -244,11 +244,12 @@ class RhesisLLM(BaseLLM):
 
         request_data = {
             "prompt": prompt,
-            "temperature": temperature,
             "max_tokens": max_tokens,
             "schema": schema,
             **kwargs,
         }
+        if temperature is not None:
+            request_data["temperature"] = temperature
 
         url = self.client.get_url(API_ENDPOINT)
 

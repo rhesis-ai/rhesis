@@ -294,7 +294,7 @@ class TestRhesisLLM:
         service.generate(prompt="Test")
 
         call_args = mock_session.post.call_args
-        assert call_args[1]["json"]["temperature"] == 0.7
+        assert "temperature" not in call_args[1]["json"]
         assert call_args[1]["json"]["max_tokens"] == 4000
         assert call_args[1]["json"]["schema"] is None
 
@@ -309,13 +309,13 @@ class TestRhesisLLM:
         service.load_model()
         service.generate(
             prompt="Test",
-            temperature=0.1,
+            temperature=0.0,
             max_tokens=2000,
             custom_param="value",
         )
 
         call_args = mock_session.post.call_args
-        assert call_args[1]["json"]["temperature"] == 0.1
+        assert call_args[1]["json"]["temperature"] == 0.0
         assert call_args[1]["json"]["max_tokens"] == 2000
         assert call_args[1]["json"]["custom_param"] == "value"
 

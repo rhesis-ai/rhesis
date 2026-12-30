@@ -212,7 +212,8 @@ async def generate_content_endpoint(
     structured generation without requiring Pydantic model definitions.
 
     Args:
-        request: Contains prompt and optional OpenAI-wrapped JSON schema for structured output.
+        request: Contains prompt, optional OpenAI-wrapped JSON schema for structured output,
+            and optional temperature.
 
     Returns:
         str or dict: Raw text if no schema provided, validated dict if schema is provided
@@ -287,7 +288,8 @@ async def generate_content_endpoint(
             model.on_usage = _capture_and_forward
 
         try:
-            result = await model.a_generate(request.prompt, schema=request.schema_)
+            sampling = {} if request.temperature is None else {"temperature": request.temperature}
+            result = await model.a_generate(request.prompt, schema=request.schema_, **sampling)
         finally:
             # Restore the original callback: `model` is a fresh instance
             # resolved for this request today, but this handler must not
