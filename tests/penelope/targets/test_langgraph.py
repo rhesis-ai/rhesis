@@ -1,5 +1,6 @@
 """Tests for LangGraphTarget file-attachment support."""
 
+import asyncio
 from typing import Annotated, TypedDict
 
 import pytest
@@ -36,7 +37,7 @@ def test_send_message_without_files_uses_plain_string_content(echo_graph):
 
     target.send_message("hello")
 
-    stored: HumanMessage = target._session_states["default"][0]
+    stored: HumanMessage = next(iter(target._session_states.values()))[0]
     assert stored.content == "hello"
 
 
@@ -46,7 +47,7 @@ def test_send_message_with_files_builds_content_blocks(echo_graph):
     response = target.send_message("What is this?", files=SAMPLE_FILES)
 
     assert response.success is True
-    stored: HumanMessage = target._session_states["default"][0]
+    stored: HumanMessage = next(iter(target._session_states.values()))[0]
     assert isinstance(stored.content, list)
     assert stored.content[0]["type"] == "text"
     assert stored.content[1]["type"] == "image"
@@ -74,8 +75,6 @@ def test_a_send_message_uses_native_ainvoke(echo_graph):
 
 
 def test_a_send_message_maintains_session_state(echo_graph):
-    import asyncio
-
     target = LangGraphTarget(echo_graph, "test-target")
 
     asyncio.run(target.a_send_message("first", conversation_id="s1"))
@@ -87,14 +86,12 @@ def test_a_send_message_maintains_session_state(echo_graph):
 
 
 def test_a_send_message_with_files_builds_content_blocks(echo_graph):
-    import asyncio
-
     target = LangGraphTarget(echo_graph, "test-target")
 
     response = asyncio.run(target.a_send_message("What is this?", files=SAMPLE_FILES))
 
     assert response.success is True
-    stored: HumanMessage = target._session_states["default"][0]
+    stored: HumanMessage = next(iter(target._session_states.values()))[0]
     assert isinstance(stored.content, list)
     assert stored.content[0]["type"] == "text"
     assert stored.content[1]["type"] == "image"
@@ -104,7 +101,6 @@ def test_a_send_message_falls_back_without_ainvoke():
     """Regression: validate_configuration only requires invoke(), so a
     duck-typed graph without ainvoke() must fall back to the thread-pool
     path instead of raising AttributeError."""
-    import asyncio
 
     class _SyncOnlyGraph:
         def invoke(self, state):
@@ -116,3 +112,15 @@ def test_a_send_message_falls_back_without_ainvoke():
 
     assert response.success is True
     assert response.content == "sync ok"
+
+
+def test_messages_without_an_id_start_separate_conversations(echo_graph):
+    """One target can run many tests, and they must not see each other's messages."""
+    target = LangGraphTarget(echo_graph, "test-target")
+
+    first, second = target.send_message("one"), target.send_message("two")
+    again = asyncio.run(target.a_send_message("three", conversation_id=first.conversation_id))
+
+    assert len({first.conversation_id, second.conversation_id}) == 2
+    assert again.conversation_id == first.conversation_id
+    assert [r.metadata["session_messages_count"] for r in (first, second, again)] == [2, 2, 4]

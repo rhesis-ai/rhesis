@@ -6,6 +6,7 @@ Penelope's autonomous testing agent.
 """
 
 from typing import Any, Dict, List, Optional
+from uuid import uuid4
 
 from rhesis.sdk.targets import Target, TargetResponse
 
@@ -155,7 +156,7 @@ class PydanticAITarget(Target):
             return TargetResponse(success=False, content="", error="Empty message")
 
         try:
-            session_key = conversation_id or "default"
+            session_key = conversation_id or uuid4().hex
             message_history = self._session_histories.get(session_key)
             user_prompt = _files_to_user_prompt(message, files)
 
@@ -195,7 +196,7 @@ class PydanticAITarget(Target):
             return TargetResponse(success=False, content="", error="Empty message")
 
         try:
-            session_key = conversation_id or "default"
+            session_key = conversation_id or uuid4().hex
             message_history = self._session_histories.get(session_key)
             user_prompt = await _afiles_to_user_prompt(message, files)
 

@@ -49,7 +49,9 @@ When your app starts, functions are automatically registered as endpoints. View 
 For a script that only defines endpoints and does not run a web server, call `client.connect()` at the end of the script. It blocks until the process is interrupted (e.g. Ctrl+C). While the script is running, you can run tests from the Rhesis platform against your registered endpoint(s).
 
 <CodeBlock filename="main.py" language="python">
-{`from rhesis.sdk import RhesisClient, endpoint
+{`from uuid import uuid4
+
+from rhesis.sdk import RhesisClient, endpoint
 
 client = RhesisClient.from_environment()
 
@@ -58,7 +60,7 @@ def chat(input: str, conversation_id: str = None) -> dict:
     """Handle chat messages."""
     return {
         "output": "Echo: " + input,
-        "conversation_id": conversation_id or "default-conversation",
+        "conversation_id": conversation_id or str(uuid4()),
     }
 
 if __name__ == "__main__":
@@ -75,6 +77,7 @@ endpoint never reaches the platform. Start it from a FastAPI `lifespan`:
 
 <CodeBlock filename="app.py" language="python">
 {`from contextlib import asynccontextmanager
+from uuid import uuid4
 
 from fastapi import FastAPI
 from rhesis.sdk import RhesisClient, endpoint
@@ -83,7 +86,7 @@ client = RhesisClient.from_environment()
 
 @endpoint()
 async def chat(input: str, conversation_id: str = None) -> dict:
-    return {"output": "Echo: " + input, "conversation_id": conversation_id or "default"}
+    return {"output": "Echo: " + input, "conversation_id": conversation_id or str(uuid4())}
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -139,7 +142,9 @@ Register custom metric functions through the same connector runtime used by `@en
 Metric functions are executed from the backend during evaluation.
 
 <CodeBlock filename="custom_metric.py" language="python">
-{`from rhesis.sdk import RhesisClient, endpoint, metric
+{`from uuid import uuid4
+
+from rhesis.sdk import RhesisClient, endpoint, metric
 from rhesis.sdk.entities import Trace
 
 client = RhesisClient.from_environment()
@@ -148,7 +153,7 @@ client = RhesisClient.from_environment()
 def chat(input: str, conversation_id: str | None = None) -> dict:
     return {
         "output": f"Echo: {input}",
-        "conversation_id": conversation_id or "default-conversation",
+        "conversation_id": conversation_id or str(uuid4()),
     }
 
 @metric(name="groundedness_check", score_type="binary")

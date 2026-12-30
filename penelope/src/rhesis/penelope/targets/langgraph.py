@@ -6,6 +6,7 @@ with Penelope's autonomous testing agent.
 """
 
 from typing import Any, Dict, List, Optional
+from uuid import uuid4
 
 from rhesis.penelope.targets._content_blocks import (
     afiles_to_content_blocks,
@@ -113,7 +114,7 @@ class LangGraphTarget(Target):
 
         try:
             # Get or create session state
-            session_key = conversation_id or "default"
+            session_key = conversation_id or uuid4().hex
             if session_key not in self._session_states:
                 self._session_states[session_key] = []
 
@@ -163,7 +164,7 @@ class LangGraphTarget(Target):
             return TargetResponse(success=False, content="", error="Empty message")
 
         try:
-            session_key = conversation_id or "default"
+            session_key = conversation_id or uuid4().hex
             if session_key not in self._session_states:
                 self._session_states[session_key] = []
 

@@ -195,7 +195,7 @@ def test_send_message_success(agent):
     assert isinstance(response, TargetResponse)
     assert response.success is True
     assert response.content == "hi there!"
-    assert response.conversation_id == "default"
+    assert response.conversation_id in target._session_histories
     assert response.metadata["input_sent"] == "Hello"
     assert response.metadata["agent_type"] == "Agent"
 
@@ -312,3 +312,15 @@ def test_clear_session_nonexistent_is_noop(agent):
     target = PydanticAITarget(agent, "test-target")
 
     target.clear_session("does-not-exist")
+
+
+def test_messages_without_an_id_start_separate_conversations(agent):
+    """One target can run many tests, and they must not see each other's messages."""
+    target = PydanticAITarget(agent, "test-target")
+
+    first, second = target.send_message("one"), target.send_message("two")
+    again = asyncio.run(target.a_send_message("three", conversation_id=first.conversation_id))
+
+    assert len({first.conversation_id, second.conversation_id}) == 2
+    assert again.conversation_id == first.conversation_id
+    assert [r.metadata["session_messages_count"] for r in (first, second, again)] == [2, 2, 4]
