@@ -131,8 +131,9 @@ tools:
           an assistant message after it makes that exchange history: never
           sent, expects nothing, and only runs on an endpoint whose request
           mapping has {{ messages }}.
-          expect: replies, one {response, tool_calls} per user message in
-          order (the expected answer and that reply's expected calls), and
+          expect: replies, one {response, tool_calls, retrievals} per user
+          message in order (the expected answer, that reply's expected calls
+          and texts its retrieved documents should contain), and
           tool_calls for the whole test. A written test has no goal or
           restrictions.
           simulation: {goal, restrictions, scenario, instructions,
@@ -922,8 +923,9 @@ tools:
           the simulation. Omit to keep unchanged.
       expect:
         description: >
-          Optional. replies, one {response, tool_calls} per user message in
-          order, and tool_calls for the whole test: a list of {name,
+          Optional. replies, one {response, tool_calls, retrievals} per user
+          message in order (retrievals: texts the retrieved documents should
+          contain), and tool_calls for the whole test: a list of {name,
           arguments} in order, arguments optional and listing only the keys
           that matter. A test with a simulation takes its expected calls
           only in tool_calls, one list for the whole test. A written test
@@ -1361,16 +1363,20 @@ tools:
       the targets "run" (the default), "conversation", "turn" and "agent",
       not a single tool call.
 
-      JUDGES THAT READ THE TRACE. A judge reads the input and output by
-      default. Send config {"judge_input": "trace"} for a judge that must
-      see what the endpoint did (tool calls, retrievals, model calls,
-      agents) to score it, such as "an order is looked up before it is
-      cancelled". It then reads the part of the trace its target picks
-      as numbered spans and cites the spans its score rests on. Prompts are
-      longer, so keep "input_output" when the answer alone decides.
-      "trace_text_max_chars" (1,000 to 200,000, default 40,000) caps the
-      trace text. Conversational judges, such as Goal Achievement, can't
-      read the trace.
+      WHAT A JUDGE GETS. A judge always reads what it judges: a turn with
+      its tool calls, documents and the messages before it, or the whole
+      conversation. To compare with something the test expects, name it in
+      double braces in the criteria: {{ expected.response }},
+      {{ expected.tool_calls }}, {{ expected.retrievals }} (documents),
+      {{ expected.goal }}, {{ expected.restrictions }}, or {{ expected }}
+      for all of them. For example: "Does the response say the same as
+      {{ expected.response }}?" {{ model_calls }}, {{ agents }} and
+      {{ guardrails }} add those steps of the endpoint's work. A name gives
+      the judge that value and requires it: a test without it is not
+      applicable, and costs no judge call. So name one only when the metric
+      cannot be judged without it. Unknown names are refused, with the
+      choices. {{ expected.goal }} is for the whole conversation, and a
+      single step takes no expected value.
 
       RULES. A rule is a metric with no model: it reads a field of the
       trace, or one of the test's expectations, and compares it with a
@@ -1422,7 +1428,8 @@ tools:
       - "turn": each reply the endpoint gave, on its own.
       - "conversation": the whole conversation once. A test of one message is
         a conversation of one turn, so it runs there too.
-      - "run": the whole trace once.
+      - "run": the whole trace once. For a judge, use "conversation": it
+        reads the same.
       - "tool_call" (arguments as input, result as output), "retrieval"
         (query as input, documents as output), "model_call", "agent",
         "guardrail": each span of that kind. These presets also take "name",
@@ -1597,12 +1604,13 @@ tools:
           with what the metric does not cover, so it does not quietly score
           what another metric owns.
 
-          Criteria text ONLY — do NOT include placeholders like {{prompt}}
-          or {{response}}. Nothing substitutes them, so the judge would see
-          the literal braces. The engine injects the input, response,
-          context, metadata and tool calls (a metric judging each turn) or
-          the full transcript and the simulation's goal (a metric judging
-          conversation) before your text.
+          The engine injects the input, response, context, metadata and tool
+          calls (a metric judging each turn) or the full transcript and the
+          simulation's goal (a metric judging conversation) before your text,
+          so don't ask for them. What the test expects is named in double
+          braces, such as {{ expected.response }}: see WHAT A JUDGE GETS in
+          this tool's description. Other names, such as {{ prompt }}, are
+          refused.
       reference_score:
         description: "Deprecated. Omit — use categories instead."
       class_name:
@@ -1613,9 +1621,7 @@ tools:
         description: >
           What the metric judges, as {"target": {...}}; for a rule its
           settings next to the target (see RULES in this tool's
-          description); for a judge "judge_input", "input_output" (the
-          default) or "trace" (see JUDGES THAT READ THE TRACE). Omit the
-          target for the default, which is stored and returned in the
+          description). Omit the target for the default, which is stored and returned in the
           response's config: "turn" (each request and its response, and
           every turn of a conversation on its own). Send {"target": {"on":
           "conversation"}} for a metric that judges a whole conversation at
@@ -1634,8 +1640,9 @@ tools:
           the two, not both.
       ground_truth_required:
         description: >
-          Set true only when the metric cannot be scored without the
-          reply's expected response (expect.replies). Defaults to false.
+          For a ResponseRule, set true. For a judge, leave it out and name
+          {{ expected.response }} in evaluation_prompt instead. Defaults to
+          false.
           Such a metric is not applicable to a test with no expected
           response on any reply, nor to live traces, and takes the
           "turn", "conversation" or "run" target.
@@ -1809,12 +1816,9 @@ tools:
           expected call was made); arguments is "partial" (listed keys must
           match; the default), "exact" or "ignore". For the other rules
           (class_name FieldRule or ResponseRule), the settings are those
-          listed under RULES in create_metric's description. For a judge,
-          "judge_input" is "input_output" or "trace", and
-          "trace_text_max_chars" caps the trace text (see JUDGES THAT READ
-          THE TRACE in create_metric's description). Omit to keep. A config
-          without "target", "judge_input" or "trace_text_max_chars" keeps the
-          stored ones; other settings are replaced, so send the ones to keep
+          listed under RULES in create_metric's description. Omit to keep. A
+          config without "target" keeps the stored one, as it does an older
+          judge's "judge_input"; other settings are replaced, so send the ones to keep
           with a change.
 
           Every metric's config holds "target", what it judges in a trace.

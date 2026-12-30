@@ -57,9 +57,17 @@ For **categorical** metrics:
 
 The evaluation_prompt field contains only the evaluation criteria: a
 criterion naming something a reader could point at in the output, one
-bullet per testable clause, and score bands tied to conditions. Do NOT
-include template placeholders — nothing substitutes them, and the
-evaluation engine already injects the runtime context.
+bullet per testable clause, and score bands tied to conditions. The
+evaluation engine already gives the judge what it judges.
+
+A name in double braces, such as {% raw %}`{{ expected.response }}`{% endraw %}, gives the
+judge that value and requires it. Keep each one the existing metric has,
+spelled exactly as it is, unless the change asked for removes it. Add one only
+when the change needs it: {% raw %}`{{ expected }}`, `{{ expected.response }}`,
+`{{ expected.tool_calls }}`, `{{ expected.retrievals }}`, `{{ expected.goal }}`,
+`{{ expected.restrictions }}`, `{{ retrievals }}`, `{{ tool_calls }}`{% endraw %}. Any
+other name in double braces, such as {% raw %}`{{ response }}`{% endraw %}, is refused: if the
+existing metric has one, say it in plain words instead.
 
 For metrics that judge each turn, focus on response-level criteria
 (accuracy, relevance, safety, formatting, completeness).

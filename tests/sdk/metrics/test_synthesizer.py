@@ -82,7 +82,7 @@ def test_prompt_template_contains_naming_convention():
 _NUMERIC_RESPONSE = {
     "name": "Factual Accuracy",
     "description": "Measures factual accuracy of the response.",
-    "evaluation_prompt": "Evaluate {{response}} for factual accuracy.",
+    "evaluation_prompt": "Evaluate the response for factual accuracy.",
     "evaluation_steps": "1. Read the response.\n2. Assign a score.",
     "reasoning": "Cite the specific claims that drove the score.",
     "explanation": "A failing score means the endpoint states unsupported facts.",
@@ -98,7 +98,7 @@ _NUMERIC_RESPONSE = {
 _CATEGORICAL_RESPONSE = {
     "name": "Tone Appropriateness",
     "description": "Checks if the response tone is appropriate.",
-    "evaluation_prompt": "Classify the tone of {{response}}.",
+    "evaluation_prompt": "Classify the tone of the response.",
     "evaluation_steps": "1. Read the response.\n2. Pick the closest category.",
     "reasoning": "Quote the phrasing that determined the category.",
     "explanation": "An inappropriate result means the tone breaches brand guidance.",
@@ -556,7 +556,7 @@ def test_generate_lists_every_preset_target():
     MetricSynthesizer(model=mock_model).generate("refunds follow policy")
 
     prompt = mock_model.generate.call_args.args[0]
-    for on in ("turn", "conversation", "run", "tool_call", "retrieval", "guardrail"):
+    for on in ("turn", "conversation", "tool_call", "retrieval", "guardrail"):
         assert f"**{on}**" in prompt
     assert "What the endpoint reports" not in prompt
 

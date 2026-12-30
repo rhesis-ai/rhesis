@@ -759,7 +759,7 @@ class TestTargetSummaries:
 _NUMERIC_SYNTHESIZED = {
     "name": "Factual Accuracy",
     "description": "Measures factual accuracy of the response.",
-    "evaluation_prompt": "Evaluate {{response}} for factual accuracy.",
+    "evaluation_prompt": "Evaluate the response for factual accuracy.",
     "evaluation_steps": "1. Read the response.\n2. Assign a score.",
     "score_type": "numeric",
     "min_score": 1.0,
@@ -773,7 +773,7 @@ _NUMERIC_SYNTHESIZED = {
 _CATEGORICAL_SYNTHESIZED = {
     "name": "Tone Appropriateness",
     "description": "Checks if the response tone is appropriate.",
-    "evaluation_prompt": "Classify the tone of {{response}}.",
+    "evaluation_prompt": "Classify the tone of the response.",
     "evaluation_steps": None,
     "score_type": "categorical",
     "min_score": None,

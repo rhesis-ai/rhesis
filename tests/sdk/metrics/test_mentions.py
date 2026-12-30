@@ -387,3 +387,78 @@ def test_a_failed_step_can_still_be_judged():
     step.status_code = "ERROR"
 
     assert result(judge("Right arguments?", target="tool_call"), trace).details["is_successful"]
+
+
+@pytest.mark.parametrize(
+    "question, expected",
+    [
+        ("Do {{ tool_calls }} match {{ expected.tool_calls }}?", {"tool_calls": [{"name": "a"}]}),
+        ("Do {{ retrievals }} hold {{ expected }}?", {"replies": [{"retrievals": ["A"]}]}),
+    ],
+)
+def test_doing_none_of_what_is_expected_is_judged_not_passed_over(question, expected):
+    nothing_done = Trace.from_response("Refund order 1234.", "Done.")
+    compares = judge(question)
+
+    assert result(compares, nothing_done, Expectations(**expected)).score == "yes"
+    assert len(compares.model.prompts) == 1
+    # Where the test doesn't say it, there is nothing to compare.
+    other = result(judge(question), nothing_done, Expectations(goal="Refund"))
+    assert other.details["not_applicable"] is True
+
+
+def test_what_happened_is_still_required_on_its_own():
+    nothing_done = Trace.from_response("Hi", "Hello")
+
+    alone = result(judge("Are {{ tool_calls }} sensible?"), nothing_done)
+    assert alone.details["not_applicable"] is True
+
+
+# --- the prompts that write metrics
+
+
+@pytest.mark.parametrize("template", ["generate_metric.jinja", "improve_metric.jinja"])
+def test_a_metric_writer_is_told_the_names_as_they_are_written(template):
+    from jinja2 import Environment, FileSystemLoader
+
+    from rhesis.sdk.metrics.synthesizer import _ASSETS_DIR
+
+    text = (
+        Environment(loader=FileSystemLoader(str(_ASSETS_DIR)))
+        .get_template(template)
+        .render(prompt="Compare", targets=[], report=None, existing_metric={})
+    )
+    assert "{{ expected.response }}" in text and "raw" not in text
+    assert "placeholder" not in text
+
+
+@pytest.mark.parametrize(
+    "question, target, accepted",
+    [
+        ("Same as {{ expected.response }}?", "turn", True),
+        ("Is {{ prompt }} answered?", "turn", False),
+        ("Is it {{ expected }}?", "tool_call", False),
+    ],
+)
+def test_a_generated_metric_names_only_what_a_judge_can_be_given(question, target, accepted):
+    from pydantic import ValidationError
+
+    from rhesis.sdk.metrics.synthesizer import GeneratedMetric
+
+    fields = dict(
+        name="Same",
+        description="d",
+        evaluation_prompt=question,
+        evaluation_steps="s",
+        reasoning="r",
+        explanation="e",
+        score_type="categorical",
+        categories=["yes", "no"],
+        passing_categories=["yes"],
+        target={"on": target},
+    )
+    if accepted:
+        assert GeneratedMetric(**fields).evaluation_prompt == question
+    else:
+        with pytest.raises(ValidationError, match="can't be used here|can be given"):
+            GeneratedMetric(**fields)

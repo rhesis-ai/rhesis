@@ -108,15 +108,36 @@ lines, built in three parts:
 Close with what the metric does not cover (tone, length, formatting) so it
 does not quietly score what another metric owns.
 
-Do NOT include template placeholders (e.g. {{ '{{prompt}}' }}, {{ '{{response}}' }}).
-Nothing substitutes them, so the judge would see the literal braces. The
-evaluation engine automatically injects runtime context before the
-criteria text:
-- Each turn: the user input and the AI response are provided.
+The evaluation engine gives the judge what it judges before the criteria
+text, so never ask for that:
+- Each turn: the user input and the AI response are provided, with the
+  documents and tool calls behind it and the messages before it.
 - The conversation: the full conversation history and the conversation goal
   are provided.
 - Each tool call, retrieval, model call, agent run or guardrail check: that
   step's input and output are provided.
+
+When the criteria compare with something the test says, or need a step of
+the endpoint's work, name it in the sentence that uses it, in double braces:
+{% raw %}
+- `{{ expected.response }}`, `{{ expected.tool_calls }}`,
+  `{{ expected.retrievals }}` (documents), `{{ expected.goal }}`,
+  `{{ expected.restrictions }}`: what the test expects.
+- `{{ expected }}`: everything the test expects.
+- `{{ retrievals }}`, `{{ tool_calls }}`, `{{ model_calls }}`, `{{ agents }}`:
+  what the endpoint did.
+
+"Does the response say the same as {{ expected.response }}?"
+{% endraw %}
+A name gives the judge that value and requires it: where it is missing, the
+metric is not applicable. So name one only when the metric cannot be judged
+without it, and none when the answer alone decides. A metric about whether
+the reply is backed by the retrieved documents names {% raw %}`{{ retrievals }}`{% endraw %}, so a
+reply that needed no documents is left out. To compare documents or tool
+calls with those the test expects, name only the expected ones: the judge
+already sees the others. {% raw %}`{{ expected.goal }}`{% endraw %}
+is for a metric judging the conversation, and a metric judging a single step
+takes no expected value. No other name in double braces is accepted.
 
 ## Target
 
@@ -140,9 +161,9 @@ targets:
   relevant" for each retrieval. Write the criteria about that step's input
   and output, not the final answer. When the description names one tool,
   agent or model, add its name: {"on": "tool_call", "name": "issue_refund"}.
-  Never add a name to turn, conversation or run.
-- **run**: Use only when the metric judges everything the endpoint did at
-  once.
+  Never add a name to turn or conversation. A step can't be compared with
+  what the test expects: for the expected documents judge the turn, and for
+  the expected tool calls the conversation.
 
 Also list in steps every step the description is about, whatever target you
 chose: "refunds follow our policy" is about tool_call, because a refund is an

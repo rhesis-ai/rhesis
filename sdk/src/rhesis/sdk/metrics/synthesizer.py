@@ -16,6 +16,7 @@ from pydantic import (
 
 from rhesis.sdk.entities.endpoint_report import EndpointReport, TargetAvailability
 from rhesis.sdk.metrics.base import ScoreType, ThresholdOperator
+from rhesis.sdk.metrics.mentions import mention_problems
 from rhesis.sdk.metrics.targets import PER_SPAN, TARGETS, TargetKind
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.models.factory import get_model
@@ -47,6 +48,8 @@ def _target_choices() -> List[Dict[str, Any]]:
             "per_span": preset.span_kind is not None,
         }
         for kind, preset in TARGETS.items()
+        # A judge of the run and of the conversation read the same, so one name is offered.
+        if kind is not TargetKind.RUN
     ]
 
 
@@ -76,8 +79,9 @@ class GeneratedMetric(BaseModel):
     )
     evaluation_prompt: str = Field(
         description=(
-            "Evaluation criteria text only — no template placeholders, "
-            "nothing substitutes them. Roughly 6-15 lines: name something "
+            "Evaluation criteria text only. What the test expects is named in double "
+            "braces, such as {{ expected.response }}, only when the metric can't be "
+            "judged without it. Roughly 6-15 lines: name something "
             "a reader could point at in the output, then one bullet per "
             "testable clause, then score bands tied to conditions rather "
             "than adverbs. The evaluation engine injects runtime context "
@@ -175,6 +179,10 @@ class GeneratedMetric(BaseModel):
         """
         if not self.name.strip():
             raise ValueError("name can't be empty")
+        target = getattr(self.target, "on", self.target)
+        texts = (self.evaluation_prompt, self.evaluation_steps, self.reasoning)
+        if problems := list(mention_problems(texts, target)):
+            raise ValueError("; ".join(problems))
         categories = [category.strip().lower() for category in self.categories or []]
         if "" in categories:
             raise ValueError("a category can't be empty")

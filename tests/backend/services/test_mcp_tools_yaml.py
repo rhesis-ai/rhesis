@@ -1040,10 +1040,13 @@ class TestCreateMetricDocumentsDescriptiveFields:
         assert "Step N:" in steps
         assert "---" in steps
 
-    def test_evaluation_prompt_does_not_promise_placeholders(self):
-        """Nothing substitutes {{response}} — the judge would see the literal braces."""
-        prompt_doc = self._cfg()["parameters"]["evaluation_prompt"]["description"]
-        assert "do NOT include placeholders" in prompt_doc
+    def test_the_names_a_judge_can_be_given_are_the_sdks(self):
+        from rhesis.sdk.metrics.mentions import mention_problems
+
+        cfg = self._cfg()
+        assert "{{ expected.response }}" in cfg["parameters"]["evaluation_prompt"]["description"]
+        assert "WHAT A JUDGE GETS" in cfg["description"]
+        assert list(mention_problems([cfg["description"]])) == []
 
     def test_descriptive_fields_reach_the_tool_schema(self):
         from rhesis.backend.app.main import app
