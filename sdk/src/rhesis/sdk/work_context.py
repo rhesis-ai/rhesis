@@ -46,23 +46,25 @@ def current_branch(root: Path) -> str:
     )
 
 
-def _branch_and_default(root: Path) -> tuple[str, str | None]:
-    """The branch checked out, and the remote's default one if known. A CI checkout often
-    knows neither, so there the remote is asked."""
-    branch = current_branch(root)
+def _default_branch(root: Path) -> str | None:
+    """The remote's default branch if known. A CI checkout often doesn't, so it asks there."""
     head = _git(root, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
     if head:
-        return branch, head.removeprefix("origin/")
+        return head.removeprefix("origin/")
     answer = _git(root, "ls-remote", "--symref", "origin", "HEAD") if os.environ.get("CI") else None
     # "ref: refs/heads/main\tHEAD", then "<commit>\tHEAD"
     words = (answer or "").split()
-    if len(words) != 5 or words[0] != "ref:":
-        return branch, None
-    default, commit = words[1].removeprefix("refs/heads/"), words[3]
-    detached = _git(root, "branch", "--show-current") is None
-    if detached and commit == _git(root, "rev-parse", "HEAD"):
-        branch = default
-    return branch, default
+    return words[1].removeprefix("refs/heads/") if words[:1] == ["ref:"] else None
+
+
+def work_branch(root: Path) -> str:
+    """The branch checked out. A CI job checks out a commit, which is the default branch when
+    the remote's is at it."""
+    if os.environ.get("CI") and _git(root, "branch", "--show-current") is None:
+        default = _default_branch(root)
+        if default and _remote_commit(root, default) == _git(root, "rev-parse", "HEAD"):
+            return default
+    return current_branch(root)
 
 
 def _remote_commit(root: Path, branch: str) -> str | None:
@@ -106,7 +108,8 @@ def file_source(path: Path | None) -> dict[str, Any]:
     top = _git(folder, "rev-parse", "--show-toplevel")
     if top is None:
         return {"path": path.name} if path else {}
-    branch, default = _branch_and_default(folder)
+    default = _default_branch(folder)
+    branch = work_branch(folder)
     remote = _git(folder, "config", "--get", "remote.origin.url")
     on_default = branch == default if default else branch in ("main", "master")
     source = {
@@ -127,7 +130,7 @@ def work_headers(repo_root: Path) -> dict[str, str]:
         return {}
     headers = {
         CHECKOUT_HEADER: ensure_checkout_id(repo_root),
-        BRANCH_HEADER: current_branch(repo_root),
+        BRANCH_HEADER: work_branch(repo_root),
         REPO_NAME_HEADER: Path(top).name,
     }
     root = repo_root

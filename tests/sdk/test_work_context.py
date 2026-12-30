@@ -5,7 +5,7 @@ import subprocess
 import pytest
 
 from rhesis.sdk import work_context
-from rhesis.sdk.work_context import file_source
+from rhesis.sdk.work_context import file_source, work_branch
 
 
 def git(folder, *args):
@@ -140,11 +140,16 @@ def test_in_ci_the_remote_is_asked_for_its_default_branch(ci_clone):
     assert file_source(path)["on_default_branch"] is True
 
 
-def test_in_ci_a_detached_commit_may_be_the_default_branch(ci_clone):
+@pytest.mark.parametrize("knows_the_default", [True, False])
+def test_in_ci_a_detached_commit_may_be_the_default_branch(ci_clone, knows_the_default):
     folder, path = ci_clone
+    if knows_the_default:  # a full clone has origin/HEAD
+        git(folder, "fetch", "origin")
+        git(folder, "remote", "set-head", "origin", "develop")
     git(folder, "checkout", "--detach")
     source = file_source(path)
     assert (source["branch"], source["on_default_branch"]) == ("develop", True)
+    assert work_branch(folder) == "develop"
     git(folder, "commit", "--allow-empty", "-m", "a pull request")
     source = file_source(path)
     assert source["branch"] != "develop" and source["on_default_branch"] is False
