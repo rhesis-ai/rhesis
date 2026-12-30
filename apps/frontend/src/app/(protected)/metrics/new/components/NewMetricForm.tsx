@@ -69,6 +69,7 @@ import {
   directoryCrumb,
 } from '@/constants/page-headers';
 import { NEW_METRIC_STEPS, newMetricTitle } from './new-metric-header';
+import { NEWEST_METRICS_HREF } from '@/app/(protected)/metrics/components/metric-url-state';
 import type { NewMetricInitialTarget } from '@/app/(protected)/metrics/new/components/new-metric-target';
 
 const NO_TARGETS: MetricTargetChoice[] = [];
@@ -292,7 +293,7 @@ export default function NewMetricForm({
           : 'Metric created successfully',
         { severity: warnings.length ? 'warning' : 'success' }
       );
-      router.push('/metrics?tab=directory');
+      router.push(NEWEST_METRICS_HREF);
     } catch (error) {
       const refusal = targetApiError(error);
       if (refusal) {

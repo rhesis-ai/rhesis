@@ -28,6 +28,11 @@ const SORT_PARAM = 'sort';
 
 const SCORE_TYPES = ['numeric', 'categorical'];
 
+const NEWEST: MetricSort = 'newest';
+
+/** The metrics page with the newest first, so one just created is at the top. */
+export const NEWEST_METRICS_HREF = `/metrics?${SORT_PARAM}=${NEWEST}`;
+
 /** Every URL key this module owns, so writing filters clears stale ones first. */
 const FILTER_PARAMS = [...Object.values(LIST_KEYS), REQUIREMENT_PARAM];
 
