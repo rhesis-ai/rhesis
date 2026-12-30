@@ -50,7 +50,7 @@ Each test plays several times (repeats). The comparison pairs the two runs by te
 | Not distinguishable | The difference could be noise. The answer says how many more repeats or tests would settle it. |
 | Too few tests | Fewer than 6 tests matched, so no change could show. Add tests. |
 
-The baseline is the newest earlier run of the same tests on the same git branch and other code. The first run on a branch is its baseline. A run on another branch is never the baseline, since its code differs for other reasons too.
+The baseline is the newest earlier run of the same tests on the same git branch and other code. A branch's first run is compared with the newest run on `main`. A run on any other branch is never the baseline, since its code differs for other reasons too.
 
 ## Where the results are
 

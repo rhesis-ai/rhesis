@@ -370,6 +370,47 @@ class TestCompareRuns:
         assert body["verdict"] == "not_distinguishable"
         assert body["runs_needed"].startswith("No metric moved")
 
+    def test_a_branchs_first_run_is_compared_with_the_default_branch(
+        self, authenticated_client, world
+    ):
+        on_main = world.run(BROKEN, created=WHEN)
+        branch = world.group("fix/refunds", "ab12cd34")
+        first = world.run(set(), created=WHEN + timedelta(minutes=2), group=branch)
+        baseline = _compare(authenticated_client, first).json()["baseline"]
+        assert (baseline["id"], baseline["branch"]) == (str(on_main.id), "main")
+        # From then on its own runs come first, also when main has a newer one.
+        world.run(BROKEN, created=WHEN + timedelta(minutes=3))
+        second = world.run(set(), created=WHEN + timedelta(minutes=4), group=branch)
+        baseline = _compare(authenticated_client, second).json()["baseline"]
+        assert baseline["id"] == str(first.id) and "branch" not in baseline
+
+    def test_a_file_says_which_branch_is_the_default(self, authenticated_client, world):
+        world.test_set.key = "refunds"
+        world.test_set.file_source = {"branch": "develop", "on_default_branch": True}
+        develop = world.run(BROKEN, created=WHEN, group=world.group("develop", "ab12cd34"))
+        world.run(BROKEN, created=WHEN + timedelta(minutes=1))
+        group = world.group("fix/refunds", "ab12cd34")
+        run = world.run(set(), created=WHEN + timedelta(minutes=2), group=group)
+        baseline = _compare(authenticated_client, run).json()["baseline"]
+        assert (baseline["id"], baseline["branch"]) == (str(develop.id), "develop")
+
+    def test_a_new_metric_does_not_make_the_agent_worse(self, authenticated_client, world):
+        """The same agent, judged by one more metric that it fails."""
+        world.run(set(), created=WHEN)
+        after = world.run(set(), created=WHEN + timedelta(minutes=5))
+        _judge_too(world, after, {"Tone": False})
+        body = _compare(authenticated_client, after).json()
+        assert body["verdict"] == "not_distinguishable"
+        assert body["flipped"] == {"to_fail": [], "to_pass": 0}
+
+    def test_a_shared_metric_still_counts_beside_a_new_one(self, authenticated_client, world):
+        world.run(set(), created=WHEN)
+        after = world.run({0}, created=WHEN + timedelta(minutes=5))
+        _judge_too(world, after, {"Tone": False})
+        [failing] = _compare(authenticated_client, after).json()["flipped"]["to_fail"]
+        assert (failing["before"], failing["after"]) == ("2/2", "0/2")
+        assert failing["span_id"]
+
     def test_another_branchs_run_is_never_the_baseline(self, authenticated_client, world):
         world.run(BROKEN, created=WHEN, group=world.group("other", "ab12cd34"))
         after = world.run(set(), created=WHEN + timedelta(minutes=2))
@@ -408,6 +449,29 @@ class TestCompareRuns:
         response = _compare(authenticated_client, run)
         assert response.status_code == status.HTTP_409_CONFLICT
         assert response.json()["detail"]["code"] == "run_not_finished"
+
+
+def _judge_too(world, run, metrics):
+    """Add metrics to every result of ``run``, next to the one it has."""
+    for result in world.db.query(models.TestResult).filter_by(test_run_id=run.id):
+        own = world.db.query(models.MetricResult).filter_by(test_result_id=result.id)
+        for name, passed in metrics.items():
+            world.db.add(
+                models.MetricResult(
+                    organization_id=result.organization_id,
+                    project_id=result.project_id,
+                    source=own.first().source,
+                    level="metric",
+                    metric_name=name,
+                    test_result_id=result.id,
+                    test_run_id=run.id,
+                    is_successful=passed,
+                    occurred_at=WHEN,
+                )
+            )
+            if not passed:
+                result.verdict = "fail"
+    world.db.commit()
 
 
 def _hold_out(world, held_out):
@@ -475,6 +539,14 @@ class TestHoldout:
             assert f"X{index}" not in str(body)
         assert body["flipped"] == {"to_fail": [], "to_pass": 1, "to_pass_tests": ANY}
         assert body["effects"] == [{"metric": METRIC, "failing_before": 2, "failing_after": 0}]
+
+    def test_a_new_metric_leaves_their_verdict_alone(self, authenticated_client, world):
+        _hold_out(world, BROKEN)
+        world.run(set(), created=WHEN)
+        after = world.run(set(), created=WHEN + timedelta(minutes=5))
+        _judge_too(world, after, {"Tone": False})
+        held_out = _compare(authenticated_client, after).json()["held_out"]
+        assert (held_out["before"], held_out["after"]) == (1.0, 1.0)
 
     def test_a_run_of_versions_keeps_its_own_holdout(self, authenticated_client, world):
         """A branch may set one before the default branch does, or run without it."""

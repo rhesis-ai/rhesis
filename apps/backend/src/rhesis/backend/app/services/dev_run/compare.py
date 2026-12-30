@@ -28,7 +28,7 @@ from rhesis.backend.app.models.code_version import AgentSurface, CodeVersion
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.outcomes import Execution, Verdict
 from rhesis.backend.app.services.dev_run import noise
-from rhesis.backend.app.services.dev_run.baseline import choose_baseline
+from rhesis.backend.app.services.dev_run.baseline import baseline_branch, choose_baseline
 from rhesis.backend.app.services.dev_run.code_version import code_summary
 from rhesis.backend.app.services.dev_run.failures import clip, prune, test_labels
 from rhesis.backend.app.services.dev_run.holdout import held_out_tests
@@ -44,6 +44,7 @@ FLIPPED_LABEL_CHARS = 40
 FAILING_SHARE = 0.5
 _DECIMALS = 3
 _P_DECIMALS = 4
+_NOT_APPLICABLE = "not_applicable"
 
 
 @dataclass
@@ -58,13 +59,20 @@ class Side:
         default_factory=lambda: defaultdict(lambda: defaultdict(lambda: [0, 0]))
     )
     effect_failing: Dict[str, int] = field(default_factory=lambda: defaultdict(int))
-    # test id -> [passed, judged], from each result's verdict over every metric
+    # test id -> [passed, judged], over the metrics both runs share
     tests: Dict[str, List[int]] = field(default_factory=lambda: defaultdict(lambda: [0, 0]))
     seconds: Dict[str, List[float]] = field(default_factory=lambda: defaultdict(list))
     cost: Dict[str, List[float]] = field(default_factory=lambda: defaultdict(list))
-    failing_sample: Dict[str, Tuple[str, Optional[str]]] = field(default_factory=dict)
+    # test id -> metric key -> a failing span
+    failing_samples: Dict[str, Dict[str, Tuple[str, Optional[str]]]] = field(
+        default_factory=lambda: defaultdict(dict)
+    )
+    # test id -> result id -> metric key -> passed, or None without a verdict
+    checks: Dict[str, Dict[str, Dict[str, Optional[bool]]]] = field(
+        default_factory=lambda: defaultdict(lambda: defaultdict(dict))
+    )
     all_tests: Set[str] = field(default_factory=set)
-    # Tests held out: only their verdicts are read, into ``held_out``, shaped like ``tests``.
+    # Tests held out: only whether they passed is read, into ``held_out``, shaped like ``tests``.
     hidden: Set[str] = field(default_factory=set)
     held_out: Dict[str, List[int]] = field(default_factory=lambda: defaultdict(lambda: [0, 0]))
 
@@ -86,24 +94,28 @@ def _read_metrics(db: Session, side: Side) -> None:
             table.trace_id,
             table.unit_span_id,
             result.test_id,
+            result.id,
         )
         .join(result, and_(result.id == table.test_result_id, result.deleted_at.is_(None)))
         .where(table.test_run_id == side.run.id, table.deleted_at.is_(None))
         .order_by(table.occurred_at, table.unit_index)
     ).all()
-    for metric_id, name, level, target, ok, not_applicable, trace_id, span_id, test_id in rows:
+    for metric_id, name, level, target, ok, skipped, trace_id, span_id, test_id, result_id in rows:
         key, test = _key(metric_id, name), str(test_id)
+        if level != MetricResultLevel.UNIT.value:
+            # One that doesn't apply says nothing of the result, but the run did have it.
+            side.checks[test][str(result_id)][key] = _NOT_APPLICABLE if skipped else ok
         if test in side.hidden:
             continue
         side.names.setdefault(key, name)
-        failed = ok is False and not not_applicable
-        if failed and trace_id and test not in side.failing_sample:
-            side.failing_sample[test] = (trace_id, span_id)
+        failed = ok is False and not skipped
+        if failed and trace_id:
+            side.failing_samples[test].setdefault(key, (trace_id, span_id))
         if level == MetricResultLevel.UNIT.value:
             if failed and target == TargetKind.EFFECT.value:
                 side.effect_failing[key] += 1
             continue
-        if ok is None or not_applicable:
+        if ok is None or skipped:
             continue
         counts = side.rates[key][test]
         counts[0] += 1 if ok else 0
@@ -134,6 +146,38 @@ def _read_results(db: Session, side: Side) -> Dict[str, str]:
         if isinstance(milliseconds, (int, float)):
             side.seconds[test].append(milliseconds / 1000)
     return test_of
+
+
+def _metrics_of(side: Side, test: str) -> Set[str]:
+    return {key for metrics in side.checks.get(test, {}).values() for key in metrics}
+
+
+def _passed_shared(side: Side, test: str, shared: Set[str]) -> List[int]:
+    """[passed, judged] of a test's repeats over the ``shared`` metrics, by the rule a result's
+    own verdict follows (``outcomes.classify_metrics``)."""
+    counts = [0, 0]
+    for metrics in side.checks[test].values():
+        verdicts = [ok for key, ok in metrics.items() if key in shared and ok != _NOT_APPLICABLE]
+        if False in verdicts or (verdicts and None not in verdicts):
+            counts[0] += 0 if False in verdicts else 1
+            counts[1] += 1
+    return counts
+
+
+def _keep_shared_metrics(before: Side, after: Side) -> None:
+    """Count a test as passed on the metrics both runs have. With one that only one of them
+    has, a run would look better or worse for its checks, not its agent."""
+    for test in set(before.checks) & set(after.checks):
+        old, new = _metrics_of(before, test), _metrics_of(after, test)
+        if old == new:
+            continue  # the results' own verdicts, which a reviewer may have changed
+        for side in (before, after):
+            judged = side.held_out if test in side.hidden else side.tests
+            counts = _passed_shared(side, test, old & new)
+            if counts[1]:
+                judged[test] = counts
+            else:
+                judged.pop(test, None)
 
 
 def _read_costs(db: Session, side: Side, test_of: Dict[str, str]) -> None:
@@ -231,7 +275,8 @@ def measure_metric(key: str, before: Side, after: Side) -> Measured:
 
 
 def _held_out(before: Side, after: Side) -> Optional[Dict[str, Any]]:
-    """The held-out tests as one verdict, on the share of repeats that passed every check."""
+    """The held-out tests as one verdict, on the share of repeats that passed every check both
+    runs have."""
     seed = _seed(before, after, "held_out")
     measured = _measured("held_out", "", before.held_out, after.held_out, seed)
     if not measured.k:
@@ -290,7 +335,9 @@ def _flipped(db: Session, before: Side, after: Side) -> Dict[str, Any]:
     labels = test_labels(db, to_fail[:MAX_FLIPPED] + to_pass[:MAX_FLIPPED])
 
     def entry(test: str, sample_side: Side) -> Dict[str, Any]:
-        trace_id, span_id = sample_side.failing_sample.get(test, (None, None))
+        shared = _metrics_of(before, test) & _metrics_of(after, test)
+        samples = sample_side.failing_samples.get(test, {})
+        trace_id, span_id = next((samples[k] for k in samples if k in shared), (None, None))
         view = {
             "test": clip(labels.get(test), FLIPPED_LABEL_CHARS) or test,
             "before": _share(before.tests[test]),
@@ -310,7 +357,8 @@ def _flipped(db: Session, before: Side, after: Side) -> Dict[str, Any]:
 
 
 def _effects(before: Side, after: Side) -> List[Dict[str, Any]]:
-    keys = sorted(set(before.effect_failing) | set(after.effect_failing))
+    failing = set(before.effect_failing) | set(after.effect_failing)
+    keys = sorted(failing & set(before.names) & set(after.names))
     return [
         {
             "metric": after.names.get(k) or before.names.get(k) or k,
@@ -336,10 +384,13 @@ def _code(db: Session, run: TestRun) -> Optional[Dict[str, Any]]:
     return code_summary(db.get(CodeVersion, run.code_version_id) if run.code_version_id else None)
 
 
-def _run_view(db: Session, side: Side, kind: Optional[str] = None) -> Dict[str, Any]:
+def _run_view(
+    db: Session, side: Side, kind: Optional[str] = None, branch: Optional[str] = None
+) -> Dict[str, Any]:
     view = {
         "id": str(side.run.id),
         "kind": kind,
+        "branch": branch,
         "code": _code(db, side.run),
         "repeats": side.repeats,
     }
@@ -474,7 +525,7 @@ def comparison_result(
     matched = set(before.all_tests) & set(after.all_tests)
     result: Dict[str, Any] = {
         "run": _run_view(db, after),
-        "baseline": _run_view(db, before, kind.value),
+        "baseline": _run_view(db, before, kind.value, baseline_branch(db, after.run, before.run)),
         "verdict": verdict.value,
         "method": _method(
             len(matched), before, after, len(measured), all(m.flip.exact for m in measured)
@@ -498,7 +549,9 @@ def comparison_result(
 def _read_sides(db: Session, baseline: TestRun, run: TestRun) -> Tuple[Side, Side]:
     """A test held out in one of the runs is held out of the comparison."""
     hidden = held_out_tests(db, [baseline, run])
-    return read_side(db, baseline, hidden), read_side(db, run, hidden)
+    before, after = read_side(db, baseline, hidden), read_side(db, run, hidden)
+    _keep_shared_metrics(before, after)
+    return before, after
 
 
 def compare(db: Session, run: TestRun, baseline_choice: str) -> Dict[str, Any]:

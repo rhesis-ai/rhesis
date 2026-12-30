@@ -3830,13 +3830,15 @@ tools:
       asks for more tests when too few moved the same way for any number of
       runs to settle it, and names a test that moved against the rest
       instead of asking for runs. baseline auto takes this branch's
-      previous run on other code and says which in baseline.kind. Tell the
-      developer the verdict in the method's terms and give them url.
+      previous run on other code, or the default branch's when this branch
+      has none, and says which in baseline (branch names it when it is
+      another branch's). Tests count as passing on the metrics both runs
+      share. Tell the developer the verdict in the method's terms and give them url.
     parameters:
       test_run_id:
         description: "REQUIRED. The run after the change."
       baseline:
-        description: "auto (default, this branch's previous run on other code) or a run id."
+        description: "auto (default, this branch's previous run on other code, else the default branch's) or a run id."
 
   # ── Background Jobs ─────────────────────────────────────
   - name: get_job_status
