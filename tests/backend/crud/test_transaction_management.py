@@ -78,12 +78,10 @@ class TestCRUDTransactionManagement:
     def test_create_organization_rollback_on_exception(self, test_db: Session, authenticated_user):
         """Test that create_organization rolls back automatically on exception"""
         org_data = OrganizationDataFactory.sample_data()
+        org_data["name"] = f"Rolled back {uuid.uuid4()}"
         org_data["owner_id"] = str(authenticated_user.id)
         org_data["user_id"] = str(authenticated_user.id)
         org_create = schemas.OrganizationCreate(**org_data)
-
-        # Get initial organization count
-        initial_count = test_db.query(models.Organization).count()
 
         # Mock db.add to raise an exception to test rollback
         with patch.object(test_db, "add", side_effect=IntegrityError("", "", "")):
@@ -91,8 +89,10 @@ class TestCRUDTransactionManagement:
                 organization_crud.create_organization(test_db, org_create)
 
         # Verify no organization was created (transaction rolled back)
-        final_count = test_db.query(models.Organization).count()
-        assert final_count == initial_count
+        # By name and with no organization in scope: that shows every organization in the
+        # database, also those other tests left there.
+        scope_to_org(test_db, None)
+        assert test_db.query(models.Organization).filter_by(name=org_create.name).count() == 0
 
     def test_update_user_commits_on_success(self, test_db: Session, authenticated_user):
         """Test that update_user commits automatically on success"""
