@@ -173,8 +173,6 @@ config:
   traceRetentionDays: ""
 
   # AI model configuration
-  azureOpenAiDeploymentName: "gpt-4o"
-  azureOpenAiApiVersion: ""
   # Default LLM providers (format: provider/model). See apps/backend/.../constants.py
   defaultGenerationModel: "rhesis/rhesis"
   defaultEvaluationModel: "rhesis/rhesis"

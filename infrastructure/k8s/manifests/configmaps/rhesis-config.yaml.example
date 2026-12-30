@@ -35,8 +35,8 @@ data:
   # Choose one or more AI providers based on your needs
 
   # Azure OpenAI (if using Azure)
-  AZURE_OPENAI_DEPLOYMENT_NAME: "YOUR_AZURE_OPENAI_DEPLOYMENT_NAME"
-  AZURE_OPENAI_API_VERSION: "YOUR_AZURE_OPENAI_API_VERSION"
+  # AZURE_API_BASE: "YOUR_AZURE_OPENAI_ENDPOINT"
+  # AZURE_API_VERSION: "YOUR_AZURE_OPENAI_API_VERSION"
 
   # Google Gemini (if using Google AI)
   GEMINI_MODEL_NAME: "gemini-2.0-flash-001"

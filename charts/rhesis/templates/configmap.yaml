@@ -105,8 +105,6 @@ data:
   # -------------------------------------------------------------------------
   # AI model configuration
   # -------------------------------------------------------------------------
-  AZURE_OPENAI_DEPLOYMENT_NAME: {{ .Values.config.azureOpenAiDeploymentName | quote }}
-  AZURE_OPENAI_API_VERSION: {{ .Values.config.azureOpenAiApiVersion | quote }}
   DEFAULT_GENERATION_MODEL: {{ .Values.config.defaultGenerationModel | quote }}
   DEFAULT_EVALUATION_MODEL: {{ .Values.config.defaultEvaluationModel | quote }}
   JUDGE_CALL_TIMEOUT: {{ .Values.config.judgeCallTimeout | quote }}
