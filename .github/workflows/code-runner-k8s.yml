@@ -61,10 +61,14 @@ jobs:
       tag: ${{ inputs.tag }}
     secrets: inherit
 
-  # Only on request: the chart has the runner off, so there is no Deployment to sync yet.
   deploy:
     needs: build
-    if: ${{ !cancelled() && needs.build.result == 'success' && inputs.deploy }}
+    # A push to main deploys to dev; other callers ask with deploy: true. The ref check matters:
+    # deploy-all on a release branch also reports its event as 'push', and deploys by itself.
+    if: |
+      !cancelled() &&
+      needs.build.result == 'success' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.deploy)
     permissions:
       contents: read
       id-token: write  # k8s-deploy.yml logs in keylessly
