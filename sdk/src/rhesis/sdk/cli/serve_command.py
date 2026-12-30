@@ -44,6 +44,7 @@ SKIPPED_DIRS = {".git", ".venv", "venv", "node_modules", SETTINGS_DIR, "__pycach
 POLL_SECONDS = 1.0
 STOP_SECONDS = 5.0
 READY_SECONDS = 90
+RECONNECT_SECONDS = 15  # how long a running agent gets to come back after a lost connection
 # Runs inside the agent's own environment: imports the module (its @endpoint functions
 # register with a client, made from the environment unless the module made one), then holds
 # the connection open.
@@ -285,6 +286,35 @@ def _on_current_code(root: Path) -> bool:
     return seen == _digest(snapshot(root))
 
 
+RECONNECTING = "Waiting for the agent to connect."
+
+
+def wait_until_connected(
+    api: Api, root: Path, function: str | None, say: Callable[[str], None]
+) -> CliError | None:
+    """For `rhesis check`: when `rhesis serve` runs here but isn't connected, such as after
+    Rhesis restarted, wait a little. Returns what is wrong when it doesn't come back."""
+    if not _is_running(root) or _answers(api, function):
+        return None
+    folder = root / SETTINGS_DIR
+    say(RECONNECTING)
+    deadline = time.monotonic() + RECONNECT_SECONDS
+    while time.monotonic() < deadline:
+        crashed = _agent_crashed(
+            folder / EXIT_FILE, folder / LOG_FILE, then="and `rhesis serve` restarts the agent"
+        )
+        if crashed:
+            return crashed
+        if _answers(api, function):
+            return None
+        time.sleep(POLL_SECONDS)
+    return CliError(
+        "`rhesis serve` is running, but its agent is not connected yet.",
+        f"Run `rhesis check` again in a moment. If it stays like this, read "
+        f"{os.path.relpath(folder / LOG_FILE)}.",
+    )
+
+
 def wait_for_restart(
     api: Api, root: Path, function: str | None, say: Callable[[str], None]
 ) -> None:
@@ -297,15 +327,21 @@ def wait_for_restart(
     deadline = time.monotonic() + READY_SECONDS
     told = False
     while time.monotonic() < deadline:
-        if _on_current_code(root):
+        current = _on_current_code(root)
+        if current:
             again = "then run again: `rhesis serve` restarts the agent"
             if crashed := _agent_crashed(folder / EXIT_FILE, folder / LOG_FILE, then=again):
                 raise crashed
+            if _answers(api, function):
+                return
             started = seen_file.stat().st_mtime if seen_file.exists() else 0.0
-            if time.time() - started > READY_SECONDS or _answers(api, function):
+            waited = time.monotonic() - (deadline - READY_SECONDS)
+            if time.time() - started > READY_SECONDS and waited > RECONNECT_SECONDS:
                 return
         if not told:
-            say("Waiting for the agent to restart on the current code.")
+            say(
+                RECONNECTING if current else "Waiting for the agent to restart on the current code."
+            )
             told = True
         time.sleep(POLL_SECONDS)
 

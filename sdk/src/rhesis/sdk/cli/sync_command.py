@@ -65,9 +65,16 @@ def sync_test_set(
 
 
 def synced_line(saved: dict[str, Any], branch: str | None) -> str:
-    new = sum(test["created"] for test in saved["tests"])
-    line = f"Synced {saved['key']}: {len(saved['tests'])} tests, {new} new or changed."
+    counts = [_count(saved["tests"], "tests")]
+    if saved["metrics"]:
+        counts.append(_count(saved["metrics"], "metrics"))
+    line = f"Synced {saved['key']}: {'; '.join(counts)}."
     return " ".join(filter(None, [line, not_shown_line(saved, branch)]))
+
+
+def _count(versions: list[dict[str, Any]], what: str) -> str:
+    new = sum(version["created"] for version in versions)
+    return f"{len(versions)} {what}, {new} new or changed"
 
 
 def not_shown_line(saved: dict[str, Any], branch: str | None) -> str | None:
@@ -81,7 +88,10 @@ def not_shown_line(saved: dict[str, Any], branch: str | None) -> str | None:
             "this checkout has changes that aren't, or is behind."
         )
     if shown:
-        return f"On Rhesis the test set still shows {shown}'s tests."
+        return (
+            f"On Rhesis the test set still shows {shown}'s tests, until the default branch is "
+            "synced. Runs here play this branch's."
+        )
     return "On Rhesis the test set stays as it was until the default branch has the file."
 
 

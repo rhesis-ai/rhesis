@@ -212,6 +212,15 @@ def test_summary_splits_the_cost_into_the_agent_and_rhesis(api, api_key, capsys)
     assert "completed, 0.0196 USD (agent 0.0098, Rhesis 0.0098)" in capsys.readouterr().out
 
 
+def test_an_unknown_agent_cost_is_not_shown_as_free(api, api_key, capsys):
+    run = {**DONE["run"], "agent_cost_usd": 0.0}
+    api.route("GET", "/test_runs/r-1/summary", Reply(body={**DONE, "run": run}))
+    assert main(["summary", "r-1"]) == 0
+    assert "0.02 USD for Rhesis (the agent's own cost is not in its traces)" in (
+        capsys.readouterr().out
+    )
+
+
 def test_summary_plain(api, api_key, capsys):
     api.route("GET", "/test_runs/r-1/summary", Reply(body=DONE))
     assert main(["summary", "r-1"]) == 0

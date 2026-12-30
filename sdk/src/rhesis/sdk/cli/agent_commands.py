@@ -23,7 +23,7 @@ from rhesis.sdk.cli.common import (
     problem_lines,
 )
 from rhesis.sdk.cli.evidence_commands import comparison_lines
-from rhesis.sdk.cli.serve_command import wait_for_restart
+from rhesis.sdk.cli.serve_command import wait_for_restart, wait_until_connected
 from rhesis.sdk.cli.sync_command import (
     TEST_SETS_DIR,
     file_to_run,
@@ -52,11 +52,32 @@ NO_BASELINE = "no_baseline"
 TEST_SET_NOT_FOUND = "test_set_not_found"
 
 
+def _agent_down(error: CliError) -> dict[str, Any]:
+    return {"code": "agent_down", "message": error.message, "fix": error.fix}
+
+
+def _other_problems(result: dict[str, Any]) -> list[Any]:
+    """Without the server's advice to start an agent that `rhesis serve` already runs."""
+    return [p for p in result.get("problems") or [] if p.get("code") != "no_connection"]
+
+
+def _traces_line(traces: dict[str, Any]) -> str:
+    if traces.get("arriving"):
+        return "Traces: arriving"
+    if traces.get("last_seen_s") is None:
+        return "Traces: none yet, they come with the first run"
+    return "Traces: none recently"
+
+
 def cmd_check(args: argparse.Namespace) -> None:
     api = Api()
     # The route checks this checkout's environment.
     query = {"function": args.function} if args.function else {}
+    root = Path(api.settings.repo_root)
+    down = wait_until_connected(api, root, args.function, lambda line: print(line, file=sys.stderr))
     result = api.request("GET", f"/connector/check?{urlencode(query)}")
+    if down is not None:
+        result["problems"] = [_agent_down(down), *_other_problems(result)]
     functions = ", ".join(
         f"{f['name']} ({'connected' if f.get('connected') else 'not connected'})"
         for f in result.get("functions", [])
@@ -74,7 +95,7 @@ def cmd_check(args: argparse.Namespace) -> None:
         f"State: {result.get('state')}",
         f"Functions: {functions}" if functions else None,
         f"Probes: {probes}" if probes else None,
-        "Traces: arriving" if traces.get("arriving") else "Traces: none recently",
+        _traces_line(traces),
         f"Code: {code.get('sha')}, {code.get('dirty_count') or len(code.get('dirty') or [])} "
         "changed files"
         if code
@@ -105,6 +126,8 @@ def _cost_text(run: dict[str, Any]) -> str | None:
         return None
     if agent is None or agent == cost:
         return f"{cost} USD"
+    if not agent:
+        return f"{cost} USD for Rhesis (the agent's own cost is not in its traces)"
     return f"{cost} USD (agent {agent}, Rhesis {round(cost - agent, 4)})"
 
 

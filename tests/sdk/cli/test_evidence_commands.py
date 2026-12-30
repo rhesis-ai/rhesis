@@ -61,10 +61,34 @@ def test_failures_by_key_prints_each_sample(api, api_key, capsys):
     one = {**GROUP, "samples": [{**GROUP["samples"][0], "reason": "delta is 2"}]}
     api.route("GET", "/test_runs/r-1/failure_groups", Reply(body=one))
     assert main(["failures", "r-1", "--key", "e0c2b4c9"]) == 0
-    assert api.calls("GET", "/test_runs/r-1/failure_groups")[0].query == {"key": "e0c2b4c9"}
+    assert api.calls("GET", "/test_runs/r-1/failure_groups")[0].query == {
+        "key": "e0c2b4c9",
+        "skip": "0",
+    }
     out = capsys.readouterr().out
     assert "e0c2b4c9  12 failures in 6 tests" in out
     assert "where: agent.py:42 handle" in out and "delta is 2" in out
+    assert "Samples 1 to 1 of 12. For the next ones, add --skip 1." in out
+
+
+def test_a_sample_without_a_span_names_only_its_trace(api, api_key, capsys):
+    sample = {key: value for key, value in GROUP["samples"][0].items() if key != "span_id"}
+    api.route("GET", "/test_runs/r-1/failure_groups", Reply(body=[{**GROUP, "samples": [sample]}]))
+    assert main(["failures", "r-1"]) == 0
+    assert "None" not in capsys.readouterr().out
+
+
+def test_the_last_samples_of_a_group_promise_no_more(api, api_key, capsys):
+    one = {**GROUP, "samples": GROUP["samples"] * 2}
+    api.route("GET", "/test_runs/r-1/failure_groups", Reply(body=one))
+    assert main(["failures", "r-1", "--key", "e0c2b4c9", "--skip", "10"]) == 0
+    assert "--skip" not in capsys.readouterr().out
+
+
+def test_a_full_page_of_groups_says_how_to_see_more(api, api_key, capsys):
+    api.route("GET", "/test_runs/r-1/failure_groups", Reply(body=[GROUP] * 10))
+    assert main(["failures", "r-1"]) == 0
+    assert "10 groups shown. If there are more, --skip 10 lists them." in capsys.readouterr().out
 
 
 def test_no_failures(api, api_key, capsys):

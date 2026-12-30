@@ -9,6 +9,9 @@ from urllib.parse import urlencode
 
 from rhesis.sdk.cli.common import Api, CliError, api_parent, output
 
+#: Groups the route returns at a time, and samples when it returns one group.
+PAGE_SIZE = 10
+
 
 def _group_lines(group: dict[str, Any]) -> list[str]:
     about = group.get("metric") or group.get("kind")
@@ -25,21 +28,45 @@ def _group_lines(group: dict[str, Any]) -> list[str]:
     samples = group.get("samples") or ([group["sample"]] if group.get("sample") else [])
     for sample in samples:
         reason = f"  {sample['reason']}" if sample.get("reason") else ""
+        span = f" span {sample['span_id']}" if sample.get("span_id") else ""
         lines.append(
             f"  sample: {sample.get('test')} (repeat {sample.get('repeat')}) "
-            f"trace {sample.get('trace_id')} span {sample.get('span_id')}{reason}"
+            f"trace {sample.get('trace_id')}{span}{reason}"
         )
     return lines
 
 
 def cmd_failures(args: argparse.Namespace) -> None:
     api = Api()
-    query = {"key": args.key} if args.key else {"skip": args.skip}
+    query = {"key": args.key} if args.key else {}
+    query["skip"] = args.skip
     path = f"/test_runs/{args.run_id}/failure_groups?{urlencode(query)}"
     result = api.request("GET", path)
     groups = [result] if isinstance(result, dict) else result
     lines = [line for group in groups for line in _group_lines(group)]
-    output(args, result, *(lines or ["No failures."]))
+    output(args, result, *(lines or [_nothing(args.skip)]), _more_line(args, result))
+
+
+def _nothing(skip: int) -> str:
+    return f"No failure groups after the first {skip}." if skip else "No failures."
+
+
+def _more_line(args: argparse.Namespace, result: Any) -> str | None:
+    """How to see the rest, when there may be more than this page shows."""
+    shown = result.get("samples") or [] if isinstance(result, dict) else result
+    seen = args.skip + len(shown)
+    if isinstance(result, dict):
+        if not shown:
+            return f"No samples after the first {args.skip}: the group has {result['count']}."
+        if seen >= result["count"]:
+            return None
+        return (
+            f"Samples {args.skip + 1} to {seen} of {result['count']}. "
+            f"For the next ones, add --skip {seen}."
+        )
+    if len(shown) < PAGE_SIZE:
+        return None
+    return f"{len(shown)} groups shown. If there are more, --skip {seen} lists them."
 
 
 def cmd_trace(args: argparse.Namespace) -> None:
@@ -107,7 +134,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     p = sub.add_parser("failures", parents=parents, help="a run's failures grouped by cause")
     p.add_argument("run_id")
     p.add_argument("--key", help="one group, with 10 samples and their reasons")
-    p.add_argument("--skip", type=int, default=0, help="groups to skip, for the next page")
+    p.add_argument("--skip", type=int, default=0, help="groups to skip, or samples with --key")
     p.set_defaults(func=cmd_failures)
 
     p = sub.add_parser("trace", parents=parents, help="one trace as compact numbered text")

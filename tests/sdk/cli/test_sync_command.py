@@ -73,7 +73,8 @@ def test_sync_saves_every_file_and_says_where_it_is(platform, repo, add_file, ca
     call = platform.calls("POST", "/test_sets/sync")[1]
     assert call.json["source"]["path"] == ".rhesis/test-sets/refunds.yaml"
     assert call.json["source"]["branch"] == call.headers["x-rhesis-branch"] == "fix/refunds"
-    assert "Synced refunds: 1 tests, 1 new or changed." in capsys.readouterr().out
+    said = "Synced refunds: 1 tests, 1 new or changed; 1 metrics, 0 new or changed."
+    assert said in capsys.readouterr().out
 
 
 def test_sync_says_when_rhesis_shows_another_branch(platform, add_file, capsys):
@@ -87,7 +88,7 @@ def test_sync_says_when_rhesis_shows_another_branch(platform, add_file, capsys):
     assert "Warning: refunds: no recent trace" in printed.err
 
     assert main(["sync"]) == 0
-    assert "still shows main's tests" in capsys.readouterr().out
+    assert "still shows main's tests, until the default branch is" in capsys.readouterr().out
 
 
 def test_sync_says_why_a_copy_of_the_shown_branch_changes_nothing(platform, repo, add_file, capsys):

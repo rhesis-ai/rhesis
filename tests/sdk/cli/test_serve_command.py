@@ -240,10 +240,58 @@ def test_a_run_waits_until_the_agent_is_back_on_the_current_code(serving, repo, 
 def test_a_run_does_not_wait_for_an_agent_that_is_up(serving, repo, api):
     api.route("GET", "/connector/check", Reply(body=CONNECTED))
     assert _wait(repo) == [] and _wait(repo, function=None) == []
+
+
+def _started_long_ago(repo):
     long_ago = time.time() - 1000
     os.utime(repo / ".rhesis" / "serve.seen", (long_ago, long_ago))
-    before = len(api.requests)
-    assert _wait(repo) == [] and len(api.requests) == before
+
+
+def test_a_run_gives_an_agent_that_lost_its_connection_time_to_come_back(serving, repo, api):
+    _started_long_ago(repo)
+    answers = iter([{"functions": []}, CONNECTED])
+    api.route("GET", "/connector/check", lambda request: Reply(body=next(answers)))
+    assert _wait(repo) == ["Waiting for the agent to connect."]
+
+
+def test_a_run_does_not_wait_forever_for_a_lost_agent(serving, repo, api, monkeypatch):
+    monkeypatch.setattr(serve_command, "RECONNECT_SECONDS", 0.05)
+    _started_long_ago(repo)
+    api.route("GET", "/connector/check", Reply(body={"functions": []}))
+    assert _wait(repo) == ["Waiting for the agent to connect."]
+
+
+NOT_CONNECTED = {
+    "state": "not_connected",
+    "functions": [],
+    "problems": [{"code": "no_connection", "message": "No SDK process.", "fix": "Serve it."}],
+}
+
+
+def test_check_waits_for_an_agent_that_is_reconnecting(serving, repo, api, capsys):
+    answers = iter([NOT_CONNECTED, CONNECTED])
+    api.route("GET", "/connector/check", lambda request: Reply(body=next(answers, CONNECTED)))
+    assert main(["check", "--json"]) == 0
+    printed = capsys.readouterr()
+    assert json.loads(printed.out) == CONNECTED
+    assert "Waiting for the agent to connect." in printed.err
+
+
+def test_check_does_not_say_to_start_an_agent_that_runs(serving, repo, api, capsys, monkeypatch):
+    monkeypatch.setattr(serve_command, "RECONNECT_SECONDS", 0.05)
+    api.route("GET", "/connector/check", Reply(body=NOT_CONNECTED))
+    assert main(["check"]) == 0
+    out = capsys.readouterr().out
+    assert "`rhesis serve` is running, but its agent is not connected yet." in out
+    assert "Serve it." not in out
+
+
+def test_check_shows_why_the_served_agent_is_down(serving, repo, api, capsys):
+    (repo / ".rhesis" / "serve.exit").write_text("1")
+    (repo / ".rhesis" / "serve.log").write_text("NameError: x\n")
+    api.route("GET", "/connector/check", Reply(body=NOT_CONNECTED))
+    assert main(["check"]) == 0
+    assert "NameError: x" in capsys.readouterr().out
 
 
 def test_a_run_says_the_agent_crashed(serving, repo, api):
