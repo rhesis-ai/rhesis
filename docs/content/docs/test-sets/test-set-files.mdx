@@ -67,6 +67,8 @@ tests:
     max_messages: 6
 ```
 
+A judge can also take `evaluation_steps`, and either kind a `target` for the part of the trace it looks at. [Rules](/docs/metrics/rules) lists the settings of each rule.
+
 ## Branches
 
 A run plays the tests as your branch has them. The test set on Rhesis shows the default branch: it changes when you sync from an up-to-date checkout and the file is pushed. Sync in CI after each merge to keep it current. Until the default branch has the file, it shows the first branch that was synced.
@@ -95,7 +97,14 @@ The holdout is a guard rail and not access control. The tests are readable in th
 
 ## In CI
 
-`rhesis run --fail-on worse` sets the exit code:
+The job needs `RHESIS_API_KEY`, `RHESIS_PROJECT_ID` and a running agent:
+
+```bash
+rhesis serve my_agent.app:chat
+rhesis run --fail-on worse
+```
+
+`--fail-on worse` sets the exit code:
 
 | Exit code | Meaning |
 | --- | --- |
