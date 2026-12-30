@@ -126,7 +126,7 @@ else here), `effects` (`probe`, `tests_changed`, `keys_changed`), `errors`, `not
 A run's failures grouped by cause, most failing first. A group's `key` is the same in every run,
 so after a change you can say a group is gone. CLI: `rhesis failures`.
 
-**Key parameters:** `test_run_id`, `key` (one group with 10 samples and their reasons),
+**Key parameters:** `test_run_id`, `key` (one group with 10 samples, their reasons and the replies),
 `skip` (groups to skip, or samples with `key`: when `count` is above 10, `skip=10` gives the next).
 
 **Returns:** groups with `key`, `count`, `tests`, `metric` (or `kind: execution_error`), `on`,

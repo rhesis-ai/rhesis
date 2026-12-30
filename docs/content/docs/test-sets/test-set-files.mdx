@@ -87,7 +87,7 @@ This writes `.rhesis/test-sets/plans-and-prices.yaml`; `--as <name>` picks anoth
 
 ## Holdout
 
-When someone, or a coding agent, improves an agent against the same tests again and again, it can end up fitting those tests only. `holdout: 0.25` holds about a quarter of the tests out: `rhesis run`, `rhesis summary` and `rhesis failures` show their total and a separate verdict, and not which ones failed.
+When someone, or a coding agent, improves an agent against the same tests again and again, it can end up fitting those tests only. `holdout: 0.25` holds about a quarter of the tests out: `rhesis run` and `rhesis summary` show their total, comparisons give them a separate verdict, and `rhesis failures` and `rhesis replies` leave them out.
 
 Whether a test is held out depends on its key alone, so adding or editing tests never moves another one. A verdict needs 6 held-out tests, so use it from about 30 tests.
 

@@ -136,6 +136,14 @@ tests:
 code must keep, and a judge of your own for what only reading the conversation can decide. Targets
 are in `metric-targets.md`.
 
+An effect is one change a probe saw during the test: one key, with `attributes.ai.effect.before`,
+`.after` and, for numbers, `.delta`. Pick the field by what must hold. With a probe that counts
+bookings per slot, `delta <= 1` still allows a second booking in a slot that was taken before the
+test, and `after <= 1` does not. A test that changed nothing has no effect, so the rule doesn't
+count there. To check that nothing happened, count the calls instead, with `target: run` and
+`config: {field: span_count, span_kind: tool_call, span_name: book, op: "==", value: 0}`. A file's
+metrics judge all its tests, so tests where nothing may happen go in a file of their own.
+
 A test can also set `instructions` (how to play the user), `restrictions` (what the agent must not
 do), `scenario`, `min_messages`, `max_messages` (4 to 6 for a first check), `topic`, `requirement`,
 and `expect: {tool_calls: [...]}`. Aim tests at the risk: retries, a user who repeats themselves,
@@ -146,8 +154,8 @@ and saves nothing until the files are right.
 
 **From about 30 tests, hold some out.** `holdout: 0.25` at the top of the file keeps about a quarter
 of the tests as a check that you didn't fit the agent to the ones you see. Runs tell you only their
-total and a verdict, never which failed. Don't look their results up with other tools, and don't
-read their text for ideas. With fewer tests, leave it out: a verdict needs 6 held-out tests.
+total and a verdict, never which failed. Don't look their results up with `list_test_results` or on
+the run's page. With fewer tests, leave it out: a verdict needs 6 held-out tests.
 
 ## 5. Connect and serve the agent
 
@@ -186,7 +194,8 @@ the agent (conversations error, a check judges the wrong turn), fix the test and
 changing the code.
 
 A judge's failures are one group, whatever caused them, so read several samples before you decide on
-a cause. More detail on a failure: `rhesis failures <run id> --key <group key>`, then one sample
+a cause. With `--key`, each sample shows the agent's reply under the judge's reason. Read the reply
+first: a judge can be wrong, and then the judge needs the fix. More detail on a failure: `rhesis failures <run id> --key <group key>`, then one sample
 with `rhesis trace <trace id> --span <span id>`. Numbers like `[6]` in a judge's reason are the span
 numbers in that text.
 
@@ -201,6 +210,10 @@ prints the verdict against the run before. Don't edit tests or metrics in the sa
 test or metric is a new version that isn't compared with the old one, so a changed check never
 counts as a better agent, and too few unchanged tests give no verdict.
 
+When a judge turns out wrong after you changed the agent, fix the judge, then run the original code
+and the latest code again, so both have results from the new judge. The run of the original code can
+print `worse`: it is compared with your last one. Report the comparison of these two runs.
+
 After several changes, compare the last run with the one before your first change; the printed
 verdict covers only the last step:
 
@@ -211,11 +224,11 @@ rhesis tool compare_runs --args '{"test_run_id": "<last run>", "baseline": "<fir
 A check can pass a wrong answer. Before you report, read replies too, also of tests that passed:
 
 ```bash
-rhesis tool list_test_results --args '{"$select": "id,test,test_output", "$filter": "test_run_id eq <run id>"}'
+rhesis replies <run id>
 ```
 
-It returns up to 20 at a time; pass the answer's `next_skip` as `skip` for the next ones. With a
-holdout, don't: that would show you its results.
+It lists 20 at a time with their verdicts, and leaves held-out tests out. Of a conversation it shows
+the last reply; `rhesis trace <trace id>` shows the whole one.
 
 ## 8. Report
 
@@ -236,9 +249,12 @@ Rhesis then shows the merged tests, and the next branch has a run to compare wit
   tests changed. Say "from 70% to 97%, outside the noise of plus or minus
   6 points".
 - `not_distinguishable`: the difference could be noise. Say so; don't call it a win. `Runs
-  needed` says what would settle it: more repeats, or more tests when fewer than 6 changed.
+  needed` says what would settle it: more repeats, or more tests. The more metrics a file has, the
+  more tests must move together: 6 for one metric, 8 for four.
 - `Held-out tests`: `worse` while the other tests are `better` means the change fits the tests you
   see and not the agent's job. Don't call it a win; look for a more general fix.
+  `not_distinguishable` there is common, as they are few: compare the last run with the first one,
+  and if it stays undecided, report both numbers and say the held-out gain is not proven.
 - `too_few_tests`: fewer than 6 tests matched, so no change could show. It is not proof either
   way. Add tests, run the old code and the new code again.
 - Seconds per conversation has no verdict (time moves with a busy machine); report it as before

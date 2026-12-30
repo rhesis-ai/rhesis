@@ -34,7 +34,7 @@ Each thing a target picks is judged as its own trace: the span and everything un
 - `conversation` runs only on **Multi-Turn** tests. It never runs on Single-Turn tests.
 - Every other target runs on Single-Turn and Multi-Turn tests alike.
 - On a Multi-Turn test, `turn` judges every turn on its own. The metric fails when a turn fails ("2 of 3 turns passed").
-- A metric with `ground_truth_required` is left out of Multi-Turn tests, which have no reference answer, and can't take the `conversation` target. On a Single-Turn test without an expected response, and on live traces, its result is not applicable: give those tests an expected response.
+- A metric with `ground_truth_required` (`requires_ground_truth` in a test set file) is left out of Multi-Turn tests, which have no reference answer, and can't take the `conversation` target. On a Single-Turn test without an expected response, and on live traces, its result is not applicable: give those tests an expected response.
 
 **Rule:** every requirement on a **Single-Turn** test set needs at least one linked metric whose target is not `conversation`. Otherwise nothing judges those tests.
 
@@ -226,7 +226,8 @@ Keep judges for questions of meaning, such as whether an answer is grounded or h
 
 A judge reads the input and output by default. When the criterion is about the steps the endpoint
 took, such as "an order is looked up before it is cancelled", send
-`{"judge_input": "trace"}` in its `config` next to the target. The judge then reads the part of
+`{"judge_input": "trace"}` in its `config` next to the target. In a test set file a judge has no
+`config`: write `judge_input: trace` and `target` as settings of the metric. The judge then reads the part of
 the trace its target picks as numbered spans, and names the spans its score rests on; the test
 result links to them. Prompts are longer, so keep the default when the answer alone decides.
 Conversational judges, such as Goal Achievement, can't read the trace.
