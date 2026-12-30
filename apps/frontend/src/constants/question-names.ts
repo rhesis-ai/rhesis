@@ -195,7 +195,7 @@ export function questionProblem(text: string, on: string): string | null {
       return `“${label}” belongs to one turn. Judge each turn to use it.`;
     }
     if (on !== METRIC_TARGET.TURN && !isWhole(on) && isExpected(word)) {
-      return `“${label}” can’t be used here: a test expects nothing of a single step.`;
+      return `“${label}” can’t be used here: a test expects nothing of a single step. Judge each turn to use it.`;
     }
   }
   return null;

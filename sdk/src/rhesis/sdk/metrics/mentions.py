@@ -150,7 +150,10 @@ def mention_problems(texts: Iterable[Any], target: Optional[str] = None) -> Iter
         elif whole and word in _OF_ONE_TURN:
             yield f'{shown} belongs to one turn, so it needs target="turn"'
         elif target in PER_SPAN and word.startswith(Mention.EXPECTED):
-            yield f"{shown} can't be used here: a test expects nothing of a single step"
+            yield (
+                f"{shown} can't be used here: a test expects nothing of a single step, so it "
+                'needs target="turn" or target="conversation"'
+            )
 
 
 def _suggestion(word: str) -> str:

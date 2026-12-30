@@ -663,6 +663,40 @@ def test_a_step_the_endpoint_cant_report_replaces_a_coarser_target(fallback):
     assert "steps" not in result
 
 
+def test_a_metric_comparing_with_the_test_is_not_moved_to_a_step():
+    mock_model = Mock(spec=BaseLLM)
+    mock_model.generate.return_value = {
+        **_NUMERIC_RESPONSE,
+        "evaluation_prompt": "Did the search find {{ expected.context }}?",
+        "target": {"on": "turn"},
+        "steps": ["retrieval"],
+    }
+
+    result = MetricSynthesizer(model=mock_model).generate(
+        "the search finds what the test expects",
+        report=_report(turn="seen", retrieval="not_possible"),
+    )
+
+    assert result["target"] == {"on": "turn", "name": None}
+
+
+def test_a_step_compared_with_the_test_is_sent_back_with_the_target_it_needs():
+    asked = {
+        **_NUMERIC_RESPONSE,
+        "evaluation_prompt": "Did the search find {{ expected.context }}?",
+    }
+    mock_model = Mock(spec=BaseLLM)
+    mock_model.generate.side_effect = [
+        {**asked, "target": {"on": "retrieval"}},
+        {**asked, "target": {"on": "turn"}},
+    ]
+
+    result = MetricSynthesizer(model=mock_model).generate("the search finds what is expected")
+
+    assert 'needs target="turn"' in mock_model.generate.call_args.args[0]
+    assert result["target"] == {"on": "turn", "name": None}
+
+
 def test_a_step_the_endpoint_reports_keeps_the_chosen_target():
     mock_model = Mock(spec=BaseLLM)
     mock_model.generate.return_value = {
