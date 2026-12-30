@@ -33,12 +33,14 @@ def _span(
     name="ai.llm.invoke",
     start=None,
     conversation_id=None,
+    source_trace_id=None,
 ):
     now = start or datetime.now(timezone.utc)
     return Trace(
         trace_id=trace_id,
         span_id=uuid.uuid4().hex[:16],
         parent_span_id=parent_span_id,
+        source_trace_id=source_trace_id,
         project_id=project_id,
         organization_id=organization_id,
         conversation_id=conversation_id,
@@ -403,6 +405,54 @@ class TestReadingAnnotationsBackByTraceId:
             found = {item["id"] for item in listed.json()}
             assert {on_root["id"], on_child["id"]} <= found
             assert on_other["id"] not in found
+
+    def test_a_moved_turn_goes_by_the_id_it_was_sent_with(
+        self,
+        authenticated_client: TestClient,
+        test_db,
+        test_organization,
+        test_type_lookup,
+        db_user,
+        authenticated_user,
+        db_project,
+    ):
+        """Its app knows no other id. An annotation goes on the turn, not on the
+        conversation's first root, and the list has the turn's own."""
+        pass_status, _ = _ensure_pass_fail_statuses(
+            test_db, test_organization, test_type_lookup, db_user
+        )
+        conversation, own = uuid.uuid4().hex, uuid.uuid4().hex
+        start = datetime.now(timezone.utc) - timedelta(minutes=5)
+        with _project_scope(test_db, test_organization.id, authenticated_user.id, db_project.id):
+            ids = db_project.id, test_organization.id
+            first = _span(*ids, trace_id=conversation, start=start)
+            turn = _span(
+                *ids,
+                trace_id=conversation,
+                source_trace_id=own,
+                start=start + timedelta(minutes=1),
+            )
+            test_db.add_all([first, turn])
+            test_db.commit()
+            roots = {conversation: str(first.id), own: str(turn.id)}
+
+            for trace_id, root_id in roots.items():
+                created = authenticated_client.post(
+                    "/annotations/",
+                    json={
+                        "entity_type": "Trace",
+                        "trace_id": trace_id,
+                        "status_id": str(pass_status.id),
+                    },
+                )
+                assert created.status_code == status.HTTP_200_OK, created.text
+                assert created.json()["entity_id"] == root_id
+
+            listed = [
+                {row["entity_id"] for row in authenticated_client.get(url).json()}
+                for url in (f"/annotations/?trace_id={trace_id}" for trace_id in roots)
+            ]
+            assert listed == [set(roots.values()), {roots[own]}]
 
     def test_an_unknown_trace_lists_nothing(
         self,

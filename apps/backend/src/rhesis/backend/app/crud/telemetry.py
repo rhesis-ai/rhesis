@@ -6,6 +6,7 @@ Import the functions directly::
 """
 
 import logging
+import re
 import uuid
 import zlib
 from contextlib import contextmanager
@@ -297,16 +298,29 @@ def first_root_of(spans: List[models.Trace]) -> Optional[models.Trace]:
     return min(roots, key=lambda span: (span.start_time, span.id), default=None)
 
 
-def get_first_root_id(db: Session, trace_id: str, column: Any = models.Trace.id) -> Optional[Any]:
+def get_first_root_id(
+    db: Session, trace_id: str, column: Any = models.Trace.id, by: Any = models.Trace.trace_id
+) -> Optional[Any]:
     """*column* (the row id by default) of the first root span of the trace with this OTEL
-    id, if ingested."""
+    id, if ingested. *by* ``source_trace_id`` finds the root that arrived with the id."""
     row = (
         db.query(column)
-        .filter(models.Trace.trace_id == trace_id, models.Trace.parent_span_id.is_(None))
+        .filter(by == trace_id, models.Trace.parent_span_id.is_(None))
         .order_by(asc(models.Trace.start_time), asc(models.Trace.id))
         .first()
     )
     return row[0] if row else None
+
+
+def current_trace_id(db: Session, trace_id: str) -> str:
+    """The trace to open for *trace_id*: the conversation's, for a turn that moved onto it,
+    else *trace_id* itself."""
+    # A trace with a root of its own didn't move, whatever another span gives as its source.
+    if get_first_root_id(db, trace_id):
+        return trace_id
+    # A turn's spans move together, so any of them tells.
+    row = db.query(models.Trace.trace_id).filter(models.Trace.source_trace_id == trace_id).first()
+    return row[0] if row else trace_id
 
 
 def effect_totals(db: Session, test_run_id: Any) -> List[Tuple[str, int, int]]:
@@ -463,6 +477,7 @@ def move_spans_to_trace(
         models.Trace.attributes: func.jsonb_build_object(
             cast(source_attribute, String), cast(source_trace_id, String)
         ).op("||")(models.Trace.attributes),
+        models.Trace.source_trace_id: func.coalesce(models.Trace.source_trace_id, source_trace_id),
         models.Trace.updated_at: datetime.now(timezone.utc),
     }
     if conversation_id:
@@ -589,6 +604,7 @@ _SPAN_INSERT_KEYS = (
     "trace_id",
     "span_id",
     "parent_span_id",
+    "source_trace_id",
     "project_id",
     "organization_id",
     "environment",
@@ -610,6 +626,13 @@ _SPAN_INSERT_KEYS = (
     "test_id",
     "processed_at",
 )
+
+
+def _source_trace_id(attributes: Dict[str, Any]) -> Optional[str]:
+    """The trace id a moved span arrived with. An exporter can set the attribute too, so
+    anything but a trace id is left out and doesn't fail the batch."""
+    value = attributes.get(AISpanAttributes.SOURCE_TRACE_ID)
+    return value if isinstance(value, str) and re.fullmatch("[0-9a-f]{32}", value) else None
 
 
 def create_trace_spans(
@@ -676,6 +699,7 @@ def create_trace_spans(
             trace_id=span.trace_id,
             span_id=span.span_id,
             parent_span_id=span.parent_span_id,
+            source_trace_id=_source_trace_id(span.attributes),
             project_id=span.project_id,
             organization_id=organization_id,
             environment=clean_strings_recursive(span.environment),

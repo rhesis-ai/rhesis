@@ -16,6 +16,7 @@ from fastapi import status
 from fastapi.testclient import TestClient
 
 from rhesis.backend.app import dependencies, models
+from rhesis.backend.app.constants import AISpanAttributes
 from rhesis.backend.app.models.project import Project
 from rhesis.backend.app.models.project_membership import ProjectMembership
 from rhesis.backend.app.routers import telemetry_intake
@@ -268,6 +269,34 @@ class TestTraceIngestLimits:
         row = test_db.query(models.Trace).filter(models.Trace.trace_id == span["trace_id"]).one()
         assert row.test_run_id is None and row.test_result_id is None
         assert row.attributes["rhesis.test.run_id"] == ["not", "a", "uuid"]
+
+    @pytest.mark.parametrize("value", ["not a trace id", "a" * 33, "\x00" * 32, ["a" * 32], 42])
+    def test_a_source_that_is_no_trace_id_is_stored_without_it(
+        self, authenticated_client: TestClient, test_db, db_project, inline_trace_ingest, value
+    ):
+        span = TraceDataFactory.minimal_data(project_id=str(db_project.id))
+        span["attributes"] = {AISpanAttributes.SOURCE_TRACE_ID: value}
+
+        response = authenticated_client.post("/telemetry/traces", json={"spans": [span]})
+
+        assert response.status_code == status.HTTP_200_OK
+        scope_to_project(test_db, db_project.id)
+        row = test_db.query(models.Trace).filter(models.Trace.trace_id == span["trace_id"]).one()
+        assert row.source_trace_id is None
+
+    def test_a_trace_opens_by_its_id_whatever_another_span_names_as_its_source(
+        self, authenticated_client: TestClient, db_project, inline_trace_ingest
+    ):
+        project_id = str(db_project.id)
+        span, other = (TraceDataFactory.minimal_data(project_id=project_id) for _ in range(2))
+        other["attributes"] = {AISpanAttributes.SOURCE_TRACE_ID: span["trace_id"]}
+        authenticated_client.post("/telemetry/traces", json={"spans": [span, other]})
+
+        response = authenticated_client.get(
+            f"/telemetry/traces/{span['trace_id']}", params={"project_id": project_id}
+        )
+
+        assert response.json()["trace_id"] == span["trace_id"]
 
 
 @pytest.mark.integration

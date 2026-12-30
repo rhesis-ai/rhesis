@@ -146,13 +146,14 @@ def _on_trace(trace_id: str):
     Scoped by the hex a caller has rather than by the span row id, which an
     instrumented application never sees. Every span of the trace counts, not
     just the root: an annotation may have been filed against a child span
-    through the UI.
+    through the UI. A turn moved onto its conversation's trace is still found
+    by the id it was sent with.
     """
     return exists(
         select(models.Trace.id).where(
             models.Trace.id == models.Annotation.entity_id,
             models.Annotation.entity_type == EntityType.TRACE.value,
-            models.Trace.trace_id == trace_id,
+            or_(models.Trace.trace_id == trace_id, models.Trace.source_trace_id == trace_id),
         )
     )
 

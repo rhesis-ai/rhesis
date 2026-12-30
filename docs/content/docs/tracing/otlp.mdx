@@ -126,7 +126,7 @@ Every original attribute is kept, including `gen_ai.operation.name`, the resourc
 
 ## Conversations
 
-Rhesis keeps a conversation as one trace with one root span per turn. An agent exporting the GenAI conventions starts a new trace for every turn, so Rhesis files later turns under the trace id of the conversation's first turn. Each moved span keeps the id it arrived with in `rhesis.otlp.source_trace_id`, and searching the trace list for that id finds the conversation. Spans of a turn can arrive in any order and over many requests. A turn joins the conversation when its root span arrives.
+Rhesis keeps a conversation as one trace with one root span per turn. An agent exporting the GenAI conventions starts a new trace for every turn, so Rhesis files later turns under the trace id of the conversation's first turn. Each moved span keeps the id it arrived with in `rhesis.otlp.source_trace_id`. That id keeps working: searching the trace list for it, or opening it, finds the conversation, and an [annotation](/sdk/entities/annotations) made with it goes on that turn. Spans of a turn can arrive in any order and over many requests. A turn joins the conversation when its root span arrives.
 
 ## Responses and retries
 

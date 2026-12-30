@@ -26,6 +26,7 @@ from rhesis.backend.app.constants import (
 )
 from rhesis.backend.app.crud import file as file_crud
 from rhesis.backend.app.crud.telemetry import (
+    current_trace_id,
     first_root_of,
     get_trace_by_db_id,
     get_trace_by_id,
@@ -792,6 +793,7 @@ def get_trace(
     with _requested_project(
         request, current_user, db, tenant_context, project_id, scope_project_id
     ) as effective_project_id:
+        trace_id = current_trace_id(db, trace_id)
         return _trace_detail(db, tenant_context[0], trace_id, effective_project_id)
 
 
@@ -817,7 +819,7 @@ def get_trace_compact(
     ) as effective_project_id:
         return compact_trace.compact_trace(
             db,
-            trace_id,
+            current_trace_id(db, trace_id),
             tenant_context[0],
             effective_project_id,
             focus_span_id=focus_span_id,
@@ -846,6 +848,7 @@ def get_trace_tool_calls(
     with _requested_project(
         request, current_user, db, tenant_context, project_id, scope_project_id
     ) as effective_project_id:
+        trace_id = current_trace_id(db, trace_id)
         found = trace_tool_calls(db, trace_id, tenant_context[0], effective_project_id)
     if found is None:
         raise HTTPException(
