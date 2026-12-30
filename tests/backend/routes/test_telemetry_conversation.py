@@ -4,16 +4,22 @@ Tests cover:
 - Ingesting spans with conversation_id
 - Filtering traces by conversation_id in list endpoint
 - get_trace_id_for_conversation CRUD function
+- Joining the turns that an app's processes send under trace ids of their own
 """
 
 import uuid
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
 
-from rhesis.backend.app.constants import ENDPOINT_ID_SPAN_ATTRIBUTE
+from rhesis.backend.app import models
+from rhesis.backend.app.constants import ENDPOINT_ID_SPAN_ATTRIBUTE, TestExecutionContext
 from rhesis.backend.app.crud.telemetry import get_trace_id_for_conversation
+from rhesis.backend.app.services.telemetry.ingest import _PRE_STORE_HOOKS
+from rhesis.backend.app.services.telemetry.otlp.conversation_join import SDK_PRE_STORE_HOOK
 from tests.backend.fixtures.rls import scope_to_project
 from tests.backend.routes.fixtures.data_factories import TraceDataFactory
 
@@ -80,7 +86,7 @@ class TestConversationTraceFiltering:
         project_id = str(db_project.id)
 
         # Ingest spans with different conversation_ids
-        self._ingest_span(authenticated_client, project_id, conversation_id="conv-filter-A")
+        first = self._ingest_span(authenticated_client, project_id, conversation_id="conv-filter-A")
         self._ingest_span(authenticated_client, project_id, conversation_id="conv-filter-B")
         self._ingest_span(authenticated_client, project_id, conversation_id="conv-filter-A")
 
@@ -95,9 +101,10 @@ class TestConversationTraceFiltering:
 
         assert response.status_code == status.HTTP_200_OK
         data = response.json()
-        assert data["total"] >= 2
-        for trace_item in data["traces"]:
-            assert trace_item["conversation_id"] == "conv-filter-A"
+        # Both turns are on the first one's trace.
+        [trace_item] = data["traces"]
+        assert trace_item["conversation_id"] == "conv-filter-A"
+        assert (trace_item["trace_id"], trace_item["span_count"]) == (first["trace_id"], 2)
 
     def test_filter_nonexistent_conversation_returns_empty(
         self, authenticated_client: TestClient, db_project
@@ -144,6 +151,8 @@ class TestGetTraceIdForConversation:
         """Ingest a span and return its trace_id."""
         span_data = TraceDataFactory.minimal_data(project_id=project_id)
         span_data["conversation_id"] = conversation_id
+        # Turns that name an endpoint aren't joined, so a conversation can have two traces.
+        span_data["attributes"][ENDPOINT_ID_SPAN_ATTRIBUTE] = str(uuid.uuid4())
         if trace_id:
             span_data["trace_id"] = trace_id
         resp = client.post("/telemetry/traces", json={"spans": [span_data]})
@@ -327,3 +336,149 @@ class TestConversationTraceOfEndpoint:
         traces = {turn(conversation_id, uuid.uuid4())["trace_id"] for _ in range(2)}
 
         assert lookup(conversation_id) in traces
+
+
+@pytest.mark.integration
+class TestTurnsOfSeveralProcesses:
+    """The SDK keeps one trace id per conversation, but only within a process."""
+
+    @pytest.fixture(params=["endpoint", "test run"])
+    def platform(self, request, db_test_run):
+        """What the root of a turn that the platform runs names."""
+        if request.param == "endpoint":
+            return {ENDPOINT_ID_SPAN_ATTRIBUTE: str(uuid.uuid4())}
+        return {TestExecutionContext.SpanAttributes.TEST_RUN_ID: str(db_test_run.id)}
+
+    @pytest.fixture
+    def turn(self, db_project):
+        """A turn as the SDK sends it: its root, which names the conversation, and a child."""
+        started = datetime.now(timezone.utc)
+
+        def make(conversation_id, minute, trace_id=None, **attributes):
+            spans = [TraceDataFactory.minimal_data(str(db_project.id)) for _ in range(2)]
+            for span in spans:
+                span["trace_id"] = trace_id or spans[0]["trace_id"]
+                span["start_time"] = (started + timedelta(minutes=minute)).isoformat()
+                span["end_time"] = (started + timedelta(minutes=minute, seconds=2)).isoformat()
+            root, child = spans
+            root.update(conversation_id=conversation_id, attributes=attributes)
+            child["parent_span_id"] = root["span_id"]
+            return spans
+
+        return make
+
+    @pytest.fixture
+    def send(self, authenticated_client: TestClient):
+        def post(*spans):
+            response = authenticated_client.post("/telemetry/traces", json={"spans": list(spans)})
+            assert response.status_code == status.HTTP_200_OK
+
+        return post
+
+    @pytest.fixture
+    def stored(self, test_db, db_project):
+        """The project's traces, each with the ids of its spans."""
+
+        def read():
+            # The request blanks this session's project GUC.
+            scope_to_project(test_db, str(db_project.id))
+            traces = defaultdict(set)
+            for trace_id, span_id in test_db.query(models.Trace.trace_id, models.Trace.span_id):
+                traces[trace_id].add(span_id)
+            return dict(traces)
+
+        return read
+
+    @staticmethod
+    def one_trace(*turns):
+        """The first of these turns' trace, with the spans of all of them."""
+        return {turns[0][0]["trace_id"]: {span["span_id"] for turn in turns for span in turn}}
+
+    @pytest.mark.parametrize(
+        "requests",
+        [["1 1c", "2c", "2", "3", "3c"], ["3 3c", "2 2c", "1 1c"], ["3 1 2c 3c 1c 2"]],
+        ids=["in order", "first turn last", "one request"],
+    )
+    def test_all_turns_share_the_first_ones_trace(self, turn, send, stored, test_db, requests):
+        turns = [turn("chat-1", minute) for minute in (1, 2, 3)]
+        names = {}
+        for number, (root, child) in enumerate(turns, start=1):
+            names |= {f"{number}": root, f"{number}c": child}
+
+        for request in requests:
+            send(*[names[name] for name in request.split()])
+
+        assert stored() == self.one_trace(*turns)
+        for span in test_db.query(models.Trace):
+            [sent] = [s for turn in turns for s in turn if s["span_id"] == span.span_id]
+            assert (span.source_trace_id or span.trace_id) == sent["trace_id"]
+
+    def test_turns_the_platform_runs_keep_their_own_trace(self, turn, send, stored, platform):
+        ran = [turn("chat-1", minute, **platform) for minute in (1, 3)]
+        own = [turn("chat-1", minute) for minute in (2, 4)]
+
+        for spans in (ran[0], own[0], ran[1], own[1]):
+            send(*spans)
+
+        assert stored() == {
+            **self.one_trace(ran[0]),
+            **self.one_trace(ran[1]),
+            **self.one_trace(*own),
+        }
+
+    @pytest.mark.parametrize("together", [True, False], ids=["one request", "two requests"])
+    def test_a_turn_sent_under_a_platform_turns_id_stays_there(
+        self, turn, send, stored, platform, together
+    ):
+        first = turn("chat-1", 1)
+        ran = turn("chat-1", 2, **platform)
+        own = turn("chat-1", 3, trace_id=ran[0]["trace_id"])
+
+        send(*first)
+        for request in [[*ran, *own]] if together else [ran, own]:
+            send(*request)
+
+        assert stored() == {**self.one_trace(first), **self.one_trace(ran, own)}
+
+    def test_no_turn_joins_a_trace_with_a_platform_turn(self, turn, send, stored, platform):
+        ran = turn("chat-1", 1, **platform)
+        own = turn("chat-1", 2, trace_id=ran[0]["trace_id"])
+        elsewhere = turn("chat-1", 3)
+
+        send(*ran, *own)
+        send(*elsewhere)
+
+        assert stored() == {**self.one_trace(ran, own), **self.one_trace(elsewhere)}
+
+    def test_a_conversation_split_before_the_join_comes_together(
+        self, turn, send, stored, test_db, monkeypatch
+    ):
+        first, second, third = [turn("chat-1", minute) for minute in (1, 2, 3)]
+        fourth = turn("chat-1", 4, trace_id=second[0]["trace_id"])
+
+        with monkeypatch.context() as before_the_join:
+            before_the_join.setitem(_PRE_STORE_HOOKS, SDK_PRE_STORE_HOOK, lambda *_: None)
+            send(*first)
+            send(*second)
+        assert stored() == {**self.one_trace(first), **self.one_trace(second)}
+        # A test is one transaction, so both got the same created_at.
+        test_db.query(models.Trace).filter_by(trace_id=second[0]["trace_id"]).update(
+            {"created_at": datetime.now(timezone.utc) + timedelta(seconds=10)}
+        )
+
+        send(*third)
+        assert stored() == {**self.one_trace(first, third), **self.one_trace(second)}
+        # The second process's next turn takes its earlier one along.
+        send(*fourth)
+        assert stored() == self.one_trace(first, second, third, fourth)
+
+    @pytest.mark.parametrize("order", [(0, 1), (1, 0)], ids=["turn first", "child first"])
+    def test_only_a_root_ties_a_trace_to_a_conversation(self, turn, send, stored, order):
+        # A child can name one of its own, such as a chat that a batch job reads.
+        chat, job = turn("chat-1", 1), turn(None, 2)
+        job[1]["conversation_id"] = "chat-1"
+
+        for index in order:
+            send(*(chat, job)[index])
+
+        assert stored() == {**self.one_trace(chat), **self.one_trace(job)}

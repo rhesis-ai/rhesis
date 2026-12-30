@@ -54,14 +54,12 @@ agent = Agent(
 )
 
 session_service = InMemorySessionService()
-await session_service.create_session(
-    app_name="support", user_id="user-1", session_id="session-1"
-)
+session = await session_service.create_session(app_name="support", user_id="user-1")
 runner = Runner(agent=agent, app_name="support", session_service=session_service)
 
 async for event in runner.run_async(
     user_id="user-1",
-    session_id="session-1",
+    session_id=session.id,
     new_message=types.Content(
         role="user", parts=[types.Part(text="Where is order A-1234?")]
     ),
@@ -167,7 +165,7 @@ That is the whole integration: no per-turn span to open, nothing to thread throu
 This applies only to a **standalone ADK run** — a terminal chat, a script, anything where ADK's own run span is the top of the trace and no part of Rhesis has published an id for it. Behind `@endpoint` or `@observe`, or anywhere the platform supplied a conversation trace id, Rhesis owns the trace and already joins the turns itself, so the integration leaves the ids untouched. That id is what the platform returns as the endpoint result, persists as the conversation's trace id for the next turn, and writes its own turn record to — including the reply. Moving spans off it would separate the agent's spans from their own reply.
 
 <Callout type="info">
-  **Turn labelling and turn joining need different things.** With no conversation id set, the turn root is still *labelled* with the ADK session id, so an app that reuses one session across turns is grouped in the Conversation tab. It is not *joined* into one trace, though: the target trace has to be known when ADK creates the run span, and ADK assigns no span attributes at that point, so only the conversation id from `rhesis.telemetry.context` is readable that early. Set it explicitly if you want one trace per conversation.
+  With no conversation id set, the turn root carries the ADK session id instead, and Rhesis joins the session's turns by that id when it stores them.
 </Callout>
 
 ### When the Reply Is Not the Model's Last Message

@@ -27,6 +27,7 @@ Traces appear in the Rhesis UI under Traces.
 """
 
 import os
+import uuid
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -173,7 +174,7 @@ print("3. Multi-turn conversation")
 print("=" * 70)
 
 tracing = RhesisTracing("Haystack example assistant")
-tracing.start_conversation("haystack-example-conversation")
+tracing.start_conversation(f"haystack-example-{uuid.uuid4()}")
 
 conversation_trace_id = ""
 for message in ["What is Haystack?", "And what is Penelope for?"]:

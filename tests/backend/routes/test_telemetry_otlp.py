@@ -294,7 +294,7 @@ class TestSplitDelivery:
         assert sources == {None, turns[1].trace_id, turns[2].trace_id}
 
     def test_every_turns_own_id_opens_the_conversation(
-        self, authenticated_client, test_db, db_project
+        self, authenticated_client, test_db, db_project, monkeypatch
     ):
         project_id = str(db_project.id)
         conversation = f"conv-{uuid.uuid4()}"
@@ -305,7 +305,8 @@ class TestSplitDelivery:
         # The third turn moves twice, and the fourth moves before it is stored.
         for index in (2, 1, 0, 3):
             post(authenticated_client, fx.protobuf_body(turns[index].spans))
-        # A late span that nothing ties to the conversation stays under the turn's own id.
+        # A span that comes once the alias has expired stays under the turn's own id.
+        monkeypatch.setattr(conversation_join._aliases, "get", lambda *_: None)
         late = {
             **TraceDataFactory.minimal_data(project_id=project_id),
             "trace_id": turns[1].trace_id,

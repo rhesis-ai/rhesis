@@ -9,6 +9,7 @@ the invoker looks for the stored span on a connection of its own.
 import asyncio
 import copy
 import json
+import threading
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -27,6 +28,7 @@ from rhesis.backend.app.services.telemetry.conversation_linking import (
     ConversationLinkingCache,
     ParkedTurn,
 )
+from rhesis.backend.app.services.telemetry.otlp.conversation_join import SDK_PRE_STORE_HOOK
 from rhesis.backend.jobs.telemetry import ingest as ingest_job
 from tests.backend.fixtures.database import AdminSessionLocal
 
@@ -47,7 +49,14 @@ class Conversation:
         self._now = datetime.now(timezone.utc)
 
     def span(
-        self, question=None, *, parent=None, status=StatusCode.OK, seconds=0.0, returned=None
+        self,
+        question=None,
+        *,
+        parent=None,
+        status=StatusCode.OK,
+        seconds=0.0,
+        returned=None,
+        named=None,
     ) -> OTELSpan:
         """The root span of the next turn, or a child of ``parent``."""
         self._now += timedelta(seconds=1)
@@ -58,6 +67,7 @@ class Conversation:
             parent_span_id=parent.span_id if parent else None,
             project_id=self.project_id,
             environment="development",
+            conversation_id=named,
             span_name="ai.llm.invoke" if parent else "function.chat",
             span_kind=SpanKind.INTERNAL,
             start_time=self._now - timedelta(seconds=seconds),
@@ -68,7 +78,9 @@ class Conversation:
 
     def ingest(self, *spans: OTELSpan) -> None:
         """Run the worker's ingest task on one exported batch."""
-        job = ingest.IngestJob(list(spans), self.organization_id, None, self.project_id)
+        job = ingest.IngestJob(
+            list(spans), self.organization_id, None, self.project_id, [SDK_PRE_STORE_HOOK]
+        )
         ingest_job.ingest_spans(job.to_message())
 
     def ask(self, question: str, reply: str, *, flushed=()) -> None:
@@ -238,6 +250,58 @@ def test_a_reply_parked_while_its_span_is_being_stored(conversation, monkeypatch
     conversation.ingest(conversation.span("Hi", returned="Hello!"))
 
     assert conversation.replies() == [("Hi", "Hello!")]
+
+
+@pytest.mark.parametrize("arrival", ["spans first", "reply first", "reply during storage"])
+def test_a_turn_that_joins_its_conversations_trace_keeps_its_reply(
+    conversation, monkeypatch, arrival
+):
+    # The root span names no endpoint, as with an SDK before 0.24.0, so the turn joins.
+    joined, own = conversation.trace_id, uuid.uuid4().hex
+    conversation.ingest(conversation.span("Hi", named="chat-1"))
+    conversation.trace_id = own
+    root = conversation.span("Bye", named="chat-1")
+
+    if arrival == "spans first":
+        conversation.ask("Bye", "See you!", flushed=[root])
+    elif arrival == "reply first":
+        conversation.ask("Bye", "See you!")
+        conversation.ingest(root)
+    else:
+        store_spans = ingest.store_spans
+
+        def reply_then_store(*args):
+            conversation.ask("Bye", "See you!")
+            return store_spans(*args)
+
+        monkeypatch.setattr(ingest, "store_spans", reply_then_store)
+        conversation.ingest(root)
+
+    assert conversation.replies() == []
+    conversation.trace_id = joined
+    assert conversation.replies() == [("Hi", None), ("Bye", "See you!")]
+
+
+def test_two_first_turns_stored_at_once_share_a_trace(conversation, monkeypatch):
+    roots = []
+    for question in ("Hi", "Bye"):
+        conversation.trace_id = uuid.uuid4().hex
+        roots.append(conversation.span(question, named="chat-1"))
+    store_spans = ingest.store_spans
+    other = threading.Thread(target=conversation.ingest, args=[roots[1]])
+
+    def store_while_another_worker_starts(*args):
+        monkeypatch.setattr(ingest, "store_spans", store_spans)
+        other.start()
+        other.join(timeout=0.5)  # It waits for this turn's commit, and then finds its trace.
+        return store_spans(*args)
+
+    monkeypatch.setattr(ingest, "store_spans", store_while_another_worker_starts)
+    conversation.ingest(roots[0])
+    other.join(timeout=30)
+
+    conversation.trace_id = roots[0].trace_id
+    assert [question for question, _ in conversation.replies()] == ["Hi", "Bye"]
 
 
 def test_a_span_that_comes_again_does_not_get_the_next_reply(conversation):

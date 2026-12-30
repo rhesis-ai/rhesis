@@ -76,10 +76,10 @@ Regardless of which mode you pick, every span ends up funneled through the same 
 
 ## Tracking Multi-Turn Conversations
 
-Single-shot calls need no extra configuration: each gets its own trace. Chat and agent applications that span multiple turns need two additional pieces of context so the dashboard groups turns into one conversation:
+Single-shot calls need no extra configuration: each gets its own trace. Chat and agent applications that span multiple turns need a conversation id, so that Rhesis can group the turns:
 
-- **`conversation_id`**: a stable identifier shared across turns (your session ID)
-- **`conversation_trace_id`**: the shared `trace_id` all turns reuse, so the whole conversation renders as a single trace with turn markers
+- **`conversation_id`**: a stable identifier shared across turns (your session ID). Rhesis puts turns with the same id on one trace.
+- **`conversation_trace_id`** (optional): the `trace_id` all turns reuse, if your application needs to know the conversation's trace id itself
 
 The easiest path is returning a `session_id` from an `@endpoint`-decorated function: the Rhesis connector manages trace continuity for you automatically. Manual context management (for `@observe` or raw OTel) is covered in each subguide's conversation section. For the full reference, see [Conversation Tracing](/docs/tracing/conversation-tracing).
 

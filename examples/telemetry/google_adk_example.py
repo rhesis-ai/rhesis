@@ -26,6 +26,7 @@ Traces appear in the Rhesis UI under Traces (http://localhost:3000/traces).
 
 import asyncio
 import os
+import uuid
 import warnings
 from pathlib import Path
 
@@ -60,7 +61,7 @@ MODEL = os.getenv("GOOGLE_ADK_MODEL", "gemini-3.1-flash-lite")
 APP_NAME = "telemetry-example"
 USER_ID = "example-user"
 SESSION_ID = "example-session"
-CONVERSATION_ID = "example-conversation"
+CONVERSATION_ID = f"example-{uuid.uuid4()}"
 
 
 def check_refund_policy(order_id: str) -> dict:

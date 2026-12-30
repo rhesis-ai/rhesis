@@ -11,6 +11,7 @@ import gzip
 import json
 import logging
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from rhesis.telemetry.schemas import OTELSpan
@@ -21,6 +22,7 @@ from rhesis.backend.app.config.settings import TraceIngestSettings
 from rhesis.backend.app.database import temporary_project_scope
 from rhesis.backend.app.services.telemetry.otlp.conversation_join import (
     PRE_STORE_HOOK,
+    SDK_PRE_STORE_HOOK,
     join_conversation_turns,
 )
 from rhesis.backend.app.services.telemetry.span_storage import store_spans
@@ -55,12 +57,15 @@ class TooManySpans(ValueError):
 # ---------------------------------------------------------------------------
 
 # Runs in the worker, inside the project scope, before the spans are stored and
-# before the job locks their traces. May rewrite the spans in place (OTLP ingest
-# joins conversation turns this way); it must lock every trace it writes.
+# before the job locks their traces. May rewrite the spans in place (conversation
+# turns are joined this way); it must lock every trace it writes.
 PreStoreHook = Callable[[Session, List[OTELSpan], str, str], None]
 
 # Jobs name their hooks, so a queued message stays plain JSON.
-_PRE_STORE_HOOKS: Dict[str, PreStoreHook] = {PRE_STORE_HOOK: join_conversation_turns}
+_PRE_STORE_HOOKS: Dict[str, PreStoreHook] = {
+    PRE_STORE_HOOK: join_conversation_turns,
+    SDK_PRE_STORE_HOOK: partial(join_conversation_turns, app_only=True),
+}
 
 
 # ---------------------------------------------------------------------------
