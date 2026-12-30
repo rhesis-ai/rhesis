@@ -87,7 +87,7 @@ export default function InsightsTestRunFilterSection({
   const total = found.data?.total ?? 0;
   const helperText =
     total > options.length
-      ? `Showing the newest ${options.length} of ${total.toLocaleString('en-GB')}. Search by run or test set name.`
+      ? `${total.toLocaleString('en-GB')} runs. Search by run or test set name.`
       : undefined;
 
   return (

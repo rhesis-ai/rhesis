@@ -64,7 +64,7 @@ describe('InsightsFilterDrawer test runs', () => {
 
     expect(field).toHaveAttribute('placeholder', 'All runs');
     expect(
-      await screen.findByText(/Showing the newest 2 of 5,000/)
+      await screen.findByText(/5,000 runs\. Search by run or test set name/)
     ).toBeVisible();
     await user.type(field, 'heron');
     await waitFor(() =>
