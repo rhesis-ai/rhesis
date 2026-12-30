@@ -150,11 +150,24 @@ def test_a_test_set_pushed_from_code_has_no_file(sync, call):
     assert call("PUT", f"/test_sets/{result['id']}", {"name": "Renamed"}).status_code == 200
 
 
-def test_tests_found_by_id_name_their_file(sync, call):
-    test = ids(sync([a_test("a")]))["a"]
-    [found] = call("POST", "/tests/by-ids", {"ids": [test]}).json()
-    assert found["kept_in_file"]["path"] == PATH
-    assert "test:update" not in found["permitted_actions"]
+def test_tests_behind_an_insights_number_name_their_file(
+    test_db, db_test_configuration, db_status, sync, call
+):
+    test = uuid.UUID(ids(sync([a_test("a")]))["a"])
+    config = {"test_configuration_id": db_test_configuration.id, "status_id": db_status.id}
+    run = models.TestRun(**config)
+    test_db.add(run)
+    test_db.flush()
+    test_db.add(
+        models.TestResult(
+            test_id=test, test_run_id=run.id, execution="ok", verdict="fail", **config
+        )
+    )
+    test_db.flush()
+    found = call("POST", "/tests/by-insights", {"insights": {"outcome": "fail"}}).json()
+    [row] = [row for row in found if row["id"] == str(test)]
+    assert row["kept_in_file"]["path"] == PATH
+    assert "test:update" not in row["permitted_actions"]
 
 
 def test_old_versions_count_only_where_they_are_used(sync, call, test_db):
