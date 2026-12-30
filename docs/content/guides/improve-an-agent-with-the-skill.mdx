@@ -1,0 +1,113 @@
+---
+title: Debug and Improve an Agent with the Rhesis Skill
+description: A worked example of a coding agent using the Rhesis skill to find why an agent gives wrong answers, fix it and show the evidence.
+keywords: [rhesis skill, coding agent, Claude Code, debug agent, improve agent, evidence, held-out tests]
+---
+
+import { ThemeAwareImage } from '@/components/ThemeAwareImage'
+
+# Debug and Improve an Agent with the Rhesis Skill
+
+With the Rhesis skill, a coding agent measures your agent before and after a change, so you can see whether a fix worked. This guide follows one real session, from a customer complaint to a fix on a branch, and shows what to ask for and what to check yourself.
+
+The example is the assistant of a plant shop. It answers customers from a short handbook. A customer was told to call on Saturday, but the phone line is closed then.
+
+## Before you start
+
+- [Install the skill](/docs/agent-skill/platform) in your coding agent and sign in.
+- Have your agent's code in a git repository. It can be written in Python or [another language](/docs/agent-skill/development-cycle#what-the-coding-agent-does).
+
+You don't need tests yet. The coding agent writes them when there are none, and connects your agent to Rhesis with a few lines of code. The shop already had both: 36 questions with their right answers in a [test set file](/docs/test-sets/test-set-files), with a quarter of them [held out](/docs/test-sets/test-set-files#holdout).
+
+## Step 1: Describe the problem
+
+Say what went wrong, what is right, and that you want evidence:
+
+```text
+A customer was told to call us on Saturday, but the phone line is closed then.
+Fix the assistant's wrong answers on a branch, and show me the evidence that it
+got better.
+```
+
+"The assistant's wrong answers" asks for the cause and not only for this one reply. "Show me the evidence" asks for a measurement before and after.
+
+## Step 2: Let it measure first
+
+The coding agent makes a branch and runs the tests on the unchanged code. Each question is asked three times, because an agent can answer the same question differently.
+
+| Questions | Right answers before the fix |
+| --- | --- |
+| Visible (27) | 42 of 81 |
+| Held out (9) | 9 of 27 |
+
+So the Saturday reply was one of many wrong answers. If your coding agent starts to change code without this first run, stop it and ask for a baseline.
+
+## Step 3: Find the cause
+
+The coding agent reads the failures, the replies and the code. Here it found two causes:
+
+- The assistant saw only the first 120 characters of one handbook section, and sometimes the wrong section. For the Saturday question, it got the start of the returns policy.
+- The prompt asked for a "clear, confident answer", so the assistant filled the gaps with made-up facts.
+
+Adding "we are closed on Saturday" to the prompt would have fixed the complaint and left the other wrong answers. When a fix only covers your example, ask: "What do the failures have in common?"
+
+## Step 4: Fix it and measure again
+
+The assistant now gets the whole handbook, may use only what it says, and has to say when it doesn't know. The same questions ran again, and all 81 visible answers passed.
+
+The coding agent then read the replies too, and found a confusing one that had passed. A customer asked to return a fern after three weeks. The reply began "Yes, you can return your fern within 14 days", and only then said that three weeks is too late. The coding agent changed the prompt so that such a reply starts with "No", and ran everything again.
+
+A passing test means that the judge accepted the answer. Ask your coding agent to read the replies that passed, or read some yourself.
+
+## Step 5: Read the evidence
+
+The report has the numbers and a link to the comparison in Rhesis:
+
+| Questions | Before | After | Verdict |
+| --- | --- | --- | --- |
+| Visible (27) | 42 of 81 (52%) | 81 of 81 (100%) | Better, noise is ±26 points |
+| Held out (9) | 9 of 27 (33%) | 27 of 27 (100%) | Better, noise is ±44 points |
+
+<ThemeAwareImage
+  lightSrc="/screenshots/rhesis-ai-test-run-compare.webp"
+  darkSrc="/screenshots/rhesis-ai-test-run-compare-dark.webp"
+  alt="Comparison of the runs before and after the fix — the verdict Better, the pass rates, the held-out result and the replies side by side"
+/>
+
+The run cards show 47% before the fix because they count the held-out tests too.
+
+Check four things before you merge:
+
+1. Is the verdict "Better"? It means the change is larger than the noise. With "No clear change", the fix may have done nothing. See [Verdicts and noise](/docs/agent-skill/development-cycle#verdicts-and-noise).
+2. Did the held-out tests get better too? The coding agent isn't shown which of them fail, so it can't fit the fix to them. If they got worse while the others got better, the fix is too narrow.
+3. Is your own example right now? Open the comparison and read the replies. Before: "Yes, you can certainly call us on Saturday". After: "No, phone support is only open Monday to Friday from 9:00 to 17:00."
+4. What is still open? Here, no visible question checked that the assistant says "I don't know" when the handbook has no answer. If the report has no such list, ask: "What did you not test?"
+
+## Step 6: Merge, and keep the tests
+
+The fix stays on its branch until you merge it. Review the test set file together with the code. After the merge, run `rhesis run` once on the default branch, so that the next branch has a run to compare with.
+
+Then use the list of open points as your next request. Every new complaint can become a test in the same file, so the mistake is noticed if it comes back.
+
+## Other things to ask
+
+| You want to | Ask |
+| --- | --- |
+| Test an agent that has no tests | "Test my agent. Start with what does the most harm when it goes wrong." |
+| Understand a failure without a fix | "Find out why the assistant gives wrong delivery prices. Don't change any code yet." |
+| Fix an action, not an answer | "The refund flow sometimes refunds twice. Fix it, and show me the evidence." |
+| Try a cheaper model | "Switch to a smaller model and show me whether the answers get worse." |
+| Cover what is still open | "Add tests for questions the handbook doesn't answer, then run them." |
+| Turn a complaint into a test | "Add this conversation as a test, and check that it fails before you fix it." |
+
+## When something looks wrong
+
+| What you see | What to do |
+| --- | --- |
+| "Too few tests to tell" | A verdict needs at least 6 tests that are the same in both runs. Ask for more tests. |
+| "No clear change" | Rhesis says what would settle it, such as more tests. If nothing would, try a different fix. |
+| A right answer is marked as failed | Ask it to correct the test or the judge, then to run the old and the new code again. |
+| The tests changed together with the fix | An edited test isn't compared with its old version. Ask for the test change first, and a new baseline. |
+| You want to start over | "Discard what you made on this branch" moves it to the recycle bin on Rhesis. Your files stay. |
+
+[Development cycle](/docs/agent-skill/development-cycle) lists every command the coding agent uses. To run the same tests on every pull request, see [In CI](/docs/test-sets/test-set-files#in-ci).
