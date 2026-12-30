@@ -160,4 +160,43 @@ describe('ToolImportPanel', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onSuccess).not.toHaveBeenCalled();
   });
+
+  it('says what is left out before it imports the rest', async () => {
+    const url = 'https://www.notion.so/ab12';
+    const reason = 'Databases are not imported.';
+    mockExtractTool.mockResolvedValue({
+      sources: [file('Refunds')],
+      skipped: [{ title: 'Refund cases', reason, url }],
+    });
+
+    // Both links leave out the same database
+    const { confirm, onSuccess } = await importLinks(good, `${good}?v=2`);
+
+    expect(screen.getByText('1 item will be left out')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Refund cases' })).toHaveAttribute(
+      'href',
+      url
+    );
+    expect(screen.getByText(reason)).toBeInTheDocument();
+    expect(mockCreateSource).not.toHaveBeenCalled();
+
+    await confirm();
+
+    expect(mockCreateSource).toHaveBeenCalledTimes(2);
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not list a page that came in through another link', async () => {
+    const url = 'https://www.notion.so/ab12';
+    mockExtractTool
+      .mockResolvedValueOnce({
+        sources: [file('Refunds')],
+        skipped: [{ title: 'Rules', reason: 'Try again.', url }],
+      })
+      .mockResolvedValueOnce({ sources: [{ ...file('Rules'), url }] });
+
+    await importLinks(good, `${good}?v=2`);
+
+    expect(mockCreateSource).toHaveBeenCalledTimes(2);
+  });
 });

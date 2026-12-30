@@ -1,6 +1,7 @@
 import functools
 import logging
 import uuid
+from dataclasses import asdict
 from typing import List, NamedTuple, Optional
 
 import anyio
@@ -501,7 +502,8 @@ async def extract_tool_item(
         return ExtractToolResponse(
             sources=[
                 {"id": d.id, "title": d.title, "content": d.content, "url": d.url} for d in docs
-            ]
+            ],
+            skipped=[asdict(item) for d in docs for item in d.skipped],
         )
     except (HTTPException, QuotaExceededError, ModelCallRefused):
         raise

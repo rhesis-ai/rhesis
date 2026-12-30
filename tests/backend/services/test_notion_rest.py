@@ -1,10 +1,13 @@
 """Tests for the Notion REST source — NotionRestClient."""
 
-from unittest.mock import AsyncMock, Mock, patch
+import uuid
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import httpx
 import pytest
 
+from rhesis.backend.app.routers import tools
+from rhesis.backend.app.schemas.services import ExtractToolRequest
 from rhesis.backend.app.services.tool.rest.notion import NotionRestClient
 
 NOTION = "rhesis.backend.app.services.tool.rest.notion"
@@ -378,6 +381,7 @@ class FakeNotion:
         self.databases = []
         # (status, Retry-After) to answer the next requests with, None for a normal answer
         self.limits = []
+        self.missing = 404  # status for blocks that are not in the dict
 
     def __call__(self, request):
         limit = self.limits.pop(0) if self.limits else None
@@ -389,6 +393,8 @@ class FakeNotion:
             return httpx.Response(400, json={"code": "validation_error", "message": message})
         if kind == "pages":
             return httpx.Response(200, json={"properties": self.properties.get(item_id, {})})
+        if item_id not in self.blocks:
+            return httpx.Response(self.missing)
         return httpx.Response(200, json={"results": self.blocks[item_id], "has_more": False})
 
 
@@ -461,6 +467,74 @@ class TestNotionNestedSubpages:
         assert [doc.id for doc in docs] == [PAGE_ID, "child"]
 
 
+async def _left_out(**options):
+    """What ``POST /tools/{tool_id}/extract`` says it left out of the page."""
+    client = NotionRestClient(token="t")
+    with (
+        patch.object(tools, "resolve_provider", return_value="notion"),
+        patch.object(tools, "get_rest_client", return_value=client),
+    ):
+        response = await tools.extract_tool_item(
+            uuid.uuid4(),
+            ExtractToolRequest(id=PAGE_ID, **options),
+            db=MagicMock(),
+            tenant_context=("org", "user"),
+            project_id=None,
+            current_user=MagicMock(),
+        )
+    return response.model_dump().get("skipped", [])
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+class TestNotionSkipped:
+    @pytest.mark.parametrize(
+        "status, reason",
+        [
+            (404, "not accessible"),
+            (502, "Notion did not send it."),
+            (200, "Notion did not send it."),  # with an empty body
+        ],
+    )
+    async def test_subpage_that_could_not_be_read(self, notion, status, reason):
+        notion.blocks[PAGE_ID] = [_block("child_page", "ab-12", title="Holiday rules")]
+        notion.missing = status
+
+        left_out = await _left_out(include_children=True)
+
+        assert [item["url"] for item in left_out] == ["https://www.notion.so/ab12"]
+        assert reason in left_out[0]["reason"]
+        assert "ab-12" not in left_out[0]["reason"]
+
+    async def test_database_in_the_page(self, notion):
+        """Its rows are part of what the page shows, so say so without subpages too."""
+        notion.blocks = {
+            PAGE_ID: [
+                _block("toggle", "toggle"),
+                _block("child_page", "child", title="Child"),
+                _block("child_database", "unnamed", title=""),
+            ],
+            "toggle": [_block("child_database", "cases", title="Refund cases")],
+        }
+
+        left_out = await _left_out()
+
+        assert [item["title"] for item in left_out] == ["Refund cases", "Untitled"]
+
+    async def test_every_page_of_the_import_is_covered(self, notion):
+        notion.blocks = {
+            PAGE_ID: [
+                _block("child_database", "cases", title="Refund cases"),
+                _block("child_page", "rules", title="Rules"),
+            ],
+            "rules": [_block("child_page", "private", title="Salary bands")],
+        }
+
+        left_out = await _left_out(include_children=True)
+
+        assert [item["title"] for item in left_out] == ["Refund cases", "Salary bands"]
+
+
 @pytest.mark.unit
 @pytest.mark.asyncio
 class TestNotionRateLimit:
@@ -476,9 +550,9 @@ class TestNotionRateLimit:
         notion.sleep.assert_awaited_once_with(wait)
         assert docs[0].content == "Body"
 
-    @pytest.mark.parametrize("answered", [0, 1, 2], ids=["title", "blocks", "subpage"])
+    @pytest.mark.parametrize("answered", [0, 1], ids=["title", "blocks"])
     async def test_gives_up_after_two_minutes(self, notion, answered):
-        """Rather than save a page without its title, or leave out a subpage."""
+        """Rather than save the page without its title."""
         notion.blocks = {PAGE_ID: [_block("child_page", "child", title="Child")], "child": []}
         notion.limits = [None] * answered + [(429, "60")] * 3
 
@@ -487,13 +561,25 @@ class TestNotionRateLimit:
 
         assert sum(call.args[0] for call in notion.sleep.await_args_list) == 120
 
+    async def test_lists_the_subpages_it_could_not_wait_for(self, notion):
+        children = [_block("child_page", name, title=name) for name in ("first", "second")]
+        notion.blocks = {PAGE_ID: children, "first": [], "second": []}
+        notion.limits = [None, None, *[(429, "60")] * 3]
+
+        docs = await NotionRestClient(token="t").fetch_all(PAGE_ID, include_children=True)
+
+        assert [doc.id for doc in docs] == [PAGE_ID, "second"]
+        [skipped] = docs[0].skipped
+        assert skipped.title == "first"
+        assert "limiting requests" in skipped.reason
+
 
 def _block(block_type, block_id, **content):
-    """Build a Notion block that has children."""
+    """Build a Notion block that has children, unless it is a database."""
     return {
         "id": block_id,
         "type": block_type,
-        "has_children": True,
+        "has_children": block_type != "child_database",
         block_type: content,
     }
 
