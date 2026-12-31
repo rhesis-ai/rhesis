@@ -2,8 +2,7 @@ import {
   SPAN_GROUP,
   SPAN_SOURCE,
   buildSpanInsightsQueries,
-  spanBreakdownItems,
-  spanMetricsByGroup,
+  spanGroupItems,
   spanSummaryStats,
 } from '../span-insights';
 import { DEFAULT_INSIGHTS_FILTERS } from '../../types';
@@ -59,12 +58,13 @@ describe('buildSpanInsightsQueries', () => {
 
 describe('span breakdown rows', () => {
   it('puts the worst pass rate first and groups with no verdict last', () => {
-    const items = spanBreakdownItems(
+    const items = spanGroupItems(
       [
         { span_name: 'lookup_order', passed: 9, failed: 1, not_applicable: 0 },
         { span_name: null, passed: 0, failed: 0, not_applicable: 3 },
         { span_name: 'issue_refund', passed: 2, failed: 7, not_applicable: 1 },
       ],
+      [],
       SPAN_GROUP.SPAN_NAME
     );
     expect(items.map(i => i.name)).toEqual([
@@ -91,9 +91,14 @@ describe('spanSummaryStats', () => {
   });
 });
 
-describe('spanMetricsByGroup', () => {
-  it('keys the metrics by their group name, worst first', () => {
-    const byGroup = spanMetricsByGroup(
+describe('the metrics of a group', () => {
+  it('go with their group, worst first', () => {
+    const items = spanGroupItems(
+      [
+        { agent: 'claims', passed: 10, failed: 10 },
+        { agent: null, passed: 4, failed: 0 },
+        { agent: 'billing', passed: 1, failed: 0 },
+      ],
       [
         { agent: 'claims', metric: 'Politeness', passed: 9, failed: 1 },
         { agent: 'claims', metric: 'Refund Policy', passed: 1, failed: 9 },
@@ -101,10 +106,12 @@ describe('spanMetricsByGroup', () => {
       ],
       SPAN_GROUP.AGENT
     );
-    expect(byGroup.get('claims')?.map(m => m.name)).toEqual([
-      'Refund Policy',
-      'Politeness',
-    ]);
-    expect(byGroup.get('No agent')?.map(m => m.name)).toEqual(['Politeness']);
+    expect(
+      Object.fromEntries(items.map(i => [i.name, i.metrics.map(m => m.name)]))
+    ).toEqual({
+      claims: ['Refund Policy', 'Politeness'],
+      'No agent': ['Politeness'],
+      billing: [],
+    });
   });
 });

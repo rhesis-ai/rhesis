@@ -20,6 +20,7 @@ import {
   SPAN_GROUP,
   SPAN_GROUP_OPTIONS,
   SPAN_SOURCE,
+  isSpanRowExpandable,
   type SpanGroup,
   type SpanSource,
 } from '../utils/span-insights';
@@ -34,7 +35,6 @@ import {
 } from '../types';
 import {
   resolveEndpointId,
-  chunkRequirementColumns,
   findEndpointIdsWithRuns,
   isRequirementRowExpandable,
 } from '../utils/requirement-insights-utils';
@@ -43,7 +43,10 @@ import {
   useRequirementInsightsData,
   type RequirementInsightsSeed,
 } from '../hooks/useRequirementInsightsData';
+import { useExpandedRows } from '../hooks/useExpandedRows';
+import { useSpanInsightsData } from '../hooks/useSpanInsightsData';
 import InsightsEmptyState from './InsightsEmptyState';
+import { chunkIntoRows } from './insights-grid';
 import { resolveInsightsPageView } from '../utils/insights-page-view';
 import { PAGE_HEADERS } from '@/constants/page-headers';
 import { useSkeletonMode } from '@/components/loading/SkeletonMode';
@@ -105,7 +108,6 @@ export default function InsightsPage({
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
-  const [expandedRows, setExpandedRows] = useState<Set<number>>(new Set());
   const {
     data: endpoints = [],
     isLoading: endpointsLoading,
@@ -153,7 +155,7 @@ export default function InsightsPage({
   }, [columns, searchQuery]);
 
   const columnRows = useMemo(
-    () => chunkRequirementColumns(filteredColumns),
+    () => chunkIntoRows(filteredColumns),
     [filteredColumns]
   );
 
@@ -165,36 +167,41 @@ export default function InsightsPage({
     [columnRows]
   );
 
-  useEffect(() => {
-    setExpandedRows(new Set(expandableRowIndices));
-  }, [
-    filters.endpointId,
-    filters.groupBy,
-    filters.runFilterMode,
-    filters.timeRange,
-    filters.testRunIds,
-    filters.requirementIds,
-    filters.impactIds,
-    filters.statusIds,
-    expandableRowIndices,
-  ]);
+  const requirementRows = useExpandedRows(expandableRowIndices, filters);
 
-  const allExpanded =
-    expandableRowIndices.length > 0 &&
-    expandableRowIndices.every(index => expandedRows.has(index));
+  const spanInsights = useSpanInsightsData({
+    filters,
+    source: spanSource,
+    groupBy: spanGroupBy,
+    enabled:
+      onSpanTab &&
+      !skeleton &&
+      !gate.loading &&
+      gate.allowed &&
+      !!filters.endpointId,
+  });
 
-  const handleToggleAll = useCallback(() => {
-    setExpandedRows(allExpanded ? new Set() : new Set(expandableRowIndices));
-  }, [allExpanded, expandableRowIndices]);
+  const spanItemRows = useMemo(() => {
+    const query = spanSearch.trim().toLowerCase();
+    return chunkIntoRows(
+      query
+        ? spanInsights.items.filter(item =>
+            item.name.toLowerCase().includes(query)
+          )
+        : spanInsights.items
+    );
+  }, [spanInsights.items, spanSearch]);
 
-  const handleRowToggle = useCallback((rowIndex: number) => {
-    setExpandedRows(prev => {
-      const next = new Set(prev);
-      if (next.has(rowIndex)) next.delete(rowIndex);
-      else next.add(rowIndex);
-      return next;
-    });
-  }, []);
+  const expandableSpanRowIndices = useMemo(
+    () =>
+      spanItemRows.flatMap((row, index) =>
+        isSpanRowExpandable(row) ? [index] : []
+      ),
+    [spanItemRows]
+  );
+
+  const spanRows = useExpandedRows(expandableSpanRowIndices, filters);
+  const tabRows = onSpanTab ? spanRows : requirementRows;
 
   useEffect(() => {
     if (skeleton || endpointsLoading) return;
@@ -439,13 +446,10 @@ export default function InsightsPage({
                   }
                 : {})}
               showExpandToggle={
-                !onSpanTab &&
-                !fabLoading &&
-                expandableRowIndices.length > 0 &&
-                projectEndpoints.length > 0
+                !fabLoading && tabRows.canExpand && projectEndpoints.length > 0
               }
-              allExpanded={allExpanded}
-              onToggleAll={handleToggleAll}
+              allExpanded={tabRows.allExpanded}
+              onToggleAll={tabRows.toggleAll}
             />
 
             {!onSpanTab && (
@@ -462,19 +466,20 @@ export default function InsightsPage({
                 endpointName={selectedEndpointName}
                 endpointsLoading={endpointsLoading}
                 columnRows={columnRows}
-                expandedRows={expandedRows}
-                onRowToggle={handleRowToggle}
+                expandedRows={requirementRows.expandedRows}
+                onRowToggle={requirementRows.toggleRow}
               />
             )}
 
             {onSpanTab && (
               <SpanInsightsView
-                filters={filters}
-                enabled={!skeleton && gate.allowed && !!filters.endpointId}
+                insights={spanInsights}
+                itemRows={spanItemRows}
+                expandedRows={spanRows.expandedRows}
+                onRowToggle={spanRows.toggleRow}
                 groupBy={spanGroupBy}
                 source={spanSource}
                 endpointName={selectedEndpointName}
-                searchQuery={spanSearch}
               />
             )}
           </>

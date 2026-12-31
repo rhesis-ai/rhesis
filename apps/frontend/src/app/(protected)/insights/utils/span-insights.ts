@@ -165,8 +165,13 @@ function groupName(row: InsightsRow, groupBy: SpanGroup): string {
   return typeof value === 'string' && value ? value : NO_VALUE_LABEL[groupBy];
 }
 
+export interface SpanGroupItem extends SpanBreakdownItem {
+  /** The metrics that judged the group, worst pass rate first. */
+  metrics: SpanBreakdownItem[];
+}
+
 /** Each group's metrics, keyed by the group's name, worst pass rate first. */
-export function spanMetricsByGroup(
+function spanMetricsByGroup(
   rows: InsightsRow[],
   groupBy: SpanGroup
 ): Map<string, SpanBreakdownItem[]> {
@@ -190,9 +195,18 @@ export function spanMetricsByGroup(
 }
 
 /** One item per group, worst pass rate first; groups with no verdict at all go last. */
-export function spanBreakdownItems(
+export function spanGroupItems(
   rows: InsightsRow[],
+  metricRows: InsightsRow[],
   groupBy: SpanGroup
-): SpanBreakdownItem[] {
-  return toItems(rows, row => groupName(row, groupBy));
+): SpanGroupItem[] {
+  const metrics = spanMetricsByGroup(metricRows, groupBy);
+  return toItems(rows, row => groupName(row, groupBy)).map(item => ({
+    ...item,
+    metrics: metrics.get(item.name) ?? [],
+  }));
+}
+
+export function isSpanRowExpandable(row: SpanGroupItem[]): boolean {
+  return row.some(item => item.metrics.length > 0);
 }
