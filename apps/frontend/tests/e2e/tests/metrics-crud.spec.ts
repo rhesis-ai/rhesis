@@ -121,7 +121,8 @@ test.describe('Metrics — CRUD @crud', () => {
     await expect(create).toBeVisible({ timeout: 10_000 });
     await create.click();
 
-    await page.waitForURL(/\/metrics(?!\/new)/, { timeout: 30_000 });
+    // No model answers here, so the save waits until the review gives up.
+    await page.waitForURL(/\/metrics(?!\/new)/, { timeout: 60_000 });
     await page.getByText(name).first().click();
     await page.waitForURL(/\/metrics\/[^/?]+$/, { timeout: 15_000 });
     await expect(page.locator('main .monaco-editor').first()).toContainText(

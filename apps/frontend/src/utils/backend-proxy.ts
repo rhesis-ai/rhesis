@@ -80,14 +80,24 @@ export function cacheControlFor(
   return BROWSER_CACHEABLE[pathname] ?? 'no-store';
 }
 
-/** Pick the timeout budget for a given backend-relative pathname. */
-export function resolveTimeoutMs(pathname: string): number {
+/** Saving a metric waits for a model to review its code, and for one run of it. */
+function savesMetric(pathname: string, method: string): boolean {
+  return method === 'POST'
+    ? /^\/metrics\/?$/.test(pathname)
+    : method === 'PUT' && /^\/metrics\/[^/]+\/?$/.test(pathname);
+}
+
+/** Pick the timeout budget for a call to a backend-relative pathname. */
+export function resolveTimeoutMs(pathname: string, method = 'GET'): number {
   const isLongRunning =
     LONG_RUNNING_PATH_PREFIXES.some(prefix => pathname.startsWith(prefix)) ||
     // Tool extraction can wait for MCP startup and model calls.
     /^\/tools\/[^/]+\/(?:extract|reconnect)$/.test(pathname) ||
     // Endpoint test calls make the same round-trip as /invoke, with the endpoint's timeout.
     /^\/endpoints\/(?:[^/]+\/)?test$/.test(pathname) ||
+    // Trying a metric's code runs it, and writing it is a generation call.
+    /^\/metrics\/code\/(?:try|generate)$/.test(pathname) ||
+    savesMetric(pathname, method) ||
     // A requirement review is one generation call.
     /^\/requirements\/[^/]+\/review$/.test(pathname) ||
     LONG_RUNNING_PATH_SUFFIXES.some(suffix => pathname.endsWith(suffix));
@@ -224,7 +234,8 @@ export async function proxyToBackend(
   options: ProxyOptions
 ): Promise<NextResponse> {
   const { backendPath: pathname, overrideHeaders } = options;
-  const timeoutMs = options.timeoutMs ?? resolveTimeoutMs(pathname);
+  const timeoutMs =
+    options.timeoutMs ?? resolveTimeoutMs(pathname, request.method);
   const target = new URL(pathname, getServerBackendUrl());
 
   // `append`, not `set`: repeated query keys (e.g. `?id=a&id=b`) must survive
