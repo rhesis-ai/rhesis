@@ -13,7 +13,11 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from rhesis.backend.app.constants import MetricConfigKey, RunMetricKey
 from rhesis.backend.app.crud.metric import get_metrics_by_ids
-from rhesis.backend.app.schemas.metric import accepted_params, check_metric_config
+from rhesis.backend.app.schemas.metric import (
+    accepted_params,
+    check_metric_config,
+    named_expectations,
+)
 
 
 class InvalidRunTarget(ValueError):
@@ -29,6 +33,7 @@ def _target_config(metric: Any, target: Any) -> Dict[str, Any]:
             # With its settings, which its class checks too.
             {**(metric.config or {}), MetricConfigKey.TARGET.value: target},
             ground_truth_required=bool(metric.ground_truth_required),
+            names=named_expectations(metric),
             accepted=accepted_params(metric.evaluation_examples),
             score_type=metric.score_type,
         )

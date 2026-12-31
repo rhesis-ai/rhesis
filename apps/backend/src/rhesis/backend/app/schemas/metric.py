@@ -1,6 +1,6 @@
 import json
 import re
-from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union
+from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple, Union
 
 from pydantic import (
     UUID4,
@@ -112,15 +112,34 @@ def builtin_metric_class(class_name: Optional[str]) -> Optional[type]:
     return DeepEvalMetricFactory._metrics.get(class_name)
 
 
+def named_expectations(metric: Any) -> Tuple[str, ...]:
+    """The expected values a judge's texts name (``{{ expected.response }}`` is
+    ``"response"``), of a row, config or dict; none for a metric that takes no names."""
+    try:
+        from rhesis.sdk.metrics.mentions import MENTIONING_TEXT, mentions
+    except ImportError:  # a core install, which runs no metric
+        return ()
+
+    def read(field: str) -> Any:
+        return metric.get(field) if isinstance(metric, dict) else getattr(metric, field, None)
+
+    cls = builtin_metric_class(read("class_name") or default_judge_class(read("score_type")))
+    if not getattr(cls, "TAKES_NAMES", False):
+        return ()
+    return tuple(name.field for name in mentions(read(key) for key in MENTIONING_TEXT))
+
+
 def metric_targets(
     class_name: Optional[str],
     *,
     ground_truth_required: bool = False,
+    names: Sequence[str] = (),
     accepted: Optional[List[str]] = None,
 ) -> Tuple[List[Any], Any]:
     """The targets a metric can take, and the one it takes when none is chosen (None when
     one must be chosen). They come from its class, from ``accepted`` (the parameters of an
-    SDK metric's function), or else are a judge's. Raises ImportError on a core install."""
+    SDK metric's function), or else are a judge's. ``names`` are the expected values its texts
+    name. Raises ImportError on a core install."""
     from rhesis.sdk.metrics.targets import (
         READS_INPUT_OUTPUT,
         ExpectationName,
@@ -131,7 +150,7 @@ def metric_targets(
         targets_for,
     )
 
-    compares = (ExpectationName.RESPONSE,) if ground_truth_required else ()
+    compares = [*names, *([ExpectationName.RESPONSE] if ground_truth_required else [])]
     cls = builtin_metric_class(class_name)
     if accepted is not None:
         supported = targets_for(accepted, compares=compares)
@@ -178,6 +197,7 @@ def supported_target_values(
     class_name: Optional[str],
     *,
     ground_truth_required: bool = False,
+    names: Sequence[str] = (),
     evaluation_examples: Optional[str] = None,
     score_type: Any = None,
 ) -> Optional[List[str]]:
@@ -187,6 +207,7 @@ def supported_target_values(
         supported, _ = metric_targets(
             class_name or default_judge_class(score_type),
             ground_truth_required=ground_truth_required,
+            names=names,
             accepted=accepted_params(evaluation_examples),
         )
     except ImportError:
@@ -199,6 +220,7 @@ def check_metric_config(
     config: Optional[Dict[str, Any]],
     *,
     ground_truth_required: bool = False,
+    names: Sequence[str] = (),
     accepted: Optional[List[str]] = None,
     default_target: bool = False,
     score_type: Any = None,
@@ -225,7 +247,7 @@ def check_metric_config(
     if review := (config or {}).get(MetricConfigKey.CODE_REVIEW.value):
         settings[MetricConfigKey.CODE_REVIEW.value] = review
     supported, default = metric_targets(
-        class_name, ground_truth_required=ground_truth_required, accepted=accepted
+        class_name, ground_truth_required=ground_truth_required, names=names, accepted=accepted
     )
     if (config or {}).get("target") is None:
         if default_target and default is not None:
@@ -308,6 +330,7 @@ def check_updated_config(update: "MetricUpdate", stored: Any) -> Optional[Dict[s
         current("class_name"),
         updated_config(update.config, stored_config if isinstance(stored_config, dict) else None),
         ground_truth_required=bool(current("ground_truth_required")),
+        names=named_expectations(_with_changes(update, stored)),
         accepted=accepted_params(current("evaluation_examples")),
         default_target=update.config is not None,
         score_type=current("score_type"),
@@ -315,6 +338,30 @@ def check_updated_config(update: "MetricUpdate", stored: Any) -> Optional[Dict[s
     _drop_cleared_note(checked)
     _drop_stale_note(checked, update.config, stored_config)
     return checked
+
+
+def _with_changes(update: "MetricUpdate", stored: Any) -> Dict[str, Any]:
+    """The fields that decide a metric's names, as the update leaves them."""
+    from rhesis.sdk.metrics.mentions import MENTIONING_TEXT
+
+    return {
+        field: getattr(update if field in update.model_fields_set else stored, field, None)
+        for field in ("class_name", "score_type", *MENTIONING_TEXT)
+    }
+
+
+def check_updated_names(update: "MetricUpdate", stored: Any) -> None:
+    """Refuse a text naming an expected value the stored target can't be held to, for an
+    update that sends no config (ValueError)."""
+    try:
+        after = _with_changes(update, stored)
+    except ImportError:  # a core install, which runs no metric
+        return
+    names = named_expectations(after)
+    config = getattr(stored, "config", None)
+    if set(names) <= set(named_expectations(stored)) or not isinstance(config, dict):
+        return
+    check_metric_config(after["class_name"], config, names=names, score_type=after["score_type"])
 
 
 def _drop_cleared_note(config: Optional[Dict[str, Any]]) -> None:
@@ -358,6 +405,17 @@ def check_updated_score_fields(update: "MetricUpdate", stored: Any) -> None:
     )
 
 
+def refuse_unknown_names(metric: Any) -> None:
+    """Refuse a text holding an ``{{ expected... }}`` that names nothing (ValueError)."""
+    try:
+        from rhesis.sdk.metrics.mentions import MENTIONING_TEXT, mention_problems
+    except ImportError:  # a core install, which runs no metric
+        return
+    problem = next(mention_problems(getattr(metric, key, None) for key in MENTIONING_TEXT), None)
+    if problem:
+        raise ValueError(problem)
+
+
 class _ChecksConfig:
     """Checked on writes only: a stored row is read back whatever it holds."""
 
@@ -388,11 +446,13 @@ class _ChecksConfig:
 
     @model_validator(mode="after")
     def validate_config(self):
+        refuse_unknown_names(self)
         try:
             self.config = check_metric_config(
                 self.class_name,
                 self.config,
                 ground_truth_required=bool(self.ground_truth_required),
+                names=named_expectations(self),
                 accepted=accepted_params(self.evaluation_examples),
                 default_target=self.fills_default_target,
                 score_type=self.score_type,
@@ -499,6 +559,7 @@ class Metric(MetricBase, ServerIdentity):
             supported, default = metric_targets(
                 self.class_name,
                 ground_truth_required=bool(self.ground_truth_required),
+                names=named_expectations(self),
                 accepted=accepted_params(self.evaluation_examples),
             )
         except ImportError:

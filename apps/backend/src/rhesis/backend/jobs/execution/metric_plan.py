@@ -171,6 +171,8 @@ def _expectations_by_test(
         str(test_id): Expectations(
             # As the evaluation reads it: an empty expected response is none.
             response=expected_response or None,
+            goal=(config or {}).get("goal") or None,
+            restrictions=(config or {}).get("restrictions") or None,
             tool_calls=expected_tool_calls(config),
             tool_calls_per_turn=expected_tool_calls_per_turn(config),
         )

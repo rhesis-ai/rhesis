@@ -36,7 +36,9 @@ from rhesis.backend.app.routers.base import RhesisRouter
 from rhesis.backend.app.schemas.endpoint_report import TargetAvailabilityReport
 from rhesis.backend.app.schemas.metric import (
     check_updated_config,
+    check_updated_names,
     check_updated_score_fields,
+    named_expectations,
     read_target,
     supported_target_values,
 )
@@ -196,6 +198,7 @@ def _supported(metric: Any) -> Optional[List[str]]:
     return supported_target_values(
         metric.class_name,
         ground_truth_required=bool(metric.ground_truth_required),
+        names=named_expectations(metric),
         evaluation_examples=metric.evaluation_examples,
         score_type=metric.score_type,
     )
@@ -1045,6 +1048,11 @@ def update_metric(
     )
     if metric.config is not None:
         metric.config = _checked_config(metric, db_metric)
+    else:
+        try:
+            check_updated_names(metric, db_metric)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
     _relabel_on_class_change(metric, db_metric)
     try:
         check_updated_score_fields(metric, db_metric)

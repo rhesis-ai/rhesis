@@ -26,7 +26,7 @@ from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.models.test_set import TestSet, test_test_set_association
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.schemas.endpoint_report import EndpointCapabilities
-from rhesis.backend.app.schemas.metric import supported_target_values
+from rhesis.backend.app.schemas.metric import named_expectations, supported_target_values
 from rhesis.backend.app.schemas.preflight import PreflightCheckResult, PreflightCheckStatus
 from rhesis.backend.app.services.connector.rpc_client import (
     METRIC_ROUTE_NOT_REGISTERED,
@@ -859,6 +859,7 @@ def _metric_target_issues(db: Session, endpoint: Endpoint, metrics: List[Metric]
             supported = supported_target_values(
                 m.class_name,
                 ground_truth_required=bool(m.ground_truth_required),
+                names=named_expectations(m),
                 evaluation_examples=m.evaluation_examples,
                 score_type=m.score_type,
             )

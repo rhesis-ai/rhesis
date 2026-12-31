@@ -124,9 +124,17 @@ def _builtin_class(metric: Any) -> Any:
         return None
 
 
+def _named(metric: Any) -> tuple[str, ...]:
+    try:
+        from rhesis.backend.app.schemas.metric import named_expectations
+    except ImportError:  # a core install, which runs no metric
+        return ()
+    return named_expectations(metric)
+
+
 def _compares_with_response(metric: Any) -> bool:
     cls = _builtin_class(metric)
-    if "response" in getattr(cls, "REQUIRED_EXPECTATIONS", ()):
+    if "response" in _named(metric) or "response" in getattr(cls, "REQUIRED_EXPECTATIONS", ()):
         return True
     # A class can compare with one whatever its row says (DeepEval's contextual recall).
     if getattr(cls, "requires_ground_truth", False) is True:
@@ -157,9 +165,9 @@ def fits(metric: Any, conversation: bool) -> bool:
 
 
 def required_expectations(metric: Any) -> tuple[str, ...]:
-    """The expectations the metric can't judge without: its class's, and a reference answer
-    when its settings need one."""
-    required = tuple(getattr(metric_class(metric), "REQUIRED_EXPECTATIONS", ()))
+    """The expectations the metric can't judge without: its class's, those its texts name, and
+    a reference answer when its settings need one."""
+    required = (*getattr(metric_class(metric), "REQUIRED_EXPECTATIONS", ()), *_named(metric))
     if "response" in required or _is_code_metric(metric) or not _compares_with_response(metric):
         return required
     return (*required, "response")

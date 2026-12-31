@@ -1530,7 +1530,14 @@ tools:
           with what the metric does not cover, so it does not quietly score
           what another metric owns.
 
-          Criteria text ONLY — do NOT include placeholders like {{prompt}}
+          To compare with what a test expects, name it in the text:
+          {{ expected.response }} (single-turn tests),
+          {{ expected.tool_calls }}, {{ expected.goal }} or
+          {{ expected.restrictions }} (multi-turn tests). The judge gets the
+          value, and a test without it is not applicable, so name one only
+          when the metric makes no sense without it.
+
+          Otherwise criteria text ONLY: do NOT include placeholders like {{prompt}}
           or {{response}}. Nothing substitutes them, so the judge would see
           the literal braces. The engine injects the input, response,
           context, metadata and tool calls (a metric judging each turn) or

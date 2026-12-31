@@ -206,6 +206,9 @@ def get_metric_target_traits(db: Session, search: str | None = None) -> List[Any
         models.Metric.name,
         models.Metric.class_name,
         models.Metric.ground_truth_required,
+        models.Metric.evaluation_prompt,
+        models.Metric.evaluation_steps,
+        models.Metric.reasoning,
         models.Metric.evaluation_examples,
         models.Metric.score_type,
     ).filter(models.Metric.deleted_at.is_(None), is_current_metric())

@@ -6,9 +6,11 @@ from rhesis.sdk.entities.trace import Trace
 from rhesis.sdk.metrics.arguments import evaluation_arguments
 from rhesis.sdk.metrics.base import MetricResult, MetricType, ScoreType
 from rhesis.sdk.metrics.expectations import ExpectationsLike
+from rhesis.sdk.metrics.mentions import missing
 from rhesis.sdk.metrics.providers.native.base import JudgeBase
 from rhesis.sdk.metrics.providers.native.categorical_scorers import Evidence, scorer_for
 from rhesis.sdk.metrics.providers.native.configs import CategoricalJudgeConfig, JudgeInput
+from rhesis.sdk.metrics.providers.native.rules import rule_not_applicable
 from rhesis.sdk.metrics.providers.native.span_references import with_citations
 from rhesis.sdk.models.base import BaseDecisionModel, BaseLLM
 
@@ -24,6 +26,7 @@ class CategoricalJudge(JudgeBase):
     """
 
     SUPPORTED_MODEL_TYPES = (BaseLLM, BaseDecisionModel)
+    TAKES_NAMES = True
 
     def __init__(
         self,
@@ -207,6 +210,8 @@ class CategoricalJudge(JudgeBase):
             with detailed information rather than raising exceptions for LLM-related issues.
             Only input validation errors are raised as exceptions.
         """
+        if reason := missing(self.names, expectations):
+            return rule_not_applicable(reason)
         expected = expectations.response if expectations else None
         input, output, template_vars, rendered = self._judge_vars(trace, input, output)
         context = template_vars["context"]
@@ -224,6 +229,7 @@ class CategoricalJudge(JudgeBase):
                 cite_turns=trace.is_conversation and rendered is None,
                 trace_text=template_vars.get("trace_text"),
                 span=template_vars.get("span"),
+                expected_text=self._expected_text(trace, expectations),
             )
         )
 

@@ -27,6 +27,7 @@ from rhesis.backend.app.schemas.metric import (
     MetricUpdate,
     accepted_params,
     check_metric_config,
+    named_expectations,
     read_target,
 )
 from rhesis.backend.app.schemas.saved_target import PASS_RULE_KEYS
@@ -109,6 +110,7 @@ def _checked(metric: Any, config: Dict[str, Any]) -> Dict[str, Any]:
         getattr(metric, "class_name", None),
         config,
         ground_truth_required=bool(getattr(metric, "ground_truth_required", False)),
+        names=named_expectations(metric),
         accepted=accepted_params(getattr(metric, "evaluation_examples", None)),
         score_type=getattr(metric, "score_type", None),
     )
