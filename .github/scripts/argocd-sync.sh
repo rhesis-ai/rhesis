@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Sync an ArgoCD Application and wait for it to be healthy. With SERVICE set,
-# only that service's Deployment is synced and waited on.
+# only that service's Deployment is synced and waited on. A backend deploy syncs
+# the whole app: ArgoCD skips hooks in a partial sync, and with them the migrations.
 #
 # Env: APP, SERVICE (values key, empty = whole app), ARGOCD_SERVER, ARGOCD_AUTH_TOKEN
 # Uses the kubeconfig argocd-set-image-tags.sh wrote, to recover from a lost migration Job.
@@ -25,6 +26,11 @@ if [ -n "$DEPLOY_NAME" ]; then
 else
   echo "Targeting the whole application"
 fi
+SYNC_RESOURCE=("${RESOURCE[@]}")
+if [ "$DEPLOY_NAME" = "backend" ]; then
+  SYNC_RESOURCE=()
+  echo "Syncing the whole application, so the migrations run first"
+fi
 
 argo() {
   argocd "$@" --server "$ARGOCD_SERVER" --auth-token "$ARGOCD_AUTH_TOKEN" --grpc-web
@@ -33,7 +39,8 @@ argo() {
 export KUBECONFIG="${KUBECONFIG:-${RUNNER_TEMP:-/tmp}/kubeconfig}"
 
 # Print when the running operation started, if it waits for a backend-migrate Job
-# that does not exist. Any other answer, including no access, counts as "not lost".
+# that does not exist or is being deleted (ArgoCD's finalizer can hold it there).
+# Any other answer, including no access, counts as "not lost".
 lost_migration() {
   local started job
   started=$(kubectl -n argocd get application "$APP" -o json 2>/dev/null | jq -r '
@@ -42,8 +49,11 @@ lost_migration() {
     | select(.message // "" | startswith("waiting for completion of hook batch/Job/backend-migrate"))
     | .startedAt') || return 1
   [ -n "$started" ] || return 1
-  if job=$(kubectl -n rhesis get job backend-migrate -o name 2>&1); then return 1; fi
-  grep -q "(NotFound)" <<<"$job" || return 1
+  if job=$(kubectl -n rhesis get job backend-migrate -o jsonpath='{.metadata.deletionTimestamp}' 2>&1); then
+    [[ "$job" =~ ^[0-9]{4}-[0-9T:-]+Z$ ]] || return 1
+  else
+    grep -q "(NotFound)" <<<"$job" || return 1
+  fi
   echo "$started"
 }
 
@@ -56,7 +66,7 @@ cancel_lost_migration() {
   # Look twice: the Job is also missing for a moment while it is being replaced.
   sleep 30
   [ "$(lost_migration)" = "$started" ] || return 1
-  echo "::warning::ArgoCD waits for a backend-migrate Job that no longer exists. Cancelling the sync from $started."
+  echo "::warning::ArgoCD waits for a backend-migrate Job that is gone. Cancelling the sync from $started."
   # The test ops keep this from cancelling an operation that started in between.
   kubectl -n argocd patch application "$APP" --type json -p "[
     {\"op\": \"test\", \"path\": \"/status/operationState/startedAt\", \"value\": \"$started\"},
@@ -83,6 +93,8 @@ wait_for_operation() {
 # its pod moves to another node. Nothing is in flight to wait on then, so that one
 # does get a fixed sleep.
 UNAVAILABLE="code = Unavailable|connection refused"
+# How ArgoCD 3.4 and later report a lost Job.
+LOST_JOB="backend-migrate is missing"
 
 # A sync waits on the backend-migrate PreSync hook, so it has to outlast that
 # Job's own activeDeadlineSeconds (charts/rhesis/values.yaml). That cap is what
@@ -93,12 +105,12 @@ SYNC_TIMEOUT=2400
 
 for attempt in $(seq 1 5); do
   EXIT_CODE=0
-  OUTPUT=$(argo app sync "$APP" --timeout "$SYNC_TIMEOUT" "${RESOURCE[@]}" 2>&1) || EXIT_CODE=$?
+  OUTPUT=$(argo app sync "$APP" --timeout "$SYNC_TIMEOUT" "${SYNC_RESOURCE[@]}" 2>&1) || EXIT_CODE=$?
   echo "$OUTPUT"
   [ "$EXIT_CODE" -eq 0 ] && break
   # This sync may be the one that lost its Job.
   if [ "$attempt" -lt 5 ] && cancel_lost_migration; then continue; fi
-  if ! grep -qiE "another operation|ComparisonError|context deadline exceeded|$UNAVAILABLE" <<<"$OUTPUT"; then
+  if ! grep -qiE "another operation|ComparisonError|context deadline exceeded|$LOST_JOB|$UNAVAILABLE" <<<"$OUTPUT"; then
     echo "Non-retryable error — failing fast."
     exit 1
   fi
@@ -111,7 +123,7 @@ for attempt in $(seq 1 5); do
     sleep 30
     continue
   fi
-  echo "Attempt $attempt failed (concurrent operation) — waiting for it to finish..."
+  echo "Attempt $attempt failed — waiting for any running operation to finish..."
   wait_for_operation
 done
 
