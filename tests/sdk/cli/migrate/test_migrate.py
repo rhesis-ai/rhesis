@@ -77,6 +77,9 @@ def test_a_test_set_kept_in_a_file_is_left_to_its_sync(world):
     alone, needed = (src.insert("metrics", name=n, **own)["id"] for n in ("Alone", "Needed"))
     requirement = next(r for r in src.db["requirements"].values() if r["name"] == "Answers")
     src.req_metric.add((requirement["id"], needed))
+    given = src.insert("metrics", name="Given", **own)["id"]
+    src.req_metric.add((requirement["id"], given))
+    requirement["file_metric_ids"] = [given]
     src.set_metrics[plans] = [alone]
     prompts = [src.insert("prompts", project_id=pid, content=c)["id"] for c in ("one", "two")]
     one, two = (
@@ -91,7 +94,8 @@ def test_a_test_set_kept_in_a_file_is_left_to_its_sync(world):
 
     assert {r["name"] for r in world.rows("test_sets")} == {"Core", "Regression"}
     assert {"one", "two"} & {p["content"] for p in world.rows("prompts")} == {"two"}
-    assert {"Alone", "Needed"} & {r["name"] for r in world.rows("metrics")} == {"Needed"}
+    metrics = {r["name"] for r in world.rows("metrics")}
+    assert {"Alone", "Needed", "Given"} & metrics == {"Needed"}
     [note] = [n for n in report.notes if "rhesis sync" in n]
     assert "Plans" in note and kept["path"] in note and kept["repo"] in note
     # Also once the sync has made it there.

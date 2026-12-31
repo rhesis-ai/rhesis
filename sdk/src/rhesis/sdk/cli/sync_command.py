@@ -10,8 +10,8 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from rhesis.sdk.cli.common import Api, CliError, api_parent, counted, output
-from rhesis.sdk.entities.test_set import TOO_OLD_FOR_FILES, TestSet
-from rhesis.sdk.entities.test_set_yaml import TestSetFileError
+from rhesis.sdk.entities.test_set import TOO_OLD_FOR_FILES, TestSet, synced_versions
+from rhesis.sdk.entities.test_set_yaml import TestSetFileError, requirement_definitions
 from rhesis.sdk.repo_settings import SETTINGS_DIR, run_git
 
 TEST_SETS_DIR = f"{SETTINGS_DIR}/test-sets"
@@ -44,7 +44,28 @@ def sync_files(api: Api, files: dict[str, Path]) -> dict[str, dict[str, Any]]:
             problems.append(f"{path}: {error.strerror}")
     if problems:
         raise CliError("\n".join(problems), "Fix the files. Nothing was saved on Rhesis.")
+    _refuse_two_definitions(files, test_sets)
     return {key: sync_test_set(api, key, test_set) for key, test_set in test_sets.items()}
+
+
+def _refuse_two_definitions(files: dict[str, Path], test_sets: dict[str, TestSet]) -> None:
+    """A requirement is one on Rhesis, so files that define the same one must agree."""
+    said: dict[str, tuple[str, Any]] = {}
+    problems = []
+    for key, test_set in test_sets.items():
+        for name, says in requirement_definitions(test_set).items():
+            other, others = said.setdefault(name.casefold(), (key, says))
+            if others != says:
+                problems.append(
+                    f"{files[other].name} and {files[key].name} define the requirement {name!r} "
+                    "differently."
+                )
+    if problems:
+        raise CliError(
+            "\n".join(problems),
+            "Give it the same description and metrics in both, or define it in one of them. "
+            "Nothing was saved on Rhesis.",
+        )
 
 
 def sync_test_set(
@@ -66,8 +87,9 @@ def sync_test_set(
 
 def synced_line(saved: dict[str, Any], branch: str | None) -> str:
     counts = [_count(saved["tests"], "test")]
-    if saved["metrics"]:
-        counts.append(_count(saved["metrics"], "metric"))
+    of_requirements = [m for r in saved.get("requirements") or [] for m in r["metrics"]]
+    if metrics := {m["id"]: m for m in [*saved["metrics"], *of_requirements]}:
+        counts.append(_count(list(metrics.values()), "metric"))
     line = f"Synced {saved['key']}: {'; '.join(counts)}."
     return " ".join(filter(None, [line, not_shown_line(saved, branch)]))
 
@@ -116,13 +138,8 @@ def left_over_lines(api: Api, synced: Iterable[dict[str, Any]]) -> list[str]:
 
 
 def run_versions(saved: dict[str, Any]) -> dict[str, Any]:
-    """What a run needs to play exactly what a sync saved."""
-    versions: dict[str, Any] = {
-        kind: [version["id"] for version in saved[kind]] for kind in ("tests", "metrics")
-    }
-    if saved.get("holdout"):
-        versions["holdout"] = saved["holdout"]
-    return {"test_set_id": saved["id"], "versions": versions}
+    """The test set and versions for a run of what a sync saved."""
+    return {"test_set_id": saved["id"], "versions": synced_versions(saved)}
 
 
 def file_to_run(files: dict[str, Path], test_set: str | None) -> str | None:

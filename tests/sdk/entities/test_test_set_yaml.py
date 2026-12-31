@@ -91,6 +91,21 @@ def _settings(metric) -> list:
     return [getattr(metric, name, None) for name in METRIC_SETTINGS]
 
 
+REQUIREMENTS = """
+name: Refunds
+requirements:
+  - name: Polite
+    metrics: [Tone]
+  - name: Refunds once
+    description: A second request is declined.
+    metrics:
+      - {name: Cheap, class_name: FieldRule, config: {field: cost_usd, op: '<=', value: 1}}
+tests:
+  - {key: a, input: hi, requirement: refunds once}
+  - {key: b, input: ho, requirement: Polite}
+"""
+
+
 def one_test(fields: str) -> str:
     return f"name: S\ntests:\n  - key: a\n    {fields}\n"
 
@@ -254,6 +269,30 @@ class TestRefused:
         found = problems(one_test("input: x") + f"metrics:\n  - {metric}\n")
         assert found[0].startswith("metric 'M': ") and says in found[0]
 
+    @pytest.mark.parametrize(
+        ("requirements", "says"),
+        [
+            ("[Polite]", "requirement 1: must be"),
+            ("[{description: x}]", "requirement 1: name is missing"),
+            ("[{name: Polite, impact: high}]", "requirement 'Polite': unknown field 'impact'"),
+            ("[{name: Polite}, {name: polite}]", "two requirements are named 'polite'"),
+            ("[{name: Polit}]", "requirement 'Polit': no test has it. Did you mean 'Polite'?"),
+            ("[{name: Polite, metrics: [a, A]}]", "'Polite': two metrics are named 'a'"),
+            ("[{name: Polite, metrics: [{name: M}]}]", "requirement 'Polite': metric 'M': "),
+        ],
+    )
+    def test_a_requirement(self, problems, requirements, says):
+        found = problems(
+            one_test("input: x\n    requirement: Polite") + f"requirements: {requirements}"
+        )
+        assert says in found[0]
+
+    def test_a_metric_defined_in_two_places(self, problems):
+        rule = "{name: M, class_name: FieldRule, config: {field: cost_usd, op: '<', value: 1}}"
+        text = one_test("input: x\n    requirement: Polite") + f"metrics: [{rule}]\n"
+        (found,) = problems(text + f"requirements: [{{name: Polite, metrics: [{rule}]}}]")
+        assert "the metric 'm' is defined twice" in found
+
 
 class TestWriting:
     @pytest.mark.parametrize("text", [FACTS, REFUNDS])
@@ -266,6 +305,14 @@ class TestWriting:
         assert [_settings(m) for m in second.metrics] == [_settings(m) for m in first.metrics]
         second.to_yaml(third_path)
         assert third_path.read_text() == second_path.read_text()
+
+    def test_requirements_read_back_the_same(self, read, tmp_path):
+        path = tmp_path / "again.yaml"
+        read(REQUIREMENTS).to_yaml(path)
+        polite, once = SdkTestSet.from_yaml(path).requirements
+        assert (polite.name, polite.metrics) == ("Polite", ["Tone"])
+        assert once.description == "A second request is declined."
+        assert (once.metrics[0].field, once.metrics[0].value) == ("cost_usd", 1)
 
     @pytest.mark.parametrize(
         "text",
@@ -361,7 +408,18 @@ def api():
         def answer(data, **_):
             tests = [{"key": t["key"], "id": f"id-{t['key']}"} for t in data["tests"]]
             metrics = [{"name": "m", "id": f"metric-{n}"} for n, _ in enumerate(data["metrics"])]
-            return {"id": "1", "tests": tests, "metrics": metrics, "warnings": answer.warnings}
+            requirements = [
+                {"name": r["name"], "id": f"r-{n}", "metrics": [{"id": m} for m in r["metrics"]]}
+                for n, r in enumerate(data["requirements"])
+            ]
+            return {
+                "id": "1",
+                "tests": tests,
+                "metrics": metrics,
+                "requirements": requirements,
+                "holdout": data.get("holdout"),
+                "warnings": answer.warnings,
+            }
 
         answer.warnings = []
         send.side_effect = answer
@@ -400,6 +458,16 @@ class TestPush:
         assert api.call_args.kwargs["data"]["versions"]["holdout"] == 0.25
         test_set.to_yaml(tmp_path / "again.yaml")
         assert SdkTestSet.from_yaml(tmp_path / "again.yaml").holdout == 0.25
+
+    def test_requirements_go_with_the_sync_and_the_run(self, read, api):
+        test_set = read(REQUIREMENTS)
+        test_set.push()
+        polite, once = api.call_args.kwargs["data"]["requirements"]
+        assert (polite["name"], polite["description"]) == ("Polite", None)
+        assert polite["metrics"] == ["Tone"]
+        assert once["description"] == "A second request is declined."
+        assert once["metrics"][0]["config"]["field"] == "cost_usd"
+        assert test_set._versions["requirements"]["r-0"] == ["Tone"]
 
     def test_a_holdout_needs_a_key(self, api):
         with pytest.raises(ValueError, match="with a key can have a holdout"):
@@ -478,6 +546,6 @@ ROOT = Path(__file__).parents[3]
 def test_the_examples_we_publish_are_right(read, page):
     text = (ROOT / page).read_text(encoding="utf-8")
     examples = re.findall(r"^```yaml[^\n]*\n(.*?)^```", text, re.DOTALL | re.MULTILINE)
-    assert len(examples) == 2
+    assert len(examples) == 3
     for example in examples:
         assert read(example).tests

@@ -16,6 +16,7 @@ from rhesis.sdk.cli.sync_command import (
     sync_test_set,
     test_set_files,
 )
+from rhesis.sdk.entities.requirement import Requirement
 from rhesis.sdk.entities.test import KEY_HINT, Test, is_key
 from rhesis.sdk.entities.test_set import TestSet
 from rhesis.sdk.entities.test_set_yaml import key_from
@@ -51,7 +52,32 @@ def _find(api: Api, name_or_id: str) -> dict[str, Any]:
     return found[0]
 
 
-def _tests(api: Api, test_set_id: str) -> list[Test]:
+def _requirement(api: Api, requirement_id: str) -> dict[str, Any] | None:
+    try:
+        return api.request("GET", f"/requirements/{requirement_id}")
+    except CliError as error:
+        if error.status in (404, 410):  # deleted, and its tests still name it
+            return None
+        raise
+
+
+def _requirements(api: Api, rows: list[dict[str, Any]], with_metrics: bool) -> list[Requirement]:
+    """The requirements of the tests, without those another file defines. Their metrics only
+    judge the tests of a test set that has none of its own, so for any other they stay out."""
+    ids = dict.fromkeys(row["requirement_id"] for row in rows if row.get("requirement_id"))
+    found = [row for requirement_id in ids if (row := _requirement(api, requirement_id))]
+    return [
+        Requirement(
+            name=row["name"],
+            description=row.get("description"),
+            metrics=[metric["name"] for metric in row["metrics"]] if with_metrics else [],
+        )
+        for row in found
+        if not row.get("kept_in_file") and (row.get("description") or with_metrics)
+    ]
+
+
+def _tests(api: Api, test_set_id: str) -> list[dict[str, Any]]:
     """Every test of the set, oldest first."""
     rows: list[dict[str, Any]] = []
     while True:
@@ -61,7 +87,7 @@ def _tests(api: Api, test_set_id: str) -> list[Test]:
         page = api.request("GET", f"/test_sets/{test_set_id}/tests?{query}")
         rows += page
         if len(page) < PAGE:
-            return [Test.model_validate(row) for row in rows]
+            return rows
 
 
 def _new_file(api: Api, name: str, wanted: str | None) -> Path:
@@ -80,12 +106,14 @@ def pull(api: Api, name_or_id: str, wanted: str | None = None) -> tuple[Path, di
     """The new file, and Rhesis's answer to its first sync."""
     row = _find(api, name_or_id)
     path = _new_file(api, row["name"], wanted)
-    tests = _tests(api, row["id"])
+    test_rows = _tests(api, row["id"])
+    tests = [Test.model_validate(test) for test in test_rows]
     metrics = api.request("GET", f"/test_sets/{row['id']}/metrics")
     stored = TestSet(
         name=row["name"],
         description=row.get("description"),
         metrics=[metric["name"] for metric in metrics],
+        requirements=_requirements(api, test_rows, with_metrics=not metrics),
         tests=tests,
     )
     path.parent.mkdir(parents=True, exist_ok=True)
