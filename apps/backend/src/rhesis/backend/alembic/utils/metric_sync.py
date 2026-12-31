@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 import sqlalchemy as sa
 from sqlalchemy import inspect as sa_inspect
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session, load_only
 
 from rhesis.backend.app import models
@@ -332,9 +332,11 @@ def sync_metrics_to_organizations(
             existing_assoc_pairs = {
                 (row.requirement_id, row.metric_id)
                 for row in session.execute(
-                    requirement_metric_association.select().where(
-                        requirement_metric_association.c.organization_id == org_id
-                    )
+                    # Two columns only, for the same reason as above.
+                    select(
+                        requirement_metric_association.c.requirement_id,
+                        requirement_metric_association.c.metric_id,
+                    ).where(requirement_metric_association.c.organization_id == org_id)
                 )
             }
             # get_or_create_* returns the same row for the same args within an org,

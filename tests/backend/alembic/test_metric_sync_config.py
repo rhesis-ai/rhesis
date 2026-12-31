@@ -96,3 +96,18 @@ def test_revisions_before_saved_targets_name_only_their_columns(admin_test_db, t
         sa.text("SELECT count(*) FROM metric WHERE name = :name"), {"name": name}
     ).scalar()
     assert count > 0
+
+
+@pytest.mark.integration
+def test_revisions_before_file_links_read_only_their_columns(admin_test_db, test_org_id):
+    """Databases from 0.24.0 sync before requirement_metric has from_file."""
+    name = f"trajectory-{uuid.uuid4()}"
+    admin_test_db.execute(sa.text("ALTER TABLE requirement_metric DROP COLUMN from_file CASCADE"))
+
+    metric_sync.sync_metrics_to_organizations(
+        admin_test_db, metric_definitions=[definition(name)], verbose=False
+    )
+
+    assert admin_test_db.scalar(
+        sa.text("SELECT count(*) FROM metric WHERE name = :name"), {"name": name}
+    )
