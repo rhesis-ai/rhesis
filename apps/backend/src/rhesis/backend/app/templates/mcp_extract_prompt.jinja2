@@ -26,10 +26,6 @@ Extract the task ID or doc_id from the supplied URL. For a document page URL,
 also pass the page ID as page. Documents require a known ID; there is no
 document-search tool.
 {% endif %}
-{% if provider == "trello" %}
-Use Trello tools to retrieve the full board, list, or card content, including description,
-checklists, comments, and attachments when available.
-{% endif %}
 {% if provider == "monday" %}
 Use monday.com tools to retrieve the full board, item, or doc content, including
 column values, descriptions, and updates when available.
