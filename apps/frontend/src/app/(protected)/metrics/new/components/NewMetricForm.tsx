@@ -39,10 +39,8 @@ import { Model } from '@/utils/api-client/interfaces/model';
 import CircularProgress from '@mui/material/CircularProgress';
 import { EntityType } from '@/utils/api-client/interfaces/tag';
 import { SCORE_TYPES, ScoreTypeValue } from '@/constants/score-types';
-import {
-  DEFAULT_MODEL_HINT,
-  DEFAULT_MODEL_LABEL,
-} from '@/constants/model-types';
+import { DEFAULT_MODEL_HINT } from '@/constants/model-types';
+import { useDefaultModelLabel } from '@/contexts/FeaturesContext';
 import { useMetricTargetOptions, useTypeLookups } from '@/hooks/useLookups';
 import {
   fitsReferenceAnswer,
@@ -185,6 +183,7 @@ export default function NewMetricForm({
   initialTarget,
 }: NewMetricFormProps) {
   const a11yId = React.useId();
+  const defaultModelLabel = useDefaultModelLabel('evaluation');
   const router = useRouter();
   const notifications = useNotifications();
   const { data: session, status } = useSession();
@@ -745,15 +744,13 @@ export default function NewMetricForm({
             notched
             displayEmpty
             renderValue={id =>
-              models.find(model => model.id === id)?.name ?? DEFAULT_MODEL_LABEL
+              models.find(model => model.id === id)?.name ?? defaultModelLabel
             }
             onChange={handleModelChange}
           >
             <MenuItem value="">
               <Box>
-                <Typography variant="subtitle2">
-                  {DEFAULT_MODEL_LABEL}
-                </Typography>
+                <Typography variant="subtitle2">{defaultModelLabel}</Typography>
                 <Typography
                   variant="caption"
                   color="text.secondary"
@@ -1260,7 +1257,7 @@ export default function NewMetricForm({
           </Typography>
           <Typography sx={{ color: 'text.primary' }}>
             {models.find(model => model.id === formData.model_id)?.name ||
-              DEFAULT_MODEL_LABEL}
+              defaultModelLabel}
           </Typography>
         </Box>
 

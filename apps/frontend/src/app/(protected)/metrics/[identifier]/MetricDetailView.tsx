@@ -65,10 +65,8 @@ import {
   isDecisionModel,
   isEmbeddingModel,
 } from '@/utils/model-capabilities';
-import {
-  DEFAULT_MODEL_HINT,
-  DEFAULT_MODEL_LABEL,
-} from '@/constants/model-types';
+import { DEFAULT_MODEL_HINT } from '@/constants/model-types';
+import { useDefaultModelLabel } from '@/contexts/FeaturesContext';
 import { getApiErrorMessage } from '@/utils/error-utils';
 import { SCORE_TYPES } from '@/constants/score-types';
 import { PAGE_HEADERS, directoryCrumb } from '@/constants/page-headers';
@@ -202,6 +200,7 @@ export function MetricDetailView({
   refreshKey = 0,
 }: MetricDetailViewProps) {
   const a11yId = React.useId();
+  const defaultModelLabel = useDefaultModelLabel('evaluation');
   const { status } = useSession();
   const theme = useTheme();
   const router = useRouter();
@@ -982,13 +981,13 @@ export function MetricDetailView({
                       displayEmpty
                       renderValue={id =>
                         models.find(model => model.id === id)?.name ??
-                        DEFAULT_MODEL_LABEL
+                        defaultModelLabel
                       }
                     >
                       <MenuItem value="">
                         <Box>
                           <Typography variant="subtitle2">
-                            {DEFAULT_MODEL_LABEL}
+                            {defaultModelLabel}
                           </Typography>
                           <Typography
                             variant="caption"
@@ -1038,10 +1037,10 @@ export function MetricDetailView({
                     <Typography>
                       {models.length > 0
                         ? models.find(model => model.id === metric.model_id)
-                            ?.name || 'Using default model'
+                            ?.name || defaultModelLabel
                         : metric.model_id
                           ? 'Loading model...'
-                          : 'Using default model'}
+                          : defaultModelLabel}
                     </Typography>
                     {models.length > 0 && metric.model_id && (
                       <Typography variant="body2" color="text.secondary">

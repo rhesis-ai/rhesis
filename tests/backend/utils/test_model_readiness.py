@@ -596,3 +596,25 @@ class TestDeletingAModel:
         assert ids.index(str(own_model.id)) < ids.index(str(jev_model.id))
         assert ids.index(str(jev_model.id)) < ids.index(rhesis_models["language_model_id"])
         assert str(polyphemus.id) not in ids
+
+
+@pytest.mark.unit
+class TestDefaultModelNames:
+    USER = SimpleNamespace(id="u", organization_id="o")
+
+    def test_names_the_model_of_each_purpose(self, monkeypatch):
+        monkeypatch.setattr(model_setup, "set_session_variables", lambda *_a: None)
+        monkeypatch.setattr(
+            model_setup, "model_name_for", lambda _db, _user, purpose: f"p/{purpose}"
+        )
+
+        assert model_setup.default_model_names(None, self.USER) == {
+            "generation": "p/generation",
+            "evaluation": "p/evaluation",
+            "execution": "p/execution",
+        }
+
+    def test_is_empty_when_a_name_cannot_be_told(self, monkeypatch):
+        monkeypatch.setattr(model_setup, "set_session_variables", lambda *_a: None)
+        with patch.object(model_setup, "model_name_for", side_effect=RuntimeError("no row")):
+            assert model_setup.default_model_names(None, self.USER) == {}

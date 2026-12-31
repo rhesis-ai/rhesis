@@ -16,12 +16,11 @@ import SettingsSuggestIcon from '@mui/icons-material/SettingsSuggest';
 import SmartToyIcon from '@mui/icons-material/SmartToy';
 import { Model } from '@/utils/api-client/interfaces/model';
 import { PROVIDER_ICONS } from '@/config/model-providers';
-import { useUserSettings } from '@/hooks/useUserSettings';
+import type { ModelPurpose } from '@/constants/model-types';
+import { useDefaultModelLabel } from '@/contexts/FeaturesContext';
 import { useModels } from '@/hooks/useModels';
 import { generatesText, isEmbeddingModel } from '@/utils/model-capabilities';
 import { rem } from '@/styles/theme-constants';
-
-type ModelPurpose = 'generation' | 'evaluation' | 'execution' | 'embedding';
 
 const EMPTY_MODELS: Model[] = [];
 
@@ -108,7 +107,7 @@ export default function ModelSelector({
 }: ModelSelectorProps) {
   const a11yId = React.useId();
   const theme = useTheme();
-  const { data: userSettings } = useUserSettings(enabled);
+  const defaultLabel = useDefaultModelLabel(purpose);
   const { data: fetchedModels, isLoading: isFetching } = useModels(
     enabled && preloadedModels === undefined
   );
@@ -126,23 +125,12 @@ export default function ModelSelector({
   const isLoading =
     preloadedModels !== undefined ? (isLoadingModelsProp ?? false) : isFetching;
 
-  const defaultModelName = React.useMemo(() => {
-    if (!purpose || !userSettings) return null;
-    const defaultModelId = userSettings.models?.[purpose]?.model_id;
-    if (!defaultModelId) return null;
-    return models.find(m => m.id === defaultModelId)?.name ?? null;
-  }, [purpose, userSettings, models]);
-
   const selectedModel = models.find(m => m.id === value);
 
   const effectiveHelperText = (() => {
     const parts: string[] = [];
     if (helperText) parts.push(helperText);
-    if (value === '') {
-      if (defaultModelName) parts.push(`Currently: ${defaultModelName}`);
-    } else if (selectedModel?.description) {
-      parts.push(selectedModel.description);
-    }
+    if (selectedModel?.description) parts.push(selectedModel.description);
     return parts.join(' — ') || undefined;
   })();
 
@@ -160,23 +148,17 @@ export default function ModelSelector({
           displayEmpty
           notched
           renderValue={selectedValue => {
+            if (selectedValue === '') {
+              return (
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <SettingsSuggestIcon fontSize="small" />
+                  <Typography variant={compact ? 'body1' : 'body2'} noWrap>
+                    {defaultLabel}
+                  </Typography>
+                </Box>
+              );
+            }
             if (compact) {
-              if (selectedValue === '') {
-                const desc = defaultModelName
-                  ? `Currently: ${defaultModelName}`
-                  : 'Uses your configured default from model settings';
-                return (
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                    <SettingsSuggestIcon fontSize="small" />
-                    <Box>
-                      <Typography variant="body1">Default model</Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        {desc}
-                      </Typography>
-                    </Box>
-                  </Box>
-                );
-              }
               const model = models.find(m => m.id === selectedValue);
               return (
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -195,14 +177,6 @@ export default function ModelSelector({
               );
             }
 
-            if (selectedValue === '') {
-              return (
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <SettingsSuggestIcon fontSize="small" />
-                  <Typography variant="body2">Default model</Typography>
-                </Box>
-              );
-            }
             const model = models.find(m => m.id === selectedValue);
             return (
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -217,16 +191,7 @@ export default function ModelSelector({
           <MenuItem value="">
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
               <SettingsSuggestIcon fontSize="small" />
-              <Box>
-                <Typography variant="body2">Default model</Typography>
-                {!hideItemDescriptions && (
-                  <Typography variant="caption" color="text.secondary">
-                    {defaultModelName
-                      ? `Currently: ${defaultModelName}`
-                      : 'Uses your configured default from model settings'}
-                  </Typography>
-                )}
-              </Box>
+              <Typography variant="body2">{defaultLabel}</Typography>
             </Box>
           </MenuItem>
           {isLoading ? (
