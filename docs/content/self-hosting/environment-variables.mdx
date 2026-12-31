@@ -219,7 +219,7 @@ where you can paste a Rhesis API key or add your own model with no restart. See
 | `DEFAULT_EMBEDDING_MODEL` | Model for embeddings | `rhesis/rhesis-embedding` |
 | `RHESIS_CLOUD_MODEL` | The model Rhesis cloud serves `rhesis/...` models with. Run costs price your `rhesis/...` calls as this model | `vertex_ai/gemini-3.1-flash-lite` |
 | `EMBEDDINGS_ENABLED` | Generates embeddings for tests, test results, traces and source chunks, serves `POST /services/generate/embedding`, and shows embedding models on the Models page. Set it on the backend and the worker. | `false` |
-| `CODE_RUNNER_URL` | Where the code runner listens, for [code metrics](/docs/metrics/code-metrics): `http://host:port` or `unix:///path`. Without it, those metrics can't be created or run. `./rh start` and the Helm chart (`codeRunner.enabled`) set it. Set it on the backend and the worker. | unset |
+| `CODE_RUNNER_URL` | Where the code runner listens, for [code metrics](/docs/metrics/code-metrics): `http://host:port` or `unix:///path`. Without it, those metrics can't be created or run. `./rh start` and the Helm chart (`codeRunner.enabled`) set it. Set it on the backend and the worker. See [Code Runner](/self-hosting/code-runner). | unset |
 
 Provider keys, read at runtime when a `DEFAULT_*_MODEL` targets that provider:
 

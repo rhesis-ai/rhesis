@@ -7,6 +7,7 @@ const meta: MetaRecord = {
   'kubernetes': 'Kubernetes (Minikube)',
   'gcp-terraform': 'GCP (Terraform)',
   'kubernetes-helm': 'Kubernetes (Helm)',
+  'code-runner': 'Code Runner',
   upgrading: 'Upgrading',
   'copy-a-project': 'Copy a Project',
   'environment-variables': 'Environment Variables',

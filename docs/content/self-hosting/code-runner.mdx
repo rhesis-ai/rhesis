@@ -1,0 +1,127 @@
+import { CodeBlock } from '@/components/CodeBlock'
+import { Table } from '@/components/Table'
+
+# Code Runner
+
+The code runner is the service that runs [code metrics](/docs/metrics/code-metrics) on a
+self-hosted install. It is a separate container or pod with no network and no secrets. The backend
+and worker send it a metric's code with one unit of data at a time, and read back the score. Each
+request runs in a fresh process, and each unit in a fresh Python compiled to WebAssembly with
+256 MB and 5 seconds.
+
+Everything else in Rhesis works without it. Until it runs, the app hides the option to write code
+metrics on the platform, and code metrics defined in the SDK run in the user's own process as
+before.
+
+## Before you turn it on
+
+- **Who can write code.** Anyone who may create or edit metrics in an organization can write a
+  code metric, and that code runs on your infrastructure, inside the sandbox. If people you don't
+  trust can sign up to your install, decide whether that is acceptable before you turn it on.
+- **The review model.** When code is saved, the organization's default generation model reviews
+  it and refuses code that looks like an attack. Without a working model, the code is saved and
+  labelled as not reviewed, and an audit event records it. The sandbox still applies.
+- **Its own resources.** Each pod or container takes 1 GB of memory and runs one request per CPU.
+
+## Docker Compose
+
+`./rh start` starts the runner by itself. With `docker compose`, add these lines to `.env.docker`
+and start the stack again:
+
+<CodeBlock filename=".env.docker" language="bash">
+{`COMPOSE_PROFILES=code-runner
+CODE_RUNNER_URL=unix:///run/code-runner/runner.sock`}
+</CodeBlock>
+
+The backend and worker reach the runner through a socket on a shared volume, so the runner needs
+no network at all. Don't give the `code-runner` service a network, or an `env_file` or
+environment variables shared with other services: it starts only with `CODE_RUNNER_*` settings and
+a closed network.
+
+`CODE_RUNNER_SLOTS` (default 2) sets how many requests run at once, and `CODE_RUNNER_MEMORY`
+(default `1g`) the container's memory. Give each slot one CPU and 450 MB.
+
+## Kubernetes (Helm)
+
+### 1. Make sure the cluster enforces NetworkPolicy
+
+The chart gives the runner a policy that
+blocks all outgoing traffic and lets in only the backend and worker. A policy only works when the
+cluster's network plugin enforces it: on a managed cluster, turn on network policy enforcement; on
+your own, use a plugin that enforces it, such as Calico or Cilium. The runner checks at startup and
+every few minutes that it can't reach the Kubernetes API or the cloud metadata server, and stops if
+it can.
+
+### 2. Turn the runner on
+
+With the images on GHCR, also set the repository name, as for the
+[other images](/self-hosting/kubernetes-helm):
+
+<CodeBlock filename="charts/rhesis/values-customer.yaml" language="yaml">
+{`codeRunner:
+  enabled: true
+  image:
+    repository: code-runner`}
+</CodeBlock>
+
+The chart sets `CODE_RUNNER_URL` on the backend and worker.
+
+### 3. Optional: give it nodes of its own
+
+The runner holds other people's code, so we run it on a node pool that nothing else uses. Taint the
+pool and point the runner at it:
+
+<CodeBlock filename="charts/rhesis/values-customer.yaml" language="yaml">
+{`codeRunner:
+  nodeSelector:
+    rhesis.ai/code-runner: "true"
+  tolerations:
+    - key: rhesis.ai/code-runner
+      operator: Equal
+      value: "true"
+      effect: NoSchedule`}
+</CodeBlock>
+
+`runtimeClassName` runs it under a sandboxed runtime installed on the cluster, such as gVisor, and
+`hostUsers: false` gives it its own user namespace (Kubernetes 1.33 or later).
+
+### Size
+
+Each pod runs one request per CPU of `codeRunner.resources.limits.cpu` (2 by default), in 1 Gi of
+memory. The chart scales between 1 and 3 pods on CPU; change `codeRunner.hpa` for more.
+
+## Check that it works
+
+The runner's log ends with `Ready with 2 slots`, or your number of slots:
+
+<CodeBlock filename="Terminal" language="bash">
+{`docker compose logs code-runner        # Docker Compose
+kubectl logs deploy/code-runner        # Kubernetes`}
+</CodeBlock>
+
+Then, in the app:
+
+1. Open **Metrics**, choose **Create metric**, then **Code**. The editor opens instead of
+   this documentation.
+2. Choose **Try it** on the example code. It shows a score for each trace, or for a built-in example
+   when the project has none.
+
+## Troubleshooting
+
+<Table
+  headers={['Message', 'Where', 'What to do']}
+  rows={[
+    ['Not starting: The runner can reach …', 'Runner log', 'Its network is open. In Docker Compose, keep network_mode: none. In Kubernetes, make the cluster enforce NetworkPolicy (step 1 above).'],
+    ['Not starting: Unexpected environment variables: …', 'Runner log', 'Remove those variables from the runner. It takes only CODE_RUNNER_* settings and must not share another service\'s environment.'],
+    ['Not starting: A service account token is mounted', 'Runner log', 'Set automountServiceAccountToken: false on the pod. The chart does.'],
+    ['Not starting: The sandbox does not work here', 'Runner log', 'The kernel refused the runner\'s own restrictions. Run it on a Linux host or node with seccomp, or on Docker Desktop.'],
+    ['Code runner not configured on this install', 'App, API', 'CODE_RUNNER_URL is not set on the backend or the worker.'],
+    ['The code runner isn\'t responding', 'App, test results', 'The backend can\'t reach the runner. Check that it runs, and that CODE_RUNNER_URL and the network policy let the backend and worker in.'],
+    ['The code runner is busy', 'App, test results', 'Every slot stayed busy for a minute. Add CPUs or pods.'],
+  ]}
+/>
+
+## Updates
+
+The runner's image pins its versions of Wasmtime and of Python for WebAssembly. Run the runner's
+image from the same release as the backend; each release updates them when there is a fix.
