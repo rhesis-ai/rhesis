@@ -25,6 +25,8 @@ from rhesis.sdk.cli.common import (
 from rhesis.sdk.cli.evidence_commands import comparison_lines
 from rhesis.sdk.cli.serve_command import (
     agent_for_a_run,
+    as_module,
+    crashed_during_a_run,
     wait_for_restart,
     wait_until_connected,
 )
@@ -57,8 +59,21 @@ COMPLETED = RunStatus.COMPLETED.value.lower()
 NO_BASELINE = "no_baseline"
 TEST_SET_NOT_FOUND = "test_set_not_found"
 DECIDED = {"better", "worse"}
+#: What to do after a first run, which has nothing to compare with. Coding agents do what the last
+#: line says, so it must not ask for a change when no problem was found or a fix not asked for.
+NO_PROBLEM_SHOWN = (
+    "Every test passed, so this run shows no problem to fix. It is the baseline for a later "
+    "change. To find a problem that was reported, add tests with a goal, where the user insists "
+    "for several messages. If they pass too, report that and leave the agent as it is."
+)
+BASELINE = (
+    "No earlier run on other code to compare with: this one is the baseline. Read what failed "
+    "first: `rhesis failures {run_id}`. If you were asked to fix it, change the code and run the "
+    "same tests again. If you were asked how good the agent is, report this and leave the code as "
+    "it is."
+)
 NOTHING_TO_IMPROVE = (
-    "Every test passed, so these tests can't show an improvement. Add tests "
+    "Every test passed, so these tests can't show any more improvement. Add tests "
     "where the agent could fail, such as a retry or an id that doesn't exist."
 )
 
@@ -189,13 +204,16 @@ def _summary(api: Api, run_id: str) -> dict[str, Any]:
     return api.request("GET", f"/test_runs/{run_id}/summary")
 
 
-def _wait(api: Api, run_id: str) -> dict[str, Any]:
-    """The summary once the run has ended. Progress goes to stderr, so ``--json`` stays JSON."""
+def _wait(api: Api, run_id: str, started_agent: bool = False) -> dict[str, Any]:
+    """The summary once the run has ended. Progress goes to stderr, so ``--json`` stays JSON.
+    Raises when the agent this command started crashed."""
     last_said = time.monotonic()
     while True:
         summary = _summary(api, run_id)
         if (summary.get("run") or {}).get("status") not in RUNNING:
             return summary
+        if started_agent and (crashed := crashed_during_a_run(Path(api.settings.repo_root))):
+            raise crashed
         if time.monotonic() - last_said >= PROGRESS_SECONDS:
             print(*_summary_lines(summary), file=sys.stderr, flush=True)
             last_said = time.monotonic()
@@ -209,10 +227,7 @@ def _compare(api: Api, run_id: str) -> tuple[list[str], dict[str, Any] | None]:
         result = api.request("POST", f"/test_runs/{run_id}/comparisons", {"baseline": "auto"})
     except CliError as error:
         if error.code == NO_BASELINE:
-            return [
-                "No earlier run on other code to compare with: this one is the baseline. Change "
-                "the code and run again."
-            ], {}
+            return [BASELINE.format(run_id=run_id)], {}
         return [f"No comparison: {error.message}"], None
     return comparison_lines(result), result
 
@@ -267,6 +282,7 @@ def _start(api: Api, body: dict[str, Any]) -> dict[str, Any]:
 def _check_target(args: argparse.Namespace) -> None:
     if args.target is None:
         return
+    args.target = as_module(args.target)
     module, _, function = args.target.partition(":")
     if not module or not function:
         raise CliError(
@@ -318,13 +334,15 @@ def _run(args: argparse.Namespace, say: Callable[[str], None], started_agent: bo
             f"`rhesis summary {result['test_run_id']}` shows how it ended."
         )
         print("\n".join(line for line in started if line), flush=True)
-    summary = _wait(api, result["test_run_id"])
+    summary = _wait(api, result["test_run_id"], started_agent)
     completed = (summary.get("run") or {}).get("status") == COMPLETED
     lines: list[str] = ["No comparison: the run did not complete."]
     comparison: dict[str, Any] | None = None
     if completed:
         lines, comparison = _compare(api, result["test_run_id"])
-        if (comparison or {}).get("verdict") not in DECIDED and _all_passed(summary):
+        if _all_passed(summary) and comparison == {}:
+            lines = [NO_PROBLEM_SHOWN]
+        elif _all_passed(summary) and (comparison or {}).get("verdict") not in DECIDED:
             lines.append(NOTHING_TO_IMPROVE)
     output(args, summary, *_summary_lines(summary), *lines)
     return _exit_code(args.fail_on, completed, comparison)

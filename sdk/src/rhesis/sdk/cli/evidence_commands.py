@@ -14,10 +14,10 @@ from rhesis.sdk.cli.common import Api, CliError, api_parent, counted, output
 PAGE_SIZE = 10
 REPLIES_PAGE_SIZE = 20
 NO_FAILURES = "No failures among the tests that finished. Held-out tests are not listed here."
-#: Said under a verdict that is easy to report as a win.
+#: The last line under a verdict that is easy to report as a win: what is read last is repeated.
 UNDECIDED = {
-    "not_distinguishable": "This is no evidence of a change, as the difference could be noise.",
-    "too_few_tests": "This is no evidence of a change, as there are too few tests to tell.",
+    "not_distinguishable": "the difference could be noise",
+    "too_few_tests": "there are too few tests to tell",
 }
 
 
@@ -114,17 +114,22 @@ def cmd_trace(args: argparse.Namespace) -> None:
 
 def comparison_lines(result: dict[str, Any]) -> list[str]:
     baseline = result.get("baseline") or {}
+    if result.get("tests_matched") == 0:
+        return [
+            f"Not compared with {baseline.get('kind')} run {baseline.get('id')}: they have no test "
+            "in common. A test that was edited since counts as a new one.",
+            "  Nothing shows yet whether the agent changed. Run these same tests on the old code "
+            "and on the new code.",
+        ]
     branch = f" on {baseline['branch']}" if baseline.get("branch") else ""
     lines = [
         f"Verdict: {result.get('verdict')} against {baseline.get('kind')} run "
         f"{baseline.get('id')}{branch} ({counted(result.get('tests_matched'), 'test')} matched)"
     ]
-    if meaning := UNDECIDED.get(result.get("verdict")):
-        lines.append(f"  {meaning}")
     if only_one := result.get("tests_only_in_one"):
         lines.append(
             f"  {counted(only_one, 'test')} ran in only one of the two runs, so this says nothing "
-            "about them."
+            "about them. Report which tests you changed, and why."
         )
     for metric in result.get("metrics", []):
         lines.append(
@@ -148,7 +153,10 @@ def comparison_lines(result: dict[str, Any]) -> list[str]:
     if flipped.get("to_pass"):
         lines.append(f"  Now passing: {counted(flipped['to_pass'], 'test')}")
     cost = result.get("cost_usd_per_conversation")
-    if cost:
+    if cost and cost["before"] == cost["after"]:
+        # They can differ by less than what is shown, and "0.0002 to 0.0002: better" says nothing.
+        lines.append(f"  Agent cost per conversation: {cost['after']} USD, as before")
+    elif cost:
         lines.append(
             f"  Agent cost per conversation: {cost['before']} to {cost['after']} USD: "
             f"{cost['verdict']}"
@@ -160,6 +168,11 @@ def comparison_lines(result: dict[str, Any]) -> list[str]:
     if result.get("runs_needed"):
         lines.append(f"Runs needed: {result['runs_needed']}")
     lines.append(f"Open: {result.get('url')}")
+    if reason := UNDECIDED.get(result.get("verdict")):
+        lines.append(
+            f"Conclusion: no evidence that the change helped, as {reason}. Report it that way, "
+            "not as fixed."
+        )
     return lines
 
 

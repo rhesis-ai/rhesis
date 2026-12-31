@@ -6,6 +6,7 @@ import json
 import pytest
 
 from rhesis.sdk.cli import agent_commands, main
+from rhesis.sdk.cli.common import CliError
 from tests.sdk.cli.conftest import Reply
 
 CHECK = {
@@ -119,12 +120,31 @@ def test_run_says_how_far_it_is_while_it_waits(api, api_key, capsys, monkeypatch
     assert json.loads(captured.out) == DONE
 
 
+def test_a_run_ends_when_the_agent_it_started_crashes(api, api_key, capsys, monkeypatch, tmp_path):
+    """The platform waits a while for a lost agent. Nothing brings this one back."""
+
+    @contextlib.contextmanager
+    def started(*_):
+        yield True
+
+    monkeypatch.setattr(agent_commands, "agent_for_a_run", started)
+    monkeypatch.setattr(agent_commands, "wait_for_restart", lambda *_: None)
+    monkeypatch.setattr(
+        agent_commands, "crashed_during_a_run", lambda root: CliError("The agent exited with 139.")
+    )
+    _finished(api, monkeypatch)
+
+    assert main(["run", "bot:ask"]) == 1
+
+    assert "The agent exited with 139." in capsys.readouterr().err
+    assert len(api.calls("GET", "/test_runs/r-1/summary")) == 1
+
+
 def test_run_says_when_its_tests_are_too_easy(api, api_key, capsys, monkeypatch):
     none = Reply(404, {"detail": {"code": "no_baseline", "message": "No earlier run."}})
     passed = {**DONE, "metrics": [{"name": "Refund policy", "passed": 6, "of": 6}]}
     undecided = Reply(body={**COMPARED, "verdict": "not_distinguishable"})
     for summary, compare, weak in (
-        (passed, none, True),
         (passed, undecided, True),
         (passed, None, False),  # Better: the tests did show an improvement.
         (DONE, none, False),
@@ -134,7 +154,19 @@ def test_run_says_when_its_tests_are_too_easy(api, api_key, capsys, monkeypatch)
         _finished(api, monkeypatch, compare=compare)
         api.route("GET", "/test_runs/r-1/summary", Reply(body=summary))
         assert main(["run"]) == 0
-        assert ("can't show an improvement" in capsys.readouterr().out) is weak
+        assert ("can't show any more improvement" in capsys.readouterr().out) is weak
+
+
+def test_a_first_run_without_a_failure_asks_for_no_change(api, api_key, capsys, monkeypatch):
+    none = Reply(404, {"detail": {"code": "no_baseline", "message": "No earlier run."}})
+    _finished(api, monkeypatch, compare=none)
+    passed = {**DONE, "metrics": [{"name": "Refund policy", "passed": 6, "of": 6}]}
+    api.route("GET", "/test_runs/r-1/summary", Reply(body=passed))
+
+    assert main(["run"]) == 0
+
+    out = capsys.readouterr().out
+    assert "this run shows no problem to fix" in out and "change the code" not in out
 
 
 def test_a_plan_limit_says_what_ran_out(api, api_key, capsys):
@@ -162,7 +194,8 @@ def test_the_first_run_is_the_baseline(api, api_key, capsys, monkeypatch):
 
     assert main(["run"]) == 0
 
-    assert "this one is the baseline" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "this one is the baseline" in out and "`rhesis failures r-1`" in out
 
 
 def test_a_run_that_fails_fails_the_command(api, api_key, monkeypatch, capsys):

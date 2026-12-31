@@ -140,6 +140,6 @@ def choose_baseline(db: Session, run: TestRun, baseline: str) -> Tuple[TestRun, 
             DevRunError.NO_BASELINE,
             "No earlier completed run of this test set on other code, on this branch or the "
             "default one.",
-            "This run is the baseline: change the code and run again.",
+            "This run is the baseline. After a change, run the same tests again.",
         )
     return found, BaselineKind.PREVIOUS
