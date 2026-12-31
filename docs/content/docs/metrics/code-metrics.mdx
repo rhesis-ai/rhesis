@@ -63,7 +63,7 @@ The Python standard library, and `bs4`, `dateutil`, `deepdiff`, `fastjsonschema`
 | Time for each result | 5 seconds |
 | Size of the code | 20 KB |
 | Size of one trace | 4 MB |
-| Size of `details` | 16,000 characters |
+| Size of `details` | 16,000 characters, and 20 levels deep |
 | Network, files, environment variables, threads, other processes | None |
 
 To call a service or load a model, use the SDK's `@metric` below.
@@ -71,6 +71,8 @@ To call a service or load a model, use the SDK's `@metric` below.
 ### Review
 
 When you save new code, a model checks that it doesn't try to break out of the sandbox. Code that does is refused, with the lines and the reason. Code that looks unusual is saved with a warning on the metric's page. When no model is available the metric is saved as **Not reviewed**, and still runs.
+
+Each person can have new code reviewed 20 times a minute and 300 times an hour. Syncing a test set file can add up to 10 new code metrics at once.
 
 On a self-hosted install, code metrics need the [code runner](/self-hosting/docker-compose#code-metrics).
 
