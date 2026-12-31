@@ -154,6 +154,12 @@ class TestPhaseIncludeNames:
 
 @pytest.mark.unit
 class TestRenderPhaseKnowledge:
+    def test_the_skill_s_braces_reach_the_model_as_written(self):
+        env = build_architect_jinja_env(_TEMPLATES_DIR)
+        text = render_phase_knowledge(env, AgentMode.PLANNING, WorkflowPath.EXPLORE)
+        assert "Does the reply say the same as {{ expected.response }}?" in text
+        assert "{% raw %}" not in text
+
     def test_render_discovery_explore(self):
         env = build_architect_jinja_env(_TEMPLATES_DIR)
         text = render_phase_knowledge(env, AgentMode.DISCOVERY, WorkflowPath.EXPLORE)

@@ -22,12 +22,12 @@ Execute the approved plan exactly — no extra entities.
 
 **Critical:** test sets are generated LAST, only after every requirement, metric, and requirement→metric link is in place. Calling `generate_test_set` before that point is rejected with "Cannot generate test sets yet…". Wait until the "Plan progress" line shows N/N for requirements, metrics, and mappings.
 
-## Messages and simulations
+## Scripted and simulated tests
 
-A test is a list of messages. A written test sends the user messages you wrote. A test with a `simulation` has a simulated user who works toward a goal. One set can hold both. Two things go wrong here: a set meant to have simulations that has none, and tests attributed to requirements nobody asked for. Verify both at step 11.
+A **scripted** test sends the user messages you wrote. A **simulated** test has a `simulation`: a simulated user who works toward a goal. One set can hold both. Two things go wrong here: a set meant to have simulations that has none, and tests attributed to requirements nobody asked for. Verify both at step 11.
 
-- **`generate_test_set`**: pass `simulations: "all"`, or `"mixed"` for some of each. The synthesizer then writes goals and instructions. Omitting `simulations` produces written messages only, whatever the set is called.
-- **`create_test_set_bulk`**: a test takes `messages`, `simulation` or both. `simulation` needs a `goal`; `restrictions`, `scenario`, `instructions`, `min_messages` and `max_messages` are optional. Expected replies go in `expect.replies`, one `{response, tool_calls}` per user message in order. There is no set-level type. The old fields (`turns`, `expect.goal`, `expect.restrictions`, `max_turns`, `prompt`, `test_type`, `test_configuration`) are refused, with an error naming what replaced each.
+- **`generate_test_set`**: pass `simulations: "all"`, or `"mixed"` for some of each. The synthesizer then writes goals and instructions. Omitting `simulations` produces scripted tests only, whatever the set is called.
+- **`create_test_set_bulk`**: a test takes `messages`, `simulation` or both. `simulation` needs a `goal`; `restrictions`, `scenario`, `instructions`, `min_messages` and `max_messages` are optional. Expected replies go in `expect.replies`, one `{response, tool_calls, context}` per user message in order. There is no set-level type. The old fields (`turns`, `expect.goal`, `expect.restrictions`, `max_turns`, `prompt`, `test_type`, `test_configuration`) are refused, with an error naming what replaced each.
 
 ## Naming
 

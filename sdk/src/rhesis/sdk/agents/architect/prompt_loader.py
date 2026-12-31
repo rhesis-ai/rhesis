@@ -16,13 +16,22 @@ from rhesis.sdk.agents.constants import AgentMode
 logger = logging.getLogger(__name__)
 
 
+class _PlainTextLoader(jinja2.FileSystemLoader):
+    """The published skill's Markdown, which isn't a template: its ``{{ expected.response }}``
+    is an example for the reader, not a variable."""
+
+    def get_source(self, environment: jinja2.Environment, template: str):
+        source, filename, uptodate = super().get_source(environment, template)
+        return f"{{% raw %}}{source}{{% endraw %}}", filename, uptodate
+
+
 def build_architect_jinja_env(templates_dir: Path) -> jinja2.Environment:
     """Build a Jinja env that resolves templates from Architect and skill refs."""
     loaders: List[jinja2.BaseLoader] = [jinja2.FileSystemLoader(str(templates_dir))]
 
     skills_dir = resolve_skills_references_dir()
     if skills_dir is not None:
-        loaders.append(jinja2.FileSystemLoader(str(skills_dir)))
+        loaders.append(_PlainTextLoader(str(skills_dir)))
 
     env = jinja2.Environment(
         loader=jinja2.ChoiceLoader(loaders),

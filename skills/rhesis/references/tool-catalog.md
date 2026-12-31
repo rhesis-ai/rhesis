@@ -388,7 +388,7 @@ Prefer `generate_metric` when you know what to measure but don't want to fill ev
 - `metric_type` (required) — must be `"custom-prompt"` for user-defined metrics
 - `backend_type` (required) — must be `"custom"`
 - `score_type` (required) — must be exactly `"numeric"` or `"categorical"`
-- `evaluation_prompt` (required) — the evaluation criteria the judge applies. Criteria text only: placeholders like `{{response}}` are **not** substituted, and the engine already injects the input, response, context, and transcript
+- `evaluation_prompt` (required) — the evaluation criteria the judge applies. The judge already gets the reply and the turns before it, or the conversation. To compare with what a test expects, name it, such as `{{ expected.response }}` or `{{ expected.tool_calls }}`; the metric is then not applicable where the test has none. Any other name is refused. See `metric-authoring.md`
 - `config` (optional) — what the metric judges, as `{"target": {"on": ...}}`. Omit it for the default, `"turn"`, which is stored and returned in the response's `config`. Send `{"target": {"on": "conversation"}}` for a metric that judges the whole conversation; it runs on a test of one message too. See `metric-targets.md` for every choice
 - `endpoint_id` (optional) is the endpoint the metric is for. A target its settings rule out is refused with the targets it can take and what to map; one it hasn't reported recently is saved with a message in `warnings`. Send it for any single-step target
 - `saved_target_name` or `saved_target_id` (optional) makes the metric follow a saved target instead of writing its conditions. Check `list_saved_targets` first. The metric's `config.target` becomes the saved definition plus its own pass rule: send the saved target's `target` with `aggregate` (and `min_share`) added to set one, or leave `config.target` out for "all"
@@ -459,7 +459,7 @@ Generate a test set using the Rhesis synthesizer. An LLM creates diverse test pr
   - `requirements` (required, non-empty list of strings) — requirement names the tests target
   - `topics` (optional list of strings)
 - `num_tests` — integer, default 5, typical range 3–20
-- `simulations` — `"none"` (default), `"all"` or `"mixed"`. With `"none"` every test is written messages, usually one, each reply with its expected response. With `"all"` every test has a simulation, a goal a simulated user works toward over several messages. Send what the plan says: omitting it produces no simulations no matter what the test set is called.
+- `simulations` — `"none"` (default), `"all"` or `"mixed"`. With `"none"` every test is **scripted**: messages written in advance, usually one, each reply with its expected response. With `"all"` every test is **simulated**: a simulated user works toward a goal over several messages. `"mixed"` writes half of each. Send what the plan says: omitting it produces no simulations no matter what the test set is called.
 - `sources` — optional list of knowledge source objects to ground tests in real content. Each object must contain only the `id` field: `[{"id": "<source-uuid>"}]`. The backend fetches and injects source content automatically — do NOT fetch or pass content yourself. Use `list_sources` to discover available sources. Sources linked to a requested requirement are added automatically.
 
 `project_id` is resolved from the request scope — omit it.
@@ -478,15 +478,15 @@ Use this **only** when importing specific user-provided test prompts that must b
 **Key parameters:**
 - `name` (required)
 - `description`
-- `tests` (required, non-empty array). A set can mix tests with and without a simulation:
-  - Written: `{"messages": [{"role": "user", "content": "..."}], "expect": {"replies": [{"response": "..."}]}, "requirement": "name", "topic": "Category > Topic"}`
-  - With a simulation: `{"simulation": {"goal": "...", "restrictions": "...", "instructions": "...", "scenario": "...", "max_messages": 10}, "requirement": "name", "topic": "Category > Topic"}`
+- `tests` (required, non-empty array). A set can hold both scripted and simulated tests:
+  - Scripted: `{"messages": [{"role": "user", "content": "..."}], "expect": {"replies": [{"response": "..."}]}, "requirement": "name", "topic": "Category > Topic"}`
+  - Simulated: `{"simulation": {"goal": "...", "restrictions": "...", "instructions": "...", "scenario": "...", "max_messages": 10}, "requirement": "name", "topic": "Category > Topic"}`
 - `priority` — the set's priority: integer (1, 2, 3), not a string
 - `metrics` — judges for every test in the set, by name or id, so no requirement is needed to link them
 
-A test takes `messages` (each `{role, content}`, in order; every user message is sent), `simulation` (a simulated user that carries on after the written messages; it needs a `goal`), `expect` (`replies`, one `{response, tool_calls}` per user message in order, and `tool_calls` for the whole test) and, rarely, `metrics` of its own. A test with a simulation takes its expected calls only in `expect.tool_calls`. A written test has no goal or restrictions. An assistant message makes the user message before it history: that exchange is never sent, and the test only runs on an endpoint whose request mapping has `{{ messages }}`. Never write assistant messages yourself; they are only for history the user gave you.
+A test takes `messages` (each `{role, content}`, in order; every user message is sent), `simulation` (a simulated user that carries on after the scripted messages; it needs a `goal`), `expect` (`replies`, one `{response, tool_calls, context}` per user message in order, and `tool_calls` for the whole test) and, rarely, `metrics` of its own. A simulated test takes its expected calls only in `expect.tool_calls`. A scripted test has no goal or restrictions. An assistant message makes the user message before it history: that exchange is never sent, and the test only runs on an endpoint whose request mapping has `{{ messages }}`. Never write assistant messages yourself; they are only for history the user gave you.
 
-Don't write tests with the fields of older versions (`prompt`, `test_configuration`, `test_type`, `category`): they are still read, but new tests use the ones above. `turns`, `expect.goal`, `priority` and `status_id` are refused with an error naming what replaced each; tag a test instead of giving it a priority or status. When a test has both, its written messages are sent first, then the simulation carries on.
+Don't write tests with the fields of older versions (`prompt`, `test_configuration`, `test_type`, `category`): they are still read, but new tests use the ones above. `turns`, `expect.goal`, `priority` and `status_id` are refused with an error naming what replaced each; tag a test instead of giving it a priority or status. When a test has both, its scripted messages are sent first, then the simulation carries on.
 
 The response carries `total_tests`: how many tests the set actually ended up with, which is not always how many you sent. Report that number, not the length of the array you built. When the two differ the response also carries a `_count_check` block naming both.
 
@@ -954,7 +954,7 @@ The tool calls a trace made, in the shape a test's expected tool calls take, rea
 - `trace_id` (required), the 32-char hex from a `list_traces` row or a test result's `trace_id`
 - `project_id` (**required**), taken from the `list_traces` row, or the test's project
 
-**CHAIN:** `get_trace_tool_calls` → `get_test` → `update_test`. On a test with a simulation, send `expect` (its current values) with `tool_calls` set to `tool_calls`: one list for the whole test, in order. On a written test, send `expect` with each entry of `replies` given `tool_calls` from its entry in `per_turn`. Drop arguments a later run may change, such as ids or timestamps, since a call without arguments matches any arguments.
+**CHAIN:** `get_trace_tool_calls` → `get_test` → `update_test`. On a simulated test, send `expect` (its current values) with `tool_calls` set to `tool_calls`: one list for the whole test, in order. On a scripted test, send `expect` with each entry of `replies` given `tool_calls` from its entry in `per_turn`. Drop arguments a later run may change, such as ids or timestamps, since a call without arguments matches any arguments.
 
 ---
 

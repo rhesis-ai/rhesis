@@ -91,9 +91,31 @@ band.
 Close with what this metric does **not** cover — tone, length, formatting — so it does not quietly
 score what another metric owns.
 
-Do **not** put `{{prompt}}`, `{{response}}`, or `{{expected_response}}` placeholders in
-`evaluation_prompt`. The evaluation engine injects the input, response, context, metadata, and tool
-calls (a question) or the full transcript and conversation goal (a conversation) before your criteria.
+### Comparing with what the test expects
+
+The judge always gets what the target picks: the reply with the turns before it, or the whole
+conversation. Don't ask for those. To compare with something the test expects, name it in the prompt:
+
+`Does the reply say the same as {{ expected.response }}?`
+
+| Name | What the judge gets |
+|---|---|
+| `{{ expected.response }}` | The expected response |
+| `{{ expected.tool_calls }}` | The expected tool calls, next to the calls made |
+| `{{ expected.context }}` | Texts the retrieved context should contain |
+| `{{ expected.goal }}`, `{{ expected.restrictions }}` | The simulation's goal and restrictions |
+| `{{ expected }}` | All of these the test has |
+
+A name is also a requirement: on a test without that value the metric is **not applicable**, and no
+model is called. So name a value only when the question makes no sense without it, and check that the
+tests have it. Expected values need the target `turn` or `conversation`, never a single step.
+
+What the endpoint did can be required the same way: `{{ context }}`, `{{ tool_calls }}`, `{{ agents }}`,
+`{{ model_calls }}`, `{{ guardrails }}`, `{{ changes }}`. A judge of a single step can also name the
+turn around it: `{{ input }}`, `{{ output }}`, `{{ before }}`.
+
+Any other name, such as `{{prompt}}`, `{{response}}` or `{{expected_response}}`, is refused with a
+suggestion. Send no `ground_truth_required` on a new metric; `{{ expected.response }}` does that.
 
 ---
 
@@ -295,7 +317,8 @@ the context sent on each turn.
 | Steps that repeat the criterion instead of acting on it | Adds tokens, not repeatability |
 | `reasoning` = "Explain your score" | The default behavior already does that; say what evidence to cite |
 | One metric covering several independent clauses | Hides which clause failed; split into one metric per pass condition |
-| Placeholders (`{{response}}`) inside `evaluation_prompt` | The engine already injects the response, so the judge sees a literal placeholder |
+| `{{response}}` or another made-up name in `evaluation_prompt` | Refused. The judge already gets the reply; only the names above exist |
+| "Compare with the expected answer" in plain words | The metric also runs on tests that have none. Name `{{ expected.response }}` |
 
 ---
 

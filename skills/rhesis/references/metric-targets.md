@@ -2,7 +2,7 @@
 
 > **Docs:** https://docs.rhesis.ai/docs/metrics/targets.md
 
-Every metric has a **target** in its `config`: `config.target = {"on": ...}`. It says what the metric judges in a test's trace, and so which tests the metric runs on. A test is a list of **messages**. A written test sends the user messages you wrote; a test with a **simulation** has a simulated user who works toward a goal. One test set can hold both.
+Every metric has a **target** in its `config`: `config.target = {"on": ...}`. It says what the metric judges in a test's trace, and so which tests the metric runs on. A test is a list of **messages**. A **scripted** test sends the user messages you wrote; a **simulated** test has a simulated user who works toward a goal. One test set can hold both.
 
 The endpoint's answer to a message is a **reply**. (Other tools call a message and its reply a turn.)
 
@@ -36,7 +36,8 @@ Each thing a target picks is judged as its own trace: the span and everything un
 
 - Every target runs on every test. A test of one message is a conversation with one reply, so a `conversation` metric judges it too.
 - When a test sends several messages, `turn` judges every reply on its own. The metric fails when a reply fails ("2 of 3 turns passed").
-- Each reply is held to its own expected response and tool calls, from its place in `expect.replies`. A metric with `ground_truth_required` is not applicable to a test with no expected response on any reply, nor to live traces. It takes `turn`, `conversation` or `run`.
+- Each reply is held to its own expected response and tool calls, from its place in `expect.replies`. A judge that names an expected value, such as `{{ expected.response }}`, is not applicable to a test that has none, nor to live traces. It takes `turn` or `conversation`. See `metric-authoring.md`.
+- A turn the endpoint failed on never passes, and neither does a conversation that ends on one.
 - History (an assistant message written into the test) is never sent and never judged.
 - On an SDK connector endpoint whose app runs rhesis-sdk older than 0.25.0, a `turn` metric on a test of several messages is **not judged** (no verdict, the reason names the version). Upgrade the app's SDK.
 
@@ -70,7 +71,7 @@ A per-span target only matches what the endpoint reports, so pick it from the en
 
 | Kind | Targets | Reads | Expectations | Model calls per unit |
 |---|---|---|---|---|
-| Judge (numeric, categorical, OWASP) | Every target; with `ground_truth_required`, no per-span target and no `conversation` | Input and output, or the unit's trace with `judge_input: trace` | The expected response, when it needs one | 1 |
+| Judge (numeric, categorical, OWASP) | Every target; `turn` or `conversation` when it names an expected value | Input, output and the turns before a turn, or the unit's trace with `judge_input: trace` | The expected values it names; the expected response when it names none | 1 |
 | Conversational judge (Conversational Judge, Goal Achievement) | `conversation`, `run` | The test's messages | The simulation's goal, for Goal Achievement | 1 |
 | Trajectory Judge | `run`, `conversation`, `turn`, `agent` | The unit's trace, always | Expected tool calls when the unit has them, else its criteria | 1 |
 | Code metric | What its parameters allow: `input`/`output` give `turn` and per-span, `trace` gives every target | The arguments its function declares | What it reads from `expectations` | Not known ahead |
@@ -225,7 +226,7 @@ Keep judges for questions of meaning, such as whether an answer is grounded or h
 
 ## When a judge should read the trace
 
-A judge reads the input and output by default. When the criterion is about the steps the endpoint
+A judge reads the input and output by default, and any value it names (`metric-authoring.md`). When the criterion is about the steps the endpoint
 took, such as "an order is looked up before it is cancelled", send
 `{"judge_input": "trace"}` in its `config` next to the target. The judge then reads the part of
 the trace its target picks as numbered spans, and names the spans its score rests on; the test
@@ -241,7 +242,8 @@ expected tool calls (or its criteria when there are none), and passes at 0.7. It
 | Requirement | Metric | Config |
 |---|---|---|
 | Each refund follows the policy | Judge | `{"target": {"on": "tool_call", "name": "issue_refund"}}` |
-| An order is looked up before it is cancelled (the order of calls) | Judge | `{"judge_input": "trace", "target": {"on": "run"}}` |
+| An order is looked up before it is cancelled (the order of calls) | Judge | `{"judge_input": "trace", "target": {"on": "conversation"}}` |
+| The agent makes the calls the test expects, in any order | Judge naming `{{ expected.tool_calls }}` | `{"target": {"on": "conversation"}}` |
 | The agent takes a sound path to the goal | Trajectory Judge | `{"target": {"on": "run"}}` |
 | Calls exactly the expected tools in order | Tool Call Trajectory | `{"match": "exact"}` |
 
@@ -272,7 +274,7 @@ expected tool calls (or its criteria when there are none), and passes at 0.7. It
 2. A `simulations` value for each test set: `none`, `all` or `mixed`.
 3. Requirements listed on each test set.
 4. Coverage: every requirement on a set has a linked metric.
-5. Retention and other whole-conversation requirements are tested with simulations (or written tests of several messages) and a `conversation` metric.
+5. Retention and other whole-conversation requirements are tested with simulations (or scripted tests of several messages) and a `conversation` metric.
 
 ---
 

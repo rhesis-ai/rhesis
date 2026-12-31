@@ -16,14 +16,14 @@ A test is judged by the metrics of all these places together, each metric once:
 
 Metrics picked for a run (`metrics` on `execute_test_set`) replace 1 to 3 for that run. 4 and 5 still run.
 
-**Goal Achievement** is a project default. It judges whether a simulation reached its goal within its restrictions. Don't plan a second metric for that. A written test has no goal, so it is not applicable there.
+**Goal Achievement** is a project default. It judges whether a simulation reached its goal within its restrictions. Don't plan a second metric for that. A scripted test has no goal, so it is not applicable there.
 
 Then the platform keeps the metrics that can judge the test:
 
 | Test | Runs | Left out |
 |---|---|---|
-| Written messages | Every target. `turn` judges each turn on its own | Metrics with `ground_truth_required`, when no reply has an expected response |
-| With a simulation (a simulated user works toward a goal) | Every target. `turn` judges each turn on its own | Metrics with `ground_truth_required`, unless a written message's reply has an expected response |
+| Scripted | Every target. `turn` judges each turn on its own | Metrics that name an expected value, such as `{{ expected.response }}`, when the test has none |
+| Simulated (a simulated user works toward a goal) | Every target. `turn` judges each turn on its own | Metrics that name `{{ expected.response }}`, unless a scripted turn before the simulation has one |
 
 A per-span target (`tool_call`, `retrieval`, ...) that matches nothing in a test's trace is reported as **not applicable** for that test, with the reason. A test whose metrics are all not applicable is Inconclusive.
 
@@ -31,7 +31,7 @@ A per-span target (`tool_call`, `retrieval`, ...) that matches nothing in a test
 
 `generate_test_set` → `simulations`:
 
-- **`"none"`** (default): each test is written messages, usually one, each reply with its expected response
+- **`"none"`** (default): each test is scripted: written messages, usually one, each reply with its expected response
 - **`"all"`**: each test has a simulation with a **goal**. Penelope plays the user.
 - **`"mixed"`**: some of each, in one set
 
@@ -74,7 +74,7 @@ Fill the target on every row, even when it is the default `turn`, so the choice 
 
 **Coverage check before user approval:**
 
-For each test set, every requirement listed must have **at least one** linked metric. Every target runs on tests with and without a simulation.
+For each test set, every requirement listed must have **at least one** linked metric. Every target runs on scripted and simulated tests.
 
 ```
 ∀ test_set T, ∀ requirement B ∈ T.requirements:
@@ -88,7 +88,7 @@ If not, link a metric to that requirement. Do not proceed. Architect's `save_pla
 | Mistake | What happens |
 |---|---|
 | Context-retention FR judged only by a `turn` metric | Each reply is judged on its own; nothing checks retention across the thread |
-| Reference-answer metric (`ground_truth_required`) on a set of simulations | Not applicable to every test with no expected response |
+| Metric naming `{{ expected.response }}` on a set of simulated tests | Not applicable to every test with no expected response |
 | Per-span target on an endpoint that reports no such spans | Not applicable on every test |
 
 ## Creation order reminder
@@ -96,5 +96,5 @@ If not, link a metric to that requirement. Do not proceed. Architect's `save_pla
 1. Create requirements
 2. Create metrics **with `config.target` from the plan** (or omit it for `turn`)
 3. `add_requirement_to_metric` for each mapping
-4. Generate the test sets, each with its planned `simulations` (`mixed` when one set needs tests with and without one)
+4. Generate the test sets, each with its planned `simulations` (`mixed` when one set needs scripted and simulated tests)
 5. Tag entities

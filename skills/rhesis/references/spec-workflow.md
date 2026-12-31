@@ -55,7 +55,7 @@ Each metric needs: `score_type`, a **target**, `evaluation_prompt` quoting the s
 
 Reuse an existing metric only when it checks the acceptance criteria (`phases/reuse.md`). Otherwise plan a new one.
 
-When the acceptance criteria describe later replies or the whole conversation ("stays active in later turns", "no further history questions follow"), the metric's target is `test` and its test set has simulations (`simulations: "all"` or `"mixed"`).
+When the acceptance criteria describe later replies or the whole conversation ("stays active in later turns", "no further history questions follow"), the metric's target is `conversation` and its test set has simulations (`simulations: "all"` or `"mixed"`).
 
 Use `create_metric` during execution (not `generate_metric`).
 
