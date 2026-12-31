@@ -58,7 +58,7 @@ describe('CreateTestFromConversationDrawer', () => {
     ).toBeChecked();
     fireEvent.click(
       screen.getByRole('radio', {
-        name: /history, then check the last reply/i,
+        name: /send only the last turn/i,
       })
     );
     expect(await axe(baseElement)).toHaveNoViolations();
@@ -111,7 +111,7 @@ describe('CreateTestFromConversationDrawer', () => {
     );
     expect(
       await screen.findByRole('radio', {
-        name: /history, then check the last reply/i,
+        name: /send only the last turn/i,
       })
     ).toBeChecked();
   });

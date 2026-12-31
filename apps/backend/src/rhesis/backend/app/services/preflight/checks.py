@@ -429,21 +429,20 @@ def given_turns_result(
     total = sum(counts.values())
     if not total:
         return _make_result(
-            check_id, PreflightCheckStatus.SKIPPED, "No test has turns written as history"
+            check_id, PreflightCheckStatus.SKIPPED, "No test has earlier conversation"
         )
     if takes_history:
         return _make_result(
             check_id,
             PreflightCheckStatus.PASSED,
-            f"The endpoint takes the message history for {total} test(s) with written history",
+            f"The endpoint takes the earlier conversation of {total} test(s)",
         )
     where = ", ".join(f"{names.get(ts_id, ts_id)}: {n}" for ts_id, n in counts.items())
     return _make_result(
         check_id,
         PreflightCheckStatus.WARNING,
-        f"{total} test(s) with written history will end in an error ({where})",
-        "Turns used as history reach the endpoint as message history, and "
-        "this endpoint's request mapping has no {{ messages }}. Add it, or run these tests on "
+        f"{total} test(s) with earlier conversation will end in an error ({where})",
+        "This endpoint's request mapping has no {{ messages }}. Add it, or run these tests on "
         "an endpoint that has it.",
     )
 

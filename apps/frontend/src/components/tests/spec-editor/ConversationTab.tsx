@@ -9,6 +9,8 @@ import {
   IconButton,
   Paper,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Tooltip,
   Typography,
 } from '@mui/material';
@@ -164,7 +166,10 @@ function TurnText({ label, text }: { label: string; text: string }) {
   );
 }
 
-/** The test's written turns: what the user says, and what a good reply is or the reply was. */
+/** Who answers a turn: the endpoint when the test runs, or the test itself. */
+const REPLY_BY = { ENDPOINT: 'endpoint', TEST: 'test' } as const;
+
+/** The test's scripted turns: what the user says, and what a good reply is or the reply was. */
 export default function ConversationTab({
   testId,
   draft,
@@ -199,7 +204,8 @@ export default function ConversationTab({
         const reply = next && !isUser(next.message) ? next : null;
         const label = SPEC_COPY.TURN(place);
         // The last turn is sent, unless Penelope carries on after it.
-        const canToggle = !!reply || draft.simulate || place < turns.length - 1;
+        const staysChoice = draft.simulate || place < turns.length - 1;
+        const canToggle = !!reply || staysChoice;
         const takenFiles = new Set(
           draft.messages.flatMap(m =>
             m.key === item.key ? [] : (m.message.files ?? [])
@@ -231,7 +237,11 @@ export default function ConversationTab({
             }}
           >
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              <Typography variant="subtitle2" component="h3">
+              <Typography
+                id={`${item.key}-turn`}
+                variant="subtitle2"
+                component="h3"
+              >
                 {label}
               </Typography>
               {reply && <GridBadge label={SPEC_COPY.HISTORY} />}
@@ -280,18 +290,48 @@ export default function ConversationTab({
                 )
               }
             />
+            {isEditing && canToggle && (
+              <Box>
+                <Typography
+                  id={`${item.key}-replies`}
+                  variant="caption"
+                  color="text.secondary"
+                  component="p"
+                  sx={{ mb: 0.5 }}
+                >
+                  {SPEC_COPY.REPLY}
+                </Typography>
+                <ToggleButtonGroup
+                  exclusive
+                  size="small"
+                  aria-labelledby={`${item.key}-replies ${item.key}-turn`}
+                  value={reply ? REPLY_BY.TEST : REPLY_BY.ENDPOINT}
+                  onChange={(_e, by: unknown) => {
+                    if (!by) return;
+                    // The choice goes away on the last turn, so the keyboard moves on.
+                    if (!staysChoice) focusResponse.current = item.key;
+                    setDraft(toggleHistory(draft, index));
+                  }}
+                >
+                  <ToggleButton value={REPLY_BY.ENDPOINT}>
+                    {SPEC_COPY.ENDPOINT_REPLIES}
+                  </ToggleButton>
+                  <ToggleButton value={REPLY_BY.TEST}>
+                    {SPEC_COPY.YOU_REPLY}
+                  </ToggleButton>
+                </ToggleButtonGroup>
+              </Box>
+            )}
             {!isEditing ? (
               <TurnText
-                label={
-                  reply ? SPEC_COPY.HISTORY_REPLY : SPEC_COPY.EXPECTED_RESPONSE
-                }
+                label={reply ? SPEC_COPY.REPLY : SPEC_COPY.EXPECTED_RESPONSE}
                 text={reply ? reply.message.content : item.response}
               />
             ) : reply ? (
               <TextField
                 fullWidth
                 multiline
-                label={SPEC_COPY.HISTORY_REPLY}
+                label={SPEC_COPY.REPLY}
                 value={reply.message.content}
                 onChange={e => setContent(reply, e.target.value)}
                 helperText={historyRefused ? undefined : SPEC_COPY.HISTORY_HINT}
@@ -315,21 +355,6 @@ export default function ConversationTab({
               <Typography variant="caption" color="text.secondary">
                 {SPEC_COPY.HISTORY_REFUSED}
               </Typography>
-            )}
-            {isEditing && canToggle && (
-              <Box>
-                <Button
-                  size="small"
-                  variant="text"
-                  onClick={() => {
-                    // The button can go with this click, so the keyboard moves on.
-                    if (reply) focusResponse.current = item.key;
-                    setDraft(toggleHistory(draft, index));
-                  }}
-                >
-                  {reply ? SPEC_COPY.SEND_TURN : SPEC_COPY.USE_AS_HISTORY}
-                </Button>
-              </Box>
             )}
           </Paper>
         );

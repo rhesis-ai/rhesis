@@ -13,7 +13,14 @@ export const PROVIDER_TYPE_LOOKUP_FILTER = "type_name eq 'ProviderType'";
 
 export type ModelType = (typeof MODEL_TYPES)[keyof typeof MODEL_TYPES];
 
-/** The choice that leaves a judge on the default evaluation model. */
+/** The choice that leaves the model to the default. */
 export const DEFAULT_MODEL_LABEL = 'Default model';
 export const DEFAULT_MODEL_HINT =
   'The evaluation model in your settings, else the platform default.';
+
+/** What a model is picked for. */
+export type ModelPurpose =
+  | 'generation'
+  | 'evaluation'
+  | 'execution'
+  | 'embedding';

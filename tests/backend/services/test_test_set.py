@@ -759,7 +759,7 @@ class TestHistoryWarning:
     def test_history_on_an_endpoint_without_messages_warn(self):
         warning = self._warning({uuid.uuid4(): 2}, {"input": "{{ input }}"})
 
-        assert "2 test(s) with written history will end in an error" in warning
+        assert "2 test(s) with earlier conversation will end in an error" in warning
         assert "{{ messages }}" in warning
 
     def test_an_endpoint_that_takes_messages_is_not_warned(self):

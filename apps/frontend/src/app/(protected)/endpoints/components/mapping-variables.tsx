@@ -26,7 +26,7 @@ export const REQUEST_VARIABLES: RequestVariableGroup[] = [
     description: (
       <>
         <strong>messages</strong>: full conversation history for stateless
-        endpoints, and what lets a test hand over given history.{' '}
+        endpoints, and what lets a test hand over earlier conversation.{' '}
         <strong>conversation_id</strong>: tracking ID for both stateful and
         stateless endpoints.
       </>

@@ -3,6 +3,7 @@ import type { MetaRecord } from "nextra";
 const meta: MetaRecord = {
   index: "Overview",
   "which-metrics-run": "Which Metrics Run",
+  "judge-values": "What a Judge Is Given",
   targets: "Metric Targets",
   "describe-target": "Describing a Target",
   "saved-targets": "Saved Targets",

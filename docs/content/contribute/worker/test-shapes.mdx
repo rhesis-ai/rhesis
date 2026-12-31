@@ -13,7 +13,7 @@ model. See [Tests](/docs/tests) for what each part means to users.
 TestSpec(
     messages=[
         Message(role="user", content="Hi, I ordered a lamp"),
-        Message(role="assistant", content="How can I help?"),  # both are history
+        Message(role="assistant", content="How can I help?"),  # both are earlier conversation
         Message(role="user", content="It arrived broken, refund it"),
     ],
     expect=Expect(replies=[ReplyExpect(), ReplyExpect(tool_calls=[{"name": "issue_refund"}])]),
@@ -28,11 +28,13 @@ Rules, checked in the SDK and imported by the backend:
 1. A test has at least one message, or a simulation. A simulation needs a `goal`.
 2. The first message is the user's, and two assistant messages never follow each other. Without a
    simulation, the last message is the user's.
-3. A user message with an assistant message after it is history. Neither is sent, and `expect.replies`
+3. A user message with an assistant message after it is earlier conversation. Neither is sent on its own, and `expect.replies`
    expects nothing of that reply. The endpoint must take the message history (a `{{ messages }}`
    request mapping).
-4. `expect.replies[i]` is the reply to user message `i`, counting from 0 and including history.
-5. A file sits on at most one message, a user's. Files on no message are Penelope's to attach, or go
+4. `expect.replies[i]` is the reply to user message `i`, counting from 0 and including earlier conversation.
+5. `expect.replies[i]` can hold a `response`, `tool_calls` and `context`, the texts the context retrieved
+   for that reply should contain.
+6. A file sits on at most one message, a user's. Files on no message are Penelope's to attach, or go
    with the first message sent when there is no simulation.
 
 `Test(...)` and the API also read a test as 0.24.0 wrote it (`prompt`, `test_type`,
@@ -44,11 +46,11 @@ that mixes both shapes, or one with both a prompt and a goal. The names in betwe
 
 `jobs/execution/conversation.py` `run_conversation` runs every test the same way:
 
-1. Check the test against the rules. A test with history on an endpoint that doesn't take the
+1. Check the test against the rules. A test with earlier conversation on an endpoint that doesn't take the
    message history fails before anything is sent.
-2. For a test with a simulation, make sure an execution model is set and resolve the
+2. For a simulated test, make sure an execution model is set and resolve the
    [evaluation contract](#evaluation-contract).
-3. For each user message, in order: history is written into the trace as a root span with the message
+3. For each user message, in order: earlier conversation is written into the trace as a root span with the message
    and its reply (`target.write_history`); any other message is sent with its files
    (`target.send_written`). Each root span is stamped with `rhesis.turn.index` and
    `rhesis.turn.source` (`script`, `given` or `simulated`).
@@ -78,7 +80,7 @@ run report `Error` rather than a scored verdict; see `contract_usability()`.
 Penelope judges the goal after each message to decide when to stop, but her verdict is not recorded.
 After the conversation, the test's metrics judge it, including the **Goal Achievement** default, which
 checks compliance with the evaluation contract when one was derived, otherwise whether the goal was
-achieved. One unmet criterion fails the test. A test without a simulation has no goal, so it isn't judged by it.
+achieved. One unmet criterion fails the test. A scripted test has no goal, so it isn't judged by it.
 
 ## Related Documentation
 

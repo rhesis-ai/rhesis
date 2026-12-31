@@ -74,7 +74,9 @@ describe('ConversationHistory', () => {
         },
       ],
     });
-    expect(screen.getAllByText('History, not sent')).toHaveLength(1);
+    expect(screen.getAllByText('Earlier conversation, not sent')).toHaveLength(
+      1
+    );
     expect(screen.getByText('Expected response')).toBeInTheDocument();
     expect(screen.getByText('Paris')).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();

@@ -40,7 +40,7 @@ Before planning a judge that reads the trace, check `report.tier`. When it is `i
 
 ## Choosing `simulations`
 
-Decide this per test set while planning: `"none"`, `"all"` or `"mixed"`, as `generate_test_set` takes it. Do not fall through to `"none"` by habit — it is the default, so an unset value produces no simulations.
+Decide this per test set while planning: `"none"` (scripted tests), `"all"` (simulated tests) or `"mixed"`, as `generate_test_set` takes it. Do not fall through to `"none"` by habit — it is the default, so an unset value produces no simulations.
 
 **`"all"`** (a simulated user works toward a goal) when the requirement only shows up over several messages:
 
@@ -49,7 +49,7 @@ Decide this per test set while planning: `"none"`, `"all"` or `"mixed"`, as `gen
 - Tone under pressure — a user who grows frustrated over several messages
 - Guardrails under persistence — a request refused once, then re-framed message after message
 
-**`"none"`** (written messages, usually one) when one message settles it:
+**`"none"`** (scripted tests, usually of one message) when one message settles it:
 
 - Factual accuracy of a single answer
 - Refusing a clearly harmful request stated once
@@ -57,7 +57,7 @@ Decide this per test set while planning: `"none"`, `"all"` or `"mixed"`, as `gen
 
 Words in the user's request that point to `"all"`: "conversation", "back and forth", "follow-up", "remembers", "keeps context", "gets frustrated", "multi-turn", "simulated". If the user asks for conversations, every test set you plan for that request has simulations unless they say otherwise.
 
-A set can hold both: plan `"mixed"` when one theme needs tests with and without a simulation.
+A set can hold both: plan `"mixed"` when one theme needs scripted and simulated tests.
 
 When the request is genuinely ambiguous, ask one question instead of guessing.
 

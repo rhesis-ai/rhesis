@@ -279,7 +279,9 @@ describe('ExplorerDetail', () => {
     ).toBeInTheDocument();
     expect(within(oneTurn).getByText('1 turn')).toBeInTheDocument();
     expect(within(conversation).getByText('2 turns')).toBeInTheDocument();
-    expect(within(conversation).getByText('History')).toBeInTheDocument();
+    expect(
+      within(conversation).getByText('Earlier conversation')
+    ).toBeInTheDocument();
     expect(within(conversation).getByText('2 turns · No.')).toBeInTheDocument();
     expect(within(simulated).getByText('Simulation')).toBeInTheDocument();
     expect(within(simulated).getByText('Not run')).toBeInTheDocument();

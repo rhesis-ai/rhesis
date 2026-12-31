@@ -4,15 +4,12 @@ import {
   GenerationSimulations,
   isGenerationSimulations,
   normalizeGenerationSimulations,
+  plannedTestsLabel,
 } from '../generation-simulations';
 
 describe('generation simulations', () => {
-  it('matches the backend values', () => {
-    expect(Object.values(GenerationSimulations)).toEqual([
-      'none',
-      'all',
-      'mixed',
-    ]);
+  it('offers scripted or simulated tests, not a mix', () => {
+    expect(Object.values(GenerationSimulations)).toEqual(['none', 'all']);
   });
 
   it('defaults to none', () => {
@@ -21,9 +18,8 @@ describe('generation simulations', () => {
 
   it('labels each choice as the picker shows it', () => {
     expect(GENERATION_SIMULATIONS_OPTIONS.map(o => o.label)).toEqual([
-      'Written turns only',
-      'With a simulation',
-      'A mix',
+      'Scripted tests',
+      'Simulated tests',
     ]);
   });
 
@@ -31,6 +27,12 @@ describe('generation simulations', () => {
     expect(isGenerationSimulations('all')).toBe(true);
     expect(isGenerationSimulations('simulated')).toBe(false);
     expect(normalizeGenerationSimulations('bogus')).toBe('none');
-    expect(normalizeGenerationSimulations('mixed')).toBe('mixed');
+    expect(normalizeGenerationSimulations('mixed')).toBe('none');
+  });
+
+  it('names what a plan asks for, a mix included', () => {
+    expect(plannedTestsLabel('all')).toBe('simulated tests');
+    expect(plannedTestsLabel('mixed')).toBe('scripted and simulated tests');
+    expect(plannedTestsLabel(undefined)).toBe('scripted tests');
   });
 });

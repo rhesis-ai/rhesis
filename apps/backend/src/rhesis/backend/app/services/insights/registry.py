@@ -209,17 +209,17 @@ def _requirement_filters(view) -> Dict[str, Filter]:
 def _shape_dimensions(view) -> Dict[str, Dimension]:
     return {
         "has_simulation": Dimension(
-            view.has_simulation, "Whether the test has a simulation, as it ran"
+            view.has_simulation, "Whether the test was simulated, as it ran"
         ),
         "sent_messages": Dimension(
-            view.sent_messages, "Written user messages the test sends, not counting history"
+            view.sent_messages, "Scripted turns the test sends, not counting earlier conversation"
         ),
     }
 
 
 def _shape_filters(view) -> Dict[str, Filter]:
     return {
-        "has_simulation": Filter(view.has_simulation, "Tests with or without a simulation"),
+        "has_simulation": Filter(view.has_simulation, "Simulated (true) or scripted (false) tests"),
         "sent_messages": Filter(
             view.sent_messages, "Tests that send these numbers of written user messages"
         ),

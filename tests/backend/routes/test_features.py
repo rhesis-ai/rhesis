@@ -24,7 +24,7 @@ from rhesis.backend.app.features import (
 from rhesis.backend.app.main import app
 from rhesis.backend.app.models.organization import Organization
 from rhesis.backend.app.quota import FREE_TIER_LIMITS, QuotaResource, limits_to_wire
-from rhesis.backend.app.routers.features import get_default_evaluation_model, get_model_readiness
+from rhesis.backend.app.routers.features import get_default_models, get_model_readiness
 from rhesis.backend.app.utils.user_model_utils import ModelReadiness
 
 _TEST_ORG_ID = UUID("00000000-0000-0000-0000-000000000000")
@@ -85,7 +85,7 @@ def mock_current_user():
     app.dependency_overrides[require_current_user_or_token] = lambda: user_stub
     # Readiness builds real models from real rows; its own tests cover that.
     app.dependency_overrides[get_model_readiness] = lambda: ModelReadiness()
-    app.dependency_overrides[get_default_evaluation_model] = lambda: "openai/gpt-judge"
+    app.dependency_overrides[get_default_models] = lambda: {"evaluation": "openai/gpt-judge"}
     yield user_stub
     app.dependency_overrides.clear()
 
@@ -179,7 +179,7 @@ class TestFeaturesEndpoint:
             "is_local",
             "rhesis_key_enabled",
             "models_ready",
-            "default_evaluation_model",
+            "default_models",
             "embedding_model_ready",
             "embeddings_enabled",
             "max_endpoint_timeout_seconds",
@@ -205,7 +205,7 @@ class TestFeaturesEndpoint:
         assert isinstance(body["is_local"], bool)
         assert isinstance(body["rhesis_key_enabled"], bool)
         assert isinstance(body["models_ready"], bool)
-        assert body["default_evaluation_model"] == "openai/gpt-judge"
+        assert body["default_models"] == {"evaluation": "openai/gpt-judge"}
         assert isinstance(body["embedding_model_ready"], bool)
         assert isinstance(body["embeddings_enabled"], bool)
 

@@ -1,6 +1,6 @@
 ---
 title: Results
-description: Read a test's result in a run message by message, with history marked, expected responses next to the replies, and each metric's verdict, including replies that were not judged.
+description: Read a test's result in a run turn by turn, with earlier conversation marked, expected responses next to the replies, and each metric's verdict, including replies that were not judged.
 keywords: [test result, LLM evaluation result, reply verdict, not judged, metric reason, message history]
 ---
 
@@ -12,24 +12,23 @@ metric's verdict on them. Open a run's **Tests** tab and select a test to open i
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-test-results-conversation.webp"
   darkSrc="/screenshots/rhesis-ai-test-results-conversation-dark.webp"
-  alt="Messages tab of a test result showing each message with its reply, the expected response and the reply's verdict"
+  alt="Conversation tab of a test result showing each turn, the expected response and the reply's verdict"
 />
 
-The result's tabs are **Messages**, **Evaluation**, **Traces**, **Annotations**, **History**
+The result's tabs are **Conversation**, **Evaluation**, **Traces**, **Annotations**, **History**
 and **Tasks & Comments**. **Open test** opens the test as it is now.
 
-## Messages
+## Conversation
 
-The **Messages** tab shows each user message with its reply, in order, headed **Message 1**,
-**Message 2** and so on:
+The **Conversation** tab shows each turn in order, headed **Turn 1**, **Turn 2** and so on:
 
 - What the user said and the reply, with the reply's context, metadata and tool calls. A reply that
   is valid JSON is pretty-printed.
-- A message written as history is marked **History, not sent** and shows the reply that was written.
+- A turn whose reply is written in the test is marked **Earlier conversation, not sent**.
 - The reply's **Expected response**, when the test gives one.
 - A verdict chip (**Passed**, **Failed**, **Error** or **Inconclusive**), which comes only from the
   metrics run on that reply. **Findings** lists them. A reviewer's verdict on a reply wins.
-- For a test with a simulation, **Simulation setup** shows the scenario and instructions Penelope had.
+- For a simulated test, **Simulation setup** shows the scenario and instructions Penelope had.
 
 Click a reply to open its trace there. Metrics on the whole conversation, Goal Achievement among them, decide
 the result of the whole test and don't colour replies. In the summary at the end, each of them links
@@ -55,7 +54,9 @@ spans a metric judges, the list says "Only the first 25 of 40 were judged".
 />
 
 A metric with no verdict reads **Not applicable** when there was nothing for it to judge, such as a
-rule whose field wasn't recorded or an expected-response metric on a test without one.
+rule whose field wasn't recorded or a metric that [compares with a value](/docs/metrics/judge-values) the test doesn't have. When a metric
+judged no test in the whole run, the run's **Summary** marks it **Checked nothing**. Tests that no metric of
+a requirement judged are listed there under **Judged by no metric**.
 
 ### Not judged
 
@@ -73,15 +74,16 @@ and a reason that says why:
 A not-judged metric never counts as a failure; the test's verdict comes from its other metrics. The
 run's **Configuration** tab lists it under **Left out**. Metrics on the whole conversation still run.
 Update the SDK and [run the test again](/docs/runs/run-again) to judge its replies. A test of one
-message is never left not judged, since its one reply can't be misplaced.
+turn is never left not judged, since its one reply can't be misplaced.
 
 ## Errors
 
 A result reads **Error** when the test could not be judged, and the drawer says why. The endpoint may
-have failed on a message. The messages before it still show, the failed one shows the call's error, and
+have failed on a turn. The turns before it still show, the failed one shows the call's error, and
 the drawer says which HTTP status came back. When a simulation stops before it finishes, the drawer
-shows the reason it gave. If the endpoint fails on one of Penelope's messages after her first, the
-failure is part of the conversation and is judged with it.
+shows the reason it gave. If the endpoint fails on one of Penelope's turns after her first, the
+failure is part of the conversation and is judged with it. A turn that failed never passes, and neither
+does a conversation that ends on one.
 
 ## Reviewers' verdicts
 

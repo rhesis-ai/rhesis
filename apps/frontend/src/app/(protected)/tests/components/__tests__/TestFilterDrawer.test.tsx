@@ -22,7 +22,7 @@ describe('TestFilterDrawer', () => {
         onApply={onApply}
       />
     );
-    const simulated = screen.getByRole('button', { name: 'Has' });
+    const simulated = screen.getByRole('button', { name: 'Simulated' });
     expect(simulated).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(simulated);
     expect(simulated).toHaveAttribute('aria-pressed', 'true');

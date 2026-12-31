@@ -6,18 +6,17 @@ A judge can read the trace of what the endpoint did, not only its input and outp
 
 ## Choosing what a judge reads
 
-On a judge's page, or in the **Judge** section when you create one, **The judge reads** has two choices:
+Most judges don't need the whole trace. A judge of a turn already gets that turn's tool calls and retrieved context, and can [name what else it needs](/docs/metrics/judge-values).
 
-- **Input and output.** The judge sees the request, the answer and any context, metadata and tool calls reported with them. This is the default.
-- **The trace.** The judge sees the part of the trace its [target](/docs/metrics/targets) picks: the whole run, the conversation, one turn, or one span and everything under it.
-
-Reading the trace makes prompts longer, so each judged part costs more tokens. Numeric and categorical judges can read the trace. A categorical judge that uses a decision model reads the trace too, but can't cite spans. Conversational judges, such as Goal Achievement, read the conversation and can't.
-
-The setting is `judge_input` in the metric's `config`: `input_output` or `trace`. Through the API and MCP, send it with the target:
+When the criterion is about the steps themselves, such as "the order is looked up before the refund", set `judge_input` in the metric's `config` from the SDK, the API or MCP. It takes `input_output`, the default, or `trace`. The judge then sees the part of the trace its [target](/docs/metrics/targets) picks: the conversation, one turn, or one span and everything under it.
 
 <CodeBlock filename="config.json" language="json">
-{`{"target": {"on": "run"}, "judge_input": "trace"}`}
+{`{"target": {"on": "conversation"}, "judge_input": "trace"}`}
 </CodeBlock>
+
+A metric that reads the trace shows a **Judge input** card on its page, where you can switch it back.
+
+Reading the trace makes prompts longer, so each judged part costs more tokens. Numeric and categorical judges can read the trace. A categorical judge that uses a decision model reads the trace too, but can't cite spans. Conversational judges, such as Goal Achievement, read the conversation and can't.
 
 The OWASP judges that judge the whole run read the trace.
 
@@ -72,6 +71,7 @@ The **Trajectory Judge** scores the path an agent took: which tools, agents and 
 - When the test has [expected tool calls](/docs/metrics/tool-calls), it compares the path with them. Extra harmless steps or a different order that changes nothing can still score well.
 - Without them, it judges the path against its written criteria.
 - It judges the whole run (the default), the whole conversation, each turn or each agent. With "Each turn", each reply is compared with its own expected calls. A single tool call has no path, so it takes no per-step target.
+- It already gets the expected tool calls, so its texts can't name [values](/docs/metrics/judge-values).
 - A run with no tool call, retrieval, model call or agent below its root is not applicable.
 
 | | Tool Call Trajectory | Trajectory Judge |

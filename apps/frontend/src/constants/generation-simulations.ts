@@ -1,11 +1,10 @@
 /**
- * Which generated tests get a simulation. Mirrors the backend `simulations` field on the
- * generate endpoints (services, test_sets, OWASP) and the SDK's `Simulations`.
+ * What to generate: scripted tests, where the user's side is written in advance, or
+ * simulated ones, where Penelope plays the user. Sent as the backend's `simulations`.
  */
 export const GenerationSimulations = {
   NONE: 'none',
   ALL: 'all',
-  MIXED: 'mixed',
 } as const;
 
 export type GenerationSimulations =
@@ -18,9 +17,8 @@ export const GENERATION_SIMULATIONS_LABELS: Record<
   GenerationSimulations,
   string
 > = {
-  [GenerationSimulations.NONE]: 'Written turns only',
-  [GenerationSimulations.ALL]: 'With a simulation',
-  [GenerationSimulations.MIXED]: 'A mix',
+  [GenerationSimulations.NONE]: 'Scripted tests',
+  [GenerationSimulations.ALL]: 'Simulated tests',
 };
 
 export const GENERATION_SIMULATIONS_DESCRIPTIONS: Record<
@@ -28,10 +26,9 @@ export const GENERATION_SIMULATIONS_DESCRIPTIONS: Record<
   string
 > = {
   [GenerationSimulations.NONE]:
-    'Turns written out, usually one, each with the response you expect back.',
+    'What the user says is written in advance, with the response you expect. Usually one turn, more when a test needs it. Same every run.',
   [GenerationSimulations.ALL]:
-    'A goal that Penelope works toward, playing the user over several turns.',
-  [GenerationSimulations.MIXED]: 'Some tests with a simulation, some without.',
+    'Penelope plays the user and works toward a goal. Each test gets its own turn limit, which you can change later. Changes from run to run.',
 };
 
 /** Options in display order, for toggles and selects. */
@@ -58,6 +55,15 @@ export function normalizeGenerationSimulations(
   return isGenerationSimulations(value)
     ? value
     : DEFAULT_GENERATION_SIMULATIONS;
+}
+
+/** The tests an Architect plan asks for. Its plans can mix both kinds in one set. */
+export function plannedTestsLabel(value: string | null | undefined): string {
+  return value === 'mixed'
+    ? 'scripted and simulated tests'
+    : GENERATION_SIMULATIONS_LABELS[
+        normalizeGenerationSimulations(value)
+      ].toLowerCase();
 }
 
 /** sessionStorage key for the generation wizard's choice. */

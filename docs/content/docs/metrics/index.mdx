@@ -22,6 +22,8 @@ You can add an existing metric to a requirement by clicking the "+" icon in the 
 
 ![Metrics Assign](/screenshots/rhesis-ai-metrics-assign.png)
 
+**Sort by** orders the page by name, newest first or recently updated.
+
 ## Using Existing Metrics
 
 The platform includes pre-built metrics from multiple providers:
@@ -71,6 +73,8 @@ Example: "Evaluate whether the response is accurate, complete, and relevant.
 Use the following criteria: accuracy of facts, coverage of required points,
 clarity of explanation."
 ```
+
+To compare with what a test expects, type `@` and pick a value, such as **Expected response**. The metric then runs only on tests that have it. See [What a Judge Is Given](/docs/metrics/judge-values).
 </details>
 
 <details>
@@ -143,7 +147,7 @@ Check the `metadata` for token counts. A response that uses more than
 
 **Common use cases:**
 - **RAG Groundedness (`context`)** -- check that the model's answer relies only on retrieved knowledge
-- **Tool Correctness (`tool_calls`)** -- verify the AI chose the right tool and passed the correct arguments. To compare with the calls a test expects, use the built-in [Tool Call Trajectory](/docs/metrics/tool-calls) metric instead of a judge
+- **Tool Correctness (`tool_calls`)** -- verify the AI chose the right tool and passed the correct arguments. To compare with the calls a test expects, name [`@Expected tool calls`](/docs/metrics/judge-values), or use [Tool Call Trajectory](/docs/metrics/tool-calls) when their order matters
 - **Token usage (`metadata`)** -- evaluate cost efficiency by checking `prompt_tokens` and `completion_tokens`
 - **Confidence scores (`metadata`)** -- verify the model's self-reported confidence aligns with response quality
 
@@ -181,16 +185,9 @@ Define custom categories for classification:
 Choose what the metric judges, such as **Each turn** or **The whole conversation**. Every target runs on
 every test. When you don't choose, the metric keeps its default. See [Metric Targets](/docs/metrics/targets).
 
-### 4. Judge
+### 4. Result explanation
 
-Choose what [the judge reads](/docs/metrics/trace-judges), then write the **Result explanation**:
-instructions for how the LLM should explain its scoring rationale.
-
-The judge always sees a test's expected response when there is one. Turn on **Needs a reference
-answer** when it can't judge without it, such as "says the same as the expected answer". A test
-without an expected response, or a live trace, then gets the result "not applicable". It can
-judge each turn, the whole conversation or the whole run, not a single step. You can change it later under
-**Judge input** on the metric's page.
+Write how the LLM should explain its score.
 
 ```text
 Example: "Explain which specific parts were accurate or inaccurate, citing evidence from the provided context."

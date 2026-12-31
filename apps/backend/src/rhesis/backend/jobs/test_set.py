@@ -48,9 +48,9 @@ logger = logging.getLogger(__name__)
 
 def _simulations_label(simulations: str) -> str:
     return {
-        Simulations.NONE: "written messages",
-        Simulations.ALL: "with a simulation",
-        Simulations.MIXED: "with and without a simulation",
+        Simulations.NONE: "scripted",
+        Simulations.ALL: "simulated",
+        Simulations.MIXED: "scripted and simulated",
     }.get(Simulations(simulations), str(simulations))
 
 

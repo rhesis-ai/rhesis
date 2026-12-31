@@ -58,7 +58,7 @@ function renderDrawer(
 describe('InsightsFilterDrawer how the tests run', () => {
   it('applies an unchecked choice as a filter on the other one', () => {
     const onApply = renderDrawer();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Has' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Simulated' }));
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     expect(onApply).toHaveBeenCalledWith(
       expect.objectContaining({ hasSimulation: ['false'], sentMessages: null })
@@ -90,17 +90,17 @@ describe('InsightsFilterDrawer how the tests run', () => {
   it('hides the message counts when the runs send only one', () => {
     renderDrawer({ messageOptions: [0] });
     expect(
-      screen.queryByRole('checkbox', { name: 'No written turns' })
+      screen.queryByRole('checkbox', { name: 'No scripted turns' })
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole('checkbox', { name: 'Has not' })
+      screen.getByRole('checkbox', { name: 'Scripted' })
     ).toBeInTheDocument();
   });
 
   it('leaves both out of the span view', () => {
     renderDrawer({ scope: 'spans' });
     expect(
-      screen.queryByRole('checkbox', { name: 'Has not' })
+      screen.queryByRole('checkbox', { name: 'Scripted' })
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole('checkbox', { name: '1 turn' })

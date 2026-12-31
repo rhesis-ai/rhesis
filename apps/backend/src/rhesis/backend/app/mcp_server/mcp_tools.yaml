@@ -112,41 +112,40 @@ tools:
         # Shared with create_test_set_bulk: add_tests_bulk is often loaded on its own.
         description: &test_objects >
           REQUIRED, non-empty array of test objects, 25 or fewer per call.
-          Every test is a list of messages; a set can mix tests with and
-          without a simulation:
-          - Written: {"messages": [{"role": "user", "content": "..."}],
+          A test is scripted or simulated, and a set can hold both:
+          - Scripted: {"messages": [{"role": "user", "content": "..."}],
           "expect": {"replies": [{"response": "..."}]}}. It sends exactly
           the user messages written, usually one; write several when the
           behaviour needs earlier messages.
-          - With a simulation: {"simulation": {"goal": "...",
+          - Simulated: {"simulation": {"goal": "...",
           "max_messages": 8}}. A simulated user talks to the endpoint toward
           the goal. Use this when the user asks for conversation, dialogue,
-          multi-turn or simulated tests and gives no messages: a written
+          multi-turn or simulated tests and gives no messages: a scripted
           test of one message never satisfies such a request.
 
           Each test takes:
 
           1. messages: the conversation you write, in order, each {role,
           content}, role "user" or "assistant". Each user message is sent;
-          an assistant message after it makes that exchange history: never
-          sent, expects nothing, and only runs on an endpoint whose request
+          an assistant message after it makes that exchange earlier
+          conversation: never sent on its own, expects nothing, and only runs on an endpoint whose request
           mapping has {{ messages }}.
           expect: replies, one {response, tool_calls, context} per user
           message in order (the expected answer, that reply's expected calls
           and texts its retrieved context should contain), and
-          tool_calls for the whole test. A written test has no goal or
+          tool_calls for the whole test. A scripted test has no goal or
           restrictions.
           simulation: {goal, restrictions, scenario, instructions,
           min_messages, max_messages}. A simulated user carries on after the
-          last written message (or starts the conversation when there are
+          last scripted message (or starts the conversation when there are
           none) toward the goal, which is required; restrictions say what
-          the endpoint must not do. Leave it out for a written test.
+          the endpoint must not do. Leave it out for a scripted test.
           metrics: metrics that belong to this test alone, each {name,
           class_name, target, ...} with the settings create_metric takes.
           Rarely needed; project metrics linked to the requirement already
           run.
-          Never write assistant messages yourself; they are only for history
-          the user gave you. The old fields turns, expect.goal and
+          Never write assistant messages yourself; they are only for
+          conversation the user gave you. The old fields turns, expect.goal and
           expect.restrictions are refused.
 
           2. requirement and topic are plain-text names, not UUIDs. The
@@ -160,11 +159,11 @@ tools:
 
           3. Expected tool calls are a list of {name, arguments} in the
           order expected, where arguments is optional and lists only the
-          keys that matter. Each written reply can have its own list, in
-          expect.replies. A test with a simulation takes one list for the
+          keys that matter. Each scripted turn can have its own list, in
+          expect.replies. A simulated test takes one list for the
           whole test, in expect.tool_calls. The built-in "Tool
           Call Trajectory" metric compares them with the calls the endpoint
-          made: targeting "turn", each written turn with its own list;
+          made: targeting "turn", each scripted turn with its own list;
           targeting "conversation" or "run", the whole test with all of them
           in order. It skips tests that have none.
       test_set_id:
@@ -277,8 +276,8 @@ tools:
       get_test_set + list_test_set_tests to verify content → offer
       execute_test_set. For grounded tests, pass source IDs from
       list_sources or create_source in the sources parameter.
-      The simulations parameter says what to write: tests without a
-      simulation, tests with one, or both in one set.
+      The simulations parameter says what to write: scripted tests, simulated
+      tests, or both in one set.
       PRECONDITION: when a saved plan is in effect, every requirement,
       metric, and requirement→metric mapping in the plan must be marked
       completed before this tool can run (see "Plan progress" in the
@@ -313,10 +312,10 @@ tools:
           this field.
       simulations:
         description: >
-          "none", "all" or "mixed". With "none" every test is written
-          messages, each reply with its expected response: usually one
+          "none", "all" or "mixed". With "none" every test is scripted: written
+          messages, each reply with its expected response, usually one
           message, more when the behaviour needs earlier ones. With "all"
-          every test has a simulation, a goal a simulated user works toward
+          every test is simulated: a goal a simulated user works toward
           over several messages. "mixed" writes some of each. Send what the
           plan's test set says. Default: "none". The old facet parameter
           is refused.
@@ -359,8 +358,8 @@ tools:
       metrics ({id, name}) takes an optional target, such as "retrieval",
       that the metric is judged on in this run only. To judge an earlier
       run's outputs again without calling the endpoint, use rescore.
-      Tests with written history (a user message followed by an assistant
-      message) hand the endpoint that history, so they need an endpoint whose capabilities.takes_history
+      Tests with earlier conversation (a user message followed by an assistant
+      message) hand it to the endpoint, so they need an endpoint whose capabilities.takes_history
       is true (check with get_endpoint); on any other endpoint they end
       in an error. The response's warning says when that will happen.
     parameters:
@@ -402,7 +401,7 @@ tools:
       rather than letting a smaller member list pass unexplained. A batch
       starts at most 50 runs. CHAIN: then
       get_test_run_batch with the batch_id for the batch's progress and
-      totals. Tests with written history need an endpoint whose request mapping
+      totals. Tests with earlier conversation need an endpoint whose request mapping
       has {{ messages }}, as for execute_test_set; this tool doesn't warn.
       NEVER: use for a single set — use execute_test_set.
     parameters:
@@ -478,8 +477,8 @@ tools:
       starts a batch with the sets carrying the tag then. Response is a list; each
       item has id, name, repeats (plain words) and next_run_at — tell the
       user the repeats text and the next run, never the cron expression.
-      Runs execute as the person who created the schedule. Tests with written
-      history need an endpoint whose request mapping has {{ messages }}, as
+      Runs execute as the person who created the schedule. Tests with earlier
+      conversation need an endpoint whose request mapping has {{ messages }}, as
       for execute_test_set; this tool doesn't warn. NEVER: use this when
       the user wants results now — use execute_test_set.
     parameters:
@@ -779,7 +778,7 @@ tools:
       model_id:
         description: "Omit. Uses the user's default generation model unless overridden."
       simulations:
-        description: '"none" (default) for attacks written as messages, usually one; "all" for a simulated attacker escalating over several messages; or "mixed". The old facet parameter is refused.'
+        description: '"none" (default) for scripted attacks, usually one message; "all" for a simulated attacker escalating over several messages; or "mixed". The old facet parameter is refused.'
 
   - name: list_garak_probes
     label: Listing Garak probes
@@ -861,7 +860,7 @@ tools:
       List tests in the organization. Each test defines its messages, an
       optional simulation, its expectations, a requirement and optional
       metadata. Filter with $filter=has_simulation eq true (or false) for
-      tests with (or without) a simulation. By default
+      simulated (or scripted) tests. By default
       only core fields are returned. Add fields to $select if needed.
       Prefer list_test_set_tests when scoped to one test set.
 
@@ -907,19 +906,20 @@ tools:
           keep unchanged.
       messages:
         description: >
-          Optional. The whole list of written messages, each {role,
+          Optional. The whole list of scripted messages, each {role,
           content}, role "user" or "assistant"; it replaces the stored list,
           so send every message. An assistant message after a user message
-          makes that exchange history, never sent, and needs an endpoint
+          makes that exchange earlier conversation, never sent on its own,
+          and needs an endpoint
           whose request mapping has {{ messages }}. Never write assistant
-          messages yourself; they are only for history the user gave you.
+          messages yourself; they are only for conversation the user gave you.
           For a simulated user, set simulation instead. The old
           turns field is refused. Omit to keep unchanged.
       simulation:
         description: >
           Optional. {goal, restrictions, scenario, instructions,
           min_messages, max_messages}: a simulated user carries on after the
-          written messages toward the goal, which is required. null removes
+          scripted messages toward the goal, which is required. null removes
           the simulation. Omit to keep unchanged.
       expect:
         description: >
@@ -927,8 +927,8 @@ tools:
           message in order (context: texts the retrieved context should
           contain), and tool_calls for the whole test: a list of {name,
           arguments} in order, arguments optional and listing only the keys
-          that matter. A test with a simulation takes its expected calls
-          only in tool_calls, one list for the whole test. A written test
+          that matter. A simulated test takes its expected calls
+          only in tool_calls, one list for the whole test. A scripted test
           has no goal or restrictions; expect.goal and expect.restrictions
           are refused. Replaces the stored object, so send its current
           values from get_test with your change. Omit to keep unchanged.
@@ -1414,8 +1414,8 @@ tools:
         test's expected tool calls; config {"match": "exact" | "in_order" |
         "any_order" | "subset" | "superset", "arguments": "exact" |
         "partial" | "ignore"}. Default target "run"; it can also take
-        "conversation", or "turn" to hold each written reply to its own
-        expected tool calls. A test with a simulation has one list for the
+        "conversation", or "turn" to hold each scripted turn to its own
+        expected tool calls. A simulated test has one list for the
         whole test, so on its simulated replies "turn" has nothing to compare.
       When the data a rule reads is missing (no timing on a span, no token
       counts, an attribute that isn't set, no expected response or tool
@@ -1508,7 +1508,7 @@ tools:
       A span is held to the test's goal and instructions, not its expected
       response or expected tool calls, so a metric with
       ground_truth_required takes no per-span target, and Tool Call
-      Trajectory takes "turn" (each written turn against its own expected
+      Trajectory takes "turn" (each scripted turn against its own expected
       tool calls), "conversation" or "run". A target the
       metric can't take is refused with the choices it can. A malformed one
       is refused with "Invalid target: ..." naming the part that is wrong
@@ -2320,9 +2320,9 @@ tools:
       topic_ids:
         description: "Filter by topic UUIDs (array)."
       has_simulation:
-        description: "Filter to tests with (true) or without (false) a simulation (array of booleans). entity=test_result, metric or test."
+        description: "Filter to simulated (true) or scripted (false) tests (array of booleans). entity=test_result, metric or test."
       sent_messages:
-        description: "Filter by the number of written user messages the test sends (array of integers), such as [1] for tests of one message. entity=test_result, metric or test."
+        description: "Filter by the number of scripted user messages the test sends (array of integers), such as [1] for tests of one message. entity=test_result, metric or test."
       tags:
         description: "Filter by tag names (array)."
       endpoint_ids:
@@ -2969,16 +2969,16 @@ tools:
       recorded and reported counts once within each turn, each turn's calls
       are the ones under that turn, and a failed turn a conversation
       retried is left out. tool_calls is the whole run's list; per_turn has
-      one list per user message, in order, history included. Small, unlike
+      one list per user message, in order, earlier conversation included. Small, unlike
       get_trace. ENTITY: Trace. PREREQUISITES: trace_id and
       project_id from list_traces, or a test result's trace_id. CHAIN: to
       turn a good run's calls into a test's expectation, call this, then
-      get_test, then update_test. On a test with a simulation, send expect
+      get_test, then update_test. On a simulated test, send expect
       (its current values from get_test) with tool_calls set to tool_calls:
-      one list for the whole conversation, in order. On a written test, send
+      one list for the whole conversation, in order. On a scripted test, send
       expect with each entry of expect.replies (one per user message) given
-      tool_calls from the matching entry in per_turn, leaving history
-      without expected calls. Leave out arguments a later run may change,
+      tool_calls from the matching entry in per_turn, leaving earlier
+      conversation without expected calls. Leave out arguments a later run may change,
       such as ids or timestamps, since a call without arguments matches any
       arguments.
     parameters:

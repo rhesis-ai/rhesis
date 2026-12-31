@@ -15,17 +15,16 @@ export const SPEC_COPY = {
   USER_SAYS_REQUIRED: 'Write what the user says.',
   EXPECTED_RESPONSE_HINT: 'Optional. What a good reply says. Never sent.',
   NO_EXPECTED_RESPONSE: 'None written.',
-  HISTORY_REPLY: 'Reply in the history',
-  HISTORY: 'History, not sent',
-  HISTORY_HINT:
-    'Your endpoint gets this turn and its reply as history; nothing is sent. Needs {{ messages }} in its request mapping.',
+  REPLY: 'Reply',
+  ENDPOINT_REPLIES: 'Your endpoint answers',
+  YOU_REPLY: 'You write it',
+  HISTORY: 'Earlier conversation, not sent',
+  HISTORY_HINT: 'Your endpoint gets this turn together with the next message.',
   HISTORY_REFUSED:
-    "This endpoint can't take message history, so this test will end in an error. Add {{ messages }} to its request mapping, or pick another endpoint.",
+    "This endpoint can't take earlier conversation, so this test will end in an error. Add {{ messages }} to its request mapping, or pick another endpoint.",
   LAST_IS_HISTORY:
-    'The last turn is history, so nothing would be sent. Send that turn, or add one after it.',
-  USE_AS_HISTORY: 'Use as history',
-  SEND_TURN: 'Send this turn instead',
-  NO_TURNS: 'No written turns. Penelope opens the conversation.',
+    'You write the reply of the last turn, so nothing would be sent. Let your endpoint answer it, or add a turn after it.',
+  NO_TURNS: 'No scripted turns. Penelope opens the conversation.',
   THEN_PENELOPE: 'Then Penelope carries on as the user. See Simulation.',
   ADD_TURN: 'Add turn',
   REMOVE_TURN: 'Remove turn',
@@ -39,11 +38,11 @@ export const SPEC_COPY = {
   SIMULATION: 'Simulation',
   NO_SIMULATION: 'No simulation',
   NO_SIMULATION_HINT:
-    'This test sends only its written turns. Set up a simulation and Penelope, the Rhesis testing agent, carries on after the last one, toward a goal.',
+    'This is a scripted test. Set up a simulation and Penelope, the Rhesis testing agent, carries on after the last turn, toward a goal.',
   SET_UP_SIMULATION: 'Set up simulation',
   REMOVE_SIMULATION: 'Remove simulation',
   PENELOPE_NOTE:
-    'Penelope, the Rhesis testing agent, runs the simulation. After the last written turn she plays the user, works toward the goal and keeps to the restrictions. Her messages change from run to run.',
+    'Penelope, the Rhesis testing agent, runs the simulation. After the last scripted turn she plays the user, works toward the goal and keeps to the restrictions. Her messages change from run to run.',
   GOAL: 'Goal',
   GOAL_HINT:
     'What Penelope works toward. Goal Achievement judges whether the conversation got there.',
@@ -103,7 +102,7 @@ export const SPEC_COPY = {
       : `Turn ${last} has no ${what} to compare with.`;
   },
   PINNED_TO_HISTORY: (place: number) =>
-    `Turn ${place + 1} is history, so this metric has nothing to judge.`,
+    `The reply of turn ${place + 1} is written in the test, so this metric has nothing to judge.`,
   NOTHING_EXPECTED:
     'This test has nothing to compare with yet, so this metric can’t judge it.',
   WRITE_RESPONSE: 'Write an expected response',

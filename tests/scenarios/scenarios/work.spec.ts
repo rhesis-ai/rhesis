@@ -153,6 +153,8 @@ test('W6 create a report, publish it, export a PDF, copy it', core, async ({ sc 
     await choose(page, 'Endpoint', 'Support REST (full mapping)');
     // Exact: "Next" alone also matches the dev server's "Open Next.js Dev Tools".
     await page.getByRole('button', { name: 'Next', exact: true }).click();
+    // "Select all" does nothing until the rows are there.
+    await expect(page.getByRole('checkbox').nth(1)).toBeVisible({ timeout: 30_000 });
     await page.getByRole('checkbox').first().check();
     await page.getByRole('button', { name: 'Next', exact: true }).click();
     await page.getByRole('button', { name: 'Create draft' }).click();

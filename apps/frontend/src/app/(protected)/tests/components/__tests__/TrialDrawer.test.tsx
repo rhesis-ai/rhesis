@@ -182,7 +182,7 @@ describe('TrialDrawer', () => {
     await waitFor(() => expect(run).toBeDisabled());
     expect(run).toHaveAttribute(
       'title',
-      expect.stringMatching(/can't take message history/)
+      expect.stringMatching(/can't take earlier conversation/)
     );
   });
 

@@ -91,7 +91,7 @@ A `TestResult` contains the output and evaluation for a single test execution.
 | --- | --- |
 | `role` | `user` or `assistant` |
 | `place` | The message's place in the conversation, from 0. A user message and its reply share it |
-| `source` | `script` (written and sent), `given` (history) or `simulated` (sent by Penelope) |
+| `source` | `script` (written and sent), `given` (earlier conversation) or `simulated` (sent by Penelope) |
 | `content` | The text. Empty when the call failed |
 | `files` | The files that went with it |
 | `context`, `metadata`, `tool_calls`, `fields` | On a reply, what the endpoint returned |
@@ -130,7 +130,7 @@ failed_results = TestResults.all(filter="status_id eq 'failed'")`}
 
 result = TestResults.pull(id="result-123")
 
-# The conversation in order. A "given" message was written history, never sent.
+# The conversation in order. A "given" message is earlier conversation, never sent.
 if result.test_output:
     for message in result.test_output.messages:
         print(f"{message.place + 1} {message.role} ({message.source}): {message.content}")

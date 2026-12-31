@@ -60,17 +60,18 @@ A model given by name, such as `model="openai/gpt-4o"`, judges only when you cal
 
 ## Judge against a reference answer
 
-A metric reads a test's reference answer when there is one. When it makes no sense without one, add `requires_ground_truth=True`. On the platform, a test without a reference answer and a live trace then get the result "not applicable", which counts neither as a pass nor as a failure. On your machine, `evaluate()` raises an error when you give it none:
+Name `{{ expected.response }}` where the judge should compare with it. On a test without a reference answer, and on a live trace, the result is then "not applicable", which counts neither as a pass nor as a failure. [What a Judge Is Given](/docs/metrics/judge-values) lists the other names, such as `{{ expected.tool_calls }}` and `{{ expected.context }}`.
 
 <CodeBlock filename="reference.py" language="python">
 {`Metric(
     name="Matches the reference",
-    evaluation_prompt="Does the answer say the same as the reference answer?",
+    evaluation_prompt="Does the answer say the same as {{ expected.response }}?",
     categories=["same", "different"],
     passing_categories=["same"],
-    requires_ground_truth=True,
 )`}
 </CodeBlock>
+
+A metric that names no expected value reads the reference answer when there is one, and judges without it otherwise. `requires_ground_truth=True`, from before names existed, still works.
 
 ## Metric types
 
@@ -88,7 +89,7 @@ Every metric judges what happened against what should have happened. Its `evalua
 | `input` | What the endpoint was sent |
 | `output` | What it answered |
 | `trace` | Everything the endpoint did to answer, as a `rhesis.sdk.entities.Trace`: `trace.context`, `trace.tool_calls`, `trace.metadata`, and `trace.messages()` for a conversation |
-| `expectations` | What should have happened: `response` (the reference answer), `goal`, `instructions`, `restrictions`, `contract`. A string is read as the reference answer |
+| `expectations` | What should have happened: `response` (the reference answer), `tool_calls`, `context`, `goal`, `instructions`, `restrictions`, `contract`. A string is read as the reference answer |
 
 Locally you rarely build a trace yourself. Pass the parts you have, and the SDK builds the trace from them:
 

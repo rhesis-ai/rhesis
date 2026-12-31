@@ -48,18 +48,19 @@ Any conversation can be saved as a test directly from the Playground:
 - Click the **lab icon** on the conversation window to create a test from the current conversation.
 - Click the **plus icon** to open a new chat window and start a fresh conversation.
 
-The **Save as test** drawer shows the chosen messages. Pick a requirement (optional) and a topic, then
-choose how to **Keep the messages as**:
+The **Save as test** drawer shows the chosen turns. Pick a requirement (optional) and a topic, then
+choose how to **Keep the turns as**:
 
-- **History, then check the last reply**: earlier messages are handed to the endpoint as history
-  and only the last is sent. Needs an endpoint that takes the message history.
-- **Send every message again**: each message is sent in order, and the last reply becomes the expected
+- **Send only the last turn**: the endpoint gets the turns before it as
+  [earlier conversation](/docs/tests#earlier-conversation), with their replies. Needs an endpoint that
+  takes the message history.
+- **Send every turn again**: each turn is sent in order, and the last reply becomes the expected
   response.
 
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-playground-save-test.webp"
   darkSrc="/screenshots/rhesis-ai-playground-save-test-dark.webp"
-  alt="Save as test drawer: a requirement and topic, the two messages of the conversation, and Keep the messages as set to History, then check the last reply"
+  alt="Save as test drawer: a requirement and topic, the two turns of the conversation, and Keep the turns as set to Send only the last turn"
 />
 
 Optionally switch on **Simulation** and give it a **Goal**, to have Penelope carry on toward it.

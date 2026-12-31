@@ -102,7 +102,9 @@ rhesis tool create_metric --args '{
 }'
 ```
 
-A judge of your own, for what only reading the conversation can decide:
+A judge of your own, for what only reading the conversation can decide. To compare with what a test
+expects, name it in the prompt, such as `{{ expected.response }}` or `{{ expected.tool_calls }}`
+(`metric-authoring.md`):
 
 ```bash
 rhesis tool create_metric --args '{
@@ -116,7 +118,7 @@ rhesis tool create_metric --args '{
 }'
 ```
 
-For a flow with back-and-forth, a test carries a `simulation` instead of written messages.
+For a flow with back-and-forth, write a simulated test: it carries a `simulation` instead of messages.
 It takes a `goal` (what the agent should achieve), `restrictions`, `instructions` (how to play the
 user) and `max_messages` (4 to 6 for a first check). Penelope plays the user, and the Goal
 Achievement metric judges the goal. Aim tests at the risk: retries, a user who repeats

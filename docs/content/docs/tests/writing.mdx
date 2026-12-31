@@ -1,13 +1,13 @@
 ---
 title: Writing Tests
-description: Write tests by hand in the manual test writer, then edit each one on its page, with its messages, simulation, metrics, expected responses and parameters.
+description: Write tests by hand in the manual test writer, then edit each one on its page, with its conversation, simulation, metrics, expected responses and parameters.
 keywords: [manual test writer, test editor, message history, expected response, goal, simulation, test metrics]
 ---
 
 # Writing Tests
 
 Write tests by hand in two places. The **Manual Test Writer** adds many tests at once, each with one
-message, a simulation or both. A test's own page edits one test in full. For what each part of a test
+scripted turn, a simulation or both. A test's own page edits one test in full. For what each part of a test
 means, see [Tests](/docs/tests).
 
 ## Manual Test Writer
@@ -18,7 +18,7 @@ On the [Tests page](https://app.rhesis.ai/tests), choose **Manual test**. Each r
 | --- | --- |
 | **What the user says** | The message sent to the endpoint |
 | **Expected response** | What a good reply says |
-| **Simulation** | Turn it on to have Penelope carry on after the message. **Goal**, **Situation**, **How Penelope plays the user**, **Restrictions** and **Maximum messages** appear under it |
+| **Simulation** | Turn it on to have Penelope carry on after the message. **Goal**, **Situation**, **How Penelope plays the user**, **Restrictions** and **Maximum turns** appear under it |
 | **Topic** and **Requirement** | The test's [labels](/docs/tests/organising). Both are required |
 | **Files** | Files sent with the message |
 
@@ -26,8 +26,8 @@ Add rows with **Add test case**, then **Save**. Name a test set in the save draw
 in one, or leave it empty to save them on their own. A row with a simulation needs a goal before it can
 be saved.
 
-The writer keeps one message per test. For several messages, history or metrics, click **More messages
-in the editor** on a row. It saves that row as a test and opens the test's page. Only that row is
+The writer keeps one turn per test. For several turns or metrics, click **More turns in the editor** on
+a row. It saves that row as a test and opens the test's page. Only that row is
 saved, so when other rows are filled in, the writer asks first.
 
 **Export test cases** downloads the rows as a JSON file, each test with its topic and requirement, in
@@ -46,29 +46,33 @@ Open a test from the Tests page. Its tabs are **Overview**, **Test Sets**, **Exe
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-test-editor.webp"
   darkSrc="/screenshots/rhesis-ai-test-editor-dark.webp"
-  alt="Test configuration card of a test, with its Messages, Simulation, Evaluation and Parameters tabs"
+  alt="Test configuration card of a test, with its Conversation, Simulation, Evaluation and Parameters tabs"
 />
 
-### Messages
+### Conversation
 
-The **Messages** tab lists the messages in order. **Add user message** adds the next one.
+The **Conversation** tab lists the scripted turns. **Add turn** adds the next one. Each turn has:
 
-**Add written reply** on a user message writes the reply it got, and marks the message **History, not
-sent**. It runs only on endpoints that take the message history; see [History](/docs/tests#history).
+- **What the user says**: the message sent to your endpoint.
+- **Expected response**: optional. What a good reply says, for metrics that compare with it. It is never
+  sent.
+- **Reply**: **Your endpoint answers**, or **You write it** to give the endpoint this turn as
+  [earlier conversation](/docs/tests#earlier-conversation). The choice shows when another turn or a
+  simulation follows.
 
-Upload files under **Attachments**, then pick which message sends each one. A file on no message is
-Penelope's to attach when she chooses; without a simulation, it goes with the first message sent.
+Upload files under **Attachments**, then pick which turn sends each one. A file on no turn is Penelope's
+to attach when she chooses; in a scripted test, it goes with the first turn sent.
 
 ### Simulation
 
-A test without a simulation shows **No simulation** and **Set up simulation**. A simulation has:
+A scripted test shows **No simulation** and **Set up simulation**. A simulation has:
 
 - **Goal**: what Penelope works toward. Required. The Goal Achievement metric judges whether the
   conversation got there.
 - **Situation**: what happened before this conversation.
 - **How Penelope plays the user**: how the user behaves. Left empty, Penelope plans her own approach.
 - **Restrictions**: what your endpoint must not do. Penelope probes them, and they are judged.
-- **More options: message limits**: the **Minimum messages** and **Maximum messages** Penelope sends.
+- **More options: turn limits**: the **Minimum turns** and **Maximum turns** Penelope takes.
   She stops at the maximum, 10 unless you change it and 50 at most. She may stop early only after the
   minimum, which is 80% of the maximum unless you set it.
 
@@ -87,15 +91,16 @@ Change a metric from the project, a test set or a requirement where it is set.
   **Rule** and fill in the settings as on the [Metrics page](/docs/metrics). Its name must differ from
   the test's other metrics and from the project's metrics.
 
-Reference values sit under what reads them.
+When the test lacks something a metric needs, the metric says so, and **Write an expected response**
+opens the turn to write it in. The values a metric can compare with, other than the expected response,
+are on this tab:
 
-- The **Expected response** to each message sent, under the metric that compares with it. One the
-  metric needs and doesn't have is marked missing.
-- **Tool calls for the whole test**: the tools the endpoint should call anywhere in the test, in
-  order. A reply that expects calls of its own is listed as **Tool calls in reply 2**. See
-  [Checking Tool Calls](/docs/metrics/tool-calls).
+- **Tool calls for the whole test**: the tools the endpoint should call anywhere in the test, in order.
+  A turn can expect calls of its own. See [Checking Tool Calls](/docs/metrics/tool-calls).
+- **Expected context**: for each turn sent, texts the retrieved context should contain. A judge compares
+  with them when it names [`@Expected context`](/docs/metrics/judge-values).
 
-On a test with a simulation, **How the goal and restrictions are read** shows the criteria a judge
+On a simulated test, **How the goal and restrictions are read** shows the criteria a judge
 reads from them. **Interpret now** writes them before the first run, and **Re-interpret** writes them
 again after the goal changes.
 
@@ -107,15 +112,14 @@ reads each one as `{{ test_parameters.<key> }}`; see
 
 ## Running one test
 
-Click **Run test** on the test's page to try it on one endpoint. When the test has history and the
-endpoint's request mapping has no `{{ messages }}`, the drawer says the test will end in an error and
-keeps **Run Test** disabled. Add `{{ messages }}` to the endpoint's
-[request mapping](/docs/endpoints/request-mapping#stateless-endpoints), or pick another endpoint.
+Click **Run test** on the test's page to try it on one endpoint. If the endpoint can't take the test's
+[earlier conversation](/docs/tests#earlier-conversation), the drawer says so and keeps **Run Test**
+disabled.
 
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-run-test-no-history.webp"
   darkSrc="/screenshots/rhesis-ai-run-test-no-history-dark.webp"
-  alt="Run Test drawer on an endpoint without message history: a note that the test will end in an error, and Run Test disabled"
+  alt="Run Test drawer on an endpoint that can't take earlier conversation: a note that the test will end in an error, and Run Test disabled"
 />
 
 ## Execution History

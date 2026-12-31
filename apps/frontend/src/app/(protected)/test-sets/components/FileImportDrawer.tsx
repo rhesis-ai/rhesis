@@ -481,16 +481,16 @@ export default function FileImportDrawer({
           <strong>Supported formats:</strong> JSON, JSONL, CSV, Excel
         </Typography>
         <Typography variant="body2">
-          Each row is one test: written turns, a simulation, or both. Give every
-          row a topic; a requirement and a category are optional.
+          Each row is one test: scripted turns, a simulation, or both. Give
+          every row a topic; a requirement and a category are optional.
         </Typography>
         <Typography variant="caption" component="div" sx={{ mt: 0.5 }}>
           • <strong>Messages:</strong> a <strong>messages</strong> column
           holding the messages as JSON, e.g. <code>{MESSAGES_EXAMPLE}</code>.
           User messages are sent; an assistant message makes the user message
-          before it history. For a test of one turn, an <strong>input</strong>{' '}
-          column is the shorthand, optionally with expected_response and
-          language_code
+          before it earlier conversation. For a test of one turn, an{' '}
+          <strong>input</strong> column is the shorthand, optionally with
+          expected_response and language_code
           <br />• <strong>Simulation:</strong> fill a <strong>goal</strong>, and
           optionally the situation (scenario), how Penelope plays the user
           (instructions), restrictions, min_messages or max_messages. With

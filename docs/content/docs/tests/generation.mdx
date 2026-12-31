@@ -6,10 +6,12 @@ Generate test sets automatically from templates or a custom description.
 
 On the [Test Sets page](https://app.rhesis.ai/test-sets), choose **AI generated Test Set**. Under **What to generate**, choose:
 
-- **Messages only**: messages to your application, usually one, each with the response you expect back.
-- **With a simulation**: a goal that [Penelope](/docs/tests#simulation) works toward, playing the user
-  over several messages.
-- **A mix**: some tests with a simulation and some without, in one test set.
+- **Scripted tests**: what the user says is written in advance, with the response you expect. Usually one
+  turn, more when a test needs it.
+- **Simulated tests**: [Penelope](/docs/tests#simulation) plays the user and works toward a goal.
+
+You don't set a number of turns. Generation picks it for each test from what the test checks, and gives
+each simulated test its own turn limits. Change them on the [test's page](/docs/tests/writing#simulation).
 
 To generate a test set, either:
 - Describe what to test and refine the requirements and topics
@@ -20,7 +22,7 @@ To generate a test set, either:
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-generation-setup.webp"
   darkSrc="/screenshots/rhesis-ai-generation-setup-dark.webp"
-  alt="Generate Test Set page with A mix chosen under What to generate and a description of what to test"
+  alt="Generate Test Set page with Scripted tests chosen under What to generate and a description of what to test"
 />
 
 Under **Test Set configuration**, pick what to generate, optional [knowledge](/docs/knowledge) sources to ground the tests on, and the generation model. Under **Describe what you want to test**, write what to test; the chips below the box add common phrases. Click **Continue**.
@@ -39,7 +41,7 @@ The configuration has two parts:
 - **Requirements**: what the target system should meet. Generation uses only the requirements you give it, and leaves a test's requirement empty otherwise
 - **Topics**: the subject matter of the tests. Each sample's [topic](/docs/tests/organising#topics) is a path, for example `Functional › Refund Processing`
 
-A sample with a simulation is marked **Simulation** and shows its goal; open **Show details** for the rest. The others show their messages, each with its expected response.
+A simulated sample is marked **Simulation** and shows its goal; open **Show details** for the rest. A scripted one shows its turns, each with its expected response.
 
 Use "Further refine test generation" to modify the configuration chips, which automatically generates new test samples based on your changes. Activate "Live Responses" to test samples against your endpoint in real-time.
 

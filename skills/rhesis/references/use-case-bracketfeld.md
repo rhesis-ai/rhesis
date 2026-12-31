@@ -176,7 +176,7 @@ Apply same tags to linked requirements where relevant via `assign_tag`.
 
 ```text
 ## Summary
-Bracketfeld PermitDesk v0.8 — 10 requirements, 10 metrics, 2 test sets (12 written guardrail tests + 8 simulated vendor conversations).
+Bracketfeld PermitDesk v0.8 — 10 requirements, 10 metrics, 2 test sets (12 scripted guardrail tests + 8 simulated vendor conversations).
 
 ## Coverage
 All requirements in each test set have compatible metrics ✓

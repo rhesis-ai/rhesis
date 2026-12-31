@@ -10,7 +10,7 @@ Multi-modal testing lets you attach files to tests and have them sent to your en
 
 Files attached to a test are passed to your endpoint at execution time using the `files` variable in your [request mapping](/docs/endpoints/request-mapping#file-format-filters). Your endpoint receives the files and processes them however it needs to.
 
-Each file sits on the message that sends it, picked on the test's [Messages tab](/docs/tests/writing#messages). In a test with a [simulation](/docs/tests#simulation), files on no message are Penelope's to attach: she decides when to introduce them, based on the goal and the situation. Without a simulation, they go with the first message sent.
+Each file sits on the turn that sends it, picked on the test's [Conversation tab](/docs/tests/writing#conversation). In a [simulated test](/docs/tests#simulation), files on no turn are Penelope's to attach: she decides when to introduce them, based on the goal and the situation. In a scripted test, they go with the first turn sent.
 
 ### Penelope framework targets
 

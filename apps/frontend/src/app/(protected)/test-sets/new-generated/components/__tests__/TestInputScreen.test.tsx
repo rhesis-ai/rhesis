@@ -34,20 +34,19 @@ function renderScreen(
 }
 
 describe('TestInputScreen simulations choice', () => {
-  it('offers messages only, with a simulation and a mix', () => {
+  it('offers scripted and simulated tests', () => {
     renderScreen({ onSimulationsChange: jest.fn() });
     const group = screen.getByRole('group', { name: 'What to generate' });
     expect(group).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Written turns only' })
+      screen.getByRole('button', { name: 'Scripted tests' })
     ).toHaveAttribute('aria-pressed', 'true');
     expect(
-      screen.getByRole('button', { name: 'With a simulation' })
+      screen.getByRole('button', { name: 'Simulated tests' })
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'A mix' })).toBeInTheDocument();
     expect(
       screen.queryByRole('button', {
-        name: /single-turn|multi-turn|scripted|simulated|questions|conversations/i,
+        name: /single-turn|multi-turn|mix|questions|conversations/i,
       })
     ).not.toBeInTheDocument();
   });
@@ -55,10 +54,10 @@ describe('TestInputScreen simulations choice', () => {
   it('reports the chosen simulations', async () => {
     const onSimulationsChange = jest.fn();
     renderScreen({ onSimulationsChange });
-    await userEvent.click(screen.getByRole('button', { name: 'A mix' }));
-    expect(onSimulationsChange).toHaveBeenCalledWith(
-      GenerationSimulations.MIXED
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Simulated tests' })
     );
+    expect(onSimulationsChange).toHaveBeenCalledWith(GenerationSimulations.ALL);
   });
 
   it('describes the current choice', () => {
@@ -72,7 +71,7 @@ describe('TestInputScreen simulations choice', () => {
       )
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'With a simulation' })
+      screen.getByRole('button', { name: 'Simulated tests' })
     ).toHaveAttribute('aria-pressed', 'true');
   });
 
@@ -83,7 +82,7 @@ describe('TestInputScreen simulations choice', () => {
       onSimulationsChange,
     });
     await userEvent.click(
-      screen.getByRole('button', { name: 'Written turns only' })
+      screen.getByRole('button', { name: 'Scripted tests' })
     );
     expect(onSimulationsChange).not.toHaveBeenCalled();
   });

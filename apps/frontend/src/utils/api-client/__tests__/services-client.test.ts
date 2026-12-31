@@ -134,12 +134,12 @@ describe('ServicesClient', () => {
     await client.generateTests({
       config: { generation_prompt: 'support bot' },
       num_tests: 2,
-      simulations: GenerationSimulations.MIXED,
+      simulations: GenerationSimulations.NONE,
     });
     const [url, opts] = fetchMock.mock.calls[0];
     expect(url).toContain('/services/generate/tests');
     const body = JSON.parse(opts.body);
-    expect(body.simulations).toBe('mixed');
+    expect(body.simulations).toBe('none');
     expect(body).not.toHaveProperty('content');
   });
 

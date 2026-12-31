@@ -65,15 +65,17 @@ test('A5 insights: filter sections and grouping by category and topic', core, as
   expect.soft(byTopic.rows).toEqual([{ count: 9, error_count: 0, failed: 8, passed: 1, topic: 'Reliability › Support' }]);
 });
 
-test('A5b runs and insights split by whether a test has a simulation', core, async ({ sc }) => {
+test('A5b runs and insights split into scripted and simulated tests', core, async ({ sc }) => {
   const runs = [UT8().single_run];
   const byShape = sc.fact('by.shape', await h.insightsQuery(sc, { group_by: ['has_simulation', 'sent_messages'], filters: { test_run_ids: runs } }));
   expect.soft(byShape.rows).toEqual([{ count: 9, error_count: 0, failed: 8, passed: 1, has_simulation: false, sent_messages: 1 }]);
   const simulated = sc.fact('filter.simulated', await h.insightsQuery(sc, { filters: { test_run_ids: runs, has_simulation: [true] } }));
   expect.soft(simulated.rows.map(r => r.count ?? 0)).toEqual([0]);
-  expect.soft(sc.fact('ui.filter_sections', await h.insightsFilterLabels(sc))).toEqual(expect.arrayContaining(['Simulation']));
-  await sc.check('the run grid filters by simulation', async () => {
-    expect.soft(sc.fact('grid.filter', await h.gridSimulationFilter(sc, UT8().single_run))['Has not']).toBe(9);
+  expect.soft(sc.fact('ui.filter_sections', await h.insightsFilterLabels(sc))).toEqual(expect.arrayContaining(['Tests']));
+  await sc.check('the run grid filters scripted tests', async () => {
+    const shown = sc.fact('grid.filter', await h.gridSimulationFilter(sc, UT8().single_run));
+    expect.soft(shown['Scripted']).toBe(9);
+    expect.soft(shown['Simulated'], 'fewer rows once filtered').toBeLessThan(9);
   });
 });
 

@@ -99,9 +99,9 @@ a verdict present, the asked kind of test), never text.
 
 | Id | Tier | What it checks |
 |---|---|---|
-| T1 | core | Manual Test Writer: a question with an expected response; tool calls added on the test page; read back through the API and the page. Export writes records with topic and requirement; "More messages in the editor" saves the row and opens its test page |
+| T1 | core | Manual Test Writer: a question with an expected response; tool calls added on the test page; read back through the API and the page. Export writes records with topic and requirement; "More turns in the editor" saves the row and opens its test page |
 | T2 | core | Manual Test Writer: a simulation with a goal, instructions, minimum and maximum messages |
-| T3 | core | Edit expected response and tool calls on the Evaluation tab; nothing dropped. The Run Test drawer marks a history message and disables Run on an endpoint without `{{ messages }}`, and allows it on one with |
+| T3 | core | Edit expected response and tool calls on the Evaluation tab; nothing dropped. The Run Test drawer marks a turn of earlier conversation and disables Run on an endpoint without `{{ messages }}`, and allows it on one with |
 | T4 | core | Bulk-create tests with and without a simulation through the API and the SDK |
 | T5 | core | CSV import of questions, goals, and both mixed. A downloaded set (a question, a test with history, a simulation) imports back with the same messages, goal and expected replies. In the import drawer an unknown column is named in the preview and left out, a column set to (skip) isn't imported, and a row with an input and a goal gets no simulation |
 | T6 | full | Generate questions and conversations from a prompt and from a source |
@@ -115,6 +115,7 @@ a verdict present, the asked kind of test), never text.
 | T12 | core | Delete a test that has results; the results stay |
 | T13 | core | Attach a project metric to one test on its page: it judges that test only, also when the run picks its own metrics |
 | T14 | core | A test of three messages with an expected response on the third: only that reply is compared |
+| T15 | core | Write the reply of a turn on the test page ("You write it"): it is saved, kept from being sent, and handed to the endpoint as earlier conversation |
 | R1 | core | Run questions on REST from the drawer with three rule metrics and a judge |
 | R2 | full | Run conversations with Penelope; each within its message limit with a Goal Achievement verdict |
 | R3 | core | Run on WebSocket and on the SDK connector (the echo connector app) |
@@ -140,10 +141,12 @@ a verdict present, the asked kind of test), never text.
 | X3 | full | Improve a metric from annotated tuning cases |
 | X3b | full | Tune a conversation metric on a case of several messages and a goal |
 | X4 | full | Generate a metric from a prompt |
+| X5 | core | Create a judge with `@Expected response` in the app: it is stored as `{{ expected.response }}`, listed first, and runs only on the test that has one; an unknown name is refused |
+| X6 | core | A judge that needs expected context: preflight warns, the run marks it "Checked nothing", and it judges a test that has some |
 | P1 | core | Stub and OTLP traces arrive and are scored by project trace metrics |
 | P2 | core | Trace list filters |
 | P3 | core | Re-score production traces: a new run, the old rows kept |
-| P4 | core | Trace view: results on the turn and the spans. On a result with history, "Create a test from this message" on the last message drafts every message with the first kept as history; a history message has no create button |
+| P4 | core | Trace view: results on the turn and the spans. On a result with earlier conversation, "Create a test from this message" on the last message drafts every message with the first kept as earlier conversation; that message has no create button |
 | G1 | full | The Architect builds and runs a suite from a short PRD |
 | G2 | full | The Architect adds conversations to an existing set |
 | G3 | core | MCP: create sets, run, read results and insights |

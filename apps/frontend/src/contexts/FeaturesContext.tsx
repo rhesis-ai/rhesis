@@ -21,11 +21,15 @@ import {
   DEFAULT_ENDPOINT_TIMEOUT_SECONDS,
   DEFAULT_MAX_TIMEOUT_SECONDS,
 } from '@/constants/endpoint-timeout';
-import { DEFAULT_MODEL_LABEL } from '@/constants/model-types';
+import {
+  DEFAULT_MODEL_LABEL,
+  type ModelPurpose,
+} from '@/constants/model-types';
 import { FeatureName } from '@/constants/features';
 import { featureKeys } from '@/constants/query-keys';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import type {
+  DefaultModels,
   LicenseInfo,
   FeaturesResponse,
   Plan,
@@ -56,8 +60,8 @@ interface FeaturesState {
   embeddingsEnabled: boolean;
   /** `null` means unknown (loading, fetch error, or an older backend). */
   modelsReady: boolean | null;
-  /** `null` means unknown. */
-  defaultEvaluationModel: string | null;
+  /** Empty means unknown. */
+  defaultModels: DefaultModels;
   /** `null` means unknown; read it through `useMaxEndpointTimeoutSeconds`. */
   maxEndpointTimeoutSeconds: number | null;
   /** `null` means unknown; read it through `useDefaultEndpointTimeoutSeconds`. */
@@ -76,7 +80,7 @@ const DEFAULT_STATE: FeaturesState = {
   rhesisKeyEnabled: false,
   embeddingsEnabled: false,
   modelsReady: null,
-  defaultEvaluationModel: null,
+  defaultModels: {},
   maxEndpointTimeoutSeconds: null,
   defaultEndpointTimeoutSeconds: null,
   loading: true,
@@ -134,7 +138,7 @@ export function FeaturesProvider({
         rhesisKeyEnabled: false,
         embeddingsEnabled: false,
         modelsReady: null,
-        defaultEvaluationModel: null,
+        defaultModels: {},
         maxEndpointTimeoutSeconds: null,
         defaultEndpointTimeoutSeconds: null,
         loading: false,
@@ -154,7 +158,7 @@ export function FeaturesProvider({
       rhesisKeyEnabled: data.rhesis_key_enabled ?? false,
       embeddingsEnabled: data.embeddings_enabled ?? false,
       modelsReady: data.models_ready ?? null,
-      defaultEvaluationModel: data.default_evaluation_model ?? null,
+      defaultModels: data.default_models ?? {},
       maxEndpointTimeoutSeconds: data.max_endpoint_timeout_seconds ?? null,
       defaultEndpointTimeoutSeconds:
         data.default_endpoint_timeout_seconds ?? null,
@@ -258,9 +262,10 @@ export function useModelsReady(): boolean | null {
   return useContext(FeaturesContext).modelsReady;
 }
 
-/** What to call the default evaluation model: "Default model · provider/model". */
-export function useDefaultModelLabel(): string {
-  const name = useContext(FeaturesContext).defaultEvaluationModel;
+/** What to call the default model for a purpose: "Default model · provider/model". */
+export function useDefaultModelLabel(purpose?: ModelPurpose): string {
+  const { defaultModels } = useContext(FeaturesContext);
+  const name = purpose && defaultModels[purpose];
   return name ? `${DEFAULT_MODEL_LABEL} · ${name}` : DEFAULT_MODEL_LABEL;
 }
 

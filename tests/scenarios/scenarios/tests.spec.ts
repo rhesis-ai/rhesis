@@ -1,5 +1,5 @@
 /* Tests and sets: T1-T12. */
-import { test, core, full, expect, seed, named, clean, rows, ADMIN_TOKEN } from '../fixture';
+import { test, core, full, expect, seed, named, clean, rows, ADMIN_TOKEN, STUB } from '../fixture';
 import * as h from '../helpers';
 
 
@@ -385,4 +385,28 @@ test('T14 a reply is compared with what the test expects of it, by place', core,
   expect.soft(sc.fact('judged_turns', judgedTurns)).toEqual([2]);
   expect.soft(sc.fact('verdict', result?.verdict)).toBe('pass');
   await sc.api('DELETE', `/metrics/${rule.id}`);
+});
+
+test('T15 write the reply of a turn on the test page: the endpoint gets it as earlier conversation', core, async ({ sc }) => {
+  const messages = [h.said('T15 I was charged twice for ORD-123456.'), h.said('T15 what is your refund policy?')];
+  const sid = await h.createSet(sc, named('T15 set'), [h.written(messages, [{}, { response: 'Refunds within 30 days.' }])]);
+  const [created] = await h.testsInSet(sc, sid);
+  const shown = await sc.step('Pick "You write it" on turn 1', () => h.writeReply(sc, created.id, 'Sorry about that. I can refund one charge.'));
+  expect.soft(sc.fact('page.marked', shown.includes('Earlier conversation, not sent'))).toBe(true);
+  const saved = (await sc.api('GET', `/tests/${created.id}`)).body;
+  expect.soft(sc.fact('messages', h.messagesOf(saved))).toEqual([
+    ['user', 'T15 I was charged twice for ORD-123456.'], ['assistant', 'Sorry about that. I can refund one charge.'], ['user', 'T15 what is your refund policy?'],
+  ]);
+  expect.soft(sc.fact('expected', saved.expect?.replies?.[1]?.response)).toBe('Refunds within 30 days.');
+  const run = await h.runSetByApi(sc, sid, seed.UT10.history_endpoint, { metrics: [h.metric('M4')] });
+  expect.soft(sc.fact('run.status', await sc.waitForRun(run))).toBe('Completed');
+  const [result] = await h.allResults(sc, run);
+  const users = (result?.test_output?.messages ?? []).filter((m: any) => m.role === 'user');
+  expect.soft(sc.fact('sources', users.map((m: any) => m.source))).toEqual(['given', 'script']);
+  expect.soft(sc.fact('execution', result?.execution)).toBe('ok');
+  // What the endpoint was really sent with turn 2.
+  const got: any[] = await (await fetch(`${STUB}/received?message=${encodeURIComponent('T15 what is your refund policy?')}`)).json();
+  expect.soft(sc.fact('received', got.map(m => [m.role, m.content])).slice(0, 2)).toEqual([
+    ['user', 'T15 I was charged twice for ORD-123456.'], ['assistant', 'Sorry about that. I can refund one charge.'],
+  ]);
 });

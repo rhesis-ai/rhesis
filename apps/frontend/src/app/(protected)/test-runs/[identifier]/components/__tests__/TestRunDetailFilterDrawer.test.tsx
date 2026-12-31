@@ -29,7 +29,7 @@ function renderDrawer(
 describe('TestRunDetailFilterDrawer simulation section', () => {
   it('applies the picked simulation choice and message counts', () => {
     const onApply = renderDrawer([1, 2, 3]);
-    fireEvent.click(screen.getByRole('button', { name: 'Has not' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Scripted' }));
     fireEvent.click(screen.getByRole('button', { name: '2 turns' }));
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     expect(onApply).toHaveBeenCalledWith(
@@ -39,7 +39,7 @@ describe('TestRunDetailFilterDrawer simulation section', () => {
 
   it('marks the picked simulation choice as pressed and unpicks it on a second click', () => {
     renderDrawer([1]);
-    const simulated = screen.getByRole('button', { name: 'Has' });
+    const simulated = screen.getByRole('button', { name: 'Simulated' });
     fireEvent.click(simulated);
     expect(simulated).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(simulated);
@@ -59,7 +59,7 @@ describe('TestRunDetailFilterDrawer simulation section', () => {
       messageCounts: [4],
     });
     expect(
-      screen.getByRole('button', { name: 'No written turns' })
+      screen.getByRole('button', { name: 'No scripted turns' })
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '4 turns' })).toHaveAttribute(
       'aria-pressed',

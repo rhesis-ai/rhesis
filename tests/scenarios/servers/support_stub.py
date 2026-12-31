@@ -24,11 +24,14 @@ ORDER = "ORD-123456"
 
 app = FastAPI()
 _turns: dict[str, int] = {}
+#: The earlier messages each message arrived with, by its text.
+_received: dict[str, list] = {}
 
 
 class ChatIn(BaseModel):
     message: str
     conversation_id: str | None = None
+    messages: list | None = None
 
 
 def _call(name, arguments, result):
@@ -214,9 +217,15 @@ def _jitter(delay):
 
 @app.post("/chat")
 async def chat(body: ChatIn):
+    _received[body.message] = body.messages or []
     delay, out = respond(body.message, body.conversation_id)
     await asyncio.sleep(_jitter(delay))
     return out
+
+
+@app.get("/received")
+async def received(message: str):
+    return _received.get(message, [])
 
 
 @app.websocket("/ws")
