@@ -464,3 +464,139 @@ describe('AuthForm — non-JSON error handling', () => {
     expect(signIn).not.toHaveBeenCalled();
   });
 });
+
+describe('AuthForm — sign-up that waits for the email', () => {
+  const respond = (body: unknown, status = 200) =>
+    ({
+      ok: status < 300,
+      status,
+      json: () => Promise.resolve(body),
+    }) as unknown as Response;
+
+  async function signUp(...later: Response[]) {
+    const user = userEvent.setup();
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(respond(makeProvidersResponse()))
+      .mockResolvedValueOnce(
+        respond({ success: true, verification_required: true })
+      );
+    later.forEach(r => fetchMock.mockResolvedValueOnce(r));
+    global.fetch = fetchMock;
+
+    render(<AuthForm isRegistration />);
+    await user.type(await screen.findByLabelText(/^email/i), 'new@example.com');
+    await user.type(
+      screen.getByLabelText(/password/i, { selector: 'input' }),
+      'correct horse battery'
+    );
+    await user.click(screen.getByRole('button', { name: /create account/i }));
+    await screen.findByRole('heading', { name: 'Check your email' });
+    return { user, fetchMock };
+  }
+
+  it('asks for the email instead of opening onboarding', async () => {
+    await signUp();
+
+    expect(screen.getByText('new@example.com')).toBeInTheDocument();
+    expect(signIn).not.toHaveBeenCalled();
+  });
+
+  it('signs in with the same details once the email is verified', async () => {
+    (signIn as jest.Mock).mockResolvedValue({ error: 'stop before leaving' });
+    const { user, fetchMock } = await signUp(respond({ auth_code: 'c' }));
+
+    await user.click(
+      screen.getByRole('button', { name: /i've verified my email/i })
+    );
+
+    await waitFor(() =>
+      expect(signIn).toHaveBeenCalledWith('credentials', {
+        code: 'c',
+        redirect: false,
+      })
+    );
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      'https://app.example.com/api/backend/auth/login/email',
+      expect.objectContaining({
+        body: JSON.stringify({
+          email: 'new@example.com',
+          password: 'correct horse battery',
+        }),
+      })
+    );
+  });
+
+  it('says so when the email is still not verified', async () => {
+    const { user } = await signUp(
+      respond({ detail: 'email_not_verified' }, 403)
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: /i've verified my email/i })
+    );
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /not verified yet/i
+    );
+  });
+
+  it('offers another address, not another link, when mail bounced', async () => {
+    const { user } = await signUp(
+      respond({ detail: 'email_undeliverable' }, 403)
+    );
+    await user.click(
+      screen.getByRole('button', { name: /i've verified my email/i })
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /can't deliver email/i
+    );
+    expect(
+      screen.queryByRole('button', { name: /send a new link/i })
+    ).not.toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', { name: /use a different email/i })
+    );
+
+    expect(
+      screen.getByRole('button', { name: /create account/i })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('sends a new link', async () => {
+    const { user } = await signUp(respond({ success: true }));
+
+    await user.click(screen.getByRole('button', { name: /send a new link/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /sent a new verification link/i
+    );
+  });
+});
+
+describe('AuthForm — where the user was heading', () => {
+  afterEach(() => window.history.replaceState({}, '', '/'));
+
+  it('survives the step from sign-in to sign-up', async () => {
+    const target = '/oauth/authorize?client_id=x';
+    window.history.replaceState(
+      {},
+      '',
+      `/?return_to=${encodeURIComponent(target)}`
+    );
+    const user = userEvent.setup();
+    await renderAndWaitForLoad();
+    await user.click(
+      screen.getByRole('button', { name: /continue with email/i })
+    );
+
+    const href = screen
+      .getByRole('link', { name: /create an account/i })
+      .getAttribute('href');
+    expect(
+      new URL(href ?? '', 'https://x.test').searchParams.get('return_to')
+    ).toBe(target);
+  });
+});

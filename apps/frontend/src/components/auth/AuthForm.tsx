@@ -35,6 +35,7 @@ import { useAuthStyles } from './useAuthStyles';
 import { useNavigationItems } from '@/contexts/NavigationItemsContext';
 import { DEFAULT_PRODUCT_NAME } from '@/config/branding';
 import { EMAIL_NOT_VERIFIED, EMAIL_UNDELIVERABLE } from '@/constants/auth';
+import CheckEmailPanel from './CheckEmailPanel';
 import { rem } from '@/styles/theme-constants';
 
 interface ProviderInfo {
@@ -58,6 +59,18 @@ export function oauthLoginUrl(
   const url = new URL(`${getBaseUrl()}${path}`);
   url.searchParams.set(RETURN_TO_PARAM, returnTo);
   return url.toString();
+}
+
+/** A sign-in or sign-up link that keeps where the user was heading. */
+function keepReturnTo(path: string): string {
+  const returnTo = new URLSearchParams(window.location.search).get(
+    RETURN_TO_PARAM
+  );
+  if (!returnTo) return path;
+  const query = new URLSearchParams({
+    [RETURN_TO_PARAM]: safeReturnTo(returnTo),
+  });
+  return `${path}?${query}`;
 }
 
 interface PasswordPolicy {
@@ -120,6 +133,9 @@ export default function AuthForm({ isRegistration = false }: AuthFormProps) {
     'idle'
   );
 
+  // Set after a sign-up whose account is locked until the email is verified
+  const [awaitingVerification, setAwaitingVerification] = useState(false);
+
   // Password visibility toggle
   const [showPassword, setShowPassword] = useState(false);
   const passwordInputRef = useRef<HTMLInputElement>(null);
@@ -176,7 +192,7 @@ export default function AuthForm({ isRegistration = false }: AuthFormProps) {
     window.location.href = oauthLoginUrl(provider, returnTo);
   };
 
-  const handleEmailSubmit = async (e: React.FormEvent) => {
+  const handleEmailSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
     if (isRegistration) {
@@ -188,16 +204,20 @@ export default function AuthForm({ isRegistration = false }: AuthFormProps) {
       }
     }
 
+    void submitCredentials(isRegistration);
+  };
+
+  const submitCredentials = async (register: boolean) => {
     setFormLoading(true);
     setFormError(null);
     setVerificationIssue(null);
 
     try {
-      const endpoint = isRegistration
+      const endpoint = register
         ? `${getBaseUrl()}/auth/register`
         : `${getBaseUrl()}/auth/login/email`;
 
-      const body = isRegistration
+      const body = register
         ? { email, password, name: name || undefined }
         : { email, password };
 
@@ -240,7 +260,7 @@ export default function AuthForm({ isRegistration = false }: AuthFormProps) {
         }
 
         const message = typeof detail === 'object' ? detail?.message : detail;
-        const fallback = isRegistration
+        const fallback = register
           ? 'Registration failed'
           : 'Authentication failed';
         throw new Error(message || fallback);
@@ -248,11 +268,17 @@ export default function AuthForm({ isRegistration = false }: AuthFormProps) {
 
       const data = await response.json();
 
+      if (data?.verification_required) {
+        setAwaitingVerification(true);
+        setResendState('idle');
+        return;
+      }
+
       // Establish the NextAuth session via a single-use auth code. The
       // exchange (and the refresh token) stays server-side in authorize().
       if (!data?.auth_code) {
         throw new Error(
-          isRegistration ? 'Registration failed' : 'Authentication failed'
+          register ? 'Registration failed' : 'Authentication failed'
         );
       }
 
@@ -357,6 +383,34 @@ export default function AuthForm({ isRegistration = false }: AuthFormProps) {
       <Box sx={{ p: 2 }}>
         <Alert severity="error">{error}</Alert>
       </Box>
+    );
+  }
+
+  if (awaitingVerification) {
+    const refusals = {
+      [EMAIL_NOT_VERIFIED]:
+        'Your email is not verified yet. Open the link we sent you first.',
+      [EMAIL_UNDELIVERABLE]:
+        "We can't deliver email to this address, so it can't be verified. Sign up with another address, or contact support.",
+    };
+    return (
+      <CheckEmailPanel
+        email={email}
+        problem={verificationIssue ? refusals[verificationIssue] : formError}
+        loading={formLoading}
+        resendState={resendState}
+        onContinue={() => void submitCredentials(false)}
+        onResend={
+          verificationIssue === EMAIL_UNDELIVERABLE
+            ? undefined
+            : () => void handleResendVerification()
+        }
+        onChangeEmail={() => {
+          setAwaitingVerification(false);
+          setVerificationIssue(null);
+          setFormError(null);
+        }}
+      />
     );
   }
 
@@ -804,7 +858,7 @@ export default function AuthForm({ isRegistration = false }: AuthFormProps) {
                 fullWidth
                 size="large"
                 component={Link}
-                href="/auth/register"
+                href={keepReturnTo('/auth/register')}
                 sx={outlinedButtonSx}
               >
                 Create an account
@@ -823,7 +877,10 @@ export default function AuthForm({ isRegistration = false }: AuthFormProps) {
             }}
           >
             Already have an account?{' '}
-            <Link href="/" style={{ color: t.accent, fontWeight: 600 }}>
+            <Link
+              href={keepReturnTo('/')}
+              style={{ color: t.accent, fontWeight: 600 }}
+            >
               Sign in
             </Link>
           </Typography>

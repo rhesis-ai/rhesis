@@ -15,7 +15,11 @@ import OnboardingStepHeader from './OnboardingStepHeader';
 import OnboardingNavButtons from './OnboardingNavButtons';
 import TermsAcceptanceField from '@/components/auth/TermsAcceptanceField';
 import { ONBOARDING_STEPS } from './onboarding-steps';
-import { acceptTerms, fetchTermsStatus } from '@/utils/api-client/auth-client';
+import {
+  acceptTerms,
+  EmailNotVerifiedError,
+  fetchTermsStatus,
+} from '@/utils/api-client/auth-client';
 import {
   validateName,
   validateOrganizationName,
@@ -212,8 +216,12 @@ export default function OrganizationDetailsStep({
       }
 
       onNext();
-    } catch {
-      setErrorMessage('Failed to submit form. Please try again.');
+    } catch (error) {
+      setErrorMessage(
+        error instanceof EmailNotVerifiedError
+          ? 'Verify your email address first. Check your inbox for the link, then try again.'
+          : 'Failed to submit form. Please try again.'
+      );
     } finally {
       setIsSubmitting(false);
     }
