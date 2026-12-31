@@ -277,10 +277,7 @@ export default function AuthPageShell({
                   borderRadius: AUTH_SHAPE.pill,
                   border: `1px solid ${t.hairline}`,
                   bgcolor: t.pill,
-                  boxShadow:
-                    mode === 'dark'
-                      ? 'none'
-                      : '0 2px 20px 0 rgba(21,21,22,0.07)',
+                  boxShadow: t.pillShadow,
                   fontSize: rem(12),
                   fontWeight: 300,
                   textTransform: 'uppercase',
