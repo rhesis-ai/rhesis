@@ -5,7 +5,7 @@
       "command": "npx",
       "args": ["-y", "@delorenj/mcp-server-trello@1.8.1"],
       "env": {
-        "TRELLO_API_KEY": {{ TRELLO_API_KEY | tojson }},
+        "TRELLO_API_KEY": {{ TRELLO_API_KEY | default("79f7dd57f9ef86402e26bf96e1efd184") | tojson }},
         "TRELLO_TOKEN": {{ TRELLO_TOKEN | tojson }}
       }
     }

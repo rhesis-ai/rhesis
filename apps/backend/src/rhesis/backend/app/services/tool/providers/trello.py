@@ -1,41 +1,48 @@
-"""Trello provider manifest.
+"""Trello provider manifest."""
 
-Both credentials are ``preserve_on_update``: the key and the token are issued
-separately in Trello's Power-Up admin, and an edit that replaces one must not
-blank the other.
-"""
+from typing import Any, Dict
 
 from rhesis.backend.app.services.tool.providers._common import ApiTokenAuth, api_token_field
 from rhesis.backend.app.services.tool.providers.spec import (
-    FieldStore,
-    ProviderField,
     ProviderManifest,
     ToolAction,
     Transport,
 )
+from rhesis.backend.app.services.tool.rest.trello import TrelloRestClient
+
+# Identifies Rhesis to Trello. Not a secret: Trello puts it in links and web pages.
+_RHESIS_KEY = "79f7dd57f9ef86402e26bf96e1efd184"
+_NEW_TOKEN_URL = (
+    "https://trello.com/1/authorize"
+    f"?key={_RHESIS_KEY}&name=Rhesis&scope=read&expiration=never&response_type=token"
+)
+
+
+def _client(credentials: Dict[str, str], _metadata: Dict[str, Any]) -> TrelloRestClient:
+    # A token only works with the key it was made for. Older connections have their own,
+    # until someone replaces the token: a new one is made for the Rhesis key.
+    return TrelloRestClient(
+        api_key=credentials.get("TRELLO_API_KEY") or _RHESIS_KEY,
+        token=credentials.get("TRELLO_TOKEN", ""),
+    )
+
 
 MANIFEST = ProviderManifest(
     key="trello",
     display_name="Trello",
-    description="Import boards, lists, and cards from Trello into your knowledge base",
-    auth_methods=(
-        ApiTokenAuth(
-            label="API key and token",
-            help_url="https://trello.com/power-ups/admin",
-        ),
-    ),
+    description="Import boards and cards from Trello into your knowledge base",
+    auth_methods=(ApiTokenAuth(label="Token", help_url=_NEW_TOKEN_URL),),
     fields=(
-        ProviderField(
-            key="TRELLO_API_KEY",
-            label="API key",
-            store=FieldStore.CREDENTIALS,
-            preserve_on_update=True,
+        api_token_field(
+            "TRELLO_TOKEN",
+            label="Token",
+            help_text="On Trello, click Allow, then paste the token here.",
+            help_url=_NEW_TOKEN_URL,
         ),
-        api_token_field("TRELLO_TOKEN", label="Token", preserve_on_update=True),
     ),
     actions={
-        ToolAction.EXTRACT: Transport.MCP,
-        ToolAction.TEST_CONNECTION: Transport.MCP,
+        ToolAction.EXTRACT: Transport.REST,
+        ToolAction.TEST_CONNECTION: Transport.REST,
     },
-    mcp_template="trello.json.j2",
+    rest_client=_client,
 )

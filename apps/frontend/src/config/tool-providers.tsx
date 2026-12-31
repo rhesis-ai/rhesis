@@ -67,8 +67,7 @@ export const TOOL_PROVIDER_DESCRIPTIONS: Record<string, string> = {
     'Import issues and project context from Linear into your knowledge base',
   azure_devops:
     'Import work items, epics, and user stories from Azure DevOps boards',
-  trello:
-    'Import boards, lists, and cards from Trello into your knowledge base',
+  trello: 'Import boards and cards from Trello into your knowledge base',
   monday:
     'Import boards, items, and docs from monday.com into your knowledge base',
 };
