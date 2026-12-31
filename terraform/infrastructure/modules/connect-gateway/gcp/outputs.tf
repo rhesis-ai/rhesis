@@ -9,12 +9,12 @@ output "membership_id" {
 }
 
 output "ci_service_account_email" {
-  description = "Email of the dedicated license-ci-<env> service account. Bind this (not terraform-<env>) as the RoleBinding subject in kubernetes/clusters/<env>/rhesis/license-issuer-rbac.yaml, and as rhesis-ee's GCP_SA_KEY secret for this environment (terraform/infrastructure/scripts/rotate-license-ci-key.sh generates and pushes the key)."
+  description = "Email of the dedicated license-ci-<env> service account. Bind this (not terraform-<env>) as the RoleBinding subject in kubernetes/clusters/<env>/rhesis/license-issuer-rbac.yaml. rhesis-ee's GitHub Environment <env> federates to it."
   value       = google_service_account.license_ci.email
 }
 
 output "enterprise_ci_service_account_email" {
-  description = "Email of the enterprise-ci-<env> service account: the RoleBinding subject in kubernetes/clusters/<env>/rhesis-enterprise/runner-rbac.yaml, and rhesis-ee's GCP_SA_KEY of GitHub Environment enterprise-<env> (terraform/infrastructure/scripts/rotate-license-ci-key.sh <env> enterprise)."
+  description = "Email of the enterprise-ci-<env> service account: the RoleBinding subject in kubernetes/clusters/<env>/rhesis-enterprise/runner-rbac.yaml. rhesis-ee's GitHub Environment enterprise-<env> federates to it."
   value       = google_service_account.enterprise_ci.email
 }
 

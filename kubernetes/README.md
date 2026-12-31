@@ -37,11 +37,10 @@ cluster at all:
 infra-admin identity `terraform-infrastructure.yml` authenticates as via
 WIF). `terraform-<env>` holds `roles/editor` +
 `roles/iam.securityAdmin` + `roles/resourcemanager.projectIamAdmin` on the
-whole project; `rhesis-ee`'s licensing workflows authenticate with a static,
-long-lived `GCP_SA_KEY` stored in a *different* repository's secrets, not
-WIF, so a leaked key needs to matter a lot less than "near-owner access to
-the project." `license-ci-<env>` is scoped to exactly what those workflows
-do: reach the cluster via Connect Gateway, read/manage the two licensing
+whole project, which `rhesis-ee`'s licensing workflows don't need. They
+federate to `license-ci-<env>` through the same WIF pool, from the `main`
+branch and the GitHub Environment `<env>` only. It is scoped to exactly what
+those workflows do: reach the cluster via Connect Gateway, read/manage the two licensing
 Secret Manager entries per environment, resolve the latest image tag from
 Artifact Registry, and deploy/execute the self-hosted mint Cloud Run Job
 (see the module's `main.tf` for the exact role grants).

@@ -197,9 +197,10 @@ module "gke_prd" {
 module "connect_gateway_prd" {
   source = "../../modules/connect-gateway/gcp"
 
-  project_id  = var.project_id
-  environment = "prd"
-  cluster_id  = module.gke_prd.cluster_id
+  project_id           = var.project_id
+  environment          = "prd"
+  cluster_id           = module.gke_prd.cluster_id
+  github_wif_pool_name = data.terraform_remote_state.wireguard.outputs.github_wif_pool_name
 
   depends_on = [module.gke_prd]
 }

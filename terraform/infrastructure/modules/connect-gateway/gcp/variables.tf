@@ -27,3 +27,14 @@ variable "registry_location" {
   type        = string
   default     = "europe-west4"
 }
+
+variable "github_wif_pool_name" {
+  description = "Resource name of the shared GitHub Actions pool (envs/wireguard output github_wif_pool_name)."
+  type        = string
+}
+
+variable "enterprise_repository" {
+  description = "GitHub repository whose environments may use the accounts, as owner/name."
+  type        = string
+  default     = "rhesis-ai/rhesis-ee"
+}

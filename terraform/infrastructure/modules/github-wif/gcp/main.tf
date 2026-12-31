@@ -7,12 +7,14 @@ terraform {
   }
 }
 
-# The GitHub Actions OIDC pool every CI identity in this repo federates through
-# (terraform-<env>, deploy-ci-<env>). It predates this module: it was created by
+# The GitHub Actions OIDC pool every CI identity in this repo
+# (terraform-<env>, deploy-ci-<env>) and in rhesis-ee (license-ci-<env>,
+# enterprise-ci-<env>) federates through. It predates this module: it was created by
 # hand and is adopted by the import blocks in envs/wireguard/main.tf.
 #
-# The provider only accepts tokens minted for var.repository. Each service
-# account narrows that further in its own workloadIdentityUser binding.
+# The provider only accepts tokens minted for var.repository, and for the main
+# branch of var.main_only_repositories. Being accepted grants nothing: each
+# service account names who may use it in its own workloadIdentityUser binding.
 resource "google_iam_workload_identity_pool" "github" {
   project                   = var.project_id
   workload_identity_pool_id = "github-actions"
@@ -25,7 +27,11 @@ resource "google_iam_workload_identity_pool_provider" "github" {
   workload_identity_pool_provider_id = "github"
   display_name                       = "GitHub OIDC"
 
-  attribute_condition = "assertion.repository == '${var.repository}'"
+  attribute_condition = join(" || ", concat(
+    ["assertion.repository == '${var.repository}'"],
+    [for repository in var.main_only_repositories :
+    "(assertion.repository == '${repository}' && assertion.ref == 'refs/heads/main')"],
+  ))
   attribute_mapping = {
     "google.subject"       = "assertion.sub"
     "attribute.repository" = "assertion.repository"

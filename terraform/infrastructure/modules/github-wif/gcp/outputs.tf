@@ -9,6 +9,6 @@ output "provider_name" {
 }
 
 output "repository" {
-  description = "Repository the provider is locked to."
+  description = "Repository the provider accepts from any branch."
   value       = var.repository
 }
