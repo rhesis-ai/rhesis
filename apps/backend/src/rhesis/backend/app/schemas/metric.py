@@ -13,7 +13,13 @@ from pydantic import (
 )
 
 from rhesis.backend.app.auth.capabilities import Permission, ResourceType
-from rhesis.backend.app.constants import JudgeClass, MetricConfigKey
+from rhesis.backend.app.constants import (
+    CODE_METRIC_CLASS,
+    NOT_SETTINGS,
+    JudgeClass,
+    MetricConfigKey,
+    MetricType,
+)
 from rhesis.backend.app.schemas.base import Base, ServerIdentity
 from rhesis.backend.app.schemas.kept_in_file import WithFileAffordances
 from rhesis.backend.app.schemas.metric_types import (
@@ -212,10 +218,12 @@ def check_metric_config(
 
     class_name = class_name or default_judge_class(score_type)
     cls = builtin_metric_class(class_name)
-    settings = {k: v for k, v in (config or {}).items() if k not in _NOT_CLASS_SETTINGS}
+    settings = {k: v for k, v in (config or {}).items() if k not in NOT_SETTINGS}
     if hasattr(cls, "validate_config"):
         settings = cls.validate_config(settings)
     settings.update(_target_note(config))
+    if review := (config or {}).get(MetricConfigKey.CODE_REVIEW.value):
+        settings[MetricConfigKey.CODE_REVIEW.value] = review
     supported, default = metric_targets(
         class_name, ground_truth_required=ground_truth_required, accepted=accepted
     )
@@ -225,10 +233,6 @@ def check_metric_config(
         return settings if config is not None else None
     target = check_target(cls, read_target(config["target"]), supported)
     return {**settings, "target": target.to_config()}
-
-
-#: Keys of ``metric.config`` that are no setting of the metric's class.
-_NOT_CLASS_SETTINGS = (MetricConfigKey.TARGET.value, MetricConfigKey.TARGET_NOTE.value)
 
 
 def _target_note(config: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -372,6 +376,16 @@ class _ChecksConfig:
             )
         return data
 
+    @model_validator(mode="before")
+    @classmethod
+    def drop_code_review(cls, data: Any) -> Any:
+        # A client sending back the config it read sends the review too. Only the server's counts.
+        config = data.get("config") if isinstance(data, dict) else None
+        key = MetricConfigKey.CODE_REVIEW.value
+        if not isinstance(config, dict) or key not in config:
+            return data
+        return {**data, "config": {k: v for k, v in config.items() if k != key}}
+
     @model_validator(mode="after")
     def validate_config(self):
         try:
@@ -436,6 +450,14 @@ class MetricCreate(_ChecksConfig, _NamesSavedTarget, _StepsAsList, _Named, Metri
     def validate_score_type_fields(self) -> "MetricCreate":
         check_score_fields(self.score_type, **self._score_fields())
         check_categories(self.categories)
+        return self
+
+    @model_validator(mode="after")
+    def label_code_as_code(self) -> "MetricCreate":
+        # The class decides how it runs; a caller that names another type is only mislabelling it.
+        if self.class_name == CODE_METRIC_CLASS:
+            self.metric_type = MetricType.CUSTOM_CODE
+            self.backend_type = self.backend_type or "rhesis"
         return self
 
 

@@ -136,6 +136,7 @@ def build_tools_and_operations(
             "default_query": tc.get("default_query", {}),
             "page_size": tc.get("page_size"),
             "count_check": tc.get("count_check"),
+            "omit_fields": tc.get("omit_fields", []),
             "capability": _tool_capability(route) if route else None,
             "feature": feature_for_route(route) if route else None,
         }
@@ -318,6 +319,14 @@ def _positive_int(value: Any) -> Optional[int]:
     except (TypeError, ValueError):
         return None
     return number if number > 0 else None
+
+
+def omit_fields(data: Any, op: Dict[str, Any]) -> Any:
+    """Leave out the fields a tool lists under ``omit_fields``, such as ids a model mixes up."""
+    omitted = op.get("omit_fields")
+    if not omitted or not isinstance(data, dict):
+        return data
+    return {key: value for key, value in data.items() if key not in omitted}
 
 
 def annotate_write_count(

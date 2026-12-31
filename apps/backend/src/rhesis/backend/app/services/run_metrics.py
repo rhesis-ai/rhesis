@@ -26,7 +26,8 @@ def _target_config(metric: Any, target: Any) -> Dict[str, Any]:
     try:
         checked = check_metric_config(
             metric.class_name,
-            {MetricConfigKey.TARGET.value: target},
+            # With its settings, which its class checks too.
+            {**(metric.config or {}), MetricConfigKey.TARGET.value: target},
             ground_truth_required=bool(metric.ground_truth_required),
             accepted=accepted_params(metric.evaluation_examples),
             score_type=metric.score_type,

@@ -128,6 +128,7 @@ class MetricType:
     CUSTOM_PROMPT = "custom-prompt"
     # Checked against a field of the trace or an expectation, with no model.
     RULE = "rule"
+    CUSTOM_CODE = "custom-code"
 
 
 # Marker requirement name stored in test_set.attributes["metadata"]["requirements"] for Explorer
@@ -606,6 +607,30 @@ class MetricConfigKey(str, Enum):
     TRACE_TEXT_MAX_CHARS = "trace_text_max_chars"
     TARGET_NOTE = "target_note"
     """The description a target was read from, kept as a note: never part of the target."""
+    CODE_REVIEW = "code_review"
+    """The review of a code metric's code. Only the server writes it."""
+
+
+#: Keys of ``metric.config`` that are no setting of the metric's class.
+NOT_SETTINGS = (
+    MetricConfigKey.TARGET.value,
+    MetricConfigKey.TARGET_NOTE.value,
+    MetricConfigKey.CODE_REVIEW.value,
+)
+
+
+#: The SDK class of a metric that is Python code, and where its config keeps the code.
+CODE_METRIC_CLASS = "CodeMetric"
+CODE_METRIC_CODE = "code"
+
+
+class CodeVerdict(str, Enum):
+    """What the review of a metric's code found."""
+
+    OK = "ok"
+    SUSPICIOUS = "suspicious"
+    MALICIOUS = "malicious"
+    NOT_REVIEWED = "not_reviewed"
 
 
 class RunMetricKey(str, Enum):

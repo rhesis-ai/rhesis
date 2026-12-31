@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.config.settings import get_model_settings
-from rhesis.backend.app.constants import MetricBackendType
+from rhesis.backend.app.constants import NOT_SETTINGS, MetricBackendType
 from rhesis.backend.app.crud.metric import get_metric
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.quota.enforcement import QuotaExceededError
@@ -42,7 +42,6 @@ from rhesis.backend.app.utils.database_exceptions import ItemDeletedException
 from rhesis.backend.app.utils.user_model_utils import model_name_for
 from rhesis.backend.metrics.applicability import metric_class, metric_target, missing_expectation
 from rhesis.backend.metrics.metric_config import (
-    NOT_SETTINGS,
     TARGET_KEY,
     metric_model_to_config,
 )

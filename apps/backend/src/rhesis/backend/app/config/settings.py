@@ -153,6 +153,9 @@ class ApplicationSettings(BaseSettings):
     enable_rhesis_key: bool = Field(default=False, alias="ENABLE_RHESIS_KEY")
     # Generates embeddings on save, for test-set and source graphs, and in explorer suggestions.
     embeddings_enabled: bool = Field(default=False, alias="EMBEDDINGS_ENABLED")
+    # Where the code runner listens: http://host:port, or unix:///path/to/its.sock. Unset
+    # means this install has none, and code metrics can't run.
+    code_runner_url: str | None = Field(default=None, alias="CODE_RUNNER_URL")
     # Unset means on for BACKEND_ENV=local/development, off for staging/production.
     outbound_allow_private_networks: bool | None = Field(
         default=None, alias="OUTBOUND_ALLOW_PRIVATE_NETWORKS"

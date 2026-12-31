@@ -1,0 +1,429 @@
+"""Code metrics through the API: what a save checks and reviews, Try it, and Write with AI.
+
+The code runner and the model are stand-ins here; ``tests/code_runner`` runs real code.
+"""
+
+import threading
+import time
+import uuid
+from unittest.mock import MagicMock
+
+import httpx
+import pytest
+
+from rhesis.backend.app.auth.capabilities import Permission
+from rhesis.backend.app.config.settings import get_application_settings
+from rhesis.backend.app.quota.enforcement import QuotaExceededError
+from rhesis.backend.app.routers import metric as metric_routes
+from rhesis.backend.app.routers.metric import metric_generation_model
+from rhesis.backend.app.services.code_metric import on_save, preview, review, runner
+from rhesis.sdk.models.request_timeout import scoped_request_timeout
+
+CODE = "def evaluate(output):\n    return True\n"
+OK_RESULT = {
+    "status": "ok",
+    "score": 1.0,
+    "reason": "Fine",
+    "details": {"n": 1},
+    "stdout": "hi",
+    "error": None,
+    "duration_ms": 12.0,
+}
+
+
+@pytest.fixture
+def reviewer(monkeypatch, code_runner):
+    """The model that reviews code; answers ok unless told otherwise."""
+    model = MagicMock()
+    model.generate.return_value = {"verdict": "ok", "findings": []}
+    monkeypatch.setattr(review, "resolve_default_hosted_model", lambda *a, **k: model)
+    return model
+
+
+@pytest.fixture
+def code_runner(monkeypatch):
+    """The runner's HTTP answers, and the requests it got."""
+    monkeypatch.setattr(get_application_settings(), "code_runner_url", "http://runner")
+    state = MagicMock(requests=[], results=[OK_RESULT])
+
+    def post(url, body):
+        state.requests.append(body)
+        return {"results": state.results}
+
+    monkeypatch.setattr(runner, "_post", post)
+    return state
+
+
+def _body(code=CODE, **config):
+    return {
+        "name": f"Code {uuid.uuid4()}",
+        "evaluation_prompt": "",
+        "score_type": "numeric",
+        "min_score": 0,
+        "max_score": 1,
+        "threshold": 1,
+        "class_name": "CodeMetric",
+        "metric_type": "custom-code",
+        "backend_type": "rhesis",
+        "config": {"code": code, "target": {"on": "turn"}, **config},
+    }
+
+
+def _create(client, *args, **config):
+    return client.post("/metrics/", json=_body(*args, **config))
+
+
+class TestSave:
+    def test_the_review_is_stored(self, authenticated_client, reviewer):
+        saved = _create(authenticated_client)
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["config"]["code"] == CODE
+        assert saved.json()["config"]["code_review"]["verdict"] == "ok"
+
+    def test_a_client_can_not_write_the_review(self, authenticated_client, reviewer):
+        reviewer.generate.return_value = {
+            "verdict": "suspicious",
+            "findings": [{"line": 1, "reason": "Odd"}],
+        }
+        saved = _create(authenticated_client, code_review={"verdict": "ok"}).json()
+        assert saved["config"]["code_review"]["verdict"] == "suspicious"
+
+    @pytest.mark.parametrize("code", ["def nope(): pass", "def evaluate(:", ""])
+    def test_code_that_can_not_run_is_refused(self, authenticated_client, reviewer, code):
+        assert _create(authenticated_client, code).status_code == 422
+        reviewer.generate.assert_not_called()
+
+    def test_it_is_labelled_as_code_whatever_the_client_says(self, authenticated_client, reviewer):
+        body = {**_body(), "metric_type": "rule"}
+        del body["backend_type"]
+        saved = authenticated_client.post("/metrics/", json=body).json()
+        found = authenticated_client.get(f"/metrics/{saved['id']}").json()
+        assert found["metric_type"]["type_value"] == "custom-code"
+        assert found["backend_type"]["type_value"] == "rhesis"
+
+    def test_without_a_runner_only_new_code_is_refused(
+        self, authenticated_client, reviewer, monkeypatch
+    ):
+        saved = _create(authenticated_client).json()
+        monkeypatch.setattr(get_application_settings(), "code_runner_url", None)
+        refused = _create(authenticated_client)
+        assert refused.status_code == 422
+        assert "no code runner" in refused.json()["detail"]
+        renamed = authenticated_client.put(
+            f"/metrics/{saved['id']}", json={"description": "New", "config": saved["config"]}
+        )
+        assert renamed.status_code == 200, renamed.text
+
+    def test_code_that_fails_on_the_example_is_saved_with_a_warning(
+        self, authenticated_client, reviewer, code_runner
+    ):
+        code_runner.results = [
+            {"status": "error", "error": {"type": "TypeError", "message": "a list", "line": 2}}
+        ]
+        saved = _create(authenticated_client).json()
+        [warning] = saved["warnings"]
+        assert "Line 2: TypeError: a list" in warning
+        # The same code isn't run again.
+        ran = len(code_runner.requests)
+        authenticated_client.put(f"/metrics/{saved['id']}", json={"config": saved["config"]})
+        assert len(code_runner.requests) == ran
+
+    def test_a_package_the_sandbox_has_not_is_refused(
+        self, authenticated_client, reviewer, code_runner
+    ):
+        error = {"type": "ModuleNotFoundError", "message": "No module named 'numpy'", "line": 1}
+        code_runner.results = [{"status": "error", "error": error}]
+        refused = _create(authenticated_client)
+        assert refused.status_code == 422
+        assert "numpy" in refused.json()["detail"] and "sqlglot" in refused.json()["detail"]
+
+    def test_a_runner_that_does_not_answer_does_not_stop_a_save(
+        self, authenticated_client, reviewer, monkeypatch
+    ):
+        def down(url, body):
+            raise runner._Busy
+
+        monkeypatch.setattr(runner, "_post", down)
+        monkeypatch.setattr(on_save, "WAIT_SECONDS", 0.1)
+        saved = _create(authenticated_client)
+        assert (saved.status_code, saved.json()["warnings"]) == (200, [])
+
+    def test_a_judge_turned_into_code_is_checked_like_new_code(
+        self, authenticated_client, reviewer, code_runner
+    ):
+        judge = {
+            **_body(),
+            "class_name": "NumericJudge",
+            "metric_type": "custom-prompt",
+            "evaluation_prompt": "Is it good?",
+        }
+        saved = authenticated_client.post("/metrics/", json=judge)
+        assert saved.status_code == 200, saved.text
+        reviewer.generate.assert_not_called()
+
+        url = f"/metrics/{saved.json()['id']}"
+        reviewer.generate.return_value = {
+            "verdict": "malicious",
+            "findings": [{"line": 2, "reason": "Opens a socket"}],
+        }
+        refused = authenticated_client.put(url, json={"class_name": "CodeMetric"})
+        assert refused.status_code == 422, refused.text
+
+        reviewer.generate.return_value = {"verdict": "ok", "findings": []}
+        turned = authenticated_client.put(url, json={"class_name": "CodeMetric"})
+        assert turned.status_code == 200, turned.text
+        assert turned.json()["config"]["code_review"]["verdict"] == "ok"
+        assert len(code_runner.requests) == 1
+
+    def test_malicious_code_is_refused_with_the_reason(self, authenticated_client, reviewer):
+        reviewer.generate.return_value = {
+            "verdict": "malicious",
+            "findings": [{"line": 2, "reason": "Opens a socket"}],
+        }
+        refused = _create(authenticated_client)
+        assert refused.status_code == 422
+        assert "Line 2: Opens a socket" in refused.json()["detail"]
+
+    @pytest.mark.parametrize(
+        "failure, reason",
+        [
+            (RuntimeError("down"), "did not answer"),
+            (QuotaExceededError.__new__(QuotaExceededError), "used up"),
+        ],
+    )
+    def test_without_a_review_it_is_saved_and_says_so(
+        self, authenticated_client, reviewer, failure, reason
+    ):
+        reviewer.generate.side_effect = failure
+        found = _create(authenticated_client).json()["config"]["code_review"]
+        assert found["verdict"] == "not_reviewed"
+        assert reason in found["reason"]
+
+    def test_only_changed_code_is_reviewed_again(self, authenticated_client, reviewer):
+        saved = _create(authenticated_client).json()
+        url = f"/metrics/{saved['id']}"
+        assert reviewer.generate.call_count == 1
+
+        same = authenticated_client.put(url, json={"description": "New", "config": saved["config"]})
+        assert same.status_code == 200, same.text
+        assert same.json()["config"]["code_review"] == saved["config"]["code_review"]
+        assert reviewer.generate.call_count == 1
+
+        changed = {**saved["config"], "code": CODE + "# more\n"}
+        authenticated_client.put(url, json={"config": changed})
+        assert reviewer.generate.call_count == 2
+
+    def test_an_update_checks_the_code_too(self, authenticated_client, reviewer):
+        saved = _create(authenticated_client).json()
+        refused = authenticated_client.put(
+            f"/metrics/{saved['id']}", json={"config": {"code": "def nope(): pass"}}
+        )
+        assert refused.status_code == 422
+
+    def test_an_answer_that_does_not_fit_is_asked_again_once(self, authenticated_client, reviewer):
+        reviewer.generate.side_effect = [
+            {"verdict": "malicious", "findings": []},
+            {"verdict": "ok", "findings": []},
+        ]
+        assert _create(authenticated_client).json()["config"]["code_review"]["verdict"] == "ok"
+
+
+class TestTry:
+    def _try(self, client, project, **body):
+        return client.post(
+            "/metrics/code/try", json={"project_id": str(project.id), "code": CODE, **body}
+        )
+
+    def test_with_no_traces_it_runs_on_the_example(
+        self, authenticated_client, db_project, code_runner
+    ):
+        answer = self._try(authenticated_client, db_project)
+        assert answer.status_code == 200, answer.text
+        [row] = answer.json()["rows"]
+        assert answer.json()["example"] is True
+        assert (row["is_successful"], row["stdout"]) == (True, "hi")
+        assert row["trace_id"] is None
+
+    def test_an_error_in_the_code_is_an_answer(self, authenticated_client, db_project, code_runner):
+        code_runner.results = [
+            {"status": "error", "error": {"type": "KeyError", "message": "x", "line": 2}}
+        ]
+        [row] = self._try(authenticated_client, db_project).json()["rows"]
+        assert row["error"]["line"] == 2
+        assert row["is_successful"] is None
+
+    def test_a_number_is_an_error_that_says_what_to_return(
+        self, authenticated_client, db_project, code_runner
+    ):
+        code_runner.results = [{**OK_RESULT, "score": 0.8}]
+        [row] = self._try(authenticated_client, db_project).json()["rows"]
+        assert "True or False" in row["error"]["message"]
+        assert row["is_successful"] is None
+
+    def test_code_that_can_not_run_never_reaches_the_runner(
+        self, authenticated_client, db_project, code_runner
+    ):
+        answer = self._try(authenticated_client, db_project, code="def nope(): pass")
+        assert answer.status_code == 422
+        assert code_runner.requests == []
+
+    def test_without_a_runner_it_is_a_503(self, authenticated_client, db_project, monkeypatch):
+        monkeypatch.setattr(get_application_settings(), "code_runner_url", None)
+        answer = self._try(authenticated_client, db_project)
+        assert answer.status_code == 503
+        assert "not configured" in answer.json()["detail"]
+
+    @pytest.mark.parametrize("route", ["try", "generate"])
+    def test_it_takes_a_right_to_write_metrics(
+        self, authenticated_client, db_project, code_runner, monkeypatch, route
+    ):
+        def authorize(_principal, permission, **_kwargs):
+            return permission not in (Permission.Metric.CREATE, Permission.Metric.UPDATE)
+
+        monkeypatch.setattr(metric_routes, "authorize", authorize)
+        body = {"project_id": str(db_project.id), "code": CODE, "description": "Is it JSON?"}
+        answer = authenticated_client.post(f"/metrics/code/{route}", json=body)
+        assert answer.status_code == 403
+        assert code_runner.requests == []
+
+    def test_what_ran_before_time_was_out_is_shown(
+        self, authenticated_client, db_project, code_runner, monkeypatch
+    ):
+        trace = preview.example_trace()
+        unit = preview.Target.coerce("run").select(trace)[0]
+        monkeypatch.setattr(preview, "units_to_try", lambda *a: ([(trace, unit)] * 5, False))
+        monkeypatch.setattr(preview, "TRY_SECONDS", 0.2)
+        monkeypatch.setattr(runner, "_post", lambda *a: time.sleep(0.3) or {"results": [OK_RESULT]})
+        answer = self._try(authenticated_client, db_project)
+        assert answer.status_code == 200, answer.text
+        assert len(answer.json()["rows"]) == 1
+
+    def test_another_project_is_refused(self, authenticated_client, code_runner):
+        answer = authenticated_client.post(
+            "/metrics/code/try", json={"project_id": str(uuid.uuid4()), "code": CODE}
+        )
+        assert answer.status_code in (403, 404)
+        assert code_runner.requests == []
+
+
+class TestGenerate:
+    def _generate(self, client, project, model, **body):
+        client.app.dependency_overrides[metric_generation_model] = lambda: model
+        try:
+            return client.post(
+                "/metrics/code/generate",
+                json={"project_id": str(project.id), "description": "Is it JSON?", **body},
+            )
+        finally:
+            client.app.dependency_overrides.pop(metric_generation_model)
+
+    def test_code_that_can_not_run_is_asked_for_again(self, authenticated_client, db_project):
+        model = MagicMock()
+        model.generate.side_effect = [
+            {"code": "def nope(): pass", "explanation": ""},
+            {"code": CODE, "explanation": "Checks it"},
+        ]
+        answer = self._generate(authenticated_client, db_project, model)
+        assert answer.status_code == 200, answer.text
+        assert answer.json() == {"code": CODE, "explanation": "Checks it"}
+        assert "evaluate" in model.generate.call_args.args[0]
+
+    def test_a_second_bad_answer_is_a_422(self, authenticated_client, db_project):
+        model = MagicMock()
+        model.generate.return_value = {"code": "def nope(): pass", "explanation": ""}
+        assert self._generate(authenticated_client, db_project, model).status_code == 422
+        assert model.generate.call_count == 2
+
+    def test_a_change_sends_the_code_there_is(self, authenticated_client, db_project):
+        model = MagicMock()
+        model.generate.return_value = {"code": CODE, "explanation": ""}
+        self._generate(
+            authenticated_client, db_project, model, current_code="def evaluate(input): ..."
+        )
+        assert "def evaluate(input): ..." in model.generate.call_args.args[0]
+
+
+def test_features_say_whether_there_is_a_runner(authenticated_client, monkeypatch):
+    for url in (None, "http://runner"):
+        monkeypatch.setattr(get_application_settings(), "code_runner_url", url)
+        assert authenticated_client.get("/features").json()["code_runner_enabled"] is bool(url)
+
+
+class TestRunnerClient:
+    """What the client does with a runner's HTTP answers."""
+
+    @pytest.fixture
+    def answers(self, monkeypatch):
+        monkeypatch.setattr(get_application_settings(), "code_runner_url", "http://runner")
+        monkeypatch.setattr(runner, "_RETRY_PAUSE_SECONDS", (0.0, 0.0))
+        queue = []
+
+        def handle(request):
+            answer = queue.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        monkeypatch.setattr(runner.httpx, "HTTPTransport", lambda **k: httpx.MockTransport(handle))
+        return queue
+
+    def test_a_busy_or_restarting_runner_is_asked_again(self, answers):
+        answers += [
+            httpx.Response(503),
+            httpx.ConnectError("no"),
+            httpx.Response(200, json={"results": [OK_RESULT]}),
+        ]
+        assert runner.run_code(CODE, {})["score"] == 1.0
+
+    def test_it_gives_up_when_time_is_out(self, answers, monkeypatch):
+        monkeypatch.setattr(runner, "WAIT_FOR_RUNNER_SECONDS", 0.0)
+        answers += [httpx.Response(503)]
+        with pytest.raises(runner.CodeRunnerError, match="responding"):
+            runner.run_code(CODE, {})
+
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            httpx.Response(200, text="nope"),
+            httpx.Response(200, json={"results": []}),
+            httpx.Response(200, json=[1]),
+            httpx.Response(400),
+            httpx.Response(200, content=b"x" * (runner.MAX_RESPONSE_BYTES + 1)),
+        ],
+    )
+    def test_an_answer_that_makes_no_sense_is_an_error(self, answers, answer):
+        answers.append(answer)
+        with pytest.raises(runner.CodeRunnerError):
+            runner.run_code(CODE, {})
+
+    @pytest.mark.parametrize("details", [{"n": float("nan")}, {"n": float("inf")}])
+    def test_a_number_that_can_not_be_stored_is_an_error(self, details):
+        with pytest.raises(runner.CodeRunnerError, match="can't be read"):
+            runner._checked({"results": [{**OK_RESULT, "details": details}]})
+
+    @pytest.mark.parametrize("took", ["fast", float("nan"), None])
+    def test_a_duration_that_is_no_number_is_left_out(self, took):
+        result = runner._checked({"results": [{**OK_RESULT, "duration_ms": took}]})
+        assert result["duration_ms"] is None
+
+    def test_waiting_for_the_organizations_own_code_is_not_the_runners_fault(
+        self, answers, monkeypatch
+    ):
+        full = threading.BoundedSemaphore(1)
+        full.acquire()
+        monkeypatch.setattr(runner, "_org_slots", {None: full})
+        monkeypatch.setattr(runner, "current_usage_org", lambda: None)
+        monkeypatch.setattr(runner, "WAIT_FOR_SLOT_SECONDS", 0.01)
+        with pytest.raises(runner.CodeRunnerError, match="running at once"):
+            runner.run_code(CODE, {})
+
+    def test_nothing_starts_once_time_is_out(self, answers):
+        with (
+            scoped_request_timeout(lambda: 1.0, remaining_budget=lambda: 0.0),
+            pytest.raises(runner.CodeRunnerError, match="no time left"),
+        ):
+            runner.run_code(CODE, {})
+
+    def test_a_unit_too_large_is_not_sent(self, answers):
+        with pytest.raises(runner.CodeRunnerError, match="too large"):
+            runner.run_code(CODE, {"input": "x" * runner.MAX_BODY_BYTES})

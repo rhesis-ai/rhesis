@@ -1191,7 +1191,7 @@ tools:
       for full evaluation_prompt before update_metric or improve_metric.
       A class_name of FieldRule, ResponseRule or ToolCallTrajectory marks a
       rule, a metric with no model whose config holds its settings (see
-      create_metric).
+      create_metric). CodeMetric marks Python code, held in config.code.
       saved_target is {id, name} when the metric follows a saved target (see
       list_saved_targets), else null. Filter by one with
       "saved_target_id eq <uuid>".
@@ -1218,6 +1218,9 @@ tools:
     method: POST
     path: /metrics/
     requires_confirmation: true
+    omit_fields:
+      [metric_type, metric_type_id, backend_type, backend_type_id, status_id,
+       owner_id, user_id, organization_id]
     description: >
       Create a new evaluation metric. Do NOT send server-managed fields
       (id, user_id, organization_id, created_at, updated_at, owner_id,
@@ -1282,6 +1285,26 @@ tools:
       "trace_text_max_chars" (1,000 to 200,000, default 40,000) caps the
       trace text. Conversational judges, such as Goal Achievement, can't
       read the trace.
+
+      CODE. For a check no rule covers, class_name "CodeMetric" with config
+      {"code", "target"}, metric_type "custom-code", backend_type "rhesis",
+      evaluation_prompt "", score_type "numeric", min_score 0, max_score 1,
+      threshold 1 and threshold_operator ">=". code defines evaluate, taking
+      only input, output, trace or expectations and no **kwargs, and returns
+      True or False, or a dict with that as "score" and a "reason". Compare numbers
+      and categories in the code. input and output are text. trace has
+      input, output, context (a list of texts), tool_calls (name, arguments, output),
+      metadata, messages (role, content) and spans (name, kind, tool_name,
+      model_name, input, output, duration_ms, cost_usd, status, attributes).
+      expectations has response, goal, instructions, restrictions, contract,
+      tool_calls and tool_calls_per_turn, all null outside a test. Any value
+      can be null. It runs in a sandbox, 5 seconds for each result, with the
+      Python standard library and only bs4, dateutil, deepdiff, fastjsonschema,
+      jmespath, jsonpath_ng, markdown_it and sqlglot, and no network, files,
+      environment variables, threads or other processes. The save runs it once on an example:
+      a warning that it failed means the metric is broken, so fix the code
+      with update_metric before you say it is ready.
+      The server reviews it and answers 422 when it can't run or is unsafe.
 
       RULES. A rule is a metric with no model: it reads a field of the
       trace, or one of the test's expectations, and compares it with a
@@ -1518,7 +1541,8 @@ tools:
       class_name:
         description: >
           Omit for a judge. For a rule: "FieldRule", "ResponseRule" or
-          "ToolCallTrajectory" (see RULES in this tool's description).
+          "ToolCallTrajectory" (see RULES in this tool's description). For
+          Python code: "CodeMetric" (see CODE there).
       config:
         description: >
           What the metric judges, as {"target": {...}}; for a rule its
@@ -1646,6 +1670,9 @@ tools:
     method: PUT
     path: /metrics/{metric_id}
     requires_confirmation: true
+    omit_fields:
+      [metric_type, metric_type_id, backend_type, backend_type_id, status_id,
+       owner_id, user_id, organization_id]
     description: >
       Update metric fields directly. ENTITY: Metric. PREREQUISITES:
       metric_id from list_metrics; call get_metric first to read current
@@ -1707,7 +1734,8 @@ tools:
           expected call was made); arguments is "partial" (listed keys must
           match; the default), "exact" or "ignore". For the other rules
           (class_name FieldRule or ResponseRule), the settings are those
-          listed under RULES in create_metric's description. For a judge,
+          listed under RULES in create_metric's description. For CodeMetric,
+          always send "code", the whole function, as CODE there says. For a judge,
           "judge_input" is "input_output" or "trace", and
           "trace_text_max_chars" caps the trace text (see JUDGES THAT READ
           THE TRACE in create_metric's description). Omit to keep. A config

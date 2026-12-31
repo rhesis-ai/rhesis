@@ -26,6 +26,7 @@ from rhesis.backend.app.mcp_server.tools import (
     format_list_response,
     format_unknown,
     load_tool_configs,
+    omit_fields,
     request_body,
     take_path,
     take_query,
@@ -208,7 +209,7 @@ class LocalToolProvider(MCPTool):
                     data = response.json()
                 except Exception:
                     data = response.text
-                data = annotate_write_count(data, body, op)
+                data = omit_fields(annotate_write_count(data, body, op), op)
                 formatted = format_list_response(data, page_size, current_skip)
                 return ToolResult(
                     tool_name=tool_name,

@@ -1893,3 +1893,15 @@ def test_default_fields_exist_in_the_response():
         if unknown:
             missing[tool["name"]] = sorted(unknown)
     assert missing == {}
+
+
+def test_a_saved_metric_comes_back_with_its_own_id_only():
+    from rhesis.backend.app.mcp_server.tools import omit_fields
+
+    tools = {tool["name"]: tool for tool in load_tool_configs()}
+    for name in ("create_metric", "update_metric"):
+        reply = {"id": "1", "metric_type_id": "2", "status_id": "3", "warnings": []}
+        assert omit_fields(reply, tools[name]) == {"id": "1", "warnings": []}
+    assert omit_fields([{"metric_type_id": "2"}], tools["create_metric"]) == [
+        {"metric_type_id": "2"}
+    ]

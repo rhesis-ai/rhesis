@@ -33,6 +33,7 @@ from rhesis.backend.app.mcp_server.tools import (
     build_tools_and_operations,
     format_list_response,
     format_unknown,
+    omit_fields,
     request_body,
     take_path,
     take_query,
@@ -75,7 +76,7 @@ def format_success(
         data = response.text
 
     if op is not None:
-        data = annotate_write_count(data, body, op)
+        data = omit_fields(annotate_write_count(data, body, op), op)
 
     return json.dumps(
         format_list_response(data, page_size, current_skip),

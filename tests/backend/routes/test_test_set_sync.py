@@ -9,7 +9,9 @@ from sqlalchemy.orm import selectinload
 
 from rhesis.backend.app import models
 from rhesis.backend.app.auth.capabilities import Permission
+from rhesis.backend.app.config.settings import get_application_settings
 from rhesis.backend.app.crud.test_set import get_linked_metric_ids
+from rhesis.backend.app.services.code_metric import on_save, review
 from tests.backend.dev_work.conftest import make_project, scoped
 from tests.backend.fixtures.rls import scope_to_org, scope_to_project
 from tests.backend.fixtures.test_setup import create_test_organization_and_user
@@ -348,6 +350,25 @@ def test_it_needs_every_permission_it_uses(sync, monkeypatch, missing):
     requirements = [{"name": "Polite tone", "metrics": [METRIC]}]
     refused = sync([a_test("a")], requirements=requirements, status=403)
     assert str(missing) in refused["detail"]
+
+
+def test_a_new_code_metric_is_reviewed_and_run_once(sync, monkeypatch):
+    code = "def evaluate(output):\n    return True\n"
+    metric = {**METRIC, "name": "Code", "class_name": "CodeMetric", "config": {"code": code}}
+    monkeypatch.setattr(get_application_settings(), "code_runner_url", "http://runner")
+    monkeypatch.setattr(on_save, "_first_run_warnings", lambda _code: ["It failed"])
+    model = MagicMock()
+    model.generate.return_value = {"verdict": "ok", "findings": []}
+    monkeypatch.setattr(review, "resolve_default_hosted_model", lambda *a, **k: model)
+
+    first = sync([a_test("a")], metrics=[metric])
+    assert "metric 'Code': It failed" in first["warnings"]
+    sync([a_test("a")], metrics=[metric])
+    assert model.generate.call_count == 1
+
+    model.generate.return_value = {"verdict": "malicious", "findings": [{"reason": "Bad"}]}
+    changed = {**metric, "config": {"code": code + "# more\n"}}
+    assert "metric 'Code'" in sync([a_test("a")], metrics=[changed], status=400)["detail"]
 
 
 # --- Runs ---------------------------------------------------------------------------------

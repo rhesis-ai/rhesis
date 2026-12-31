@@ -37,6 +37,8 @@ from rhesis.backend.app.schemas.test_set import (
     SyncedTest,
     SyncedTestVersion,
 )
+from rhesis.backend.app.services.code_metric.on_save import CodeCheck, check_code_on_save
+from rhesis.backend.app.services.code_metric.review import CodeRefused
 from rhesis.backend.app.services.content_hash import hash_metric, hash_stored_test, hash_test
 from rhesis.backend.app.services.saved_target import SavedTargetNotFound, follow_saved_target
 from rhesis.backend.app.services.set_judges import attach_judges, resolve_judges
@@ -615,19 +617,35 @@ def _defined_metrics(
         for row in metric_crud.get_metric_versions(db, project_id, list(defined))
     }
     new_ids, warnings = set(), []
+    # Before any row is locked: a review can take a while.
+    code = {
+        content_hash: _checked_code(db, metric, organization_id)
+        for content_hash, metric in defined.items()
+        if content_hash not in rows
+    }
     for content_hash, metric in defined.items():
         row = rows.get(content_hash)
         if row is None:
-            row = _create_metric(db, metric, content_hash, project_id, organization_id, user_id)
+            row = _create_metric(
+                db, metric, content_hash, project_id, organization_id, user_id, code[content_hash]
+            )
             rows[content_hash] = row
             new_ids.add(row.id)
             found = target_key_warnings(db, organization_id, str(project_id), row.config)
+            found = [*found, *code[content_hash].warnings]
             warnings += [f"metric {metric.name!r}: {warning}" for warning in found]
         elif row.deleted_at is not None:
             revive_item(db, row, organization_id)
         if shown:  # not part of the version
             row.description, row.explanation = metric.description, metric.explanation
     return rows, new_ids, warnings
+
+
+def _checked_code(db: Session, metric: schemas.MetricCreate, organization_id: str) -> CodeCheck:
+    try:
+        return check_code_on_save(db, metric, organization_id)
+    except CodeRefused as error:
+        raise ValueError(f"metric {metric.name!r}: {error}") from error
 
 
 def _create_metric(
@@ -637,6 +655,7 @@ def _create_metric(
     project_id: UUID,
     organization_id: str,
     user_id: str,
+    code: CodeCheck,
 ) -> models.Metric:
     model_id = str(metric.model_id) if metric.model_id else None
     try:
@@ -644,6 +663,7 @@ def _create_metric(
         follow_saved_target(db, organization_id, metric, project_id)
     except (SavedTargetNotFound, ValueError) as error:
         raise ValueError(f"metric {metric.name!r}: {error}") from error
+    code.keep_on(metric)
     metric.owner_id = metric.owner_id or UUID(user_id)
     return metric_crud.create_metric(
         db, metric, organization_id, user_id, content_hash=content_hash
