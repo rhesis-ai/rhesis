@@ -14,30 +14,20 @@ export const REFERENCE_ANSWER_HINT =
 const OFF_HINT =
   'The judge sees the expected response when a test has one, and still gives a verdict when it has none.';
 
-const TARGET_HINT =
-  "The current target can't be compared with a reference answer. To turn this on, judge each turn or the whole run.";
-
 interface ReferenceAnswerFieldProps {
   value: boolean;
   onChange: (value: boolean) => void;
-  /** Whether the metric's target can be compared with a reference answer. */
-  targetFits: boolean;
 }
 
 /** Whether the judge gives a verdict only where there is a reference answer. */
 export default function ReferenceAnswerField({
   value,
   onChange,
-  targetFits,
 }: ReferenceAnswerFieldProps) {
   const id = React.useId();
-  // One that is on can always be turned off.
-  const disabled = !targetFits && !value;
-  const offHint = targetFits ? OFF_HINT : TARGET_HINT;
   return (
     <Box>
       <FormControlLabel
-        disabled={disabled}
         control={
           <Switch
             checked={value}
@@ -50,7 +40,7 @@ export default function ReferenceAnswerField({
         label={REFERENCE_ANSWER_LABEL}
       />
       <FormHelperText id={`${id}-hint`} aria-live="polite">
-        {value ? REFERENCE_ANSWER_HINT : offHint}
+        {value ? REFERENCE_ANSWER_HINT : OFF_HINT}
       </FormHelperText>
     </Box>
   );

@@ -20,12 +20,7 @@ import {
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import type { MetricDetail } from '@/utils/api-client/interfaces/metric';
 import { getApiErrorMessage } from '@/utils/error-utils';
-import {
-  fitsReferenceAnswer,
-  getMetricTarget,
-  getMetricTargetIcon,
-  METRIC_TARGET,
-} from '@/utils/metric-targets';
+import { getMetricTargetIcon, METRIC_TARGET } from '@/utils/metric-targets';
 import ReferenceAnswerField, {
   REFERENCE_ANSWER_HINT,
   REFERENCE_ANSWER_LABEL,
@@ -173,17 +168,17 @@ export function JudgeInputSection({
                 setDraft(prev => ({ ...prev, judgeInput }))
               }
             />
-            <Box sx={{ mt: 3 }}>
-              <ReferenceAnswerField
-                value={draft.groundTruthRequired}
-                targetFits={fitsReferenceAnswer(
-                  getMetricTarget(metric)?.on ?? METRIC_TARGET.TURN
-                )}
-                onChange={groundTruthRequired =>
-                  setDraft(prev => ({ ...prev, groundTruthRequired }))
-                }
-              />
-            </Box>
+            {/* Set through the SDK or API; a judge's text names what it needs instead. */}
+            {stored.groundTruthRequired && (
+              <Box sx={{ mt: 3 }}>
+                <ReferenceAnswerField
+                  value={draft.groundTruthRequired}
+                  onChange={groundTruthRequired =>
+                    setDraft(prev => ({ ...prev, groundTruthRequired }))
+                  }
+                />
+              </Box>
+            )}
           </>
         ) : (
           <>
