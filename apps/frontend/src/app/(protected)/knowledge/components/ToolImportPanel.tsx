@@ -173,11 +173,10 @@ const ToolImportPanel = forwardRef<ToolImportPanelHandle, ToolImportPanelProps>(
       { id: safeRandomUUID(), url: '', status: 'pending' },
     ]);
 
-    const { data: toolSourceTypes } = useTypeLookups(
+    const { refetch: loadToolSourceType } = useTypeLookups(
       "type_name eq 'SourceType' and type_value eq 'Tool'",
       open
     );
-    const toolSourceTypeId = toolSourceTypes?.[0]?.id as UUID | undefined;
 
     const pendingItems = useMemo(
       () =>
@@ -254,6 +253,12 @@ const ToolImportPanel = forwardRef<ToolImportPanelHandle, ToolImportPanelProps>(
         const clientFactory = new ApiClientFactory();
         const sourcesClient = clientFactory.getSourcesClient();
 
+        // Without its type a source can't be updated from the tool later on.
+        const { data: types } = await loadToolSourceType({
+          cancelRefetch: false,
+        });
+        const toolSourceTypeId = types?.[0]?.id as UUID | undefined;
+
         const provider = tool.tool_provider_type?.type_value ?? 'tool';
         let successCount = 0;
         let errorCount = failedLinks.current;
@@ -322,7 +327,7 @@ const ToolImportPanel = forwardRef<ToolImportPanelHandle, ToolImportPanelProps>(
           onSuccess?.();
         }
       },
-      [tool, toolSourceTypeId, notifications, onSuccess]
+      [tool, loadToolSourceType, notifications, onSuccess]
     );
 
     const handleImportOrPreview = useCallback(async () => {

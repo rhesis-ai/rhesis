@@ -19,8 +19,12 @@ jest.mock('@/utils/api-client/client-factory', () => ({
   })),
 }));
 
+// Not loaded yet when the panel opens
 jest.mock('@/hooks/useLookups', () => ({
-  useTypeLookups: () => ({ data: [{ id: 'source-type' }] }),
+  useTypeLookups: () => ({
+    data: undefined,
+    refetch: async () => ({ data: [{ id: 'source-type' }] }),
+  }),
 }));
 
 jest.mock('@/components/common/NotificationContext', () => ({
@@ -80,6 +84,7 @@ describe('ToolImportPanel', () => {
     const { onSuccess } = await importLinks(good);
 
     expect(mockCreateSource).toHaveBeenCalledTimes(1);
+    expect(mockCreateSource.mock.calls[0][4]).toBe('source-type');
     expect(onSuccess).toHaveBeenCalledTimes(1);
   });
 
