@@ -95,6 +95,14 @@ class TestTestSetGenerationNarration:
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("metered, shown", [(False, "gpt-4o"), (True, "Rhesis")])
+def test_generation_names_only_the_organization_s_own_model(metered, shown):
+    from rhesis.backend.jobs.test_set import _shown
+
+    assert _shown(MagicMock(model_name="gpt-4o", usage_metered=metered)) == shown
+
+
+@pytest.mark.unit
 class TestOwaspTestSetGenerationNarration:
     def test_emits_generating_generated_and_saved_in_order(self):
         fake_sdk_test_set = MagicMock()

@@ -40,7 +40,11 @@ from rhesis.backend.app.utils.ssrf_http_client import (
     SSRFError,
     validate_outbound_url,
 )
-from rhesis.backend.app.utils.usage_tracking import check_hosted_spend, stamp_usage_provenance
+from rhesis.backend.app.utils.usage_tracking import (
+    check_hosted_spend,
+    shown_platform_model,
+    stamp_usage_provenance,
+)
 from rhesis.sdk.models.base import BaseDecisionModel, BaseEmbedder, BaseLLM, ModelCallRefused
 from rhesis.sdk.models.base import BaseModel as SdkModel
 from rhesis.sdk.models.factory import get_model
@@ -192,18 +196,12 @@ def model_name_for(
     return _own_model_name(db, user, purpose, override) or _default_model(purpose)
 
 
-#: What users of a hosted deployment see for the platform's own model.
-PLATFORM_MODEL_NAME = "Rhesis"
-
-
-def shown_model_name(db: Session, user: User, purpose: ModelPurpose) -> str:
-    """:func:`model_name_for` as *user* may see it. The platform's own model is named only
-    on a self-hosted deployment, where the user runs the platform."""
-    if name := _own_model_name(db, user, purpose):
-        return name
-    if get_application_settings().is_local:
-        return _default_model(purpose)
-    return PLATFORM_MODEL_NAME
+def shown_model_name(
+    db: Session, user: User, purpose: ModelPurpose, override: Optional[str] = None
+) -> str:
+    """:func:`model_name_for` as *user* may see it (:func:`shown_platform_model`)."""
+    own = _own_model_name(db, user, purpose, override)
+    return own or shown_platform_model(_default_model(purpose))
 
 
 def _own_model_name(

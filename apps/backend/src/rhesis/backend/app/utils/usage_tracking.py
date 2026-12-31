@@ -155,12 +155,30 @@ def priced_model_name(model: UsageReporting) -> str:
     return f"{provider.lower()}/{model_name}"
 
 
+#: What users of a hosted deployment see for the platform's own model.
+PLATFORM_MODEL_NAME = "Rhesis"
+
+
+def shown_platform_model(name: str) -> str:
+    """``name``, the platform's own model, as users may see it. It is named only on a
+    self-hosted deployment, where the user runs the platform."""
+    return name if get_application_settings().is_local else PLATFORM_MODEL_NAME
+
+
+def shown_name(model: UsageReporting, name: str) -> str:
+    """``name`` of a built *model* as users may see it: an organization's own keeps it."""
+    return name if model.usage_metered is False else shown_platform_model(name)
+
+
 def _tally_run_usage(usage: TokenUsage, model: UsageReporting) -> None:
     if current_usage_run() is None:
         return
     from rhesis.backend.app.services.dev_run.run_usage import record_run_usage
 
-    record_run_usage(priced_model_name(model), usage["input_tokens"], usage["output_tokens"])
+    name = priced_model_name(model)
+    record_run_usage(
+        name, usage["input_tokens"], usage["output_tokens"], shown_as=shown_name(model, name)
+    )
 
 
 def accrue_model_tokens(usage: TokenUsage, model: UsageReporting) -> None:

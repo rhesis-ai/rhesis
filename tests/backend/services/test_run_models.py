@@ -292,9 +292,10 @@ class TestResolveRunModels:
         assert models.evaluation is None and models.execution is None
         assert record.call_args.kwargs["model_name"] is None
 
-    def test_an_llm_metric_builds_only_the_evaluation_model(self):
+    @pytest.mark.parametrize("metered, recorded", [(False, "judge-1"), (True, "Rhesis")])
+    def test_an_llm_metric_builds_only_the_evaluation_model(self, metered, recorded):
         session, user = MagicMock(), MagicMock()
-        judge = MagicMock(model_name="judge-1")
+        judge = MagicMock(model_name="judge-1", usage_metered=metered)
         config = _config({"evaluation_model_id": "eval-id"})
         with (
             patch(_RESOLVE, return_value=judge) as resolve,
@@ -305,7 +306,8 @@ class TestResolveRunModels:
 
         resolve.assert_called_once_with(session, user, "evaluation", override="eval-id")
         assert models.evaluation is judge and models.execution is None
-        assert record.call_args.kwargs["model_name"] == "judge-1"
+        # The platform's own model isn't named on the run.
+        assert record.call_args.kwargs["model_name"] == recorded
 
     def test_multi_turn_builds_both(self):
         with (

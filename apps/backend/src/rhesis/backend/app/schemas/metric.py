@@ -634,7 +634,8 @@ class TargetEstimate(BaseModel):
     sent one."""
     output_tokens_per_call: Optional[int] = None
     model: Optional[str] = None
-    """The ``provider/model`` the metric is judged with in production."""
+    """What to call the model the metric is judged with in production: ``provider/model``, or
+    "Rhesis" for a hosted platform's own."""
     cost_usd_per_trace: Optional[float] = None
     """0 with no model call to make. None when the model has no listed price, when no
     prompt could be rendered, or when the class can't be estimated."""

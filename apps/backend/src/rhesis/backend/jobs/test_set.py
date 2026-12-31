@@ -46,6 +46,13 @@ from rhesis.backend.notifications.email.template_service import EmailTemplate
 logger = logging.getLogger(__name__)
 
 
+def _shown(model: Any) -> str:
+    """What the job's progress calls the generation model."""
+    from rhesis.backend.app.utils.usage_tracking import shown_name
+
+    return model if isinstance(model, str) else shown_name(model, model.model_name)
+
+
 @app.task(
     base=BaseJob,
     name="rhesis.backend.jobs.count_test_sets",
@@ -598,7 +605,7 @@ def generate_and_save_test_set(
         if test_type:
             gen_parts.append(test_type.lower().replace("-", " "))
         gen_parts.append("tests")
-        gen_parts.append(f"using {model_info}")
+        gen_parts.append(f"using {_shown(model)}")
         self.emit(" ".join(gen_parts))
         self.log_with_context(
             "info",
@@ -800,7 +807,7 @@ def generate_and_save_owasp_test_set(
     try:
         self.update_state(state="PROGRESS", meta={"status": f"Generating {num_tests} tests"})
         self.set_progress(0, num_tests)
-        self.emit(f"Generating {num_tests} OWASP {framework.upper()} tests using {model_info}")
+        self.emit(f"Generating {num_tests} OWASP {framework.upper()} tests using {_shown(model)}")
 
         # Imported lazily for the same fork-safety reason as ConfigSynthesizer above.
         from rhesis.sdk.synthesizers import OWASPSynthesizer
