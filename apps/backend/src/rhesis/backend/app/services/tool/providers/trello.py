@@ -19,7 +19,8 @@ _NEW_TOKEN_URL = (
 
 
 def _client(credentials: Dict[str, str], _metadata: Dict[str, Any]) -> TrelloRestClient:
-    # A token only works with the key it was made for. Older connections have their own.
+    # A token only works with the key it was made for. Older connections have their own,
+    # until someone replaces the token: a new one is made for the Rhesis key.
     return TrelloRestClient(
         api_key=credentials.get("TRELLO_API_KEY") or _RHESIS_KEY,
         token=credentials.get("TRELLO_TOKEN", ""),

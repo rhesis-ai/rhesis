@@ -1,8 +1,16 @@
 """Importing from Trello. The answers are shaped like its API's."""
 
+import json
+
 import httpx
 import pytest
 
+from rhesis.backend.app.services.tool.providers import get_manifest
+from rhesis.backend.app.services.tool.providers.spec import FieldStore, ProviderFieldError
+from rhesis.backend.app.services.tool.providers.validation import (
+    prepare_credentials,
+    validate_store,
+)
 from rhesis.backend.app.services.tool.rest import trello
 from rhesis.backend.app.services.tool.rest.config import build_client
 from rhesis.backend.app.services.tool.rest.trello import TrelloRestClient
@@ -189,3 +197,27 @@ class TestConnection:
         factory = MCPClientFactory.from_provider("trello", {"TRELLO_TOKEN": "t", **own_key})
         env = factory.config_dict["mcpServers"]["trello"]["env"]
         assert env == {"TRELLO_API_KEY": sent, "TRELLO_TOKEN": "t"}
+
+
+class TestReplacingTheToken:
+    """On a connection that has its own key."""
+
+    STORED = json.dumps({"TRELLO_API_KEY": "own", "TRELLO_TOKEN": "old"})
+
+    def _update(self, sent: dict) -> dict:
+        manifest = get_manifest("trello")
+        merged = prepare_credentials(manifest, sent, existing_credentials_json=self.STORED)
+        validate_store(manifest, FieldStore.CREDENTIALS, merged)
+        return merged
+
+    def test_a_token_from_the_form_is_not_mixed_with_the_old_key(self):
+        assert self._update({"TRELLO_TOKEN": "new"}) == {"TRELLO_TOKEN": "new"}
+
+    def test_a_key_sent_with_its_token_is_kept(self):
+        both = {"TRELLO_API_KEY": "own", "TRELLO_TOKEN": "new"}
+        assert self._update(both) == both
+
+    @pytest.mark.parametrize("sent", [{}, {"TRELLO_TOKEN": ""}])
+    def test_an_update_without_a_token_is_refused(self, sent):
+        with pytest.raises(ProviderFieldError):
+            self._update(sent)
