@@ -12,8 +12,9 @@ import NewMetricForm from '../NewMetricForm';
 
 const mockCreateMetric = jest.fn();
 
+const mockPush = jest.fn();
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ push: jest.fn() }),
+  useRouter: () => ({ push: mockPush }),
   usePathname: () => '/metrics/new',
   useSearchParams: () => new URLSearchParams(),
 }));
@@ -497,5 +498,15 @@ describe('NewMetricForm rule', () => {
       ground_truth_required: true,
       config: { match: 'exact', target: { on: 'turn' } },
     });
+  });
+
+  it('goes to the list with the new metric at the top', async () => {
+    render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
+    fillRequiredFields();
+    await submit();
+
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenCalledWith('/metrics?sort=newest')
+    );
   });
 });

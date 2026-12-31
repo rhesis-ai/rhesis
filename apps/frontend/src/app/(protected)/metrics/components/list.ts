@@ -2,7 +2,7 @@ import { PAGE_HEADERS } from '@/constants/page-headers';
 import type { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { Capability } from '@/constants/capabilities';
 import { escapeODataValue } from '@/utils/odata-filter';
-import { defineList, type FiltersOf } from '@/utils/list';
+import { defineList, type FiltersOf, type ListSort } from '@/utils/list';
 
 /** Tag applied to OWASP metrics by the tag_owasp_metrics_and_behaviors migration. */
 export const OWASP_METRIC_TAG_NAME = 'OWASP';
@@ -81,13 +81,29 @@ const METRICS_FILTERS = {
   },
 } as const;
 
+/** What the cards can be sorted by, under the name the URL keeps. */
+export const METRIC_SORTS = {
+  name: { label: 'Name (A–Z)', by: 'name', order: 'asc' },
+  name_desc: { label: 'Name (Z–A)', by: 'name', order: 'desc' },
+  newest: { label: 'Newest first', by: 'created_at', order: 'desc' },
+  updated: { label: 'Recently updated', by: 'updated_at', order: 'desc' },
+} as const satisfies Record<string, ListSort & { label: string }>;
+
+export type MetricSort = keyof typeof METRIC_SORTS;
+
+export const DEFAULT_METRIC_SORT: MetricSort = 'name';
+
+export const METRIC_SORT_OPTIONS = (
+  Object.keys(METRIC_SORTS) as MetricSort[]
+).map(value => ({ value, label: METRIC_SORTS[value].label }));
+
 export const metricsList = defineList({
   title: PAGE_HEADERS.metrics.title,
   description: PAGE_HEADERS.metrics.description,
   resource: 'metrics',
   capability: Capability.Metric.READ,
   defaultPageSize: 25,
-  defaultSort: { by: 'name', order: 'asc' },
+  defaultSort: METRIC_SORTS[DEFAULT_METRIC_SORT],
   filters: METRICS_FILTERS,
   list: (factory: ApiClientFactory, params) =>
     factory.getMetricsClient().getMetrics(params),

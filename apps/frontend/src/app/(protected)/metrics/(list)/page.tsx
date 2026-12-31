@@ -6,7 +6,7 @@ import { requireSession } from '@/utils/require-session';
 import MetricsClientComponent from '../components/MetricsClient';
 import type { UUID } from 'crypto';
 import { metricsList } from '../components/list';
-import { hasMetricUrlFilters } from '../components/metric-url-state';
+import { changesMetricList } from '../components/metric-url-state';
 
 interface MetricsPageProps {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -27,10 +27,10 @@ export default async function MetricsPage({ searchParams }: MetricsPageProps) {
     [value ?? []].flat().forEach(v => urlParams.append(key, v))
   );
 
-  // An unfiltered first page wouldn't match a filtered URL; let the client fetch.
+  // The default first page wouldn't match a filtered or sorted URL; let the client fetch.
   let initialData;
   let initialTotalCount = 0;
-  if (!hasMetricUrlFilters(urlParams)) {
+  if (!changesMetricList(urlParams)) {
     const client = (await createServerApiFactory()).getMetricsClient();
     ({ initialData, initialTotalCount } = await prefetchList(
       Capability.Metric.READ,

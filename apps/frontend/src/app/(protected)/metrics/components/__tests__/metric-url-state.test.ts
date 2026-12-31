@@ -1,6 +1,7 @@
 import {
   filtersFromSearchParams,
-  hasMetricUrlFilters,
+  sortFromSearchParams,
+  changesMetricList,
   withMetricUrlState,
 } from '../metric-url-state';
 import type { FilterState } from '../MetricsDirectoryTab';
@@ -80,19 +81,31 @@ describe('metric URL state', () => {
   });
 
   it('flags only filter params as narrowing the list', () => {
-    expect(hasMetricUrlFilters(new URLSearchParams('assignMode=true'))).toBe(
+    expect(changesMetricList(new URLSearchParams('assignMode=true'))).toBe(
       false
     );
-    expect(hasMetricUrlFilters(new URLSearchParams('requirement=x'))).toBe(
-      true
-    );
+    expect(changesMetricList(new URLSearchParams('requirement=x'))).toBe(true);
   });
 
   it('does not flag empty or invalid filter values', () => {
     expect(
-      hasMetricUrlFilters(
+      changesMetricList(
         new URLSearchParams('requirement=&target=Three-Turn&backend=')
       )
     ).toBe(false);
+  });
+
+  it('keeps a sort other than the default', () => {
+    const params = withMetricUrlState(new URLSearchParams(), empty, 'newest');
+    expect(params.toString()).toBe('sort=newest');
+    expect(sortFromSearchParams(params)).toBe('newest');
+    expect(changesMetricList(params)).toBe(true);
+    expect(withMetricUrlState(params, empty, 'name').toString()).toBe('');
+  });
+
+  it('falls back to the default for an unknown sort', () => {
+    const params = new URLSearchParams('sort=toString');
+    expect(sortFromSearchParams(params)).toBe('name');
+    expect(changesMetricList(params)).toBe(false);
   });
 });
