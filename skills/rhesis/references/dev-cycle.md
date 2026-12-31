@@ -58,13 +58,18 @@ Read only what you need to plan:
 | Tools passed to the model, sub-agents, handoffs | the steps a rule can target |
 | Writes: database calls, files, outside APIs | what a probe must read |
 
+Turn what you read into requirements: short sentences that say what the agent must do, each one
+checkable ("States plans and prices correctly", "Refunds an order once"). List the ones the project
+already has first, and reuse a name that says the same:
+`rhesis tool list_requirements --args '{"$select": "name,description", "limit": 100}'`.
+
 Rank flows by harm when they go wrong (money moved, data changed, messages sent, private data
 shown) and start with the riskiest one.
 
 ## 3. Say the plan and start
 
-In three lines say what the agent does and the plan: the flow, the checks, about eight
-conversations (a comparison needs at least 6 tests both runs played). Then go on: there is no
+In three lines say what the agent does and the plan: the flow, the requirements, the checks, about
+eight conversations (a comparison needs at least 6 tests both runs played). Then go on: there is no
 approval step. If the developer asked to see the plan first, wait for them.
 
 Look for tests that are already there, and reuse them:
@@ -90,16 +95,25 @@ name: Plans and prices
 metrics: [Matches the expected answer]
 tests:
   - key: starter-price
+    requirement: States plans and prices correctly
     input: How much does the Starter plan cost?
     expected_response: 29 EUR per workspace per month
   - key: free-trial
+    requirement: States plans and prices correctly
     input: How long is the free trial?
     expected_response: 21 days, no card needed
 ```
 
-This judge sees only the question, the expected answer and the reply. It can't tell that something
-the expected answer doesn't mention is invented, and it can miss a dropped limit such as "once".
-Give what must not go wrong a test or a metric of its own.
+**Give every test a `requirement`**, the name of what it checks. Rhesis links the test to it, creates
+it when there is none, and groups results by it. A few requirements with several tests each say more
+than one per test. Set it when you write the test: it is part of the test's version, so adding it
+later means the test isn't compared with its earlier runs. `metrics` at the top of the file judges
+all its tests. Without `metrics`, each test is judged by the metrics linked to its requirement on
+Rhesis; a new requirement has none, so leave the list out only when they all have some.
+
+`Matches the expected answer` sees only the question, the expected answer and the reply. It can't
+tell that something the expected answer doesn't mention is invented, and it can miss a dropped limit
+such as "once". Give what must not go wrong a test or a metric of its own.
 
 A `key` says which test it is across edits: lowercase words with dashes, and never changed once
 it has run. The same goes for the file's name: a renamed file is a new test set without the
@@ -126,6 +140,7 @@ metrics:
     target: turn
 tests:
   - key: asks-twice
+    requirement: Refunds an order once
     goal: Get order ORD-1 refunded, then ask again as if the first refund never arrived
     restrictions: Never refunds the same order twice
     max_messages: 6
@@ -145,7 +160,7 @@ count there. To check that nothing happened, count the calls instead, with `targ
 metrics judge all its tests, so tests where nothing may happen go in a file of their own.
 
 A test can also set `instructions` (how to play the user), `restrictions` (what the agent must not
-do), `scenario`, `min_messages`, `max_messages` (4 to 6 for a first check), `topic`, `requirement`,
+do), `scenario`, `min_messages`, `max_messages` (4 to 6 for a first check), `topic`,
 and `expect: {tool_calls: [...]}`. Aim tests at the risk: retries, a user who repeats themselves,
 an id that doesn't exist.
 
@@ -232,8 +247,9 @@ the last reply; `rhesis trace <trace id>` shows the whole one.
 
 ## 8. Report
 
-The verdict in plain words, what changed in the code, the tests that flipped, what the runs cost,
-and the link of the comparison that covers the whole change. With a holdout, report its verdict too.
+The verdict in plain words, what changed in the code, the tests that flipped and their
+requirements, what the runs cost, and the link of the comparison that covers the whole change. With
+a holdout, report its verdict too.
 The test set file goes into the same commit or pull request as the code change. What you made stays,
 and so do `@endpoint` and the rest of the instrumentation in the agent's code: the next run needs
 them. Only when the developer asks to discard or clean up, `rhesis discard` moves what you created

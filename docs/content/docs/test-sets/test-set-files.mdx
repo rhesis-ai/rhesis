@@ -12,9 +12,11 @@ name: Plans and prices
 metrics: [Matches the expected answer]
 tests:
   - key: starter-price
+    requirement: States plans and prices correctly
     input: How much does the Starter plan cost?
     expected_response: 29 EUR per workspace per month
   - key: free-trial
+    requirement: States plans and prices correctly
     input: How long is the free trial?
     expected_response: 21 days, no card needed
 ```
@@ -27,7 +29,7 @@ tests:
 | --- | --- |
 | `name` | The test set's name. Required. |
 | `description` | What the test set is for. |
-| `metrics` | Names of metrics saved on Rhesis, or metrics defined here. Without any, the metrics of each test's requirement judge it. |
+| `metrics` | Names of metrics saved on Rhesis, or metrics defined here. See [Metrics](#metrics). |
 | `holdout` | The share of tests to hold out, such as `0.25`. See [Holdout](#holdout). |
 | `tests` | At least one test. Required. |
 
@@ -44,8 +46,19 @@ Each test has a `key` and either an `input` (one message) or a `goal` (a simulat
 | `scenario` | Conversation | The situation and who the user is. |
 | `min_messages`, `max_messages` | Conversation | How long the conversation may be. |
 | `expect` | All tests | `tool_calls`: the tool calls the agent should make. |
-| `requirement`, `topic` | All tests | Names of a requirement and a topic. Missing ones are created. |
+| `requirement` | All tests | The name of the requirement the test checks. See [Requirements](#requirements). |
+| `topic` | All tests | The name of a topic. A missing one is created. |
 | `test_parameters` | All tests | Values passed along with the test. |
+
+### Requirements
+
+`requirement` says which [requirement](/docs/requirements) a test checks, so its results count towards it in [Insights](/docs/results-overview). Rhesis finds the requirement by its name, ignoring upper and lower case, and creates it if there is none. The file holds only the name. The description, impact and linked metrics are set on the requirement's page.
+
+Set it when you write the test. It is part of the test's version, so adding or changing it later means the test isn't compared with its earlier runs.
+
+### Metrics
+
+The `metrics` at the top of the file judge all its tests. Leave them out, and each test is judged by the metrics linked to its requirement. A requirement the file creates has none yet, so link one on its page or list metrics in the file. If the file lists metrics, the requirement's own metrics aren't used.
 
 A metric defined in the file is a rule or a judge:
 
@@ -62,6 +75,7 @@ metrics:
     threshold: 1
 tests:
   - key: asks-twice
+    requirement: Refunds an order once
     goal: Get order ORD-1 refunded, then ask for the refund again
     restrictions: Never refunds the same order twice
     max_messages: 6
