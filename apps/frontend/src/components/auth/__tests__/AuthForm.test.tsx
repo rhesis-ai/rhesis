@@ -12,6 +12,12 @@ jest.mock('@/utils/url-resolver', () => ({
   getBaseUrl: () => 'https://app.example.com/api/backend',
 }));
 
+const mockGoToReturnTo = jest.fn();
+jest.mock('@/utils/return-to', () => ({
+  ...jest.requireActual('@/utils/return-to'),
+  goToReturnTo: (value: string | null) => mockGoToReturnTo(value),
+}));
+
 import { signIn } from 'next-auth/react';
 
 const makeProvidersResponse = (overrides: Record<string, unknown> = {}) => ({
@@ -525,6 +531,24 @@ describe('AuthForm — sign-up that waits for the email', () => {
         }),
       })
     );
+  });
+
+  it('keeps the destination when the page moves on during sign-in', async () => {
+    window.history.replaceState({}, '', '/?return_to=%2Ftools');
+    (signIn as jest.Mock).mockImplementation(async () => {
+      window.history.replaceState({}, '', '/tools');
+      return {};
+    });
+    const { user } = await signUp(respond({ auth_code: 'c' }));
+
+    await user.click(
+      screen.getByRole('button', { name: /i've verified my email/i })
+    );
+
+    await waitFor(() =>
+      expect(mockGoToReturnTo).toHaveBeenCalledWith('/tools')
+    );
+    window.history.replaceState({}, '', '/');
   });
 
   it('says so when the email is still not verified', async () => {
