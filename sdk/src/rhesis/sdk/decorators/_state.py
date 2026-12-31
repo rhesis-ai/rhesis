@@ -95,9 +95,9 @@ def _say_no_key(decorator: str) -> None:
         return
     _no_key_said = True
     logger.warning(
-        "RHESIS_API_KEY is not set, so @%s and other Rhesis decorators do nothing here. `rhesis run "
-        "module:function` and `rhesis serve module:function` set it. Elsewhere, set it, or "
-        "create a RhesisClient before the first decorator.",
+        "RHESIS_API_KEY is not set, so @%s and other Rhesis decorators do nothing here. "
+        "`rhesis run module:function` and `rhesis serve module:function` set it. "
+        "Elsewhere, set it, or create a RhesisClient before the first decorator.",
         decorator,
     )
 
