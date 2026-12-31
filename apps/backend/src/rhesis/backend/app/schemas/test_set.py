@@ -36,6 +36,8 @@ class MetricsSource(str, Enum):
 
     REQUIREMENT = "requirement"
     TEST_SET = "test_set"
+    # A file can give single requirements metrics besides the test set's.
+    TEST_SET_AND_REQUIREMENT = "test_set_and_requirement"
     EXECUTION_TIME = "execution_time"
 
 

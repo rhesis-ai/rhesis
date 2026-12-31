@@ -4,7 +4,7 @@ import logging
 import uuid
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Set, Tuple
 
-from sqlalchemy import and_, delete, func, insert, or_, select
+from sqlalchemy import and_, delete, func, insert, or_, select, true
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
@@ -145,9 +145,15 @@ def get_test_set_file(
     return (row.name, row.file_source) if row else None
 
 
-def get_files_with_requirements(db: Session, organization_id: str) -> List[Dict[str, Any]]:
+def get_file_source(db: Session, test_set_id: uuid.UUID) -> Optional[Dict[str, Any]]:
+    return db.query(models.TestSet.file_source).filter(models.TestSet.id == test_set_id).scalar()
+
+
+def get_files_with_requirements(
+    db: Session, organization_id: str, besides: Optional[uuid.UUID] = None
+) -> List[Dict[str, Any]]:
     """The ``file_source`` of each test set that shows the default branch's version and defines
-    requirements. One pushed from code has no path."""
+    requirements, except the test set *besides*. One pushed from code has no path."""
     source = models.TestSet.file_source
     rows = (
         db.query(source)
@@ -156,6 +162,7 @@ def get_files_with_requirements(db: Session, organization_id: str) -> List[Dict[
             source.has_key("requirements"),
             source["on_default_branch"].astext == "true",
             models.TestSet.deleted_at.is_(None),
+            models.TestSet.id != besides if besides else true(),
         )
         .order_by(models.TestSet.key)
         .all()

@@ -43,6 +43,7 @@ from rhesis.backend.app.services.endpoint_report import (
     metric_target_warnings,
 )
 from rhesis.backend.app.services.kept_in_file import (
+    attach_file_of_requirements,
     attach_kept_in_file,
     refuse_metric_edit,
     refuse_requirement_metric_removal,
@@ -1096,6 +1097,7 @@ def read_metric_requirements(
             sort_order=sort_order,
             filter=filter,
         )
+        attach_file_of_requirements(db, requirements, organization_id)
         return requirements
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))

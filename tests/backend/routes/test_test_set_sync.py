@@ -828,3 +828,35 @@ def test_the_preflight_checks_the_requirements_metrics(sync, test_db, test_org_i
         test_db, uuid.UUID(result["id"]), "use_test_set", None, test_org_id
     )
     assert {metric.name for metric in found} == {"Polite", "One refund"}
+
+
+def test_a_run_says_it_took_metrics_from_both(sync, start, test_db):
+    both = sync(TWO, metrics=[METRIC], requirements=[refunds(ONCE)])
+    for versions in (True, False):
+        config = start(both, versions=versions)
+        assert config.attributes["metrics_source"] == "test_set_and_requirement"
+    only = sync(TWO, requirements=[refunds(ONCE)])
+    for versions in (True, False):
+        assert start(only, versions=versions).attributes["metrics_source"] == "requirement"
+
+
+def test_a_metrics_requirements_say_which_metrics_a_file_gives(sync, get):
+    result = sync(TWO, requirements=[refunds(ONCE)])
+    metric_id = result["requirements"][0]["metrics"][0]["id"]
+    [found] = get(f"/metrics/{metric_id}/requirements/").json()
+    assert found["file_metric_ids"] == [metric_id]
+    assert found["kept_in_file"]["path"] == ".rhesis/test-sets/plans.yaml"
+
+
+def test_a_sync_warns_of_a_requirement_another_repository_defines_differently(sync):
+    ours = {"requirements": [refunds(ONCE, description="Once")]}
+    elsewhere = {"remote": "git@github.com:acme/billing.git", "key": "bills"}
+    assert sync(TWO, **ours)["warnings"] == []
+    assert sync(TWO, **elsewhere, **ours)["warnings"] == []
+    changed = {"requirements": [refunds(ONCE, description="Never twice")]}
+    assert sync(TWO, branch="feature", **changed)["warnings"] == []
+    [warning] = sync(TWO, **changed)["warnings"]
+    assert "'Refunds once' is defined differently in .rhesis/test-sets/plans.yaml" in warning
+    assert "github.com/acme/billing" in warning
+    [warning] = sync(TWO, **elsewhere, **ours)["warnings"]
+    assert "github.com/acme/shop" in warning

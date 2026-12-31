@@ -84,7 +84,7 @@ tests:
 
 `name` is required; `description` and `metrics` are optional, and at least one test must have the requirement. Changing them doesn't make a new version of a test, so its runs stay comparable. Requirements the file doesn't list, and the impact, parent and sources of any requirement, are set on Rhesis.
 
-A requirement is shared by all the test sets in the project. When the default branch is synced, Rhesis shows the description from the file and links the metrics to the requirement, so they also judge its tests in test sets without metrics of their own. Another branch changes neither. If several files in the repository define the same requirement, they have to say the same, or `rhesis sync` refuses them.
+A requirement is shared by all the test sets in the project. When the default branch is synced, Rhesis shows the description from the file and links the metrics to the requirement, so they also judge its tests in test sets without metrics of their own. Another branch changes neither. If several files in the repository define the same requirement, they have to say the same, or `rhesis sync` refuses them. If a file in another repository defines it differently, `rhesis sync` warns you; Rhesis then shows the description synced last.
 
 ### Metrics
 

@@ -58,6 +58,9 @@ from rhesis.backend.app.utils.crud_utils import revive_item
 from rhesis.backend.app.utils.user_model_utils import check_metric_model_fits
 from rhesis.dev_cycle import normalise_remote
 
+#: What a file says its requirements mean, by requirement id, in its ``file_source``.
+DESCRIPTIONS_KEY = "requirement_descriptions"
+
 
 @dataclass
 class _Requirement:
@@ -105,7 +108,10 @@ def sync_test_set(
             SyncedMetricVersion(name=m.name, id=m.id, created=m.id in new_metric_ids) for m in rows
         ]
 
-    others = _other_files(db, test_set, project_id) if data.source.on_default_branch else []
+    others = []
+    if data.source.on_default_branch:
+        others = _other_files(db, test_set, project_id)
+        warnings += _defined_differently(db, test_set, requirements, organization_id)
     return schemas.TestSetSyncResponse(
         id=test_set.id,
         key=data.key,
@@ -231,6 +237,7 @@ def _show(
     test_set.file_source = {
         **_file_source(data),
         REQUIREMENTS_KEY: _metrics_by_requirement(requirements),
+        DESCRIPTIONS_KEY: _descriptions(requirements),
     }
     if data.source.on_default_branch:
         _show_requirements(db, requirements, project_id, organization_id, user_id)
@@ -495,6 +502,42 @@ def _requirement_row(
 
 def _metrics_by_requirement(requirements: List[_Requirement]) -> Dict[str, List[str]]:
     return {str(r.row.id): sorted(str(metric.id) for metric in r.metrics) for r in requirements}
+
+
+def _descriptions(requirements: List[_Requirement]) -> Dict[str, str]:
+    return {str(r.row.id): r.said.description for r in requirements if r.said.description}
+
+
+def _defined_differently(
+    db: Session, test_set: models.TestSet, requirements: List[_Requirement], organization_id: str
+) -> List[str]:
+    """What to say about requirements that another repository, or a push from code, defines in
+    another way. Of the files in one repository, ``rhesis sync`` refuses that itself."""
+    if not requirements:
+        return []
+    metrics, descriptions = _metrics_by_requirement(requirements), _descriptions(requirements)
+    own = _file_place(test_set.file_source)
+    warnings = []
+    for file in test_set_crud.get_files_with_requirements(db, organization_id, test_set.id):
+        repo, path = _file_place(file)
+        if repo == own[0] and path and own[1]:
+            continue
+        where = " in ".join(filter(None, [path or "code", repo]))
+        for requirement in requirements:
+            i = str(requirement.row.id)
+            theirs = file[REQUIREMENTS_KEY].get(i)
+            described = (file.get(DESCRIPTIONS_KEY) or {}).get(i)
+            if theirs is not None and (theirs, described) != (metrics[i], descriptions.get(i)):
+                warnings.append(
+                    f"requirement {requirement.row.name!r} is defined differently in {where}. "
+                    "Rhesis shows the description synced last and links the metrics of both. "
+                    "Make the two the same, or rename one"
+                )
+    return warnings
+
+
+def _file_place(source: Dict[str, Any]) -> Tuple[Optional[str], Optional[str]]:
+    return source.get("repo"), source.get("path")
 
 
 def _show_requirements(

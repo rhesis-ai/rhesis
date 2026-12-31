@@ -805,16 +805,15 @@ def resolve_metrics_source(
     if metrics:
         return MetricsSource.EXECUTION_TIME.value
     if versions is not None:
-        source = MetricsSource.TEST_SET if versions["metrics"] else MetricsSource.REQUIREMENT
-        return source.value
-    # Queried by ID rather than via test_set.metrics -- that many-to-many
-    # relationship isn't guaranteed eager-loaded on the resolved test set.
-    test_set_metrics_count = (
-        db.query(models.Metric.id).filter(models.Metric.test_sets.any(id=test_set_id)).count()
-    )
-    if test_set_metrics_count > 0:
-        return MetricsSource.TEST_SET.value
-    return MetricsSource.REQUIREMENT.value
+        of_test_set, in_file = versions["metrics"], versions
+    else:
+        of_test_set = test_set_crud.get_linked_metric_ids(db, test_set_id)
+        in_file = test_set_crud.get_file_source(db, test_set_id)
+    if not of_test_set:
+        return MetricsSource.REQUIREMENT.value
+    if requirement_metric_ids(in_file):
+        return MetricsSource.TEST_SET_AND_REQUIREMENT.value
+    return MetricsSource.TEST_SET.value
 
 
 def create_test_set_configuration(
