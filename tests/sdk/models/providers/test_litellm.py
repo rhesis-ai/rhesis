@@ -1235,3 +1235,45 @@ class TestResponseFormatOnRoutesWithoutIt:
 
         _, kwargs = mock_acompletion.call_args
         assert kwargs.get("response_format") is None
+
+    @patch("rhesis.sdk.models.providers.litellm.batch_completion")
+    def test_batch_on_a_refusing_route_asks_for_the_json_too(self, mock_batch):
+        mock_batch.return_value = [
+            self._response('{"text": "one"}'),
+            self._response('{"text": "two"}'),
+        ]
+
+        llm = LiteLLM("cohere/command-r-plus", api_key="test_key")
+        result = llm.generate_batch(["first", "second"], schema=self._schema())
+
+        assert result == [{"text": "one"}, {"text": "two"}]
+        kwargs = mock_batch.call_args.kwargs
+        assert kwargs["response_format"] is None
+        first_messages = kwargs["messages"][0]
+        assert [message["role"] for message in first_messages] == ["system", "user"]
+        assert "JSON object matching this JSON schema" in first_messages[0]["content"]
+        assert first_messages[1] == {"role": "user", "content": "first"}
+
+    @patch("rhesis.sdk.models.providers.litellm.batch_completion")
+    def test_batch_on_a_route_with_response_format_keeps_it(self, mock_batch):
+        """The control for the batch path."""
+        mock_batch.return_value = [self._response('{"text": "one"}')]
+        schema = self._schema()
+
+        llm = LiteLLM("openai/gpt-4o", api_key="test_key")
+        result = llm.generate_batch(["first"], system_prompt="You are terse.", schema=schema)
+
+        assert result == [{"text": "one"}]
+        kwargs = mock_batch.call_args.kwargs
+        assert kwargs["response_format"] is schema
+        assert kwargs["messages"][0][0] == {"role": "system", "content": "You are terse."}
+
+    @patch("rhesis.sdk.models.providers.litellm.acompletion")
+    def test_the_last_json_object_is_the_answer(self, mock_completion):
+        """A reply that shows an example first still yields the real answer."""
+        mock_completion.return_value = self._response(
+            'For example {"text": "example"} and here is yours: {"text": "real"}'
+        )
+
+        llm = LiteLLM("cohere/command-r-plus", api_key="test_key")
+        assert llm.generate("Say hi", schema=self._schema()) == {"text": "real"}
