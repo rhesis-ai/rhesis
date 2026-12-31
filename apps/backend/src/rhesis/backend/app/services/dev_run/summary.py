@@ -136,7 +136,7 @@ def traces_without_steps(db: Session, test_run: TestRun) -> Tuple[int, int]:
 def _warnings(test_run: TestRun, results: List[TestResult]) -> List[Dict[str, Any]]:
     attributes = test_run.attributes or {}
     codes = [RunWarning(code) for code in attributes.get(WARNINGS_KEY, [])]
-    if test_run.origin == RunOrigin.LOCAL.value:
+    if test_run.origin != RunOrigin.PLATFORM.value:
         if test_run.code_version_id is None:
             codes.append(RunWarning.NO_CODE_VERSION)
         if RHESIS_USAGE_KEY not in attributes:
@@ -149,7 +149,7 @@ def _warnings(test_run: TestRun, results: List[TestResult]) -> List[Dict[str, An
 
 def _steps_warnings(db: Session, test_run: TestRun) -> List[Dict[str, Any]]:
     """``agent_steps_missing`` when every test's trace is only the @endpoint span."""
-    if test_run.origin != RunOrigin.LOCAL.value:
+    if test_run.origin == RunOrigin.PLATFORM.value:
         return []
     bare, traced = traces_without_steps(db, test_run)
     if not traced or bare < traced:

@@ -322,11 +322,12 @@ class TestFailureGroups:
         assert group["sample"]["span_id"] and "samples" not in group
         assert "agent_steps_missing" not in {w["code"] for w in summary.get("warnings", [])}
 
+    @pytest.mark.parametrize("origin", [RunOrigin.LOCAL, RunOrigin.CLI])
     def test_a_run_traced_only_at_the_endpoint_says_how_to_see_the_steps(
-        self, authenticated_client, world
+        self, authenticated_client, world, origin
     ):
         # A bridge with no OpenTelemetry export: each test's trace is just the @endpoint span.
-        run = world.run(set())
+        run = world.run(set(), origin=origin)
         world.db.query(models.Trace).filter(
             models.Trace.test_run_id == run.id, models.Trace.parent_span_id.isnot(None)
         ).delete(synchronize_session=False)
@@ -444,6 +445,16 @@ class TestCompareRuns:
         after = world.run(set(), created=WHEN + timedelta(minutes=2))
         body = _compare(authenticated_client, after).json()
         assert body["baseline"] == {"id": str(before.id), "kind": "previous", "repeats": 2}
+
+    @pytest.mark.parametrize(
+        "earlier, later", [(RunOrigin.CLI, RunOrigin.LOCAL), (RunOrigin.LOCAL, RunOrigin.CLI)]
+    )
+    def test_regular_and_development_runs_compare(
+        self, authenticated_client, world, earlier, later
+    ):
+        before = world.run(BROKEN, origin=earlier, created=WHEN)
+        after = world.run(set(), origin=later, created=WHEN + timedelta(minutes=2))
+        assert _compare(authenticated_client, after).json()["baseline"]["id"] == str(before.id)
 
     def test_a_platform_run_is_never_the_baseline(self, authenticated_client, world):
         world.run(BROKEN, origin=RunOrigin.PLATFORM, created=WHEN)

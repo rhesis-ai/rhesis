@@ -29,6 +29,10 @@ class RunAgentRequest(BaseModel):
         description="Probes to read before and after each test. Default: every probe the "
         "agent registered; [] for none.",
     )
+    dev: bool = Field(
+        False,
+        description="A development run, made while working on the agent. Insights leave it out.",
+    )
     versions: Optional[RunVersions] = Field(
         None,
         description="For a test set kept as a file: the versions its sync returned. Default: "

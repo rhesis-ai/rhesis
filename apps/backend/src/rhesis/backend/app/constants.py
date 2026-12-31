@@ -193,10 +193,11 @@ class CheckState(str, Enum):
 
 
 class RunOrigin(str, Enum):
-    """Where a run was started. A local run's baseline is an earlier local run on its branch;
-    a platform run is never one."""
+    """Where a run was started: by `rhesis run --dev` (local) or `rhesis run` (cli), or on the
+    platform. The first two can be each other's baseline; a platform run is never one."""
 
     LOCAL = "local"
+    CLI = "cli"
     PLATFORM = "platform"
 
 

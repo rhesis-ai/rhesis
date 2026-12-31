@@ -31,7 +31,7 @@ The choice is kept in `.rhesis/settings.local.json` at the repo root, which is k
 2. Writes the tests to a [test set file](/docs/test-sets/test-set-files) in `.rhesis/test-sets/`, which you review with the code. Each test names the [requirement](/docs/test-sets/test-set-files#requirements) it checks, and new requirements get their description there. For answers that must state known facts, each test carries its expected answer and the set uses the built-in judge **Matches the expected answer**, so there is nothing else to set up. Rules for limits the code must keep and judges of its own come when the flow needs them.
 3. Adds a few lines to your code, shown as a diff: `@endpoint` on the entry function, keeping its signature, and `@probe` functions that read what a test changed. The code needs no client setup: the decorators read the key `rhesis serve` puts in the environment.
 4. Starts your agent with `rhesis serve`. It writes the agent's key to `.env` without the key passing through the coding agent, runs the agent in the background with its own Python, and restarts it whenever the code changes. Each checkout of the repo gets its own environment (`local-<checkout id>`), so two worktrees or two coding agents never answer each other's runs.
-5. Runs the tests with `rhesis run`: each test three times, against the code on your disk. The output has the cost, the checks, the failures grouped by cause with the file and function they point at, and the verdict against the previous run.
+5. Runs the tests with `rhesis run --dev`: each test three times, against the code on your disk. The output has the cost, the checks, the failures grouped by cause with the file and function they point at, and the verdict against the previous run.
 6. Changes the code and runs again. Rhesis compares the two runs.
 7. Reports the verdict with a link to the comparison and what the runs cost.
 
@@ -70,7 +70,7 @@ The commands come with `rhesis-sdk`: install them once with `uv tool install rhe
 | Sign in, check who you are, sign out | `rhesis login`, `rhesis whoami`, `rhesis logout` |
 | Start the agent, restart it on changes | `rhesis serve <module:function>`, `rhesis serve --stop` |
 | Check the connection | `rhesis check` |
-| Run, wait, and compare with the last run | `rhesis run` (`--test-set`, `--function`, `--repeats`, `--no-wait`, `--fail-on worse`) |
+| Run, wait, and compare with the last run | `rhesis run` (`--test-set`, `--function`, `--repeats`, `--dev`, `--no-wait`, `--fail-on worse`) |
 | Save the test set files without a run | `rhesis sync` |
 | Move a test set from Rhesis into a file | `rhesis pull <name or id>` (`--as <file name>`) |
 | Read a run | `rhesis summary <run_id>` |
@@ -81,5 +81,9 @@ The commands come with `rhesis-sdk`: install them once with `uv tool install rhe
 | Any MCP tool, such as `create_metric` | `rhesis tool <name> --args '<json>'` (`rhesis tool` lists them) |
 
 `rhesis run` takes the only file in `.rhesis/test-sets/`. Without files, it takes the test set this branch's work created after its last run, else the one that run used. It runs the only function the checkout serves; it asks for `--test-set` or `--function` only when there is more than one. For use in CI, see [exit codes](/docs/test-sets/test-set-files#in-ci). To compare a run with a baseline you choose, call the `compare_runs` tool.
+
+### Development runs
+
+`rhesis run --dev` marks a run as made while working on the agent. It shows as **Dev** in the list of test runs, and [Insights leave it out](/docs/results-overview#which-runs-count) unless you include it. The skill marks the runs it makes to try a change. Without `--dev`, a run counts like any other: use that in CI, after a merge, or to see how the agent does as it is. The two kinds can be compared with each other.
 
 The skill's own instructions are in [`skills/rhesis/references/dev-cycle.md`](https://github.com/rhesis-ai/rhesis/tree/main/skills/rhesis/references/dev-cycle.md). An agent without skills support finds them through a snippet in your repo's `AGENTS.md`; see the skill's [README](https://github.com/rhesis-ai/rhesis/tree/main/skills/rhesis#agents-without-skills-support).

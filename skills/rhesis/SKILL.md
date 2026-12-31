@@ -71,6 +71,7 @@ Before showing the menu, detect intent:
 | Signal | Go to |
 |---|---|
 | PRD / spec / numbered FRs pasted | `references/spec-workflow.md` |
+| Agent code in the repo + run its tests, change nothing | `references/dev-cycle.md`, with plain `rhesis run` |
 | Endpoint named + test/explore | `references/phases/discovery.md` |
 | Run / compare / analyze | `references/phases/execution.md` + `analysis.md` |
 | Audit log, who changed or deleted something | `references/audit-log.md` |
@@ -78,9 +79,12 @@ Before showing the menu, detect intent:
 | OpenAPI or a hosted endpoint only | Quick exploration of implied endpoint |
 | Otherwise | Menu below |
 
-On the development cycle, three rules hold even if nothing else is read:
+On the development cycle, four rules hold even if nothing else is read:
 - Pick cloud or local from what you're told (an address in the request, `RHESIS_BASE_URL`, the
   plugin's address) and say which; ask only when nothing tells you.
+- Run with `rhesis run --dev` while you are changing the agent or its tests, including the baseline
+  before the change. Use plain `rhesis run` when you change nothing and the developer only wants the
+  tests run, in CI, and after a merge.
 - Tell the developer the cost `rhesis run` prints as part of your report.
 - Never print a `.env` file, the environment (`env`, `printenv`) or a key, never source a
   `.env` into your shell, and never pull a key out of a database.
