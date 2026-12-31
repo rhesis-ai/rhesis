@@ -3,6 +3,7 @@ function is registered."""
 
 import json
 import os
+import signal
 import subprocess
 import time
 
@@ -332,3 +333,134 @@ def test_a_run_does_not_wait_without_rhesis_serve(serving, repo, api):
     (repo / "bot.py").write_text("changed = True\n")
     (repo / ".rhesis" / "serve.pid").unlink()
     assert _wait(repo) == [] and not api.requests
+
+
+def _alive(pid):
+    try:
+        os.killpg(pid, 0)
+    except (ProcessLookupError, PermissionError):
+        return False
+    return True
+
+
+def _wait_for_agent(folder):
+    deadline = time.monotonic() + 20
+    while "agent up" not in (folder / "serve.log").read_text() and time.monotonic() < deadline:
+        time.sleep(0.05)
+
+
+@pytest.fixture
+def real_agent(api, api_key, repo, monkeypatch):
+    """A repository whose agent stays up, and a Rhesis that finds it connected."""
+    (repo / ".env").write_text("RHESIS_API_KEY=rh-agent\n")
+    (repo / "bot.py").write_text("import time\nprint('agent up')\ntime.sleep(60)\n")
+    api.route("GET", "/connector/check", Reply(body=CONNECTED))
+    yield repo
+    serve_command.stop(repo)
+
+
+def test_stopping_an_agent_is_no_crash_and_leaves_nothing_behind(real_agent, capsys):
+    assert main(["serve", "bot:ask"]) == 0
+    folder = real_agent / ".rhesis"
+    pid = int((folder / "serve.pid").read_text())
+    _wait_for_agent(folder)
+
+    assert main(["serve", "--stop"]) == 0
+
+    assert not _alive(pid)
+    assert not (folder / "serve.exit").exists()
+    log = (folder / "serve.log").read_text()
+    assert "agent up" in log
+    assert "exited with" not in log and "RuntimeWarning" not in log
+
+
+def test_a_run_starts_the_agent_and_stops_it(real_agent):
+    said = []
+    with serve_command.agent_for_a_run("bot:ask", ".env", said.append) as started:
+        pid = int((real_agent / ".rhesis" / "serve.pid").read_text())
+        assert started and _alive(pid)
+    assert not _alive(pid)
+    assert said == ["Starting bot:ask. Log: .rhesis/serve.log"]
+
+
+@pytest.mark.parametrize("end, code", [(signal.SIGTERM, 143), (signal.SIGHUP, 129)])
+def test_a_run_that_is_ended_stops_its_agent(real_agent, end, code):
+    with pytest.raises(SystemExit) as ended:
+        with serve_command.agent_for_a_run("bot:ask", ".env", lambda line: None):
+            pid = int((real_agent / ".rhesis" / "serve.pid").read_text())
+            os.kill(os.getpid(), end)
+            time.sleep(5)
+    assert ended.value.code == code and not _alive(pid)
+
+
+def _run_agent(target="bot:ask", said=None):
+    say = (said if said is not None else []).append
+    return serve_command.agent_for_a_run(target, ".env", say)
+
+
+def test_a_run_leaves_an_agent_that_is_already_served(real_agent):
+    assert main(["serve", "bot:ask"]) == 0
+    pid = int((real_agent / ".rhesis" / "serve.pid").read_text())
+    said = []
+    with _run_agent(said=said) as started:
+        assert not started
+    assert _alive(pid) and said == ["Using the agent that `rhesis serve` runs."]
+
+
+def test_a_run_never_uses_another_target_that_is_served(real_agent):
+    assert main(["serve", "bot:ask"]) == 0
+    with pytest.raises(CliError, match="running bot:ask here, not other:ask"):
+        with _run_agent("other:ask"):
+            pass
+
+
+def test_a_run_leaves_an_agent_served_in_the_meantime(real_agent):
+    with _run_agent():
+        assert main(["serve", "bot:ask"]) == 0
+        pid = int((real_agent / ".rhesis" / "serve.pid").read_text())
+    assert _alive(pid)
+
+
+@pytest.mark.parametrize("target", ["bot:ask", None])
+def test_a_second_run_does_not_borrow_the_first_ones_agent(real_agent, target):
+    with _run_agent():
+        with pytest.raises(CliError, match="Another `rhesis run`"):
+            with _run_agent(target):
+                pass
+
+
+def test_a_run_replaces_an_agent_that_a_killed_run_left(real_agent):
+    gone = subprocess.Popen(["true"])
+    gone.wait()
+    serve_command.start_agent(real_agent, "bot:ask", ".env", run_pid=gone.pid)
+    old = int((real_agent / ".rhesis" / "serve.pid").read_text())
+    with _run_agent() as started:
+        assert started and not _alive(old)
+
+
+def test_an_agent_that_ignores_the_stop_is_killed(real_agent, monkeypatch):
+    (real_agent / "bot.py").write_text(
+        "import signal, time\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\nprint('agent up')\ntime.sleep(60)\n"
+    )
+    monkeypatch.setattr(serve_command, "STOP_SECONDS", 0)
+    monkeypatch.setattr(serve_command, "POLL_SECONDS", 0.1)
+    assert main(["serve", "bot:ask"]) == 0
+    folder = real_agent / ".rhesis"
+    pid = int((folder / "serve.pid").read_text())
+    _wait_for_agent(folder)
+    serve_command.stop(real_agent)
+    time.sleep(0.2)
+    assert not _alive(pid)
+
+
+def test_connecting_first_keeps_json_output_json(real_agent, capsys, monkeypatch):
+    (real_agent / ".env").unlink()
+
+    def connect(args):
+        print("Wrote RHESIS_API_KEY")
+        (real_agent / ".env").write_text("RHESIS_API_KEY=rh-agent\n")
+
+    monkeypatch.setattr(serve_command, "cmd_connect", connect)
+    assert main(["serve", "bot:ask", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["function"] == "ask"

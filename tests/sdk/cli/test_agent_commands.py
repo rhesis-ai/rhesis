@@ -1,5 +1,6 @@
 """`rhesis check`, `rhesis run` and `rhesis summary`: the development cycle on the CLI."""
 
+import contextlib
 import json
 
 import pytest
@@ -209,6 +210,39 @@ def test_only_a_marked_run_is_a_development_run(api, api_key, monkeypatch, flags
     assert main(["run", *flags]) == 0
 
     assert api.calls("POST", "/dev_work/runs")[0].json.get("dev", False) is dev
+
+
+def test_a_run_can_start_the_agent_itself(api, api_key, monkeypatch, capsys):
+    used = []
+
+    @contextlib.contextmanager
+    def agent(target, env_file, say):
+        used.append((target, env_file))
+        yield True
+        used.append("stopped")
+
+    monkeypatch.setattr(agent_commands, "agent_for_a_run", agent)
+    _finished(api, monkeypatch)
+
+    assert main(["run", "bot.graph:handle"]) == 0
+
+    assert used == [("bot.graph:handle", ".env"), "stopped"]
+    assert api.calls("POST", "/dev_work/runs")[0].json["function"] == "handle"
+    assert "also stops the agent" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "args, said",
+    [
+        (["refunds"], "--test-set"),
+        (["bot:handle", "--no-wait"], "rhesis serve bot:handle"),
+        (["bot:handle", "--function", "other"], "Two functions"),
+    ],
+)
+def test_a_target_that_cannot_run_says_why(api, api_key, capsys, args, said):
+    assert main(["run", *args]) == 1
+    assert said in capsys.readouterr().err
+    assert not api.calls("POST", "/dev_work/runs")
 
 
 def test_fail_on_sets_the_exit_code(api, api_key, monkeypatch):

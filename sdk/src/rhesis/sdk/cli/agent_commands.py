@@ -10,7 +10,7 @@ import re
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlencode
 
 from rhesis.sdk.cli.common import (
@@ -23,7 +23,11 @@ from rhesis.sdk.cli.common import (
     problem_lines,
 )
 from rhesis.sdk.cli.evidence_commands import comparison_lines
-from rhesis.sdk.cli.serve_command import wait_for_restart, wait_until_connected
+from rhesis.sdk.cli.serve_command import (
+    agent_for_a_run,
+    wait_for_restart,
+    wait_until_connected,
+)
 from rhesis.sdk.cli.sync_command import (
     TEST_SETS_DIR,
     file_to_run,
@@ -260,7 +264,34 @@ def _start(api: Api, body: dict[str, Any]) -> dict[str, Any]:
         ) from error
 
 
+def _check_target(args: argparse.Namespace) -> None:
+    if args.target is None:
+        return
+    module, _, function = args.target.partition(":")
+    if not module or not function:
+        raise CliError(
+            f"{args.target!r} is not module:function.",
+            "Name the agent like `rhesis run package.module:function`. A test set goes in "
+            "--test-set.",
+        )
+    if args.no_wait:
+        raise CliError(
+            "--no-wait would stop the agent before the run has ended.",
+            f"Start it with `rhesis serve {args.target}`, then use `rhesis run --no-wait`.",
+        )
+    if args.function not in (None, function):
+        raise CliError("Two functions are named.", "Leave out --function.")
+    args.function = function
+
+
 def cmd_run(args: argparse.Namespace) -> int:
+    _check_target(args)
+    say = (lambda line: None) if args.json else (lambda line: print(line, flush=True))
+    with agent_for_a_run(args.target, args.env_file, say) as started_agent:
+        return _run(args, say, started_agent)
+
+
+def _run(args: argparse.Namespace, say: Callable[[str], None], started_agent: bool) -> int:
     api = Api()
     body: dict[str, Any] = {"repeats": args.repeats, **_test_set_to_run(api, args)}
     if args.dev:
@@ -273,7 +304,6 @@ def cmd_run(args: argparse.Namespace) -> int:
         body["probes"] = []
     elif args.probe:
         body["probes"] = args.probe
-    say = (lambda line: None) if args.json else (lambda line: print(line, flush=True))
     wait_for_restart(api, Path(api.settings.repo_root), args.function, say)
     result = _start(api, body)
     started = _started_lines(result)
@@ -282,7 +312,9 @@ def cmd_run(args: argparse.Namespace) -> int:
         return 0
     if not args.json:
         started.append(
-            "Waiting for it. If this command is stopped the run goes on, and "
+            "Waiting for it. Stopping this command also stops the agent, and the run can't finish."
+            if started_agent
+            else "Waiting for it. If this command is stopped the run goes on, and "
             f"`rhesis summary {result['test_run_id']}` shows how it ended."
         )
         print("\n".join(line for line in started if line), flush=True)
@@ -374,7 +406,16 @@ def register(sub: argparse._SubParsersAction) -> None:
         "run",
         parents=parents,
         help="run a test set on your local agent, wait, and compare with the last run",
+        description="Run a test set on your local agent, wait, and compare with this branch's "
+        "last run on other code. To compare two other runs, use `rhesis tool compare_runs`.",
     )
+    p.add_argument(
+        "target",
+        nargs="?",
+        help="the agent to start for this run and stop after it, as package.module:function "
+        "(default: the one `rhesis serve` runs)",
+    )
+    p.add_argument("--env-file", default=".env", help="env file with the key (default .env)")
     p.add_argument(
         "--test-set",
         help=f"a file in {TEST_SETS_DIR}/ or the name in it, or a test set id "
