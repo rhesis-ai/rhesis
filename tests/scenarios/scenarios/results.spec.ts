@@ -73,7 +73,7 @@ test('A5b runs and insights split by whether a test has a simulation', core, asy
   expect.soft(simulated.rows.map(r => r.count ?? 0)).toEqual([0]);
   expect.soft(sc.fact('ui.filter_sections', await h.insightsFilterLabels(sc))).toEqual(expect.arrayContaining(['Simulation']));
   await sc.check('the run grid filters by simulation', async () => {
-    expect.soft(sc.fact('grid.filter', await h.gridSimulationFilter(sc, UT8().single_run))['Has not']).toBe(9);
+    expect.soft(sc.fact('grid.filter', await h.gridSimulationFilter(sc, UT8().single_run))['Scripted']).toBe(9);
   });
 });
 

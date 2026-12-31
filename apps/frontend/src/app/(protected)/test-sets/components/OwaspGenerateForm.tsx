@@ -51,11 +51,9 @@ import { rem } from '@/styles/theme-constants';
 
 const OWASP_SIMULATIONS_HELP: Record<GenerationSimulations, string> = {
   [GenerationSimulations.NONE]:
-    'Attacks written out turn by turn, usually one, each with the safe response expected.',
+    'Attacks written in advance, usually one turn, with the safe response expected.',
   [GenerationSimulations.ALL]:
     'Attacks Penelope carries out as the user over several turns.',
-  [GenerationSimulations.MIXED]:
-    'Some attacks with a simulation, some written out.',
 };
 
 export interface OwaspGenerateFooterState {
@@ -602,7 +600,7 @@ export default function OwaspGenerateForm({
 
           <FormControl fullWidth sx={drawerOutlinedFieldSx}>
             <InputLabel id={`${a11yId}-simulations`} shrink>
-              Generate
+              What to generate
             </InputLabel>
             <Select
               labelId={`${a11yId}-simulations`}
@@ -612,7 +610,7 @@ export default function OwaspGenerateForm({
                   setSimulations(e.target.value);
                 }
               }}
-              label="Generate"
+              label="What to generate"
               disabled={submitting}
               aria-describedby={`${a11yId}-simulations-help`}
             >

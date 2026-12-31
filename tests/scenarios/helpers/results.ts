@@ -61,11 +61,11 @@ export async function resultView(sc: Scenario, runId: string, text: RegExp) {
 export async function gridSimulationFilter(sc: Scenario, runId: string) {
   const page = sc.page;
   const out: Record<string, number> = {};
-  for (const chip of ['Has', 'Has not']) {
+  for (const chip of ['Simulated', 'Scripted']) {
     await page.goto(`/test-runs/${runId}?tab=linked_entities`);
     const grid = page.getByRole('grid');
     await expect(grid.getByRole('row').nth(1)).toBeVisible({ timeout: 60_000 });
-    await filterBy(page, 'Simulation', chip);
+    await filterBy(page, 'Tests', chip);
     await page.waitForTimeout(1500);
     out[chip] = await grid.getByRole('rowgroup').last().getByRole('row').count();
   }

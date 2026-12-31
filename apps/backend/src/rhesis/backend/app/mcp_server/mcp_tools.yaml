@@ -114,14 +114,14 @@ tools:
           REQUIRED, non-empty array of test objects, 25 or fewer per call.
           Every test is a list of messages; a set can mix tests with and
           without a simulation:
-          - Written: {"messages": [{"role": "user", "content": "..."}],
+          - Scripted: {"messages": [{"role": "user", "content": "..."}],
           "expect": {"replies": [{"response": "..."}]}}. It sends exactly
           the user messages written, usually one; write several when the
           behaviour needs earlier messages.
-          - With a simulation: {"simulation": {"goal": "...",
+          - Simulated: {"simulation": {"goal": "...",
           "max_messages": 8}}. A simulated user talks to the endpoint toward
           the goal. Use this when the user asks for conversation, dialogue,
-          multi-turn or simulated tests and gives no messages: a written
+          multi-turn or simulated tests and gives no messages: a scripted
           test of one message never satisfies such a request.
 
           Each test takes:
@@ -134,13 +134,13 @@ tools:
           expect: replies, one {response, tool_calls, context} per user
           message in order (the expected answer, that reply's expected calls
           and texts its retrieved context should contain), and
-          tool_calls for the whole test. A written test has no goal or
+          tool_calls for the whole test. A scripted test has no goal or
           restrictions.
           simulation: {goal, restrictions, scenario, instructions,
           min_messages, max_messages}. A simulated user carries on after the
           last written message (or starts the conversation when there are
           none) toward the goal, which is required; restrictions say what
-          the endpoint must not do. Leave it out for a written test.
+          the endpoint must not do. Leave it out for a scripted test.
           metrics: metrics that belong to this test alone, each {name,
           class_name, target, ...} with the settings create_metric takes.
           Rarely needed; project metrics linked to the requirement already
@@ -277,8 +277,8 @@ tools:
       get_test_set + list_test_set_tests to verify content → offer
       execute_test_set. For grounded tests, pass source IDs from
       list_sources or create_source in the sources parameter.
-      The simulations parameter says what to write: tests without a
-      simulation, tests with one, or both in one set.
+      The simulations parameter says what to write: scripted tests, simulated
+      tests, or both in one set.
       PRECONDITION: when a saved plan is in effect, every requirement,
       metric, and requirement→metric mapping in the plan must be marked
       completed before this tool can run (see "Plan progress" in the
@@ -313,10 +313,10 @@ tools:
           this field.
       simulations:
         description: >
-          "none", "all" or "mixed". With "none" every test is written
-          messages, each reply with its expected response: usually one
+          "none", "all" or "mixed". With "none" every test is scripted: written
+          messages, each reply with its expected response, usually one
           message, more when the behaviour needs earlier ones. With "all"
-          every test has a simulation, a goal a simulated user works toward
+          every test is simulated: a goal a simulated user works toward
           over several messages. "mixed" writes some of each. Send what the
           plan's test set says. Default: "none". The old facet parameter
           is refused.
@@ -779,7 +779,7 @@ tools:
       model_id:
         description: "Omit. Uses the user's default generation model unless overridden."
       simulations:
-        description: '"none" (default) for attacks written as messages, usually one; "all" for a simulated attacker escalating over several messages; or "mixed". The old facet parameter is refused.'
+        description: '"none" (default) for scripted attacks, usually one message; "all" for a simulated attacker escalating over several messages; or "mixed". The old facet parameter is refused.'
 
   - name: list_garak_probes
     label: Listing Garak probes

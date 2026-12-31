@@ -1,6 +1,6 @@
 /**
- * The one distinction between tests the UI shows: whether a test has a simulation. Filters
- * offer "Simulation: has / has not"; the API filters on `has_simulation`.
+ * The one distinction between tests the UI shows: a simulated test has a simulation, a
+ * scripted one doesn't. The API filters on `has_simulation`.
  */
 
 /** The OData field for whether a test has a simulation. */
@@ -13,14 +13,17 @@ export const SIMULATION_FILTER = {
 export type SimulationFilter =
   (typeof SIMULATION_FILTER)[keyof typeof SIMULATION_FILTER];
 
-export const SIMULATION_FILTER_TITLE = 'Simulation';
+export const SIMULATION_FILTER_TITLE = 'Tests';
+
+export const SCRIPTED_LABEL = 'Scripted';
+export const SIMULATED_LABEL = 'Simulated';
 
 export const SIMULATION_FILTER_OPTIONS: {
   label: string;
   value: SimulationFilter;
 }[] = [
-  { label: 'Has', value: SIMULATION_FILTER.HAS },
-  { label: 'Has not', value: SIMULATION_FILTER.HAS_NOT },
+  { label: SCRIPTED_LABEL, value: SIMULATION_FILTER.HAS_NOT },
+  { label: SIMULATED_LABEL, value: SIMULATION_FILTER.HAS },
 ];
 
 /** The `has_simulation` value a filter asks for, or undefined for either. */
@@ -40,7 +43,7 @@ export function simulationClause(filter: string): string | undefined {
 
 /** A count of the turns a test sends, as filters show it. */
 export const turnCountLabel = (count: number): string =>
-  count === 0 ? 'No written turns' : `${count} turn${count === 1 ? '' : 's'}`;
+  count === 0 ? 'No scripted turns' : `${count} turn${count === 1 ? '' : 's'}`;
 
 /** Distinct turn counts, ascending. */
 export const sortedTurnCounts = (counts: Iterable<number>): number[] =>

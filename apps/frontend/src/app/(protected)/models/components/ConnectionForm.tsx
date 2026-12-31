@@ -896,7 +896,7 @@ export const ConnectionForm = forwardRef<
                   needsTextModel: false,
                 },
                 {
-                  label: 'Default for Execution (Simulated)',
+                  label: 'Default for Execution (Simulated Tests)',
                   checked: defaultForExecution,
                   onChange: setDefaultForExecution,
                   needsTextModel: true,

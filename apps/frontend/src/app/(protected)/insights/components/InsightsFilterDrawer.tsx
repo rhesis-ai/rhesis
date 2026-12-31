@@ -52,6 +52,8 @@ import InsightsStatusFilterSection from './InsightsStatusFilterSection';
 import InsightsTestRunFilterSection from './InsightsTestRunFilterSection';
 import InsightsTimeRangeFilterSection from './InsightsTimeRangeFilterSection';
 import {
+  SCRIPTED_LABEL,
+  SIMULATED_LABEL,
   SIMULATION_FILTER_TITLE,
   turnCountLabel,
   sortedTurnCounts,
@@ -145,8 +147,8 @@ const selectSx = filterDrawerSelectSx;
 
 // The values the Insights `has_simulation` filter takes.
 const SIMULATION_FILTER_OPTIONS = [
-  { id: 'true', name: 'Has' },
-  { id: 'false', name: 'Has not' },
+  { id: 'false', name: SCRIPTED_LABEL },
+  { id: 'true', name: SIMULATED_LABEL },
 ];
 const ALL_SIMULATION_IDS = SIMULATION_FILTER_OPTIONS.map(option => option.id);
 
@@ -555,7 +557,7 @@ export default function InsightsFilterDrawer({
           />
 
           <InsightsStatusFilterSection
-            title="Written turns sent"
+            title="Scripted turns sent"
             // One count is no choice, unless a filter on it needs undoing.
             options={
               messageCheckboxOptions.length > 1 || filters.sentMessages !== null

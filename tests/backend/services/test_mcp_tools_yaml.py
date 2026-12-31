@@ -1789,7 +1789,7 @@ class TestBulkWritersDescribeTheTestShapes:
 
     def test_dialogue_tests_are_simulations_not_written_replies(self):
         doc = self._tests_doc("add_tests_bulk")
-        assert "a written test of one message never satisfies such a request" in doc
+        assert "a scripted test of one message never satisfies such a request" in doc
         assert "question" not in doc.lower()
         assert "Never write assistant messages yourself" in doc
 

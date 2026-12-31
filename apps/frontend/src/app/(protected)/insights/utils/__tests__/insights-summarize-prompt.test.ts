@@ -106,8 +106,8 @@ describe('buildInsightsSummarizePrompt', () => {
       totalMatched: 1,
     });
 
-    expect(prompt).toContain('Has a simulation (has_simulation): false');
-    expect(prompt).toContain('Written turns sent (sent_messages): 1, 2');
+    expect(prompt).toContain('Simulated tests (has_simulation): false');
+    expect(prompt).toContain('Scripted turns sent (sent_messages): 1, 2');
   });
 
   it('names the parent dimension when grouped by parent', () => {

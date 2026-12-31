@@ -86,9 +86,9 @@ class TestSetSpec(BaseModel):
         default=Simulations.NONE,
         description=(
             '"none", "all" or "mixed", as generate_test_set takes it: which tests have a '
-            "simulation. A test without one is written messages, each with its expected "
-            "reply: usually one message, more when the behaviour needs earlier messages. A "
-            "test with a simulation is a goal a simulated user works toward over several "
+            "simulation. A test without one is scripted: written messages, each with its "
+            "expected reply, usually one, more when the behaviour needs earlier messages. A "
+            "simulated test is a goal a simulated user works toward over several "
             "messages (context retention, multi-step tasks, pressure over several messages). "
             'If the user asked for simulated tests, set this to "all": it does not default '
             "to it."

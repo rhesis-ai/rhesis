@@ -124,13 +124,11 @@ export function buildInsightsSummarizePrompt(
   }
   const { hasSimulation, sentMessages } = input.filters;
   if (hasSimulation !== null && hasSimulation.length > 0) {
-    lines.push(
-      `Has a simulation (has_simulation): ${hasSimulation.join(', ')}`
-    );
+    lines.push(`Simulated tests (has_simulation): ${hasSimulation.join(', ')}`);
   }
   if (sentMessages !== null && sentMessages.length > 0) {
     lines.push(
-      `Written turns sent (sent_messages): ${sentMessages.join(', ')}`
+      `Scripted turns sent (sent_messages): ${sentMessages.join(', ')}`
     );
   }
 
