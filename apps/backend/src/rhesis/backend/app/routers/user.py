@@ -386,6 +386,7 @@ def get_onboarding_status(
 @handle_database_exceptions(entity_name="user settings")
 def update_user_settings(
     settings_update: UserSettingsUpdate,
+    request: Request,
     db: Session = Depends(get_tenant_db_session),
     current_user: User = Depends(require_current_user_or_token),
 ):
@@ -416,6 +417,19 @@ def update_user_settings(
     Embedding default: including ``models.embedding`` in the body is rejected (422).
     This is temporary.
     """
+    # A person saves their own settings whatever their role; a key needs the capability,
+    # so a read-only one can't change them.
+    if not is_interactive_request(request):
+        principal = resolve_principal_from_request(current_user, request)
+        if not authorize(principal, Permission.Member.UPDATE, project_id=None, db=db):
+            raise denial(
+                Permission.Member.UPDATE,
+                request,
+                current_user,
+                f"Permission denied: {Permission.Member.UPDATE}",
+                headers={"X-Accepted-Permissions": str(Permission.Member.UPDATE)},
+            )
+
     # Get the user from database
     db_user = db.query(models.User).filter(models.User.id == current_user.id).first()
     if db_user is None:
