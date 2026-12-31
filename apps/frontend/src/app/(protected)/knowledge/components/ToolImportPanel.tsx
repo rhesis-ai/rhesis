@@ -258,6 +258,11 @@ const ToolImportPanel = forwardRef<ToolImportPanelHandle, ToolImportPanelProps>(
           cancelRefetch: false,
         });
         const toolSourceTypeId = types?.[0]?.id as UUID | undefined;
+        if (!toolSourceTypeId) {
+          setError('Nothing was imported. Please try again.');
+          setImporting(false);
+          return;
+        }
 
         const provider = tool.tool_provider_type?.type_value ?? 'tool';
         let successCount = 0;

@@ -74,7 +74,8 @@ class AsanaRestClient:
             return [await self._project(http, project["gid"])]
 
     def _check_workspace(self, item: Dict[str, Any]) -> None:
-        if self._workspace_gid and item["workspace"]["gid"] != self._workspace_gid:
+        workspace_gid = (item.get("workspace") or {}).get("gid")
+        if self._workspace_gid and workspace_gid != self._workspace_gid:
             raise ValueError(f"This connection only imports from workspace {self._workspace_gid}.")
 
     async def _task(self, http: httpx.AsyncClient, gid: str) -> FetchedSource:

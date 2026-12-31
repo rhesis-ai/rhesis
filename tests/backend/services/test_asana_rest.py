@@ -187,7 +187,10 @@ class TestRefusals:
 
     @pytest.mark.parametrize("path", ["0/1/2", "0/1"])
     async def test_a_connection_limited_to_another_workspace(self, server, path):
-        server.answers = {"/tasks/2": [{"data": _task()}], "/projects/1": [{"data": _PROJECT}]}
+        server.answers = {
+            "/tasks/2": [{"data": _task(workspace=None)}],
+            "/projects/1": [{"data": _PROJECT}],
+        }
         client = build_client("asana", {"ASANA_ACCESS_TOKEN": "t"}, {"workspace_gid": " 8 "})
         with pytest.raises(ValueError, match="only imports from workspace 8"):
             await client.fetch_all(f"{BASE}/{path}")
