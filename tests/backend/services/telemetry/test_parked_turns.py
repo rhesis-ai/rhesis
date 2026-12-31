@@ -334,6 +334,7 @@ def test_a_trace_moved_while_a_worker_waits_for_it_does_not_deadlock(conversatio
     monkeypatch.setattr(conversation_join, "lock_traces_for_ingest", lock_as_the_trace_moves)
     conversation.ingest(late)
     other.join(timeout=30)
+    assert not other.is_alive()
 
     with get_db_with_tenant_variables(
         conversation.organization_id, "", conversation.project_id
