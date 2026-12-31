@@ -10,6 +10,8 @@ import GridToolbar, {
   directoryToolbarProps,
 } from '@/components/common/GridToolbar';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { useCodeRunnerEnabled } from '@/contexts/FeaturesContext';
+import { CODE_METRICS_DOCS } from './CodeContract';
 import { useSession } from 'next-auth/react';
 import { useNotifications } from '@/components/common/NotificationContext';
 import { DeleteModal } from '@/components/common/DeleteModal';
@@ -133,6 +135,7 @@ export default function MetricsDirectoryTab({
   fromCache = false,
 }: MetricsDirectoryTabProps) {
   const router = useRouter();
+  const codeRunnerEnabled = useCodeRunnerEnabled();
   const searchParams = useSearchParams();
   const notifications = useNotifications();
   const { status } = useSession();
@@ -348,7 +351,7 @@ export default function MetricsDirectoryTab({
                 router.push('/metrics/new?type=custom-prompt');
               }}
             >
-              LLM judge
+              Judge
             </MenuItem>
             <MenuItem
               onClick={() => {
@@ -361,14 +364,15 @@ export default function MetricsDirectoryTab({
             <MenuItem
               onClick={() => {
                 setFabAnchorEl(null);
-                window.open(
-                  'https://docs.rhesis.ai/docs/metrics/code-metrics',
-                  '_blank',
-                  'noopener,noreferrer'
-                );
+                if (codeRunnerEnabled) {
+                  router.push(`/metrics/new?type=${METRIC_TYPES.CUSTOM_CODE}`);
+                  return;
+                }
+                // Without a runner, code still runs from the user's own process.
+                window.open(CODE_METRICS_DOCS, '_blank', 'noopener,noreferrer');
               }}
             >
-              Code Evaluation
+              Code
             </MenuItem>
           </Menu>
         </FabGroup>

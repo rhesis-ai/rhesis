@@ -86,12 +86,15 @@ export default function MetricCard({
   onClick,
 }: MetricCardProps) {
   const facts: EntityCardFact[] = [];
-  // A rule always scores 1 or 0, so what it is says more than its score type.
-  if (metricType === METRIC_TYPES.RULE) {
+  // What a rule or code is says more than its score type.
+  if (
+    metricType === METRIC_TYPES.RULE ||
+    metricType === METRIC_TYPES.CUSTOM_CODE
+  ) {
     facts.push({
       key: 'metric-type',
       kind: 'type',
-      label: METRIC_TYPE_LABELS[METRIC_TYPES.RULE],
+      label: METRIC_TYPE_LABELS[metricType],
     });
   } else if (scoreType) {
     facts.push({

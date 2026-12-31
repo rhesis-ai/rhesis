@@ -78,6 +78,13 @@ const AUDIT_ONLY_LABELS: Record<
     [AuditOutcome.FAILURE]: 'Session refresh failed',
   },
   'session.signed_out': { [AuditOutcome.SUCCESS]: 'Signed out' },
+  'metric.code_flagged': {
+    [AuditOutcome.SUCCESS]: 'Metric code flagged',
+    [AuditOutcome.DENIED]: 'Metric code refused',
+  },
+  'metric.code_crashed': {
+    [AuditOutcome.FAILURE]: 'Metric code crashed',
+  },
   'token.exchanged': {
     [AuditOutcome.SUCCESS]: 'Token exchanged',
     [AuditOutcome.FAILURE]: 'Token exchange failed',

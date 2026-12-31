@@ -15,10 +15,10 @@ export function newMetricTitle(type: string | null): string {
       return 'Create Grading Criteria Metric';
     case 'api-call':
       return 'Create API Call Metric';
-    case 'custom-code':
-      return 'Create Custom Code Metric';
+    case METRIC_TYPES.CUSTOM_CODE:
+      return 'Create Code Metric';
     case 'custom-prompt':
-      return 'Create Custom Prompt Metric';
+      return 'Create Judge';
     case 'framework':
       return 'Create Framework Metric';
     case METRIC_TYPES.RULE:

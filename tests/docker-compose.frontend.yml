@@ -83,6 +83,8 @@ services:
       target: backend
     environment:
       <<: [*frontend-database-config, *frontend-redis-config, *frontend-backend-config]
+      # Nothing listens there: it turns on creating code metrics, which these tests never run.
+      CODE_RUNNER_URL: http://code-runner:8080
     ports:
       - "14003:8080"
     depends_on:

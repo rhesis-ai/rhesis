@@ -69,6 +69,63 @@ export interface MetricConfig {
   [key: string]: unknown;
 }
 
+/** What a review of a code metric's code found. Written by the server only. */
+export interface CodeReview {
+  verdict: string;
+  findings?: { line?: number | null; reason: string }[];
+  /** Why the code was not reviewed. */
+  reason?: string | null;
+}
+
+/** Body of `POST /metrics/code/try`. */
+export interface CodeTryRequest {
+  project_id: string;
+  code: string;
+  target: MetricTarget;
+}
+
+export interface CodeTryError {
+  type?: string | null;
+  message?: string | null;
+  /** The line of the user's code, from 1. */
+  line?: number | null;
+}
+
+/** What the code did on one unit the target picked. */
+export interface CodeTryRow {
+  /** null for the built-in example. */
+  trace_id?: string | null;
+  input?: string | null;
+  output?: string | null;
+  /** null when the code failed. */
+  is_successful?: boolean | null;
+  reason?: string | null;
+  details?: Record<string, unknown> | null;
+  stdout?: string;
+  error?: CodeTryError | null;
+  duration_ms?: number | null;
+}
+
+export interface CodeTryResult {
+  rows: CodeTryRow[];
+  /** The code ran on a built-in example, because no recent trace has what the target picks. */
+  example: boolean;
+}
+
+/** Body of `POST /metrics/code/generate`. */
+export interface CodeGenerateRequest {
+  project_id: string;
+  description: string;
+  target: MetricTarget;
+  current_code?: string;
+  error?: string;
+}
+
+export interface CodeGenerated {
+  code: string;
+  explanation: string;
+}
+
 /** One entry of the target registry, in the backend's order. */
 export interface MetricTargetChoice {
   on: MetricTargetOn | string;

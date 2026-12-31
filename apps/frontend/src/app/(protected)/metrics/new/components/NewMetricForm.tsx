@@ -80,7 +80,14 @@ import {
   withJudgeInput,
 } from '@/constants/judge-input';
 import RuleFields, { RuleSummary } from '../../components/RuleFields';
+import CodeFields from '../../components/CodeFields';
+import PythonEditor from '../../components/PythonEditor';
 import { METRIC_TYPES } from '@/constants/metric-types';
+import {
+  CODE_METRIC_CLASS,
+  codeError,
+  STARTER_CODE,
+} from '@/utils/code-metric';
 import {
   describeRule,
   initialRuleDraft,
@@ -129,6 +136,7 @@ interface MetricFormData {
   judge_input: JudgeInputValue;
   ground_truth_required: boolean;
   rule: RuleDraft;
+  code: string;
 }
 
 const initialFormData: MetricFormData = {
@@ -151,10 +159,11 @@ const initialFormData: MetricFormData = {
   judge_input: JUDGE_INPUT.INPUT_OUTPUT,
   ground_truth_required: false,
   rule: initialRuleDraft,
+  code: STARTER_CODE,
 };
 
-// A rule is fixed to pass at a score of 1; it reports 1 or 0.
-const RULE_SCORE = { min: 0, max: 1, threshold: 1 } as const;
+// Rules and code pass or fail: they report 1 or 0, and pass at 1.
+const PASS_FAIL_SCORE = { min: 0, max: 1, threshold: 1 } as const;
 
 const NO_TARGETS: MetricTargetChoice[] = [];
 const NO_OPERATORS: ConditionOperatorChoice[] = [];
@@ -189,8 +198,9 @@ export default function NewMetricForm({
   const { data: session, status } = useSession();
   const theme = useTheme();
   const isRule = type === METRIC_TYPES.RULE;
-  // Rules run in Rhesis itself; judges written here are the organization's own.
-  const backendTypeValue = isRule ? 'rhesis' : 'custom';
+  const isCode = type === METRIC_TYPES.CUSTOM_CODE;
+  // Rules and code run in Rhesis itself; judges written here are the organization's own.
+  const backendTypeValue = isRule || isCode ? 'rhesis' : 'custom';
   const { data: allTypeLookups } = useTypeLookups(
     `(type_name eq 'MetricType' and type_value eq '${type}') or (type_name eq 'BackendType' and type_value eq '${backendTypeValue}')`
   );
@@ -217,6 +227,7 @@ export default function NewMetricForm({
   // The preview's refusal of the target blocks Next; a save's is shown on its row.
   const [targetRefusal, setTargetRefusal] =
     React.useState<TargetApiError | null>(null);
+  const [saveCodeError, setSaveCodeError] = React.useState<string | null>(null);
   const [saveTargetError, setSaveTargetError] =
     React.useState<TargetApiError | null>(null);
   const targetChoices = React.useMemo(
@@ -236,9 +247,9 @@ export default function NewMetricForm({
       estimateSubjectForForm(
         formData,
         backendTypeValue,
-        isRule ? formData.rule.ruleClass : null
+        isRule ? formData.rule.ruleClass : isCode ? CODE_METRIC_CLASS : null
       ),
-    [formData, backendTypeValue, isRule]
+    [formData, backendTypeValue, isRule, isCode]
   );
 
   const handleRuleChange = (rule: RuleDraft) => {
@@ -374,6 +385,7 @@ export default function NewMetricForm({
     }
     if (targetRefusal) return false;
     if (isRule) return ruleDraftError(formData.rule) === null;
+    if (isCode) return codeError(formData.code) === null;
     if (!formData.evaluation_prompt.trim()) return false;
 
     // Score type conditional validation
@@ -393,7 +405,7 @@ export default function NewMetricForm({
     }
 
     return true;
-  }, [formData, isRule, allTargets, operators, targetRefusal]);
+  }, [formData, isRule, isCode, allTargets, operators, targetRefusal]);
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -434,81 +446,86 @@ export default function NewMetricForm({
 
       const target = targetFromDraft(formData.target, allTargets, operators);
       // Tags are added separately, after the metric exists.
-      const metricRequest: MetricCreate = isRule
-        ? {
-            name: formData.name,
-            description: formData.description || '',
-            tags: [],
-            // The column needs text; for a rule it is the rule in one line.
-            evaluation_prompt: describeRule(formData.rule),
-            score_type: SCORE_TYPES.NUMERIC,
-            min_score: RULE_SCORE.min,
-            max_score: RULE_SCORE.max,
-            threshold: RULE_SCORE.threshold,
-            threshold_operator: '>=',
-            explanation: '',
-            class_name: formData.rule.ruleClass,
-            // Lets the metric pickers leave a response rule off multi-turn sets.
-            ground_truth_required:
-              formData.rule.ruleClass === RULE_CLASSES.RESPONSE,
-            metric_type_id: typeLookups[0].id as UUID,
-            backend_type_id: backendTypes[0].id as UUID,
-            owner_id: session?.user?.id as UUID,
-            config: {
-              ...ruleConfig(formData.rule),
-              target,
-              ...targetNoteConfig(formData.target),
-            },
-          }
-        : {
-            name: formData.name,
-            description: formData.description || '',
-            tags: [], // Tags will be assigned separately after creation
-            evaluation_prompt: formData.evaluation_prompt,
-            evaluation_steps: formatEvaluationSteps(formData.evaluation_steps),
-            reasoning: formData.reasoning || '',
-            score_type: formData.score_type,
-            // Categorical metric fields
-            categories:
-              formData.score_type === SCORE_TYPES.CATEGORICAL
-                ? formData.categories
+      const metricRequest: MetricCreate =
+        isRule || isCode
+          ? {
+              name: formData.name,
+              description: formData.description || '',
+              tags: [],
+              // The column needs text; for a rule it is the rule in one line.
+              evaluation_prompt: isRule ? describeRule(formData.rule) : '',
+              score_type: SCORE_TYPES.NUMERIC,
+              min_score: PASS_FAIL_SCORE.min,
+              max_score: PASS_FAIL_SCORE.max,
+              threshold: PASS_FAIL_SCORE.threshold,
+              threshold_operator: '>=',
+              explanation: '',
+              class_name: isRule ? formData.rule.ruleClass : CODE_METRIC_CLASS,
+              // Lets the metric pickers leave a response rule off multi-turn sets.
+              ground_truth_required:
+                isRule && formData.rule.ruleClass === RULE_CLASSES.RESPONSE,
+              metric_type_id: typeLookups[0].id as UUID,
+              backend_type_id: backendTypes[0].id as UUID,
+              owner_id: session?.user?.id as UUID,
+              config: {
+                ...(isRule
+                  ? ruleConfig(formData.rule)
+                  : { code: formData.code }),
+                target,
+                ...targetNoteConfig(formData.target),
+              },
+            }
+          : {
+              name: formData.name,
+              description: formData.description || '',
+              tags: [], // Tags will be assigned separately after creation
+              evaluation_prompt: formData.evaluation_prompt,
+              evaluation_steps: formatEvaluationSteps(
+                formData.evaluation_steps
+              ),
+              reasoning: formData.reasoning || '',
+              score_type: formData.score_type,
+              // Categorical metric fields
+              categories:
+                formData.score_type === SCORE_TYPES.CATEGORICAL
+                  ? formData.categories
+                  : undefined,
+              passing_categories:
+                formData.score_type === SCORE_TYPES.CATEGORICAL
+                  ? formData.passing_categories
+                  : undefined,
+              // Numeric metric fields
+              // Number, not parseFloat: validateScore rejects what Number rejects, so
+              // the two agree on what reaches the API. parseFloat would accept more.
+              min_score:
+                formData.score_type === SCORE_TYPES.NUMERIC
+                  ? Number(formData.min_score)
+                  : undefined,
+              max_score:
+                formData.score_type === SCORE_TYPES.NUMERIC
+                  ? Number(formData.max_score)
+                  : undefined,
+              threshold:
+                formData.score_type === SCORE_TYPES.NUMERIC
+                  ? Number(formData.threshold)
+                  : undefined,
+              threshold_operator:
+                formData.score_type === SCORE_TYPES.NUMERIC
+                  ? formData.threshold_operator
+                  : undefined,
+              explanation: formData.explanation || '',
+              ground_truth_required: formData.ground_truth_required,
+              metric_type_id: typeLookups[0].id as UUID,
+              backend_type_id: backendTypes[0].id as UUID,
+              model_id: formData.model_id
+                ? (formData.model_id as UUID)
                 : undefined,
-            passing_categories:
-              formData.score_type === SCORE_TYPES.CATEGORICAL
-                ? formData.passing_categories
-                : undefined,
-            // Numeric metric fields
-            // Number, not parseFloat: validateScore rejects what Number rejects, so
-            // the two agree on what reaches the API. parseFloat would accept more.
-            min_score:
-              formData.score_type === SCORE_TYPES.NUMERIC
-                ? Number(formData.min_score)
-                : undefined,
-            max_score:
-              formData.score_type === SCORE_TYPES.NUMERIC
-                ? Number(formData.max_score)
-                : undefined,
-            threshold:
-              formData.score_type === SCORE_TYPES.NUMERIC
-                ? Number(formData.threshold)
-                : undefined,
-            threshold_operator:
-              formData.score_type === SCORE_TYPES.NUMERIC
-                ? formData.threshold_operator
-                : undefined,
-            explanation: formData.explanation || '',
-            ground_truth_required: formData.ground_truth_required,
-            metric_type_id: typeLookups[0].id as UUID,
-            backend_type_id: backendTypes[0].id as UUID,
-            model_id: formData.model_id
-              ? (formData.model_id as UUID)
-              : undefined,
-            owner_id: session?.user?.id as UUID,
-            config: withJudgeInput(
-              { target, ...targetNoteConfig(formData.target) },
-              formData.judge_input
-            ),
-          };
+              owner_id: session?.user?.id as UUID,
+              config: withJudgeInput(
+                { target, ...targetNoteConfig(formData.target) },
+                formData.judge_input
+              ),
+            };
 
       // Create the metric
       const savedTarget = formData.target.savedTarget;
@@ -560,6 +577,11 @@ export default function NewMetricForm({
           severity: 'error',
         });
       } else {
+        if (isCode && (error as { status?: number }).status === 422) {
+          // Back to the editor, with what is wrong under the code.
+          setSaveCodeError(getApiErrorMessage(error, 'The code was refused'));
+          setActiveStep(0);
+        }
         notifications.show(
           getApiErrorMessage(error, 'Failed to create metric'),
           { severity: 'error' }
@@ -635,7 +657,11 @@ export default function NewMetricForm({
         />
       </Box>
 
-      {isRule ? renderRuleSection() : renderJudgeSections()}
+      {isRule
+        ? renderRuleSection()
+        : isCode
+          ? renderCodeSection()
+          : renderJudgeSections()}
     </>
   );
 
@@ -723,6 +749,31 @@ export default function NewMetricForm({
       </Box>
       {renderTargetSection()}
     </Box>
+  );
+
+  const renderCodeSection = () => (
+    <>
+      <Box sx={{ mb: 5 }}>
+        <Typography variant="h6" sx={{ mb: 2, color: 'primary.main' }}>
+          Code
+        </Typography>
+        <CodeFields
+          code={formData.code}
+          onChange={code => {
+            setSaveCodeError(null);
+            setFormData(prev => ({ ...prev, code }));
+          }}
+          target={targetFromDraft(formData.target, allTargets, operators)}
+          targetIncomplete={
+            !!targetRefusal ||
+            draftProblem(formData.target, allTargets, operators) !== null
+          }
+          showErrors={showErrors}
+          saveError={saveCodeError}
+        />
+      </Box>
+      {renderTargetSection()}
+    </>
   );
 
   const renderJudgeSections = () => (
@@ -1168,7 +1219,11 @@ export default function NewMetricForm({
         </Box>
       </Box>
 
-      {isRule ? renderRuleConfirmation() : renderJudgeConfirmation()}
+      {isRule
+        ? renderRuleConfirmation()
+        : isCode
+          ? renderCodeConfirmation()
+          : renderJudgeConfirmation()}
     </Box>
   );
 
@@ -1238,6 +1293,16 @@ export default function NewMetricForm({
         <RuleSummary draft={formData.rule} />
       </Box>
       {renderTargetConfirmation()}
+    </Box>
+  );
+
+  const renderCodeConfirmation = () => (
+    <Box>
+      <Typography variant="h6" sx={{ mb: 2, color: 'primary.main' }}>
+        Code
+      </Typography>
+      <PythonEditor value={formData.code} readOnly />
+      <Box sx={{ mt: 3 }}>{renderTargetConfirmation()}</Box>
     </Box>
   );
 
