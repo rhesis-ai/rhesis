@@ -786,11 +786,12 @@ export function MetricDetailView({
       });
 
       router.push(`/metrics/${created.id}`);
-    } catch (_error) {
-      notifications.show('Failed to duplicate metric', {
-        severity: 'error',
-        autoHideDuration: 4000,
-      });
+    } catch (error) {
+      // Says why, e.g. the code review refused the copy's code.
+      notifications.show(
+        getApiErrorMessage(error, 'Failed to duplicate metric'),
+        { severity: 'error', autoHideDuration: 8000 }
+      );
     } finally {
       setIsDuplicating(false);
     }

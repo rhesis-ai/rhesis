@@ -29,14 +29,17 @@ jest.mock('../../components/CodeFields', () => ({
   default: ({
     onChange,
     saveError,
+    onWritingChange,
   }: {
     onChange: (code: string) => void;
     saveError?: string | null;
+    onWritingChange?: (writing: boolean) => void;
   }) => (
     <>
       <button onClick={() => onChange('def evaluate(output): return False')}>
         change code
       </button>
+      <button onClick={() => onWritingChange?.(true)}>start writing</button>
       {saveError}
     </>
   ),
@@ -105,6 +108,14 @@ describe('CodeEvaluation', () => {
         target: { on: 'turn' },
       },
     });
+  });
+
+  it('can not save while AI is still writing the code', async () => {
+    show();
+    await userEvent.click(screen.getByRole('button', { name: /edit/i }));
+    await userEvent.click(screen.getByText('change code'));
+    await userEvent.click(screen.getByText('start writing'));
+    expect(screen.getByRole('button', { name: /save/i })).toBeDisabled();
   });
 
   it('says when the saved code failed on the example', async () => {

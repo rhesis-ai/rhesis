@@ -150,7 +150,8 @@ describe('CodeFields', () => {
       })
     );
     const onChange = jest.fn();
-    const { unmount } = show({ onChange });
+    const onWritingChange = jest.fn();
+    const { unmount } = show({ onChange, onWritingChange });
     await userEvent.click(tryIt());
     await userEvent.click(
       await screen.findByRole('button', { name: 'Fix with AI' })
@@ -158,7 +159,10 @@ describe('CodeFields', () => {
     await waitFor(() =>
       expect(screen.getByLabelText('Python code')).toHaveAttribute('readonly')
     );
+    // So the form keeps Save and Next off meanwhile.
+    expect(onWritingChange).toHaveBeenLastCalledWith(true);
     unmount();
+    expect(onWritingChange).toHaveBeenLastCalledWith(false);
     answer({ code: 'def evaluate(output): return 1', explanation: 'Fixed' });
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(onChange).not.toHaveBeenCalled();

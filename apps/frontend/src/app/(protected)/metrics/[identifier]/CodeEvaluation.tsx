@@ -65,6 +65,7 @@ export default function CodeEvaluation({
   const notifications = useNotifications();
   const canRun = useCodeRunnerEnabled();
   const [saveError, setSaveError] = React.useState<string | null>(null);
+  const [writing, setWriting] = React.useState(false);
   // Stable: the card calls it again whenever it changes, which would clear a new error.
   const clearError = React.useCallback(() => setSaveError(null), []);
   const target = getMetricTarget(metric);
@@ -105,6 +106,7 @@ export default function CodeEvaluation({
       initialValue={codeOf(metric.config)}
       onSave={handleSave}
       onEditingChange={clearError}
+      saveDisabled={writing}
     >
       {({ draft, setDraft, isEditing }) => (
         <>
@@ -124,6 +126,7 @@ export default function CodeEvaluation({
               target={target ?? { on: 'turn' }}
               showErrors
               saveError={saveError}
+              onWritingChange={setWriting}
             />
           ) : (
             <>

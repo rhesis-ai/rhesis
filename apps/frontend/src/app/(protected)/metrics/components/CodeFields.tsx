@@ -35,6 +35,8 @@ interface CodeFieldsProps {
   showErrors?: boolean;
   /** Why the API refused to save the code. */
   saveError?: string | null;
+  /** Told when the AI starts and stops writing, so the code isn't saved half way. */
+  onWritingChange?: (writing: boolean) => void;
 }
 
 /** Everything about a code metric's code: write it, have it written, and try it. */
@@ -45,6 +47,7 @@ export default function CodeFields({
   targetIncomplete = false,
   showErrors = false,
   saveError = null,
+  onWritingChange,
 }: CodeFieldsProps) {
   const errorId = React.useId();
   const announce = useAnnounce();
@@ -63,6 +66,12 @@ export default function CodeFields({
     mutationFn: (request: CodeGenerateRequest) =>
       new ApiClientFactory().getMetricsClient().generateMetricCode(request),
   });
+
+  React.useEffect(() => {
+    onWritingChange?.(writing.isPending);
+  }, [writing.isPending, onWritingChange]);
+  // Closed while writing: the code it was writing will never arrive.
+  React.useEffect(() => () => onWritingChange?.(false), [onWritingChange]);
 
   const request = (): CodeTryRequest => ({
     project_id: projectId ?? '',

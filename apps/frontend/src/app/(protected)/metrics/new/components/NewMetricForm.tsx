@@ -228,6 +228,7 @@ export default function NewMetricForm({
   const [targetRefusal, setTargetRefusal] =
     React.useState<TargetApiError | null>(null);
   const [saveCodeError, setSaveCodeError] = React.useState<string | null>(null);
+  const [codeWriting, setCodeWriting] = React.useState(false);
   const [saveTargetError, setSaveTargetError] =
     React.useState<TargetApiError | null>(null);
   const targetChoices = React.useMemo(
@@ -409,8 +410,8 @@ export default function NewMetricForm({
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (activeStep !== steps.length - 1) {
-      // If not on the final step, don't submit
+    if (activeStep !== steps.length - 1 || codeWriting) {
+      // Not on the final step, or the AI is still writing the code
       return;
     }
 
@@ -770,6 +771,7 @@ export default function NewMetricForm({
           }
           showErrors={showErrors}
           saveError={saveCodeError}
+          onWritingChange={setCodeWriting}
         />
       </Box>
       {renderTargetSection()}
@@ -1717,7 +1719,7 @@ export default function NewMetricForm({
                   type="submit"
                   variant="contained"
                   color="primary"
-                  disabled={isCreating}
+                  disabled={isCreating || codeWriting}
                   startIcon={
                     isCreating ? <CircularProgress size={20} /> : undefined
                   }
@@ -1725,7 +1727,12 @@ export default function NewMetricForm({
                   {isCreating ? 'Creating...' : 'Create Metric'}
                 </Button>
               ) : (
-                <Button variant="contained" onClick={handleNext} type="button">
+                <Button
+                  variant="contained"
+                  onClick={handleNext}
+                  type="button"
+                  disabled={codeWriting}
+                >
                   Next
                 </Button>
               )}
