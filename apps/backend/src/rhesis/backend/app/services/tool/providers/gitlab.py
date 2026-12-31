@@ -1,6 +1,6 @@
 """GitLab provider manifest."""
 
-from typing import Dict
+from typing import Any, Dict
 
 from rhesis.backend.app.services.tool.exceptions import ToolConfigurationError
 from rhesis.backend.app.services.tool.providers._common import (
@@ -28,7 +28,7 @@ from rhesis.backend.app.services.tool.rest.gitlab_mcp import (
 _ACCESS_TOKEN = "GITLAB_ACCESS_TOKEN"
 
 
-def _client(credentials: Dict[str, str]) -> GitLabMcpClient:
+def _client(credentials: Dict[str, str], _metadata: Dict[str, Any]) -> GitLabMcpClient:
     if access_token := credentials.get(_ACCESS_TOKEN):
         return GitLabMcpClient.from_token(access_token)
     raise ToolConfigurationError(

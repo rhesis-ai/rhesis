@@ -1,6 +1,6 @@
 """Confluence provider manifest."""
 
-from typing import Dict
+from typing import Any, Dict
 
 from rhesis.backend.app.services.tool.providers._common import (
     ApiTokenAuth,
@@ -28,7 +28,9 @@ _ACCESS_TOKEN = "CONFLUENCE_ACCESS_TOKEN"
 _SCOPE = "offline_access read:confluence:agent-interface search:confluence:agent-interface"
 
 
-def _client(credentials: Dict[str, str]) -> ConfluenceMcpClient | ConfluenceRestClient:
+def _client(
+    credentials: Dict[str, str], _metadata: Dict[str, Any]
+) -> ConfluenceMcpClient | ConfluenceRestClient:
     if access_token := credentials.get(_ACCESS_TOKEN):
         return ConfluenceMcpClient.from_token(access_token)
     return ConfluenceRestClient(

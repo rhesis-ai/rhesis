@@ -183,7 +183,8 @@ class ProviderManifest:
     mcp_template: Optional[str] = None
     #: Builds the REST client from a credentials mapping. Only set for
     #: providers that serve at least one action over REST.
-    rest_client: Optional[Callable[[Dict[str, str]], Any]] = None
+    #: Called with the credentials and the tool's metadata.
+    rest_client: Optional[Callable[[Dict[str, str], Dict[str, Any]], Any]] = None
 
     def fields_in(self, store: FieldStore) -> Tuple[ProviderField, ...]:
         return tuple(f for f in self.fields if f.store is store)

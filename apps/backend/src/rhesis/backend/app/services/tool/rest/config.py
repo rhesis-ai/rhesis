@@ -2,7 +2,7 @@
 
 import json
 import uuid
-from typing import Dict
+from typing import Any, Dict, Optional
 
 from sqlalchemy.orm import Session
 
@@ -14,7 +14,9 @@ from rhesis.backend.app.utils.database_exceptions import ItemDeletedException
 from .base import RestClient
 
 
-def build_client(provider: str, credentials: Dict[str, str]) -> RestClient:
+def build_client(
+    provider: str, credentials: Dict[str, str], metadata: Optional[Dict[str, Any]] = None
+) -> RestClient:
     """Instantiate the RestClient for *provider* using *credentials*.
 
     The factory comes from the provider's manifest, so a provider that serves
@@ -32,7 +34,7 @@ def build_client(provider: str, credentials: Dict[str, str]) -> RestClient:
     manifest = get_manifest(provider)
     if manifest is None or manifest.rest_client is None:
         raise ToolConfigurationError(f"No REST client registered for provider '{provider}'")
-    return manifest.rest_client(credentials)
+    return manifest.rest_client(credentials, metadata or {})
 
 
 def get_rest_client(
@@ -64,4 +66,4 @@ def get_rest_client(
     except (json.JSONDecodeError, TypeError) as e:
         raise ToolConfigurationError(f"Invalid credentials for tool '{tool_id}': {e}")
 
-    return build_client(tool.tool_provider_type.type_value, credentials)
+    return build_client(tool.tool_provider_type.type_value, credentials, tool.tool_metadata)
