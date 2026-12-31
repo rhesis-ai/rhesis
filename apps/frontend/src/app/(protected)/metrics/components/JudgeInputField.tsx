@@ -21,10 +21,10 @@ import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import type { MetricDetail } from '@/utils/api-client/interfaces/metric';
 import { getApiErrorMessage } from '@/utils/error-utils';
 import { getMetricTargetIcon, METRIC_TARGET } from '@/utils/metric-targets';
-import ReferenceAnswerField, {
-  REFERENCE_ANSWER_HINT,
-  REFERENCE_ANSWER_LABEL,
-} from './ReferenceAnswerField';
+import NeedsExpectedResponseField, {
+  NEEDS_EXPECTED_RESPONSE_HINT,
+  NEEDS_EXPECTED_RESPONSE_LABEL,
+} from './NeedsExpectedResponseField';
 
 const HINT: Record<JudgeInputValue, string> = {
   [JUDGE_INPUT.INPUT_OUTPUT]:
@@ -171,7 +171,7 @@ export function JudgeInputSection({
             {/* Set through the SDK or API; a judge's text names what it needs instead. */}
             {stored.groundTruthRequired && (
               <Box sx={{ mt: 3 }}>
-                <ReferenceAnswerField
+                <NeedsExpectedResponseField
                   value={draft.groundTruthRequired}
                   onChange={groundTruthRequired =>
                     setDraft(prev => ({ ...prev, groundTruthRequired }))
@@ -193,10 +193,10 @@ export function JudgeInputSection({
             {stored.groundTruthRequired && (
               <Box sx={{ mt: 2 }}>
                 <Typography variant="body1">
-                  {REFERENCE_ANSWER_LABEL}
+                  {NEEDS_EXPECTED_RESPONSE_LABEL}
                 </Typography>
                 <Typography variant="body2" color="text.secondary">
-                  {REFERENCE_ANSWER_HINT}
+                  {NEEDS_EXPECTED_RESPONSE_HINT}
                 </Typography>
               </Box>
             )}

@@ -225,7 +225,7 @@ def _reading_problems(settings: Dict[str, Any]) -> Iterator[str]:
     if (target := settings.get("target")) is not None and (problem := _target_problem(target)):
         yield problem
     else:
-        yield from _reference_answer_problems(settings)
+        yield from _expected_value_problems(settings)
     model = settings.get("model")
     if model is not None and not (
         isinstance(model, (str, SdkModel, Model)) or callable(getattr(model, "generate", None))
@@ -238,7 +238,7 @@ def _reading_problems(settings: Dict[str, Any]) -> Iterator[str]:
         yield "model can't be empty. Leave it out for the default model"
 
 
-def _reference_answer_problems(settings: Dict[str, Any]) -> Iterator[str]:
+def _expected_value_problems(settings: Dict[str, Any]) -> Iterator[str]:
     from rhesis.sdk.metrics.mentions import MENTIONING_TEXT, mentions
     from rhesis.sdk.metrics.providers.native.numeric_judge import NumericJudge
     from rhesis.sdk.metrics.saved_targets import split_metric_target

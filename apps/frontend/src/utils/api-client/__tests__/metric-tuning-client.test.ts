@@ -49,7 +49,7 @@ describe('MetricTuningClient', () => {
     await client.createTuningCase(METRIC_ID, {
       input: 'How are you?',
       output: 'Fine.',
-      reference_answer: 'A polite reply.',
+      expected_response: 'A polite reply.',
     });
 
     const [url, options] = fetchMock.mock.calls[0];
@@ -58,7 +58,7 @@ describe('MetricTuningClient', () => {
     expect(JSON.parse(options.body)).toEqual({
       input: 'How are you?',
       output: 'Fine.',
-      reference_answer: 'A polite reply.',
+      expected_response: 'A polite reply.',
     });
   });
 

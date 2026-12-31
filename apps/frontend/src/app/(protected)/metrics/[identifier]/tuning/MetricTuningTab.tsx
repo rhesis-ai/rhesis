@@ -871,7 +871,7 @@ export default function MetricTuningTab({
 
   // A column nothing fills is a column nobody can read anything from, so it is
   // left out rather than shown empty down every row.
-  const hasReferenceAnswer = cases.some(c => Boolean(c.reference_answer));
+  const hasExpectedResponse = cases.some(c => Boolean(c.expected_response));
   const hasReasoning = cases.some(c => Boolean(c.result?.reasoning));
   const hasResults = cases.some(c => c.result !== null);
 
@@ -894,9 +894,9 @@ export default function MetricTuningTab({
         renderCell: params => <TruncatedCell params={params} />,
       },
     ];
-    if (hasReferenceAnswer) {
+    if (hasExpectedResponse) {
       caseColumns.push({
-        field: 'reference_answer',
+        field: 'expected_response',
         headerName: 'Expected response',
         flex: 1,
         minWidth: 160,
@@ -977,7 +977,7 @@ export default function MetricTuningTab({
     handleDelete,
     handleAccept,
     scoreType,
-    hasReferenceAnswer,
+    hasExpectedResponse,
     hasReasoning,
     hasResults,
   ]);
@@ -992,7 +992,7 @@ export default function MetricTuningTab({
         children: [
           { field: 'input' },
           { field: 'output' },
-          ...(hasReferenceAnswer ? [{ field: 'reference_answer' }] : []),
+          ...(hasExpectedResponse ? [{ field: 'expected_response' }] : []),
         ],
       },
     ];
@@ -1011,7 +1011,7 @@ export default function MetricTuningTab({
       // column reading "Annotation" labels one thing twice.
     }
     return groups;
-  }, [hasReferenceAnswer, hasReasoning, hasResults]);
+  }, [hasExpectedResponse, hasReasoning, hasResults]);
 
   const unannotatedWithVerdict = cases.some(
     c => c.outcome === 'unannotated' && Boolean(c.result?.verdict)

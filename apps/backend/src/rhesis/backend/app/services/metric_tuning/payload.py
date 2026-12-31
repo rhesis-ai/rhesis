@@ -37,19 +37,19 @@ class CasePayload(BaseModel):
     # What the system under test should have answered. Optional: plenty of
     # metrics judge an answer without a reference to compare it to.
     #
-    # Read under its old name too. Cases written before ADR-0005 retired the word
-    # "expected" from this field still have `expected_output` in their stored
-    # payload, and a rename that dropped their expected response would be a silent
+    # Stored as `reference_answer`, as every case so far is, so an earlier release still
+    # reads it. The oldest cases have `expected_output`. Losing either would be a silent
     # edit to the thing being scored.
-    reference_answer: Optional[str] = Field(
+    expected_response: Optional[str] = Field(
         default=None,
-        validation_alias=AliasChoices("reference_answer", "expected_output"),
+        validation_alias=AliasChoices("expected_response", "reference_answer", "expected_output"),
+        serialization_alias="reference_answer",
     )
 
 
 def serialize_payload(payload: CasePayload) -> str:
     """Render a payload for storage in ``prompt.content``."""
-    return json.dumps(payload.model_dump(mode="json", exclude_none=True, by_alias=False))
+    return json.dumps(payload.model_dump(mode="json", exclude_none=True, by_alias=True))
 
 
 def parse_payload(content: Optional[str]) -> CasePayload:

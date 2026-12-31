@@ -268,7 +268,7 @@ def invoke_metric_on_case(
             # The case's own expected response -- what the *system under test*
             # should have answered. Never prompt.expected_response, which this
             # feature does not write at all. See the module docstring.
-            Expectations(response=payload.reference_answer or ""),
+            Expectations(response=payload.expected_response or ""),
         )
     except Exception as e:  # noqa: BLE001 -- one case failing must not end the run
         logger.error("Tuning run: metric %s raised on a case: %s", metric.id, e, exc_info=True)

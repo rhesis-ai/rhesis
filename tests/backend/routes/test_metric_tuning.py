@@ -118,7 +118,7 @@ def _create_case(client: TestClient, metric_id, **overrides) -> dict:
     body = {
         "input": CASE_INPUT,
         "output": CASE_OUTPUT,
-        "reference_answer": CASE_REFERENCE_ANSWER,
+        "expected_response": CASE_REFERENCE_ANSWER,
     }
     body.update(overrides)
     response = client.post(f"/metrics/{metric_id}/tuning/cases", json=body)
@@ -248,7 +248,7 @@ class TestCreateTuningCase:
 
         assert data["input"] == CASE_INPUT
         assert data["output"] == CASE_OUTPUT
-        assert data["reference_answer"] == CASE_REFERENCE_ANSWER
+        assert data["expected_response"] == CASE_REFERENCE_ANSWER
 
     def test_the_input_and_the_answer_being_judged_are_enough(
         self, authenticated_client: TestClient, tuning_metric: models.Metric
@@ -263,7 +263,7 @@ class TestCreateTuningCase:
         data = response.json()
         assert data["input"] == CASE_INPUT
         assert data["output"] == CASE_OUTPUT
-        assert data["reference_answer"] is None
+        assert data["expected_response"] is None
 
     def test_creates_the_tuning_test_set_owned_by_the_metric(
         self,
@@ -332,6 +332,20 @@ class TestCreateTuningCase:
             "output": CASE_OUTPUT,
             "reference_answer": CASE_REFERENCE_ANSWER,
         }
+
+    def test_the_name_0_24_used_still_works(
+        self, authenticated_client: TestClient, tuning_metric: models.Metric
+    ):
+        cases = f"/metrics/{tuning_metric.id}/tuning/cases"
+        body = {"input": CASE_INPUT, "output": CASE_OUTPUT, "reference_answer": "First"}
+        created = authenticated_client.post(cases, json=body).json()
+        assert (created["expected_response"], created["reference_answer"]) == ("First", "First")
+
+        updated = authenticated_client.put(
+            f"{cases}/{created['id']}", json={"reference_answer": "Second"}
+        )
+        assert updated.status_code == status.HTTP_200_OK, updated.text
+        assert updated.json()["expected_response"] == "Second"
 
     def test_expected_response_is_left_null(
         self,
@@ -460,7 +474,7 @@ class TestUpdateTuningCase:
             json={
                 "input": "Are you well?",
                 "output": "Yes, thanks.",
-                "reference_answer": "Yes, thank you for asking.",
+                "expected_response": "Yes, thank you for asking.",
             },
         )
 
@@ -468,7 +482,7 @@ class TestUpdateTuningCase:
         data = response.json()
         assert data["input"] == "Are you well?"
         assert data["output"] == "Yes, thanks."
-        assert data["reference_answer"] == "Yes, thank you for asking."
+        assert data["expected_response"] == "Yes, thank you for asking."
 
     def test_omitted_fields_are_left_alone(
         self, authenticated_client: TestClient, tuning_metric: models.Metric
@@ -484,7 +498,7 @@ class TestUpdateTuningCase:
         data = response.json()
         assert data["output"] == "Yes, thanks."
         assert data["input"] == CASE_INPUT
-        assert data["reference_answer"] == CASE_REFERENCE_ANSWER
+        assert data["expected_response"] == CASE_REFERENCE_ANSWER
 
     def test_editing_a_case_leaves_its_annotations_alone(
         self,
@@ -559,7 +573,7 @@ class TestUpdateTuningCase:
 
 @pytest.mark.integration
 class TestCasesStoredBeforeTheRename:
-    """`expected_output` was renamed `reference_answer`."""
+    """Stored as `expected_output` first, and as `reference_answer` since."""
 
     def test_the_old_key_still_reads_as_the_reference_answer(
         self,
@@ -581,7 +595,7 @@ class TestCasesStoredBeforeTheRename:
 
         listed = authenticated_client.get(f"/metrics/{tuning_metric.id}/tuning/cases").json()
 
-        assert [item["reference_answer"] for item in listed] == [CASE_REFERENCE_ANSWER]
+        assert [item["expected_response"] for item in listed] == [CASE_REFERENCE_ANSWER]
 
     def test_editing_such_a_case_rewrites_it_under_the_new_key(
         self,

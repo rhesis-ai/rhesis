@@ -153,7 +153,7 @@ def _create_case(client: TestClient, metric_id, **overrides) -> dict:
     body = {
         "input": CASE_INPUT,
         "output": CASE_OUTPUT,
-        "reference_answer": CASE_REFERENCE_ANSWER,
+        "expected_response": CASE_REFERENCE_ANSWER,
     }
     body.update(overrides)
     response = client.post(f"/metrics/{metric_id}/tuning/cases", json=body)

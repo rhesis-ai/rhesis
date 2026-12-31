@@ -6,24 +6,24 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import FormHelperText from '@mui/material/FormHelperText';
 import Switch from '@mui/material/Switch';
 
-export const REFERENCE_ANSWER_LABEL = 'Needs an expected response';
+export const NEEDS_EXPECTED_RESPONSE_LABEL = 'Needs an expected response';
 
-export const REFERENCE_ANSWER_HINT =
+export const NEEDS_EXPECTED_RESPONSE_HINT =
   'Tests without an expected response, and live traces, get the result "not applicable". Multi-turn tests leave this judge out. It can only judge each turn or the whole run.';
 
 const OFF_HINT =
   'The judge sees the expected response when a test has one, and still gives a verdict when it has none.';
 
-interface ReferenceAnswerFieldProps {
+interface NeedsExpectedResponseFieldProps {
   value: boolean;
   onChange: (value: boolean) => void;
 }
 
 /** Whether the judge gives a verdict only where there is an expected response. */
-export default function ReferenceAnswerField({
+export default function NeedsExpectedResponseField({
   value,
   onChange,
-}: ReferenceAnswerFieldProps) {
+}: NeedsExpectedResponseFieldProps) {
   const id = React.useId();
   return (
     <Box>
@@ -37,10 +37,10 @@ export default function ReferenceAnswerField({
             }}
           />
         }
-        label={REFERENCE_ANSWER_LABEL}
+        label={NEEDS_EXPECTED_RESPONSE_LABEL}
       />
       <FormHelperText id={`${id}-hint`} aria-live="polite">
-        {value ? REFERENCE_ANSWER_HINT : OFF_HINT}
+        {value ? NEEDS_EXPECTED_RESPONSE_HINT : OFF_HINT}
       </FormHelperText>
     </Box>
   );

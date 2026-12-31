@@ -34,7 +34,7 @@ export default function MetricTuningCaseDialog({
 }: MetricTuningCaseDialogProps) {
   const [input, setInput] = useState('');
   const [output, setOutput] = useState('');
-  const [referenceAnswer, setReferenceAnswer] = useState('');
+  const [expectedResponse, setExpectedResponse] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -44,7 +44,7 @@ export default function MetricTuningCaseDialog({
     if (!open) return;
     setInput(tuningCase?.input ?? '');
     setOutput(tuningCase?.output ?? '');
-    setReferenceAnswer(tuningCase?.reference_answer ?? '');
+    setExpectedResponse(tuningCase?.expected_response ?? '');
     setError('');
   }, [open, tuningCase]);
 
@@ -66,7 +66,7 @@ export default function MetricTuningCaseDialog({
         // Sent even when blank: on an update an omitted field means "leave the
         // stored one alone", and this form submits every field, so an emptied
         // expected response has to say so rather than say nothing.
-        reference_answer: referenceAnswer.trim(),
+        expected_response: expectedResponse.trim(),
       });
       onClose();
     } catch (e) {
@@ -120,8 +120,8 @@ export default function MetricTuningCaseDialog({
         {groundTruthRequired && (
           <TextField
             label="Expected response"
-            value={referenceAnswer}
-            onChange={e => setReferenceAnswer(e.target.value)}
+            value={expectedResponse}
+            onChange={e => setExpectedResponse(e.target.value)}
             fullWidth
             multiline
             minRows={2}

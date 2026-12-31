@@ -28,7 +28,7 @@ class TestRoundTrip:
         payload = CasePayload(
             input="How are you?",
             output="I am fine you fucking basterd",
-            reference_answer="I am fine, thanks for asking.",
+            expected_response="I am fine, thanks for asking.",
         )
 
         assert parse_payload(serialize_payload(payload)) == payload
@@ -40,13 +40,19 @@ class TestRoundTrip:
         serialized = serialize_payload(payload)
 
         assert "reference_answer" not in json.loads(serialized)
-        assert parse_payload(serialized).reference_answer is None
+        assert parse_payload(serialized).expected_response is None
 
     def test_empty_reference_answer_is_kept(self):
         """ "Present but empty" is a different statement from "absent"."""
-        serialized = serialize_payload(CasePayload(input="Hi", output="Hello", reference_answer=""))
+        serialized = serialize_payload(
+            CasePayload(input="Hi", output="Hello", expected_response="")
+        )
 
-        assert parse_payload(serialized).reference_answer == ""
+        assert parse_payload(serialized).expected_response == ""
+
+    def test_a_case_stored_by_0_24_keeps_its_expected_response(self):
+        stored = '{"input": "Hi", "output": "Hello", "reference_answer": "Hi there"}'
+        assert parse_payload(stored).expected_response == "Hi there"
 
     def test_a_case_stored_under_the_old_key_keeps_its_reference_answer(self):
         """Cases written before ADR-0005 renamed the field still have
@@ -54,7 +60,7 @@ class TestRoundTrip:
         silent edit to the thing being scored."""
         parsed = parse_payload('{"input": "Hi", "output": "Hello", "expected_output": "Hi there"}')
 
-        assert parsed.reference_answer == "Hi there"
+        assert parsed.expected_response == "Hi there"
 
 
 @pytest.mark.unit
@@ -97,7 +103,7 @@ class TestNothingAHumanWroteIsInThePayload:
         and its comment are written after the metric has spoken and must never
         reach the invocation."""
         serialized = serialize_payload(
-            CasePayload(input="Hi", output="Hello", reference_answer="Hello there")
+            CasePayload(input="Hi", output="Hello", expected_response="Hello there")
         )
 
         assert set(json.loads(serialized)) == {"input", "output", "reference_answer"}

@@ -70,7 +70,7 @@ const CASE: MetricTuningCase = {
   id: 't1t1t1t1-0000-0000-0000-000000000001' as MetricTuningCase['id'],
   input: 'How are you?',
   output: 'I am fine, thanks.',
-  reference_answer: null,
+  expected_response: null,
   result: null,
   outcome: 'unannotated',
   annotation: null,
@@ -186,7 +186,7 @@ describe('MetricTuningTab', () => {
       output: 'No.',
       // Blank rather than absent: the form submits every field, and on an update
       // an omitted expected response means "leave the stored one alone".
-      reference_answer: '',
+      expected_response: '',
     });
   });
 
@@ -214,7 +214,7 @@ describe('MetricTuningTab', () => {
     );
 
     await waitFor(() => expect(mockCreateTuningCase).toHaveBeenCalled());
-    expect(mockCreateTuningCase.mock.calls[0][1].reference_answer).toBe(
+    expect(mockCreateTuningCase.mock.calls[0][1].expected_response).toBe(
       'Here is a joke.'
     );
   });
@@ -486,7 +486,7 @@ describe('MetricTuningTab — the grid', () => {
 
   it('labels the case columns without reusing a noun from the run', async () => {
     mockGetTuningCases.mockResolvedValue([
-      { ...JUDGEABLE_CASE, reference_answer: 'A polite reply.' },
+      { ...JUDGEABLE_CASE, expected_response: 'A polite reply.' },
     ]);
 
     render(<MetricTuningTab metricId={METRIC_ID} />);
