@@ -184,7 +184,7 @@ function WrittenMessages({ sample }: { sample: TestSample }) {
           return (
             <ReplyBubble
               key={key}
-              label={SPEC_COPY.HISTORY_REPLY}
+              label={SPEC_COPY.WRITTEN_REPLY}
               text={message.content}
             />
           );

@@ -50,9 +50,9 @@ const OPTIONAL_LABELS: ReadonlySet<LabelField> = new Set(['requirement']);
 const DRAWER_COPY = {
   CHOSEN: 'The chosen turns',
   KEEP_AS: 'Keep the turns as',
-  KEEP_AS_GIVEN: 'History, then check the last reply',
+  KEEP_AS_GIVEN: 'Send only the last turn',
   KEEP_AS_GIVEN_HINT:
-    'Earlier turns are written into the test as history; only the last one is sent. Needs an endpoint that takes the message history.',
+    'Your endpoint gets the earlier turns, with their replies, as earlier conversation. Its request mapping needs {{ messages }}.',
   KEEP_AS_WRITTEN: 'Send every turn again',
   KEEP_AS_WRITTEN_HINT:
     'What the user said is sent in order; the last reply becomes the expected response.',

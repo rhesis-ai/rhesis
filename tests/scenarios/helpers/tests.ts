@@ -444,7 +444,7 @@ export async function playgroundSaveConversation(sc: Scenario, goal: string) {
   await expect(dlg).toBeHidden({ timeout: 30_000 });
 }
 
-const KEEP_AS = { written: /^Send every turn again/, history: /^History, then check the last reply/ };
+const KEEP_AS = { written: /^Send every turn again/, history: /^Send only the last turn/ };
 
 /** How many user messages a test writes, and whether it opens with history. */
 const userCount = (t: any) => (t?.messages ?? []).filter((m: any) => m.role === 'user').length;

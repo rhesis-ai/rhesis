@@ -39,9 +39,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 HISTORY_NEEDS_MESSAGES = (
-    "The test was not run because it has turns written as history, and this "
-    "endpoint keeps its own session: its request mapping has no {{ messages }}, so the "
-    "history can't reach it."
+    "The test was not run because the replies of some turns are written in it, and this "
+    "endpoint keeps its own session: its request mapping has no {{ messages }}, so "
+    "those turns can't reach it."
 )
 
 PENELOPE_STOPPED_EARLY = "Penelope could not finish the conversation."

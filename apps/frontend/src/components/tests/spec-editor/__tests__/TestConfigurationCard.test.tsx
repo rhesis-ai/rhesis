@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@/test-utils';
+import { render, screen, fireEvent, waitFor, within } from '@/test-utils';
 import '@testing-library/jest-dom';
 import { axe } from 'jest-axe';
 import shapes from '../../../../../../../tests/fixtures/test_shapes.json';
@@ -170,8 +170,10 @@ describe('TestConfigurationCard', () => {
 
   it('shows history with the reply it holds, without a facet label', () => {
     renderCard(SHAPES.given_history);
-    expect(screen.getAllByText('History, not sent')).toHaveLength(2);
-    expect(screen.getAllByText('Reply in the history')).toHaveLength(2);
+    expect(screen.getAllByText('Earlier conversation, not sent')).toHaveLength(
+      2
+    );
+    expect(screen.getAllByText('Reply')).toHaveLength(2);
     expect(screen.queryByText(/scripted|simulated/i)).toBeNull();
   });
 
@@ -239,7 +241,7 @@ describe('TestConfigurationCard', () => {
     renderCard(SHAPES.one_message);
     expect(screen.getByText('Paris')).toBeVisible();
     startEditing();
-    expect(screen.queryByRole('button', { name: 'Use as history' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'You write it' })).toBeNull();
     fireEvent.change(
       screen.getByRole('textbox', { name: 'Expected response' }),
       { target: { value: 'Paris, France' } }
@@ -268,19 +270,48 @@ describe('TestConfigurationCard', () => {
     ).toHaveFocus();
   });
 
+  it('lets the test write a reply, and hands the choice back', async () => {
+    renderCard(SHAPES.one_message);
+    startEditing();
+    fireEvent.click(screen.getByRole('button', { name: 'Add turn' }));
+    const choice = within(screen.getByRole('group', { name: 'Reply' }));
+    const endpoint = choice.getByRole('button', {
+      name: 'Your endpoint answers',
+    });
+    const written = choice.getByRole('button', { name: 'You write it' });
+    expect(endpoint).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(written);
+    expect(written).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('textbox', { name: 'Reply' })).toHaveValue('Paris');
+    expect(screen.getByText(/^Not sent on its own/)).toBeVisible();
+
+    // Clicking the chosen one again changes nothing.
+    fireEvent.click(written);
+    expect(screen.getByRole('textbox', { name: 'Reply' })).toHaveValue('Paris');
+
+    fireEvent.click(endpoint);
+    expect(screen.queryByRole('textbox', { name: 'Reply' })).toBeNull();
+    expect(
+      screen.getAllByRole('textbox', { name: 'Expected response' })[0]
+    ).toHaveValue('Paris');
+  });
+
   it('says plainly why a test whose last turn is history is refused', async () => {
     renderCard(SHAPES.one_message);
     startEditing();
     fireEvent.click(screen.getByRole('button', { name: 'Add turn' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Use as history' }));
+    fireEvent.click(screen.getByRole('button', { name: 'You write it' }));
     fireEvent.click(
       screen.getByRole('button', { name: 'Remove turn: Turn 2' })
     );
     fireEvent.click(screen.getByRole('button', { name: /save/i }));
     expect(mockSave).not.toHaveBeenCalled();
-    expect(await screen.findByText(/^The last turn is history/)).toBeVisible();
+    expect(
+      await screen.findByText(/^You write the reply of the last turn/)
+    ).toBeVisible();
     fireEvent.click(
-      screen.getByRole('button', { name: 'Send this turn instead' })
+      screen.getByRole('button', { name: 'Your endpoint answers' })
     );
     expect(
       screen.getByRole('textbox', { name: 'Expected response' })
@@ -419,11 +450,13 @@ describe('TestConfigurationCard', () => {
       mockEvaluation.mockResolvedValue([]);
       renderCard({ ...SHAPES.metric_on_reply, metrics: [pinned] } as any);
       startEditing();
-      fireEvent.click(screen.getByRole('button', { name: 'Use as history' }));
+      fireEvent.click(screen.getByRole('button', { name: 'You write it' }));
       openTab('Evaluation');
       await screen.findByText(`on turn ${value + 1}`);
       expect(
-        screen.queryAllByText(/is history, so this metric has nothing to judge/)
+        screen.queryAllByText(
+          /is written in the test, so this metric has nothing to judge/
+        )
       ).toHaveLength(shown);
     }
   );

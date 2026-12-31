@@ -16,7 +16,7 @@ import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 export const EXPLORER_COPY = {
   REPLY_TURNS: (turns: number, reply: string) =>
     `${SPEC_COPY.TURN_COUNT(turns)} · ${reply}`,
-  HISTORY: 'History',
+  HISTORY: 'Earlier conversation',
   NOT_RUN: 'Not run',
   RUNNING: 'Running…',
   RESULT_OF: (status: string) => `Open the ${status} result`,
@@ -47,7 +47,7 @@ export const EXPLORER_COPY = {
   NO_TOPIC: 'No topic',
   FIRST_TURN: 'What the user says first',
   ADD_TEST_HINT:
-    'The test runs once it is added. Open it from the grid to add more turns, history or a simulation.',
+    'The test runs once it is added. Open it from the grid to add more turns or a simulation.',
   CANCEL: 'Cancel',
   CREATE: 'Create',
 } as const;
