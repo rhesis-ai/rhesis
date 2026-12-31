@@ -349,6 +349,19 @@ class TestThingsGetBuiltInTheShapeThatWasPlanned:
         assert judge is not None and "FieldRule" in judge
         assert rule is None
 
+    def test_a_planned_code_metric_must_be_created_as_code(self):
+        plan = _plan(
+            metrics=[MetricSpec(name="Safe SQL", description="It only reads", code=True)],
+            test_sets=[],
+        )
+        judge = _agent(plan)._check_plan_constraints(_call("create_metric", name="Safe SQL"))
+        code = _agent(plan)._check_plan_constraints(
+            _call("create_metric", name="Safe SQL", class_name="CodeMetric")
+        )
+
+        assert judge is not None and "CodeMetric" in judge
+        assert code is None
+
     def test_a_planned_judge_takes_any_class(self):
         error = _agent()._check_plan_constraints(
             _call("create_metric", name="Safety Compliance", class_name="NumericJudge")
