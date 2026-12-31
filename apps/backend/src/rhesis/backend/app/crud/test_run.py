@@ -27,7 +27,12 @@ from sqlalchemy.engine import Row
 from sqlalchemy.orm import Query, Session, joinedload, selectinload
 
 from rhesis.backend.app import models, schemas
-from rhesis.backend.app.constants import AISpanAttributes, EntityType, MetricEntryKey
+from rhesis.backend.app.constants import (
+    AISpanAttributes,
+    EntityType,
+    MetricEntryKey,
+    RunOrigin,
+)
 from rhesis.backend.app.crud.trace_usage import run_model_pairs, run_usage_totals
 from rhesis.backend.app.outcomes import INCONCLUSIVE_RESULT, Verdict
 from rhesis.backend.app.schemas.insights import InsightsRunScope
@@ -56,6 +61,7 @@ logger = logging.getLogger(__name__)
 _TEST_RUN_RELATED_FIELDS = (
     include(models.TestRun.status),
     include(models.TestRun.user),
+    include(models.TestRun.dev_work),
     include(models.TestRun.test_configuration, models.TestConfiguration.endpoint),
     include(
         models.TestRun.test_configuration,
@@ -100,6 +106,8 @@ def run_ids_in_scope(
         query = query.filter(models.TestRun.created_at >= scope.created_after)
     if not scope.include_experiments:
         query = query.filter(models.TestRun.experiment_id.is_(None))
+    if not scope.include_dev_runs:
+        query = query.filter(models.TestRun.origin != RunOrigin.LOCAL.value)
     if scope.tags:
         tagged = (
             db.query(models.TaggedItem.entity_id)

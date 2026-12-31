@@ -57,7 +57,7 @@ class TestRun(
     )
     name = Column(String)
     attributes = Column(JSONB)
-    # Where the run was started; a local run is never a baseline.
+    # Where the run was started, see RunOrigin.
     origin = Column(
         String(16),
         nullable=False,
@@ -91,6 +91,7 @@ class TestRun(
     )
     code_version = relationship("CodeVersion", foreign_keys=[code_version_id])
     surface = relationship("AgentSurface", foreign_keys=[surface_id])
+    dev_work = relationship("DevWork", foreign_keys=[dev_work_id], viewonly=True)
 
     # Comment relationship (polymorphic)
     comments = relationship(

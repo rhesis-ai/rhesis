@@ -5,6 +5,7 @@ import { Tag } from './tag';
 import type { WithPermittedActions } from '@/types/affordances';
 import type { TestRunBatchSummary } from './test-run-batch';
 import type { VersionInfoSource } from '@/constants/version-info';
+import type { RunOrigin } from '@/constants/run-origin';
 
 /**
  * Run attributes the UI reads by name. The index signature keeps this assignable wherever a
@@ -40,6 +41,7 @@ export type TestRunUpdate = Partial<TestRunBase>;
 
 export interface TestRun extends TestRunBase, WithPermittedActions {
   id: UUID;
+  origin?: RunOrigin;
   created_at: string;
   updated_at: string;
 }
@@ -48,6 +50,8 @@ export interface TestRunDetail extends TestRun {
   name?: string;
   /** The run's project, which its traces belong to. */
   project_id?: string | null;
+  /** The branch a development run was started on. */
+  dev_work?: { branch: string } | null;
   user?: UserReference;
   status?: Status;
   test_configuration?: TestConfigurationDetail;

@@ -4,6 +4,7 @@ from typing import Any, ClassVar, Dict, List, Optional
 from pydantic import UUID4, BaseModel, ConfigDict, field_serializer
 
 from rhesis.backend.app.auth.capabilities import ResourceType
+from rhesis.backend.app.constants import RunOrigin
 from rhesis.backend.app.schemas.affordances import WithPermittedActions
 from rhesis.backend.app.schemas.base import Base, BulkIds, ServerIdentity
 from rhesis.backend.app.schemas.references import (
@@ -48,7 +49,8 @@ class TestRun(TestRunBase, WithPermittedActions, ServerIdentity):
     __resource_type__: ClassVar[Optional[str]] = ResourceType.TEST_RUN
     # __owner_attr__ defaults to "user_id", which is the creator column on TestRun.
 
-    # Response-only (not on TestRunBase): timestamps are server-owned.
+    # Response-only (not on TestRunBase): the server sets these.
+    origin: Optional[RunOrigin] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 
@@ -121,9 +123,18 @@ class TestConfigurationReference(Base, ServerIdentity):
         return attributes
 
 
+class DevWorkReference(Base):
+    """The git branch a development run was started on."""
+
+    branch: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class TestRunDetail(TestRun):
     id: UUID4
     project_id: Optional[UUID4] = None
+    dev_work: Optional[DevWorkReference] = None
     counts: Optional[Dict[str, Any]] = None
     tags: Optional[List[TagRead]] = None
     status: Optional[StatusReference] = None

@@ -39,7 +39,11 @@ import { useCurrency } from '@/contexts/CurrencyContext';
 import { usageColumns, USAGE_COLUMNS_HIDDEN_BY_DEFAULT } from './usage-columns';
 import { rem } from '@/styles/theme-constants';
 import { batchHref, batchTitle } from '@/utils/test-run-batch';
-import RunNameCell, { BatchNameCell, scheduleOf } from './RunNameCell';
+import RunNameCell, {
+  BatchNameCell,
+  developmentOf,
+  scheduleOf,
+} from './RunNameCell';
 import RenameBatchDrawer from './RenameBatchDrawer';
 import {
   BatchExperimentsCell,
@@ -188,6 +192,7 @@ export default function TestRunsGrid({
             <RunNameCell
               name={params.row.name || ''}
               schedule={scheduleOf(params.row)}
+              development={developmentOf(params.row)}
             />
           ),
       },

@@ -39,6 +39,8 @@ export interface InsightsFilters {
   runFilterMode: InsightsRunFilterMode;
   /** Off by default: experiment runs try out other parameters, not the endpoint as configured. */
   includeExperiments: boolean;
+  /** Off by default: development runs often test unfinished code. */
+  includeDevRuns: boolean;
   /** Only runs carrying any of these tags, ignoring case; empty = any run. */
   runTags: string[];
 }
@@ -57,6 +59,7 @@ export const DEFAULT_INSIGHTS_FILTERS: InsightsFilters = {
   timeRange: DEFAULT_INSIGHTS_TIME_RANGE,
   testRunIds: [],
   includeExperiments: false,
+  includeDevRuns: false,
   runTags: [],
 };
 
@@ -138,6 +141,7 @@ export function normalizeInsightsFilters(
     testRunIds,
     runFilterMode: testRunIds.length > 0 ? 'testRuns' : 'timeRange',
     includeExperiments: filters.includeExperiments ?? false,
+    includeDevRuns: filters.includeDevRuns ?? false,
     runTags: cleanRunTags(filters.runTags),
   };
 }

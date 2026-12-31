@@ -10,7 +10,10 @@ import { useOnboarding } from '@/contexts/OnboardingContext';
 import { useEndpoints } from '@/hooks/useEndpoints';
 import { usePageAuthGate } from '@/hooks/usePageAuthGate';
 import { Capability } from '@/constants/capabilities';
-import { onboardingStatusKeys } from '@/constants/query-keys';
+import {
+  insightsDevRunKeys,
+  onboardingStatusKeys,
+} from '@/constants/query-keys';
 import { useUserScope } from '@/hooks/useIsAuthenticated';
 import { PageLayout } from '@/components/layout/PageLayout';
 import TestResultsFilters from './TestResultsFilters';
@@ -35,6 +38,7 @@ import {
 } from '../types';
 import {
   resolveEndpointId,
+  fetchNewestInsightsRunIds,
   findEndpointIdsWithRuns,
   isRequirementRowExpandable,
 } from '../utils/requirement-insights-utils';
@@ -279,12 +283,12 @@ export default function InsightsPage({
     queryKey: [
       'insights-endpoints-with-runs',
       otherEndpoints.map(e => e.id),
-      filters.timeRange,
+      filters,
     ],
     queryFn: () =>
       findEndpointIdsWithRuns(
         otherEndpoints.map(e => e.id),
-        filters.timeRange
+        filters
       ),
     enabled: pageView === 'empty-no-test-results' && otherEndpoints.length > 0,
   });
@@ -295,6 +299,18 @@ export default function InsightsPage({
         .map(e => ({ id: e.id, name: e.name })),
     [otherEndpoints, endpointIdsWithRuns]
   );
+
+  // The page is empty without development runs, so any run found with them is one.
+  const withDevRuns = { ...filters, includeDevRuns: true };
+  const { data: hasOnlyDevRuns = false } = useQuery({
+    queryKey: insightsDevRunKeys.scope(withDevRuns),
+    queryFn: async () =>
+      (await fetchNewestInsightsRunIds(withDevRuns, 1)).total > 0,
+    enabled:
+      pageView === 'empty-no-test-results' &&
+      !filters.includeDevRuns &&
+      filters.testRunIds.length === 0,
+  });
 
   const handleSelectEndpoint = useCallback((endpointId: string) => {
     writeInsightsEndpointId(endpointId);
@@ -344,6 +360,19 @@ export default function InsightsPage({
     onFilterDrawerOpenChange: setFilterDrawerOpen,
   } as const;
 
+  const tabNav = (
+    <DetailTabNav
+      tabs={INSIGHTS_TAB_KEYS.map(key => ({
+        key,
+        label: INSIGHTS_TAB_LABELS[key],
+      }))}
+      activeIndex={activeTab}
+      onChange={handleTabChange}
+      aria-label="Insights views"
+      sx={{ mb: 1 }}
+    />
+  );
+
   if (!gate.ready) return gate.node;
 
   return (
@@ -361,7 +390,7 @@ export default function InsightsPage({
               endpointName={selectedEndpointName}
               visibleRequirementNames={visibleRequirementNames}
               loading={fabLoading}
-              disabled={projectEndpoints.length === 0}
+              disabled={projectEndpoints.length === 0 || noRuns}
             />
             <InsightsFailedTestsFab
               filters={filters}
@@ -403,8 +432,10 @@ export default function InsightsPage({
           </Box>
         ) : pageView === 'empty-no-endpoints' ? (
           <InsightsEmptyState variant="no-endpoints" />
-        ) : pageView === 'empty-no-test-results' ? (
+        ) : pageView === 'empty-no-test-results' && !onSpanTab ? (
           <>
+            {/* Production results by span need no test run. */}
+            {tabNav}
             <TestResultsFilters {...filterBarProps} variant="compact" />
             <InsightsEmptyState
               variant="no-test-results"
@@ -412,21 +443,17 @@ export default function InsightsPage({
               endpointsWithResults={endpointsWithResults}
               hasOtherEndpoints={otherEndpoints.length > 0}
               onSelectEndpoint={handleSelectEndpoint}
+              onIncludeDevRuns={
+                hasOnlyDevRuns && !filters.includeDevRuns
+                  ? () => handleFiltersChange(withDevRuns)
+                  : undefined
+              }
               onSwitchEndpoint={() => setFilterDrawerOpen(true)}
             />
           </>
         ) : (
           <>
-            <DetailTabNav
-              tabs={INSIGHTS_TAB_KEYS.map(key => ({
-                key,
-                label: INSIGHTS_TAB_LABELS[key],
-              }))}
-              activeIndex={activeTab}
-              onChange={handleTabChange}
-              aria-label="Insights views"
-              sx={{ mb: 1 }}
-            />
+            {tabNav}
 
             <TestResultsFilters
               {...filterBarProps}

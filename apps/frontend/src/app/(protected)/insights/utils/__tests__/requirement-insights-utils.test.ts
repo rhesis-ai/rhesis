@@ -7,6 +7,7 @@ import {
   type InsightsRunFilters,
   buildRequirementColumns,
   fetchInsightsRunsByIds,
+  findEndpointIdsWithRuns,
   searchInsightsRuns,
   type RequirementInsightColumn,
   resolveEndpointId,
@@ -14,6 +15,7 @@ import {
   sortRequirementColumns,
   sortByPassRateAsc,
 } from '../requirement-insights-utils';
+import { DEFAULT_INSIGHTS_FILTERS } from '../../types';
 
 jest.mock('@/utils/insights-endpoint', () => ({
   readInsightsEndpointId: jest.fn(),
@@ -408,6 +410,7 @@ describe('requirement-insights-utils', () => {
       endpointId: 'ep-1',
       timeRange: 'always' as const,
       includeExperiments: true,
+      includeDevRuns: true,
       runTags: [],
     };
     let getTestRuns: jest.SpyInstance;
@@ -442,6 +445,27 @@ describe('requirement-insights-utils', () => {
       );
     });
 
+    it('leaves development runs out unless they are included', async () => {
+      await searchInsightsRuns({ ...scope, includeDevRuns: false }, '');
+      expect(getTestRuns.mock.calls[0][0].filter).toBe(
+        "test_configuration/endpoint_id eq 'ep-1' and origin ne 'local'"
+      );
+    });
+
+    it.each([true, false])(
+      'finds endpoints with results the page would show (development runs: %s)',
+      async includeDevRuns => {
+        const found = await findEndpointIdsWithRuns(['ep-1', 'ep-2'], {
+          ...DEFAULT_INSIGHTS_FILTERS,
+          includeDevRuns,
+        });
+        expect(found).toEqual(['ep-1', 'ep-2']);
+        const { filter } = getTestRuns.mock.calls[1][0];
+        expect(filter).toContain("endpoint_id eq 'ep-2'");
+        expect(filter.includes("origin ne 'local'")).toBe(!includeDevRuns);
+      }
+    );
+
     it('narrows to runs carrying any of the tags, ignoring case', async () => {
       const runTags = [" Release 2.3's ", 'nightly'];
       await searchInsightsRuns({ ...scope, runTags }, '');
@@ -467,6 +491,7 @@ describe('requirement-insights-utils', () => {
       timeRange: 'always',
       testRunIds: [],
       includeExperiments: false,
+      includeDevRuns: false,
       runTags: ['nightly'],
     };
 
@@ -480,7 +505,11 @@ describe('requirement-insights-utils', () => {
     it('describes the runs instead of listing them', () => {
       expect(insightsRunQuery(filters)).toEqual({
         filters: { endpoint_ids: ['ep-1'] },
-        runs: { tags: ['nightly'], include_experiments: false },
+        runs: {
+          tags: ['nightly'],
+          include_experiments: false,
+          include_dev_runs: false,
+        },
       });
     });
 
@@ -510,6 +539,7 @@ describe('requirement-insights-utils', () => {
       timeRange: 'always',
       testRunIds: ['a', 'b', 'c'],
       includeExperiments: false,
+      includeDevRuns: false,
       runTags: [],
     };
 

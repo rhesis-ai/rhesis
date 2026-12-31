@@ -17,6 +17,7 @@ describe('insights-failed-tests', () => {
         timeRange: '1m',
         testRunIds: [],
         includeExperiments: false,
+        includeDevRuns: false,
         runTags: [],
       })
     ).toBe(
@@ -24,13 +25,14 @@ describe('insights-failed-tests', () => {
     );
   });
 
-  it('carries includeExperiments through the tests URL', () => {
+  it('carries experiment and development runs through the tests URL', () => {
     const url = buildInsightsFailedTestsUrl({
       endpointId: 'ep-1',
       runFilterMode: 'timeRange',
       timeRange: '1m',
       testRunIds: [],
       includeExperiments: true,
+      includeDevRuns: true,
       runTags: [],
     });
     expect(url).toContain('includeExperiments=1');
@@ -38,6 +40,8 @@ describe('insights-failed-tests', () => {
       new URLSearchParams(url.split('?')[1])
     );
     expect(parsed?.includeExperiments).toBe(true);
+    expect(url).toContain('includeDevRuns=1');
+    expect(parsed?.includeDevRuns).toBe(true);
   });
 
   it('carries run tags through the tests URL, commas included', () => {
@@ -47,6 +51,7 @@ describe('insights-failed-tests', () => {
       timeRange: '1m',
       testRunIds: [],
       includeExperiments: false,
+      includeDevRuns: false,
       runTags: ['release 2.3', 'eu, de'],
     });
     expect(url).toContain('runTag=release+2.3&runTag=eu%2C+de');
@@ -64,6 +69,7 @@ describe('insights-failed-tests', () => {
         timeRange: '1m',
         testRunIds: ['run-1', 'run-2'],
         includeExperiments: false,
+        includeDevRuns: false,
         runTags: [],
       })
     ).toBe(
@@ -79,6 +85,7 @@ describe('insights-failed-tests', () => {
         timeRange: '1m',
         testRunIds: [],
         includeExperiments: false,
+        includeDevRuns: false,
         runTags: [],
       })
     ).toBe(
@@ -96,6 +103,7 @@ describe('insights-failed-tests', () => {
       timeRange: 'always',
       testRunIds: [],
       includeExperiments: false,
+      includeDevRuns: false,
       runTags: [],
       outcome: 'failed',
     });
@@ -110,6 +118,7 @@ describe('insights-failed-tests', () => {
           timeRange: '1m',
           testRunIds: [],
           includeExperiments: false,
+          includeDevRuns: false,
           runTags: [],
         },
         {
@@ -132,6 +141,7 @@ describe('insights-failed-tests', () => {
           timeRange: '1m',
           testRunIds: [],
           includeExperiments: false,
+          includeDevRuns: false,
           runTags: [],
         },
         {
@@ -157,6 +167,7 @@ describe('insights-failed-tests', () => {
       timeRange: 'always',
       testRunIds: ['run-1', 'run-2'],
       includeExperiments: false,
+      includeDevRuns: false,
       runTags: [],
       requirementId: 'b1',
       requirementName: 'Beh',
@@ -177,6 +188,7 @@ describe('insights-failed-tests', () => {
       timeRange: '7d',
       testRunIds: [],
       includeExperiments: false,
+      includeDevRuns: false,
       runTags: [],
       outcome: 'failed',
     });
@@ -238,6 +250,7 @@ describe('insights-failed-tests', () => {
           timeRange: '1m',
           testRunIds: [],
           includeExperiments: false,
+          includeDevRuns: false,
           runTags: [],
           requirementName: 'Safety',
           metricName: 'Toxicity',
@@ -254,6 +267,7 @@ describe('insights-failed-tests', () => {
           timeRange: '1m',
           testRunIds: [],
           includeExperiments: false,
+          includeDevRuns: false,
           runTags: [],
           requirementName: 'Safety',
           metricName: 'Toxicity',
@@ -273,6 +287,7 @@ describe('insights-failed-tests', () => {
           timeRange: '1m',
           testRunIds: [],
           includeExperiments: false,
+          includeDevRuns: false,
           runTags: [],
           requirementName: 'Safety',
           topicName: 'Claims',
@@ -290,6 +305,7 @@ describe('insights-failed-tests', () => {
           timeRange: '1m',
           testRunIds: ['run-1'],
           includeExperiments: false,
+          includeDevRuns: false,
           runTags: [],
           requirementName: 'Safety',
           metricName: 'Toxicity',
@@ -309,9 +325,14 @@ describe('insightsTestsQuery', () => {
     timeRange: 'always' as const,
     testRunIds: [],
     includeExperiments: true,
+    includeDevRuns: true,
     runTags: [],
   };
-  const runs = { tags: [], include_experiments: true };
+  const runs = {
+    tags: [],
+    include_experiments: true,
+    include_dev_runs: true,
+  };
 
   it('asks for the failed tests by default', () => {
     expect(insightsTestsQuery(filters)).toEqual({

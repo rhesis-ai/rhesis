@@ -139,6 +139,15 @@ def test_experiments_can_be_left_out(add_run, ask, count_results, experiment):
     assert count_results({"include_experiments": False}) == (1, 1)
 
 
+def test_development_runs_can_be_left_out(add_run, ask, count_results):
+    counted = add_run("fail") + add_run("fail", origin="cli")
+    development = add_run("fail", origin="local")
+
+    assert ask(runs={"include_dev_runs": False}) == (sorted(counted), 2)
+    assert ask(runs={}) == (sorted(counted + development), 3)
+    assert count_results({"include_dev_runs": False}) == (2, 2)
+
+
 def test_deleted_runs_stay_out(add_run, ask, count_results):
     kept = add_run("fail")
     add_run("fail", deleted_at=NOW)

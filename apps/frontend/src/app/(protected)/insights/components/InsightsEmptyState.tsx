@@ -23,6 +23,8 @@ interface InsightsEmptyStateProps {
   /** Whether the project has endpoints besides the selected one. */
   hasOtherEndpoints?: boolean;
   onSelectEndpoint?: (endpointId: string) => void;
+  /** Set when the endpoint only has development runs, which are left out by default. */
+  onIncludeDevRuns?: () => void;
   /** Opens the filter drawer to pick any endpoint. */
   onSwitchEndpoint?: () => void;
 }
@@ -45,6 +47,14 @@ const VARIANT_CONFIG = {
     href: '/test-sets',
   },
 } as const;
+
+function onlyDevRunsCopy(endpointName = 'this endpoint') {
+  return {
+    title: `Only development runs of ${endpointName} match your filters`,
+    description:
+      'Insights leave out runs made while working on an agent, as they often test unfinished code.',
+  };
+}
 
 function noResultsCopy(
   endpointName: string | undefined,
@@ -73,17 +83,27 @@ export default function InsightsEmptyState({
   endpointsWithResults = [],
   hasOtherEndpoints = false,
   onSelectEndpoint,
+  onIncludeDevRuns,
   onSwitchEndpoint,
 }: InsightsEmptyStateProps) {
   const router = useRouter();
   const config = VARIANT_CONFIG[variant];
-  const copy =
-    variant === 'no-test-results'
-      ? noResultsCopy(endpointName, endpointsWithResults, hasOtherEndpoints)
-      : config;
+  const resultsCopy = onIncludeDevRuns
+    ? onlyDevRunsCopy(endpointName)
+    : noResultsCopy(endpointName, endpointsWithResults, hasOtherEndpoints);
+  const copy = variant === 'no-test-results' ? resultsCopy : config;
   const showSwitch =
     variant === 'no-test-results' && hasOtherEndpoints && !!onSwitchEndpoint;
   const secondaryActions = [
+    ...(onIncludeDevRuns
+      ? [
+          {
+            id: 'include-dev-runs',
+            label: 'Include development runs',
+            onAction: onIncludeDevRuns,
+          },
+        ]
+      : []),
     ...(showSwitch && onSwitchEndpoint
       ? [
           {

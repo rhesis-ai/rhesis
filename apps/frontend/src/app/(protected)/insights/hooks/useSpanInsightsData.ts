@@ -39,6 +39,7 @@ export function useSpanInsightsData({
       endpointId: filters.endpointId,
       timeRange: filters.timeRange,
       testRunIds: filters.testRunIds,
+      includeDevRuns: filters.includeDevRuns,
       source,
       groupBy,
     }),

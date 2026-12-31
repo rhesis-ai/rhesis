@@ -6,6 +6,7 @@ import {
   SCHEDULE_TRIGGER,
   type ScheduleTrigger,
 } from '@/constants/test-run-schedules';
+import { DEVELOPMENT_SOURCE } from '@/constants/run-origin';
 import { Autocomplete, Box, TextField } from '@mui/material';
 import {
   FilterDrawerShell,
@@ -27,7 +28,7 @@ import {
 } from '@/components/common/presence-filter';
 
 export type RunKindFilter = 'all' | 'tests' | 'experiments' | 'batches';
-export type SourceFilter = 'all' | ScheduleTrigger;
+export type SourceFilter = 'all' | ScheduleTrigger | typeof DEVELOPMENT_SOURCE;
 
 export interface TestRunFilters {
   /** test_configuration/test_set/name contains */
@@ -40,7 +41,7 @@ export interface TestRunFilters {
   tag: string;
   /** surfaced as `has_experiment` or `in_batch` via `extraParams`, see list.ts */
   runKind: RunKindFilter;
-  /** surfaced as `trigger` via `extraParams`, see list.ts */
+  /** what started the run, see list.ts */
   source: SourceFilter;
   tags: ActivityPresenceFilters['tags'];
   annotations: ActivityPresenceFilters['annotations'];
@@ -91,9 +92,10 @@ const RUN_KIND_OPTIONS: { label: string; value: RunKindFilter }[] = [
   { label: 'Batches', value: 'batches' },
 ];
 
-const SOURCE_OPTIONS: { label: string; value: ScheduleTrigger }[] = [
+const SOURCE_OPTIONS: { label: string; value: SourceFilter }[] = [
   { label: 'Manual', value: SCHEDULE_TRIGGER.MANUAL },
   { label: 'Schedule', value: SCHEDULE_TRIGGER.SCHEDULE },
+  { label: 'Development', value: DEVELOPMENT_SOURCE },
 ];
 
 const textFieldSx = filterDrawerTextFieldSx;

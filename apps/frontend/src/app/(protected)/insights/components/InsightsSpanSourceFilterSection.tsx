@@ -16,7 +16,7 @@ interface InsightsSpanSourceFilterSectionProps {
 
 /**
  * Which results the by-span view counts. A test run's carry an endpoint and a run,
- * production's carry neither, so choosing it leaves only the time range narrowing.
+ * production's carry neither, so the endpoint and picked runs only narrow test runs on their own.
  */
 export default function InsightsSpanSourceFilterSection({
   source,
@@ -44,7 +44,7 @@ export default function InsightsSpanSourceFilterSection({
           sx={{ display: 'block', mt: 1 }}
         >
           Production results belong to no endpoint or test run, so while they
-          are counted only the time range narrows what is shown.
+          are counted the endpoint and picked runs narrow nothing.
         </Typography>
       )}
     </FilterSection>

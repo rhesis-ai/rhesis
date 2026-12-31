@@ -24,6 +24,7 @@ jest.mock('../InsightsFilterDrawer', () => ({
       timeRange: '1m' | '7d';
       testRunIds: string[];
       includeExperiments: boolean;
+      includeDevRuns: boolean;
       runTags: string[];
     }) => void;
   }) =>
@@ -40,6 +41,7 @@ jest.mock('../InsightsFilterDrawer', () => ({
               timeRange: '1m',
               testRunIds: ['run-1'],
               includeExperiments: false,
+              includeDevRuns: false,
               runTags: [],
             })
           }

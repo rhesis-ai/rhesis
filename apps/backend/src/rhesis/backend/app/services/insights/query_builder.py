@@ -8,7 +8,7 @@ InsightsValidationError (400) instead of reaching the database.
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import Date, cast, func
+from sqlalchemy import Date, cast, func, or_
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.crud.test_run import run_ids_in_scope
@@ -86,7 +86,9 @@ def _apply_run_scope(
     flt = cols.entry.filters.get("test_run_ids")
     if flt is None:
         raise InsightsValidationError(f"Entity '{entity}' has no test runs to filter by")
-    return q.filter(cols(flt.column).in_(run_ids_in_scope(db, runs, organization_id)))
+    run_id = cols(flt.column)
+    in_scope = run_id.in_(run_ids_in_scope(db, runs, organization_id))
+    return q.filter(or_(run_id.is_(None), in_scope) if runs.include_production else in_scope)
 
 
 def _apply_date_range(

@@ -18,6 +18,7 @@ import { getTestRunDisplayTimestamp } from '@/utils/test-run-utils';
 import { experimentHref } from '@/utils/experiment-links';
 import { shortVersion } from '@/utils/api-client/interfaces/parameters';
 import { TestRunDetail } from '@/utils/api-client/interfaces/test-run';
+import { developmentOf } from '../../components/RunNameCell';
 import TestRunSummarizeFab from './TestRunSummarizeFab';
 import {
   isTerminalRunStatus,
@@ -78,6 +79,7 @@ export function TestRunMetadata({ testRun }: { testRun: TestRunDetail }) {
   const creatorName =
     testRun.user?.name || testRun.user?.email || 'Unknown user';
   const createdOn = formatDate(getTestRunDisplayTimestamp(testRun));
+  const development = developmentOf(testRun);
 
   return (
     <Box>
@@ -102,6 +104,11 @@ export function TestRunMetadata({ testRun }: { testRun: TestRunDetail }) {
         <RunStatusPill testRun={testRun} />
       </Box>
       <ExperimentLink testRun={testRun} />
+      {development && (
+        <Typography variant="body2" color="text.secondary">
+          {development}
+        </Typography>
+      )}
     </Box>
   );
 }

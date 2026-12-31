@@ -7,6 +7,8 @@ import { Capability } from '@/constants/capabilities';
 import { defineList } from '@/utils/list';
 import { escapeODataValue } from '@/utils/odata-filter';
 import { PAGE_HEADERS } from '@/constants/page-headers';
+import { DEVELOPMENT_SOURCE, RUN_ORIGIN } from '@/constants/run-origin';
+import { SCHEDULE_TRIGGER } from '@/constants/test-run-schedules';
 
 /** `value` is a `PresenceFilterValue` ('all'/'with'/'without') at every call site. */
 function presenceClause(
@@ -23,6 +25,12 @@ function containsClause(column: string, value: string): string | undefined {
     ? `contains(tolower(${column}),tolower('${escapeODataValue(value.trim())}'))`
     : undefined;
 }
+
+/** What a Source filter value says about where a run was started. */
+const SOURCE_FILTER: Record<string, string | undefined> = {
+  [DEVELOPMENT_SOURCE]: `origin eq '${RUN_ORIGIN.LOCAL}'`,
+  [SCHEDULE_TRIGGER.MANUAL]: `origin ne '${RUN_ORIGIN.LOCAL}'`,
+};
 
 const TEST_RUNS_FILTERS = {
   search: {
@@ -76,8 +84,11 @@ const TEST_RUNS_FILTERS = {
   // Not OData -- surfaced as `has_experiment`/`in_batch`/`has_annotations` top-level params via `extraParams`.
   runKind: { kind: 'raw', toOData: () => undefined },
   annotations: { kind: 'raw', toOData: () => undefined },
-  // Surfaced as the `trigger` param: runs a schedule started, or a person.
-  source: { kind: 'raw', toOData: () => undefined },
+  // What started the run. 'manual' and 'schedule' also set the `trigger` param below.
+  source: {
+    kind: 'raw',
+    toOData: (value: string) => SOURCE_FILTER[value],
+  },
 } as const;
 
 export const testRunsList = defineList<TestRunDetail, typeof TEST_RUNS_FILTERS>(

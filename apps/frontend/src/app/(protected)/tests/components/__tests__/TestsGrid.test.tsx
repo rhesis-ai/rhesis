@@ -485,6 +485,7 @@ describe('TestsTable', () => {
           timeRange: 'always',
           testRunIds: [],
           includeExperiments: false,
+          includeDevRuns: false,
           runTags: [],
         }}
       />
@@ -518,6 +519,7 @@ describe('TestsTable', () => {
           timeRange: 'always',
           testRunIds: [],
           includeExperiments: false,
+          includeDevRuns: false,
           runTags: [],
         }}
       />

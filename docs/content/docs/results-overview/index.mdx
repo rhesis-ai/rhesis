@@ -15,6 +15,15 @@ You can also view statistics and graphs for:
 - **Dimensions**: Performance grouped by requirement, category, and topic
 - **Metrics**: Individual metric performance across test runs
 
+## Which runs count
+
+By default, Insights leave out two kinds of run:
+
+- **Experiment runs**, which try other parameters.
+- **Development runs**, started with `rhesis run --dev` while working on an agent. They often test unfinished code. Other runs of the `rhesis` command always count.
+
+Open the filter drawer and tick **Include experiment runs** or **Include development runs** to count them. The **By span** view always counts experiment runs. The **Test Runs** picker offers only the kinds you include.
+
 ## Next steps
 
 - View individual [Test Runs](/docs/test-runs)

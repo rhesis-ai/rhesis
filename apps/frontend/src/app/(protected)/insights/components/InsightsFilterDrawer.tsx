@@ -3,14 +3,13 @@
 import * as React from 'react';
 import {
   Autocomplete,
-  Box,
   Checkbox,
   FormControl,
+  FormControlLabel,
   InputLabel,
   MenuItem,
   Select,
   TextField,
-  Typography,
 } from '@mui/material';
 import { rem } from '@/styles/theme-constants';
 import {
@@ -54,6 +53,7 @@ export type InsightsDrawerFilters = Pick<
   | 'timeRange'
   | 'testRunIds'
   | 'includeExperiments'
+  | 'includeDevRuns'
   | 'runTags'
 >;
 
@@ -65,13 +65,14 @@ export const EMPTY_INSIGHTS_DRAWER_FILTERS: InsightsDrawerFilters = {
   timeRange: DEFAULT_INSIGHTS_TIME_RANGE,
   testRunIds: [],
   includeExperiments: false,
+  includeDevRuns: false,
   runTags: [],
 };
 
 /**
  * Which sections the drawer offers. The by-span view queries the `metric_unit`
- * entity, which `buildSpanInsightsQueries` narrows by endpoint, time range and
- * explicitly picked runs only, so the rest would be controls that change
+ * entity, which `buildSpanInsightsQueries` narrows by endpoint, time range,
+ * picked runs and development runs only, so the rest would be controls that change
  * nothing. Keep this in step with `sourceFilters` there.
  */
 export type InsightsFilterScope = 'requirements' | 'spans';
@@ -105,6 +106,9 @@ export function countActiveInsightsDrawerFilters(
   if (isRunFilterActive(f)) {
     count += 1;
   }
+  if (f.includeDevRuns) {
+    count += 1;
+  }
   if (scope === 'requirements') {
     count += countRequirementOnlyFilters(f);
   }
@@ -120,13 +124,49 @@ export function hasActiveInsightsDrawerFilters(
 
 const selectSx = filterDrawerSelectSx;
 
-const experimentCheckboxSx = {
+const runCheckboxSx = {
   p: '9px',
   mr: 0,
   '& .MuiSvgIcon-root': {
     fontSize: rem(20),
   },
 } as const;
+
+function IncludeRunsCheckbox({
+  label,
+  checked,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  disabled: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <FormControlLabel
+      disabled={disabled}
+      label={label}
+      control={
+        <Checkbox
+          checked={checked}
+          onChange={e => onChange(e.target.checked)}
+          sx={runCheckboxSx}
+        />
+      }
+      slotProps={{
+        typography: {
+          sx: {
+            fontSize: rem(14),
+            lineHeight: rem(22),
+            color: theme => theme.palette.greyscale.title,
+          },
+        },
+      }}
+      sx={{ display: 'flex', ml: 0 }}
+    />
+  );
+}
 
 interface InsightsFilterDrawerProps {
   open: boolean;
@@ -252,13 +292,6 @@ export default function InsightsFilterDrawer({
     [allImpactIds, setDraft]
   );
 
-  const handleIncludeExperimentsChange = React.useCallback(
-    (includeExperiments: boolean) => {
-      setDraft(prev => ({ ...prev, includeExperiments }));
-    },
-    [setDraft]
-  );
-
   const handleTimeRangeChange = React.useCallback(
     (timeRange: InsightsTimeRange) => {
       setDraft(prev => ({ ...prev, timeRange }));
@@ -327,31 +360,33 @@ export default function InsightsFilterDrawer({
         endpointId={draft.endpointId}
         timeRange={draft.timeRange}
         includeExperiments={draft.includeExperiments}
+        includeDevRuns={draft.includeDevRuns}
         runTags={draft.runTags}
       />
 
-      {scope === 'requirements' && (
-        <FilterSection title="Experiments">
-          <Box sx={{ display: 'flex', alignItems: 'center', minHeight: 38 }}>
-            <Checkbox
-              checked={draft.includeExperiments}
-              disabled={!draft.endpointId}
-              onChange={e => handleIncludeExperimentsChange(e.target.checked)}
-              sx={experimentCheckboxSx}
-              inputProps={{ 'aria-label': 'Include experiment runs' }}
-            />
-            <Typography
-              sx={{
-                fontSize: rem(14),
-                lineHeight: rem(22),
-                color: theme => theme.palette.greyscale.title,
-              }}
-            >
-              Include experiment runs
-            </Typography>
-          </Box>
-        </FilterSection>
-      )}
+      <FilterSection title="Other runs">
+        {scope === 'requirements' && (
+          <IncludeRunsCheckbox
+            label="Include experiment runs"
+            checked={draft.includeExperiments}
+            disabled={!draft.endpointId}
+            onChange={includeExperiments =>
+              setDraft(prev => ({ ...prev, includeExperiments }))
+            }
+          />
+        )}
+        <IncludeRunsCheckbox
+          label="Include development runs"
+          checked={draft.includeDevRuns}
+          disabled={
+            !draft.endpointId ||
+            (scope === 'spans' && sourceDraft === SPAN_SOURCE.PRODUCTION)
+          }
+          onChange={includeDevRuns =>
+            setDraft(prev => ({ ...prev, includeDevRuns }))
+          }
+        />
+      </FilterSection>
 
       {scope === 'spans' && spanSource && onSpanSourceChange && (
         <InsightsSpanSourceFilterSection
