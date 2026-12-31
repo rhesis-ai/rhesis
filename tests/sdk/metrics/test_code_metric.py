@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
+from rhesis.sdk.config import METRIC_SAVE_TIMEOUT
 from rhesis.sdk.entities.trace import Trace
 from rhesis.sdk.metrics import CodeMetric
 from rhesis.sdk.metrics.providers.native.code_metric import MAX_CODE_BYTES, check_code
@@ -107,12 +108,13 @@ def test_without_a_runner_it_does_not_run_the_code():
 
 
 def test_it_round_trips():
-    stored = []
+    stored, waits = [], []
 
     class Api:
-        def send_request(self, endpoint, method, data=None, params=None, url_params=None):
+        def send_request(self, endpoint, method, data=None, params=None, url_params=None, **kw):
             if method.value == "GET":
                 return stored
+            waits.append(kw.get("timeout"))
             stored.append({**data, "id": "m-1", "saved_target": None})
             return stored[-1]
 
@@ -121,6 +123,8 @@ def test_it_round_trips():
         CodeMetric(code=CODE, name="Code").push()
         pulled = CodeMetric.pull(name="Code")
     assert (pulled.code, pulled.name) == (CODE, "Code")
+    # A save waits for the code review, which takes longer than other calls.
+    assert waits == [METRIC_SAVE_TIMEOUT]
 
 
 def test_async_calls_wait_on_their_own_threads_with_the_callers_budget():

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from rhesis.sdk.cli.common import Api, CliError, api_parent, counted, output
+from rhesis.sdk.config import TEST_SET_SYNC_TIMEOUT
 from rhesis.sdk.entities.test_set import TOO_OLD_FOR_FILES, TestSet, synced_versions
 from rhesis.sdk.entities.test_set_yaml import TestSetFileError, requirement_definitions
 from rhesis.sdk.repo_settings import SETTINGS_DIR, run_git
@@ -75,7 +76,7 @@ def sync_test_set(
     if pulled_from:
         body["pulled_from"] = pulled_from
     try:
-        saved = api.request("POST", "/test_sets/sync", body)
+        saved = api.request("POST", "/test_sets/sync", body, timeout=TEST_SET_SYNC_TIMEOUT)
     except CliError as error:
         if error.status == HTTPStatus.METHOD_NOT_ALLOWED:
             raise CliError(TOO_OLD_FOR_FILES) from error

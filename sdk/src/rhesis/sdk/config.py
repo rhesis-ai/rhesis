@@ -10,6 +10,10 @@ DEFAULT_LLM_TIMEOUT = 300
 # Backend REST calls, not model calls. `requests` applies this per socket operation,
 # so a slow-but-progressing download is not cut off — only a stalled one.
 DEFAULT_API_TIMEOUT = 30
+# Saving a code metric waits for a model to review the code (up to 30 s) and for one run of it.
+METRIC_SAVE_TIMEOUT = 120
+# A test set sync can review up to ten new code metrics, one after another.
+TEST_SET_SYNC_TIMEOUT = 600
 
 # Endpoint.invoke() waits the endpoint's timeout plus INVOKE_RESPONSE_MARGIN, so it never
 # gives up before the backend does. When the timeout isn't known (an Endpoint built from just

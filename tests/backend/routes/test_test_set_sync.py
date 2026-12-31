@@ -318,7 +318,7 @@ def test_the_sdk_saves_every_kind_of_metric(authenticated_client, project, tmp_p
     path = tmp_path / "every-kind.yaml"
     path.write_text(EVERY_KIND)
 
-    def send_request(endpoint, method, url_params, data):
+    def send_request(endpoint, method, url_params, data, **_):
         response = authenticated_client.post(
             f"/{endpoint.value}/{url_params}", json=data, headers={"X-Project-Id": str(project.id)}
         )
