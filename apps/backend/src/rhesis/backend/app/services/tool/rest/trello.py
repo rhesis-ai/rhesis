@@ -132,11 +132,13 @@ def _card_text(
     place: Optional[str] = None,
 ) -> str:
     """A card's fields, description and checklists. Trello's texts are Markdown already."""
+    due = card.get("due")
     fields = {
         "Status": "Complete" if card["dueComplete"] else None,
         "List": place,
         "Members": ", ".join(member["fullName"] for member in members),
-        "Due": (card.get("due") or "")[:10],
+        # With the time: the UTC day alone can be a day off for the reader.
+        "Due": f"{due[:16].replace('T', ' ')} UTC" if due else None,
         # Many labels only have a color.
         "Labels": ", ".join(label["name"] or label["color"] or "" for label in card["labels"]),
     }

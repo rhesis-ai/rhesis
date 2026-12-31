@@ -89,7 +89,7 @@ class TestCards:
         assert source.content == (
             "# Refunds\n\n"
             "- **Status:** Complete\n- **List:** Bot / Doing\n- **Members:** Ada, Bo\n"
-            "- **Due:** 2027-01-15\n- **Labels:** money, blue\n\n"
+            "- **Due:** 2027-01-15 11:00 UTC\n- **Labels:** money, blue\n\n"
             "Within **30 days**.\n\n"
             f"**Steps**\n\n{items}\n\n**Later**\n\n{items}\n\n"
             "## Comments\n\n**Ada:** Older\n\n**Unknown:** Newer"
