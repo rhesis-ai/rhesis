@@ -7,8 +7,7 @@ spec:
   project: default
   source:
     repoURL: https://github.com/rhesis-ai/rhesis.git
-    # Held here while dev tries the next ArgoCD version. Set back to main afterwards.
-    targetRevision: c675c24e6b733ca2ed1996b66db4bae7529edcc7
+    targetRevision: main
     path: kubernetes/bootstrap/argocd
   destination:
     server: https://kubernetes.default.svc
