@@ -71,6 +71,11 @@ module "gke_stg" {
   deletion_protection    = var.gke_deletion_protection
   enable_network_policy  = true
 
+  code_runner_pool = {
+    total_min_nodes = 0
+    total_max_nodes = 1
+  }
+
   # stg/prd use public endpoint locked to WireGuard VPN CIDR (master_authorized_networks).
   # dev keeps private endpoint via Shared VPC cross-project NIC (already running, immutable field).
   # WireGuard external IP is read from wireguard env remote state (google_compute_address.wireguard)
