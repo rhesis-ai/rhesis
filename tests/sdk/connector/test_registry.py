@@ -129,3 +129,16 @@ def test_register_overwrites_existing(registry, sample_function):
 
     assert registry.count() == 1
     assert registry.get("func") == new_func
+
+
+def test_unknown_arguments_of_a_mapping():
+    registry = FunctionRegistry()
+    mapping = {"request_mapping": {"input": "{{ input }}", "question": "x", "system_prompt": "x"}}
+    registry.register("plain", lambda input: input, mapping)
+    registry.register("open", lambda **values: values, mapping)
+    registry.register("unmapped", lambda input: input, {})
+
+    assert registry.unknown_arguments("plain") == ["question"]
+    assert registry.unknown_arguments("open") == []
+    assert registry.unknown_arguments("unmapped") == []
+    assert registry.unknown_arguments("missing") == []

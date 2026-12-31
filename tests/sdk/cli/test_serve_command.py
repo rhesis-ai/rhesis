@@ -5,6 +5,7 @@ import json
 import os
 import signal
 import subprocess
+import sys
 import time
 
 import pytest
@@ -329,6 +330,15 @@ def test_a_run_says_the_agent_crashed(serving, repo, api):
         _wait(repo)
 
 
+def test_a_crash_during_a_run_shows_the_agents_log(repo):
+    (repo / ".rhesis").mkdir(exist_ok=True)
+    assert serve_command.crashed_during_a_run(repo) is None
+    (repo / ".rhesis" / "serve.exit").write_text("139")
+    (repo / ".rhesis" / "serve.log").write_text("Segmentation fault\n")
+    crashed = serve_command.crashed_during_a_run(repo)
+    assert "exited with 139" in crashed.message and "Segmentation fault" in crashed.message
+
+
 def test_a_run_does_not_wait_without_rhesis_serve(serving, repo, api):
     (repo / "bot.py").write_text("changed = True\n")
     (repo / ".rhesis" / "serve.pid").unlink()
@@ -476,3 +486,49 @@ def test_a_run_cut_off_while_starting_does_not_claim_a_later_served_agent(real_a
     with _run_agent() as started:
         assert not started
     assert _alive(pid)
+
+
+@pytest.mark.parametrize("code, said", [("", "Registered: none."), ("ask", "Registered: ask.")])
+def test_a_function_that_is_not_registered_fails_at_once(tmp_path, code, said):
+    """Not after waiting for it to appear."""
+    functions = "@endpoint\ndef ask(input): return input\n" if code else ""
+    (tmp_path / "bot.py").write_text(
+        "from rhesis.sdk import RhesisClient, endpoint\n"
+        f"client = RhesisClient(api_key='rh-1', base_url='http://127.0.0.1:9')\n{functions}"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", serve_command.RUNNER, "bot:other"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode == 1
+    assert f"bot has no @endpoint function named other. {said}" in done.stderr
+
+
+@pytest.mark.parametrize(
+    "target, module",
+    [("bot.py:ask", "bot:ask"), ("./agents/bot.py:ask", "agents.bot:ask"), ("a.b:ask", "a.b:ask")],
+)
+def test_a_file_name_is_a_module_too(target, module):
+    assert serve_command.as_module(target) == module
+
+
+def test_a_mapping_to_arguments_the_function_does_not_take_fails_at_once(tmp_path):
+    """Not on every conversation of a run."""
+    (tmp_path / "bot.py").write_text(
+        "from rhesis.sdk import RhesisClient, endpoint\n"
+        "client = RhesisClient(api_key='rh-1', base_url='http://127.0.0.1:9')\n"
+        "@endpoint(request_mapping={'question': '{{ message }}', 'thread': '{{ session_id }}'})\n"
+        "def ask(message, thread): return message\n"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", serve_command.RUNNER, "bot:ask"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode == 1
+    assert "arguments it doesn't take: question." in done.stderr

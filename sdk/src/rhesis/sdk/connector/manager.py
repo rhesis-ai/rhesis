@@ -258,6 +258,12 @@ class ConnectorManager:
         """Register a probe the backend calls before and after each test."""
         self._register(self._probe_registry, name, func, metadata)
 
+    def endpoint_names(self) -> list[str]:
+        return [function.name for function in self._registry.get_all_metadata()]
+
+    def unknown_arguments(self, name: str) -> list[str]:
+        return self._registry.unknown_arguments(name)
+
     def _register(self, registry: Any, name: str, func: Callable, metadata: dict[str, Any]) -> None:
         if not self._initialized:
             self.initialize()

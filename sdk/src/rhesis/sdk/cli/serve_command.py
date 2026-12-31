@@ -53,11 +53,24 @@ RECONNECT_SECONDS = 15  # how long a running agent gets to come back after a los
 # the connection open.
 RUNNER = """
 import importlib, sys
-importlib.import_module(sys.argv[1].partition(":")[0])
+module, _, function = sys.argv[1].partition(":")
+importlib.import_module(module)
 from rhesis.sdk.decorators import get_default_client
 client = get_default_client()
 if client is None:
     sys.exit("The module registered nothing: put @endpoint from rhesis.sdk on the function.")
+# An older SDK in the agent's environment can't tell, and a disabled client says None.
+registered = getattr(client, "endpoint_names", lambda: None)()
+if function and registered is not None and function not in registered:
+    names = ", ".join(registered) or "none"
+    sys.exit(f"{module} has no @endpoint function named {function}. Registered: {names}.")
+unknown = getattr(client, "unknown_arguments", lambda name: None)(function)
+if unknown:
+    names = ", ".join(unknown)
+    sys.exit(
+        f"The request_mapping of {function} names arguments it doesn't take: {names}. The keys are "
+        "the function's own arguments; the values are {{ input }} and {{ session_id }}."
+    )
 client.connect()
 """
 # Not `-m`: this module is imported by the package already, and Python warns about that.
@@ -324,6 +337,12 @@ def _on_current_code(root: Path) -> bool:
     return seen == _digest(snapshot(root))
 
 
+def crashed_during_a_run(root: Path) -> CliError | None:
+    """Why the agent `rhesis run` started is gone. Nothing restarts it, so the run can't finish."""
+    folder = root / SETTINGS_DIR
+    return _agent_crashed(folder / EXIT_FILE, folder / LOG_FILE)
+
+
 RECONNECTING = "Waiting for the agent to connect."
 
 
@@ -403,6 +422,14 @@ def start_supervisor(root: Path, target: str, env_file: Path, log: Path) -> subp
         )
 
 
+def as_module(target: str) -> str:
+    """``agents/bot.py:ask`` means ``agents.bot:ask``."""
+    path, colon, function = target.partition(":")
+    if path.endswith(".py"):
+        path = path.removesuffix(".py").removeprefix("./").replace("/", ".")
+    return f"{path}{colon}{function}"
+
+
 def cmd_serve(args: argparse.Namespace) -> None:
     root = Path(resolve().repo_root)
     if args.stop:
@@ -411,6 +438,7 @@ def cmd_serve(args: argparse.Namespace) -> None:
         return
     if not args.target:
         raise CliError("Name the agent's module.", "Run `rhesis serve package.module:function`.")
+    args.target = as_module(args.target)
     process, log, function = start_agent(root, args.target, args.env_file)
     shown = os.path.relpath(log)
     output(
