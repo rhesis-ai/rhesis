@@ -23,7 +23,7 @@ KUBECTL = """
 case "$*" in
   *"get application"*) cat application.json ;;
   *"get job"*) cat job_answer; exit "$(cat job_exit)" ;;
-  *patch*) echo "$*" > patch; touch cancelled ;;
+  *patch*) echo "$*" > patch; [ -e patch_refused ] && exit 1; touch cancelled ;;
 esac
 """
 SLEEP = """
@@ -114,3 +114,11 @@ def test_an_error_that_a_retry_cannot_fix_fails_fast(run, tmp_path):
     assert result.returncode == 1
     assert "failing fast" in result.stdout
     assert (tmp_path / "calls").read_text().count("argocd app sync") == 1
+
+
+def test_a_refused_cancel_does_not_end_the_deploy(run, tmp_path):
+    (tmp_path / "patch_refused").touch()
+    result = run()
+    assert (tmp_path / "patch").exists()
+    assert (tmp_path / "calls").read_text().count("argocd app sync") == 5
+    assert "All 5 sync attempts failed." in result.stdout
