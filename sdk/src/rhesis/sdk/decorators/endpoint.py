@@ -8,7 +8,7 @@ from enum import Enum
 from functools import wraps
 from typing import Any
 
-from rhesis.sdk.decorators._state import is_client_disabled, require_default_client
+from rhesis.sdk.decorators._state import decorator_client
 from rhesis.sdk.decorators.direct_call import recording_turn
 from rhesis.telemetry.attributes import AIAttributes
 
@@ -266,14 +266,13 @@ def endpoint(
         - tool_calls: Available tools/functions
         - session_id: Can also be in response to preserve conversation ID
 
-    Raises:
-        RuntimeError: If no RhesisClient exists and RHESIS_API_KEY is not set
+    Without a RhesisClient and without RHESIS_API_KEY the function is left as it is.
     """
 
     def decorator(func: Callable) -> Callable:
-        _default_client = require_default_client("endpoint")
-        # A disabled client gets the original function, with no decorator overhead
-        if is_client_disabled():
+        _default_client = decorator_client("endpoint")
+        # Nothing to register with: the original function, with no decorator overhead
+        if _default_client is None:
             return func
 
         func_name = name or func.__name__

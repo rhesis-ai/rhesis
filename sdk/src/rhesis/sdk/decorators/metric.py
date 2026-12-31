@@ -7,7 +7,7 @@ from functools import wraps
 from typing import Any
 
 from rhesis.sdk.connector.registry import METRIC_ALLOWED_PARAMS
-from rhesis.sdk.decorators._state import is_client_disabled, require_default_client
+from rhesis.sdk.decorators._state import decorator_client
 from rhesis.sdk.metrics.arguments import (
     EVALUATION_PARAMETERS,
     REPLACED_PARAMETERS,
@@ -109,8 +109,8 @@ def metric(
     """
 
     def decorator(func: Callable) -> Callable:
-        _default_client = require_default_client("metric")
-        if is_client_disabled():
+        _default_client = decorator_client("metric")
+        if _default_client is None:
             return func
 
         accepted_params = _validate_metric_signature(func)

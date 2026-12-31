@@ -1,11 +1,12 @@
 """@endpoint, @probe and @metric make a client from the environment when the code made none."""
 
+import asyncio
 import importlib
 from unittest.mock import MagicMock
 
 import pytest
 
-from rhesis.sdk.decorators import _state, endpoint, metric, probe
+from rhesis.sdk.decorators import _state, endpoint, metric, observe, probe
 
 
 @pytest.fixture
@@ -70,17 +71,41 @@ def test_probe_and_metric_make_the_client_too(no_client, monkeypatch):
     ]
 
 
-def test_without_a_key_the_error_says_how_to_get_one(no_client, monkeypatch):
+def test_without_a_key_the_decorators_leave_the_agent_as_it_is(no_client, monkeypatch, caplog):
     monkeypatch.delenv("RHESIS_API_KEY", raising=False)
+    monkeypatch.setattr(_state, "_no_key_said", False)
 
-    with pytest.raises(RuntimeError, match="RHESIS_API_KEY is not set") as raised:
+    def ask(question: str) -> str:
+        return question
 
-        @endpoint()
-        def ask(question: str) -> str:
-            return question
+    @observe()
+    def look_up(key: str) -> str:
+        return key
 
-    assert "rhesis connect" in str(raised.value) and "rhesis serve" in str(raised.value)
-    assert _state.get_default_client() is None
+    @observe()
+    def tokens():
+        yield "a"
+
+    @observe()
+    async def think() -> str:
+        return "done"
+
+    assert endpoint()(ask) is ask
+    assert probe()(ask) is ask and metric(score_type="binary")(ask) is ask
+    assert (look_up("k"), list(tokens()), asyncio.run(think())) == ("k", ["a"], "done")
+    assert no_client == [] and _state.get_default_client() is None
+    [said] = [r.getMessage() for r in caplog.records if "RHESIS_API_KEY" in r.getMessage()]
+    assert "rhesis run module:function" in said
+
+
+def test_observe_with_a_key_still_asks_for_a_client(no_client, monkeypatch):
+    monkeypatch.setenv("RHESIS_API_KEY", "rh-key")
+
+    @observe()
+    def look_up() -> None: ...
+
+    with pytest.raises(RuntimeError, match="not initialized"):
+        look_up()
 
 
 def test_a_disabled_connector_leaves_the_function_alone(no_client, monkeypatch, rhesis_module):
