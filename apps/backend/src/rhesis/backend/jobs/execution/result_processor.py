@@ -12,6 +12,7 @@ from rhesis.backend.app import schemas
 from rhesis.backend.app.crud.test_run import update_test_run
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.jobs.enums import RunStatus
+from rhesis.backend.jobs.execution.run import announce_when_committed
 from rhesis.backend.jobs.utils import format_execution_time, format_execution_time_from_ms
 
 
@@ -435,6 +436,7 @@ def update_test_run_status(
         organization_id=str(test_run.organization_id),
         user_id=str(test_run.user_id),
     )
+    announce_when_committed(db, test_run, overall_status)
 
     # Verify the update worked
     if updated_test_run and updated_test_run.status:

@@ -1,14 +1,16 @@
 """A run announces its own ending, once, for every way it can end.
 
-``update_test_run_status`` is the only place a run's status changes, which is
-what makes it the only place that can say so. Anything waiting on a run reads
-this rather than guessing from which Celery task happened to finish.
+Two functions end a run: ``run.update_test_run_status``, when it is cancelled or
+fails, and ``result_processor.update_test_run_status``, when its results are in.
+Both have to say so. Anything waiting on a run reads this rather than guessing
+from which Celery task happened to finish.
 
 The announcement waits for the commit. ``update_item`` only flushes, so a
 listener told on the flush would open its own session and not find the status
 it was told about.
 """
 
+from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
@@ -17,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.events.types import TestRunFinished
 from rhesis.backend.jobs.enums import RunStatus
+from rhesis.backend.jobs.execution import result_processor
 from rhesis.backend.jobs.execution.run import update_test_run_status
 
 _EMIT = "rhesis.backend.events.emit"
@@ -114,3 +117,19 @@ def test_a_listener_that_fails_does_not_fail_the_run():
                 session.commit()
 
     update.assert_called_once()
+
+
+@pytest.mark.parametrize("status", [RunStatus.COMPLETED.value, RunStatus.PARTIAL.value])
+def test_a_run_whose_results_are_in_is_announced(test_db, db_test_run_running, status):
+    """How nearly every run ends, and what an Architect turn waits for."""
+    run = db_test_run_running
+    with patch(_EMIT) as emit:
+        result_processor.update_test_run_status(
+            test_db, run, status, datetime.now(timezone.utc), None, lambda *_, **__: None
+        )
+        assert not emit.called
+        test_db.commit()
+
+    emit.assert_called_once()
+    event = emit.call_args.args[0]
+    assert (event.entity_id, event.status) == (run.id, status)
