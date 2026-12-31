@@ -307,8 +307,15 @@ Rhesis then shows the merged tests, and the next branch has a run to compare wit
   `not_distinguishable` there is common, as they are few: compare the last run with the first one,
   and if it stays undecided, report both numbers and say there is not enough evidence yet that the
   held-out tests improved.
-- `too_few_tests`: fewer than 6 tests matched, so no change could show. It is not evidence
-  either way. Add tests, run the old code and the new code again.
+- `too_few_tests`: fewer than 6 tests matched and the change was not clear enough. It is not
+  evidence either way. Add tests, run the old code and the new code again.
+- With 3 to 5 tests, `better` needs a big change, such as tests that always failed and now always
+  pass. It covers those tests only: name how many there were, and don't say the agent is fixed in
+  general.
+- When every test passes, say how many tests and which checks there were. It is weak evidence if
+  the tests are easy or alike: add ones where the agent could fail before you call it right.
+- In the report, claim for each run only what it ran. Tests you added after the baseline say nothing
+  about the change until they have run on the old code too.
 - Seconds per conversation has no verdict (time moves with a busy machine); report it as before
   and after.
 
@@ -330,6 +337,8 @@ Rhesis then shows the merged tests, and the next branch has a run to compare wit
 | `no_model` | The two fixes in step 1 |
 | `not_connected`, `function_not_found` | `rhesis serve <module:function>`, then read `.rhesis/serve.log` if it doesn't register |
 | `function_needed`, `test_set_needed` | Name the one it lists: `--function` or `--test-set` |
+| `quota_exceeded` ("Your organization is at its … limit") | Stop. Tell the developer what ran out and when it resets; retrying doesn't help |
+| `run_not_finished` | Wait with `rhesis summary <run id>` until the run has ended. Never report it as "no failures" |
 | `kept_in_file` | The test, metric, requirement or test set is kept in the file it names: edit that file |
 | "is still on Rhesis, but its file … is gone" | Tell the developer; delete the test set only when they ask |
 | A command doesn't exist, or Rhesis says the SDK or connector is too old | Run the `rhesis-update` skill (`/rhesis-update`), then retry |

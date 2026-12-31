@@ -65,6 +65,29 @@ def test_too_few_tests_moving_together_asks_for_tests(compare):
     assert result["runs_needed"].startswith(f"Only 5 tests moved the same way on {METRIC}")
 
 
+def test_a_clear_fix_on_few_tests_gets_a_verdict_for_those_tests(compare):
+    result = compare([0] * 5, [3] * 5)
+
+    assert (result["verdict"], result["metrics"][0]["verdict"]) == ("better", "better")
+    assert result["runs_needed"].startswith("This holds for the 5 tests both runs have")
+    assert result["method"].startswith(
+        "Exact test on each test's repeats (5 matched tests, 3 and 3 repeats)"
+    )
+    assert compare([3] * 5, [0] * 5)["verdict"] == "worse"
+
+
+@pytest.mark.parametrize(
+    "before, after",
+    [([0] * 2, [3] * 2), ([0, 3, 3, 3], [3, 3, 3, 3]), ([1, 1, 1, 1, 1], [2, 2, 1, 1, 1])],
+    ids=["two tests", "one of four moved", "small moves"],
+)
+def test_few_tests_without_a_clear_change_get_none(compare, before, after):
+    result = compare(before, after)
+
+    assert result["verdict"] == "too_few_tests"
+    assert "add tests until at least 6 match" in result["runs_needed"]
+
+
 def test_every_moved_test_agreeing_is_already_a_verdict(compare):
     result = compare([0, 0, 0, 0, 1, 1, 1, 1], [1, 1, 1, 1, 2, 2, 1, 1])
 

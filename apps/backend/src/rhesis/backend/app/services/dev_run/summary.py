@@ -24,7 +24,12 @@ from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.models.trace import Trace
 from rhesis.backend.app.outcomes import Execution, Verdict
 from rhesis.backend.app.services.dev_run.code_version import code_summary
-from rhesis.backend.app.services.dev_run.failures import failure_groups, group_view, prune
+from rhesis.backend.app.services.dev_run.failures import (
+    failure_groups,
+    group_view,
+    prune,
+    run_status,
+)
 from rhesis.backend.app.services.dev_run.finalize import (
     RHESIS_USAGE_KEY,
     WARNINGS_KEY,
@@ -33,7 +38,6 @@ from rhesis.backend.app.services.dev_run.finalize import (
 from rhesis.backend.app.services.dev_run.holdout import held_out_tests
 from rhesis.backend.app.services.metric_results import effective_verdict
 from rhesis.backend.app.services.test_run import TERMINAL_RUN_STATUSES
-from rhesis.backend.jobs.enums import RunStatus
 
 MAX_METRICS = 8
 MAX_GROUPS = 5
@@ -70,13 +74,6 @@ def test_run_url(test_run_id) -> str:
 
 def run_url(test_run: TestRun) -> str:
     return test_run_url(test_run.id)
-
-
-def _status(test_run: TestRun) -> str:
-    attributes = test_run.attributes or {}
-    if attributes.get("status"):
-        return attributes["status"]
-    return test_run.status.name if test_run.status else RunStatus.QUEUED.value
 
 
 def _results(db: Session, test_run: TestRun) -> List[TestResult]:
@@ -240,7 +237,7 @@ def _held_out(results: List[TestResult]) -> Optional[Dict[str, int]]:
 def run_summary(db: Session, test_run: TestRun, failures: bool = True) -> Dict[str, Any]:
     """``failures=False`` leaves the failure groups out, for a caller that lists its own."""
     attributes = test_run.attributes or {}
-    status = _status(test_run)
+    status = run_status(test_run)
     results = _results(db, test_run)
     if status not in TERMINAL_RUN_STATUSES:
         return {

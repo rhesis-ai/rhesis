@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from rhesis.dev_cycle import normalise_remote
-from rhesis.sdk.repo_settings import run_git
+from rhesis.sdk.repo_settings import SETTINGS_DIR, run_git
 
 REPO_ROOT_ENV = "RHESIS_REPO_ROOT"
 MAX_DIRTY_FILES = 200
@@ -110,7 +110,10 @@ def _file_hash(path: Path) -> Optional[str]:
     return digest.hexdigest()
 
 
-def _is_runtime_output(path: str, file_status: FileStatus) -> bool:
+def _is_not_code(path: str, file_status: FileStatus) -> bool:
+    # Test sets, settings and notes for Rhesis: writing them doesn't change the agent.
+    if SETTINGS_DIR in Path(path).parts:
+        return True
     return file_status == FileStatus.UNTRACKED and path.lower().endswith(RUNTIME_OUTPUT_SUFFIXES)
 
 
@@ -135,7 +138,7 @@ def _read(cwd: Path) -> dict[str, Any]:
 
     # "all", so a file in a new folder gets its own hash rather than the folder hiding it.
     status = _git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
-    changed = sorted(c for c in _parse_porcelain(status.stdout) if not _is_runtime_output(*c))
+    changed = sorted(c for c in _parse_porcelain(status.stdout) if not _is_not_code(*c))
     state["dirty"] = bool(changed)
     state["dirty_files_truncated"] = len(changed) > MAX_DIRTY_FILES
     state["dirty_files"] = [

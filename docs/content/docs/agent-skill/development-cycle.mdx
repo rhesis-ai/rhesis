@@ -48,7 +48,9 @@ Each test plays several times (repeats). The comparison pairs the two runs by te
 | Better | `better` | The pass rate rose by more than the noise band. |
 | Worse | `worse` | The pass rate fell by more than the noise band. |
 | No clear change | `not_distinguishable` | The difference could be noise. The answer says what would settle it, such as more repeats or tests. |
-| Too few tests to tell | `too_few_tests` | Fewer than 6 tests matched, so no change could show. Add tests. |
+| Too few tests to tell | `too_few_tests` | Fewer than 6 tests matched and the change was not clear enough. Add tests. |
+
+With 3 to 5 tests, only a big change gets a verdict, such as tests that failed in every repeat and now always pass. That verdict covers those tests only, and the answer says so. With 1 or 2 tests there is never one.
 
 With several metrics, the verdict is Worse as soon as one metric is clearly worse. One of several can also move by chance, so each has to move further to count.
 

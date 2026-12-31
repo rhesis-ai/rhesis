@@ -92,8 +92,9 @@ class TestSignFlip:
 
 
 class TestVerdicts:
-    def test_too_few_tests_under_six(self):
-        assert noise.metric_verdict(5, 1.0, 0.0) == ComparisonVerdict.TOO_FEW_TESTS
+    def test_too_few_tests_under_six_without_a_clear_change(self):
+        assert noise.metric_verdict(5, 1.0, 0.0625) == ComparisonVerdict.TOO_FEW_TESTS
+        assert noise.metric_verdict(5, 1.0, 0.01) == ComparisonVerdict.BETTER
 
     @pytest.mark.parametrize(
         "delta,p,verdict",
@@ -181,3 +182,50 @@ class TestSettle:
         rng = random.Random(moved)
         diffs = [rng.choice([1 / 3, 2 / 3, 1.0]) for _ in range(moved)]
         assert noise.sign_flip(diffs + [0.0, 0.0]).p <= noise.ALPHA
+
+
+def _brute_shuffle_p(before, after):
+    """Every way to deal each test's results to the two runs."""
+    per_test = []
+    for (passed_b, n_b), (passed_a, n_a) in zip(before, after, strict=True):
+        results = [1] * (passed_b + passed_a) + [0] * (n_b + n_a - passed_b - passed_a)
+        deals = itertools.combinations(range(n_b + n_a), n_a)
+        ones = [sum(results[i] for i in deal) for deal in deals]
+        per_test.append([o / n_a - (sum(results) - o) / n_b for o in ones])
+    sums = [abs(sum(deal)) for deal in itertools.product(*per_test)]
+    observed = abs(sum(a[0] / a[1] - b[0] / b[1] for b, a in zip(before, after, strict=True)))
+    return sum(s >= observed - 1e-6 for s in sums) / len(sums)
+
+
+class TestShuffledRepeats:
+    @pytest.mark.parametrize(
+        "before, after",
+        [
+            ([(0, 3)] * 3, [(3, 3)] * 3),
+            ([(1, 3), (0, 3), (3, 3)], [(2, 3), (3, 3), (2, 3)]),
+            ([(0, 2), (1, 3), (2, 2)], [(3, 3), (1, 2), (1, 3)]),
+        ],
+    )
+    def test_matches_a_brute_force_count(self, before, after):
+        assert noise.shuffled_repeats(before, after).p == pytest.approx(
+            _brute_shuffle_p(before, after)
+        )
+
+    def test_nothing_changed(self):
+        flip = noise.shuffled_repeats([(3, 3)] * 4, [(3, 3)] * 4)
+        assert (flip.p, flip.noise) == (pytest.approx(1.0), 0.0)
+
+    @pytest.mark.parametrize("changed", range(16))
+    def test_significant_exactly_when_outside_the_noise(self, changed):
+        """The band and p must never disagree: people read one and machines the other."""
+        after = [(min(3, max(0, changed - 3 * i)), 3) for i in range(5)]
+        flip = noise.shuffled_repeats([(0, 3)] * 5, after)
+        assert (changed / 15 > flip.noise + 1e-9) == (flip.p <= noise.ALPHA)
+
+
+@pytest.mark.parametrize(
+    "tests, repeats, can",
+    [(1, 10, False), (2, 10, False), (3, 3, True), (3, 1, False), (5, 1, False), (6, 1, True)],
+)
+def test_how_few_tests_can_show_a_change(tests, repeats, can):
+    assert noise.can_show_a_change(tests, repeats) is can

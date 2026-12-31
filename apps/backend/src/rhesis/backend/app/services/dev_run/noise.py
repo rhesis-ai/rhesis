@@ -1,5 +1,6 @@
 """The statistics behind ``compare_runs`` (contract 10.2 to 10.7): an exact paired sign-flip
-test per metric, Holm's correction across metrics, and what could settle a close call.
+test per metric (on few tests, an exact test on their repeats), Holm's correction across
+metrics, and what could settle a close call.
 Pure functions over per-test differences; nothing here reads the database."""
 
 from __future__ import annotations
@@ -15,11 +16,16 @@ from rhesis.backend.app.constants import ComparisonVerdict
 ALPHA = 0.05
 #: Fewer matched tests than this can never reach ALPHA: with 5, the smallest p is 2/32.
 MIN_TESTS = 6
+#: From this many tests to MIN_TESTS, their repeats can still show a clear change. Not from
+#: one or two: a reply cached for a whole run repeats itself.
+MIN_TESTS_ON_REPEATS = 3
 #: Up to this many tests every sign pattern is counted; above it, a seeded sample.
 EXACT_MAX_TESTS = 16
 SAMPLED_PATTERNS = 20_000
 #: Below this difference in pass rate a close call is not worth more runs.
 SETTLE_MIN_DELTA = 0.02
+#: How many repeats of a test passed, of how many.
+Counts = Sequence[int]
 # Float sums of the same values in another order differ in the last bits.
 _TOLERANCE = 1e-9
 
@@ -66,6 +72,53 @@ def sign_flip(diffs: Sequence[float], seed: str = "") -> SignFlip:
     return SignFlip(p=p, noise=noise, exact=exact)
 
 
+def _repeat_differences(before: Counts, after: Counts) -> Dict[float, float]:
+    """The difference in one test's pass rate, and how likely each is, when its results are
+    dealt to the two runs at random."""
+    passed, n_before, n_after = before[0] + after[0], before[1], after[1]
+    ways = math.comb(n_before + n_after, passed)
+    return {
+        x / n_after - (passed - x) / n_before: math.comb(n_after, x)
+        * math.comb(n_before, passed - x)
+        / ways
+        for x in range(max(0, passed - n_before), min(passed, n_after) + 1)
+    }
+
+
+def shuffled_repeats(before: Sequence[Counts], after: Sequence[Counts]) -> SignFlip:
+    """The two-sided exact test that each test's repeats passed as often in both runs.
+
+    For a few tests, where flipping signs can't reach ``ALPHA``. It counts repeats, so it says
+    whether these tests changed and nothing about others.
+    """
+    k = len(before)
+    totals = {0.0: 1.0}
+    for one_before, one_after in zip(before, after, strict=True):
+        step: Dict[float, float] = {}
+        for total, p in totals.items():
+            for difference, chance in _repeat_differences(one_before, one_after).items():
+                key = round(total + difference, 9)
+                step[key] = step.get(key, 0.0) + p * chance
+        totals = step
+    observed = abs(sum(a[0] / a[1] - b[0] / b[1] for b, a in zip(before, after, strict=True)))
+    p = sum(chance for total, chance in totals.items() if abs(total) >= observed - 1e-6)
+    beyond, noise = 0.0, 0.0
+    for size in sorted({abs(total) for total in totals}, reverse=True):
+        beyond += sum(chance for total, chance in totals.items() if abs(total) == size)
+        if beyond > ALPHA + _TOLERANCE:
+            noise = size / k
+            break
+    return SignFlip(p=min(p, 1.0), noise=noise, exact=True)
+
+
+def can_show_a_change(tests: int, repeats: int) -> bool:
+    """Whether ``tests`` that all go from failing to passing, in every repeat, get a verdict."""
+    if tests >= MIN_TESTS:
+        return True
+    never, always = [(0, repeats)] * tests, [(repeats, repeats)] * tests
+    return tests >= MIN_TESTS_ON_REPEATS and shuffled_repeats(never, always).p <= ALPHA
+
+
 def holm(p_values: Mapping[str, float]) -> Dict[str, float]:
     """Holm's step-down adjusted p-values: the smallest times m, the next times m - 1, and
     so on, never below the one before and never above 1."""
@@ -79,14 +132,18 @@ def holm(p_values: Mapping[str, float]) -> Dict[str, float]:
     return adjusted
 
 
-def metric_verdict(k: int, delta: float, p: float) -> ComparisonVerdict:
+def _undecided(k: int) -> ComparisonVerdict:
     if k < MIN_TESTS:
         return ComparisonVerdict.TOO_FEW_TESTS
+    return ComparisonVerdict.NOT_DISTINGUISHABLE
+
+
+def metric_verdict(k: int, delta: float, p: float) -> ComparisonVerdict:
     if p <= ALPHA and delta > 0:
         return ComparisonVerdict.BETTER
     if p <= ALPHA and delta < 0:
         return ComparisonVerdict.WORSE
-    return ComparisonVerdict.NOT_DISTINGUISHABLE
+    return _undecided(k)
 
 
 def tests_for(metrics: int) -> int:
@@ -108,16 +165,15 @@ class MetricOutcome:
 
 def overall_verdict(outcomes: Sequence[MetricOutcome]) -> ComparisonVerdict:
     """``worse`` when any metric is worse after Holm's correction, ``better`` when at least one
-    is better and none worse, ``too_few_tests`` when no metric has enough tests."""
-    testable = [o for o in outcomes if o.k >= MIN_TESTS]
-    if not testable:
-        return ComparisonVerdict.TOO_FEW_TESTS
+    is better and none worse. Metrics with fewer than ``MIN_TESTS`` tests count only when no
+    metric has more, and without a clear change they give ``too_few_tests``."""
+    testable = [o for o in outcomes if o.k >= MIN_TESTS] or outcomes
     adjusted = holm({o.key: o.p for o in testable})
     if any(adjusted[o.key] <= ALPHA and o.delta < 0 for o in testable):
         return ComparisonVerdict.WORSE
     if any(adjusted[o.key] <= ALPHA and o.delta > 0 for o in testable):
         return ComparisonVerdict.BETTER
-    return ComparisonVerdict.NOT_DISTINGUISHABLE
+    return _undecided(max((o.k for o in testable), default=0))
 
 
 @dataclass(frozen=True)

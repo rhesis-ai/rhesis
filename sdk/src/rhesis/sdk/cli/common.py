@@ -99,6 +99,19 @@ def untrusted_error(exc: credentials.UntrustedInstanceError) -> CliError:
     return CliError("Not sending your Rhesis credentials to an unconfirmed address.", exc.fix)
 
 
+def _limit_reached(body: dict[str, Any]) -> CliError:
+    """What a plan limit's 402 says, which has its text at the top level."""
+    resets = (
+        f" The limit resets on {str(body['period_end'])[:10]}." if body.get("period_end") else ""
+    )
+    return CliError(
+        f"{body['message']}{resets}",
+        "Tell the developer: their plan has to change, or the limit has to reset. The Usage page "
+        "in Rhesis shows every limit.",
+        body.get("error"),
+    )
+
+
 def error_from_response(response: requests.Response) -> CliError:
     try:
         body = response.json()
@@ -107,6 +120,8 @@ def error_from_response(response: requests.Response) -> CliError:
     detail = body.get("detail") if isinstance(body, dict) else None
     if isinstance(detail, dict) and detail.get("message"):
         return CliError(detail["message"], detail.get("fix"), detail.get("code"))
+    if response.status_code == 402 and isinstance(body, dict) and body.get("message"):
+        return _limit_reached(body)
     if response.status_code == 401:
         return CliError("Rhesis did not accept your credentials.", FIX_LOGIN)
     if response.status_code == 403:

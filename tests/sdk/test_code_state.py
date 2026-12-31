@@ -95,6 +95,14 @@ def test_an_agents_own_log_is_not_a_code_change(repo):
     assert before["dirty"] is False
 
 
+def test_files_for_rhesis_are_not_a_code_change(repo):
+    before = read_code_state(repo)
+    (repo / "agent" / ".rhesis" / "test-sets").mkdir(parents=True)
+    (repo / "agent" / ".rhesis" / "test-sets" / "refunds.yaml").write_text("name: Refunds\n")
+    code_state.clear_cache()
+    assert read_code_state(repo) == before
+
+
 def test_a_tracked_log_and_a_new_prompt_still_count(repo):
     (repo / "run.log").write_text("first\n")
     _git(repo, "add", "run.log")
