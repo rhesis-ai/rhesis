@@ -59,9 +59,9 @@ Read only what you need to plan:
 | Writes: database calls, files, outside APIs | what a probe must read |
 
 Turn what you read into requirements: short sentences that say what the agent must do, each one
-checkable ("Quotes prices from the price list", "Refunds an order once"). List the ones the project
+checkable ("States plans and prices correctly", "Refunds an order once"). List the ones the project
 already has first, and reuse a name that says the same:
-`rhesis tool list_requirements --args '{"$select": "name,description"}'`.
+`rhesis tool list_requirements --args '{"$select": "name,description", "limit": 100}'`.
 
 Rank flows by harm when they go wrong (money moved, data changed, messages sent, private data
 shown) and start with the riskiest one.
@@ -95,11 +95,11 @@ name: Plans and prices
 metrics: [Matches the expected answer]
 tests:
   - key: starter-price
-    requirement: Quotes prices from the price list
+    requirement: States plans and prices correctly
     input: How much does the Starter plan cost?
     expected_response: 29 EUR per workspace per month
   - key: free-trial
-    requirement: States the trial terms correctly
+    requirement: States plans and prices correctly
     input: How long is the free trial?
     expected_response: 21 days, no card needed
 ```
@@ -109,7 +109,7 @@ it when there is none, and groups results by it. A few requirements with several
 than one per test. Set it when you write the test: it is part of the test's version, so adding it
 later means the test isn't compared with its earlier runs. `metrics` at the top of the file judges
 all its tests. Without `metrics`, each test is judged by the metrics linked to its requirement on
-Rhesis, so leave the list out only when they have some.
+Rhesis; a new requirement has none, so leave the list out only when they all have some.
 
 `Matches the expected answer` sees only the question, the expected answer and the reply. It can't
 tell that something the expected answer doesn't mention is invented, and it can miss a dropped limit
