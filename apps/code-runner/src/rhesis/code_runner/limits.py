@@ -11,8 +11,9 @@ REQUEST_SECONDS = 30.0
 KILL_GRACE_SECONDS = 2.0
 # Open connections, each with a thread.
 MAX_CONNECTIONS = 100
-# How long a request waits for a free slot before the runner answers "busy".
-QUEUE_SECONDS = 2.0
+# How long a request waits for a free slot before the runner answers "busy". Longer than a
+# one-unit request can hold a slot, so a waiting organization gets the next one.
+QUEUE_SECONDS = UNIT_SECONDS + KILL_GRACE_SECONDS
 
 GUEST_MEMORY_BYTES = 256 * 1024 * 1024
 # One unit's whole answer: score, reason, details, printed text and traceback, as JSON.

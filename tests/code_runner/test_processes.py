@@ -4,7 +4,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from conftest import NO_NETWORK, RESTRICTIONS, docker
+from conftest import NO_NETWORK, RESTRICTIONS, SOCKET, docker
 
 FAKE = Path(__file__).with_name("fake_zygote.py")
 
@@ -16,12 +16,44 @@ def python(image, script, *options):
 
 
 def test_more_requests_than_slots(runner):
-    loop = {"code": "def evaluate():\n    while True: pass", "units": [{}]}
+    # Three units take 15 s, longer than a request waits for a slot.
+    loop = {"code": "def evaluate():\n    while True: pass", "units": [{}] * 3}
     with ThreadPoolExecutor(5) as pool:
         answers = list(pool.map(runner.post, [loop] * 5))
 
     assert sorted(status for status, _ in answers) == [200, 200, 503, 503, 503]
     assert runner.run_one("def evaluate(output):\n    return True")["score"] == 1
+
+
+# Organization a sends four requests that each take the full 5 s, then b sends one.
+_FAIR = f"""
+import http.client, json, socket, threading, time
+def post(owner, code, answers):
+    connection = http.client.HTTPConnection("runner", timeout=60)
+    connection.sock = socket.socket(socket.AF_UNIX)
+    connection.sock.connect({SOCKET!r})
+    started = time.monotonic()
+    body = json.dumps({{"code": code, "units": [{{}}]}})
+    connection.request("POST", "/run", body, {{"X-Rhesis-Organization": owner}})
+    answers.append([owner, connection.getresponse().status, time.monotonic() - started])
+loop, quick, answers = "def evaluate():\\n    while True: pass", "def evaluate(): return 1", []
+threads = [threading.Thread(target=post, args=("a", loop, answers)) for _ in range(4)]
+[t.start() for t in threads]
+time.sleep(0.5)
+post("b", quick, answers)
+[t.join() for t in threads]
+print(json.dumps(answers))
+"""
+
+
+def test_a_busy_organization_leaves_slots_for_others(runner):
+    done = docker("exec", runner.name, "python", "-c", _FAIR, check=True)
+    answers = json.loads(done.stdout)
+
+    [(_, status, seconds)] = [answer for answer in answers if answer[0] == "b"]
+    # The first slot to free goes to b, ahead of a's two waiting requests.
+    assert status == 200
+    assert seconds < 7
 
 
 def test_renewing_during_requests(image):

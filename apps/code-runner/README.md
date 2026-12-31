@@ -4,7 +4,7 @@ Runs the Python metrics users write. It gets the code and the data in one reques
 
 ## How a request runs
 
-1. The server (`server.py`) takes `POST /run`, checks its shape and waits for a free slot.
+1. The server (`server.py`) takes `POST /run`, checks its shape and waits for a free slot. A freed slot goes to the organization with the fewest requests running (`slots.py`), named in the `X-Rhesis-Organization` header.
 2. A helper process (`zygote.py`), which loaded the sandbox once at startup, forks a new process for the request. One request is one metric of one organization, so two organizations never share a process.
 3. That process gives up what it doesn't need (`lockdown.py`): new processes, sockets, and access to other processes.
 4. Each unit runs in a fresh Python compiled to WebAssembly (`sandbox.py`), with 256 MB and 5 seconds. A request has 30 seconds in total. The limits are in `limits.py`.
@@ -47,7 +47,7 @@ The answer has one result per unit, in the same order:
 }
 ```
 
-`status` is `ok`, `error` (the code raised, or returned something unusable), `timeout` or `crashed` (the code broke Python or the sandbox). `error` has `type`, `message`, `line` and `traceback`. The runner answers 503 when every slot is busy, and the caller should retry.
+`status` is `ok`, `error` (the code raised, or returned something unusable), `timeout` or `crashed` (the code broke Python or the sandbox). `error` has `type`, `message`, `line` and `traceback`. The runner answers 503 when no slot frees within 7 seconds, and the caller should retry.
 
 `GET /health` answers 200 when the runner can take requests.
 

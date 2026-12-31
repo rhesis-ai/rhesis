@@ -27,6 +27,7 @@ from rhesis.code_runner.limits import (
 from rhesis.code_runner.lockdown import hide_memory
 from rhesis.code_runner.requests import Busy, Runner, ZygoteError
 from rhesis.code_runner.selfcheck import check_network, check_secrets, network_allowed
+from rhesis.code_runner.slots import FairSlots
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +38,8 @@ _RENEW_EVERY_SECONDS = 3600
 _DRAIN_SECONDS = 5
 
 PORT = 8080
+# Whose request it is, so slots are shared fairly. Requests without it share one turn.
+OWNER_HEADER = "X-Rhesis-Organization"
 _SELF_TEST = b'{"code": "def evaluate():\\n    return True", "units": [{}]}'
 
 
@@ -68,7 +71,7 @@ class Handler(BaseHTTPRequestHandler):
     # One request per connection (HTTP/1.0), so callers spread over the pods.
     timeout = 60
     runner: Runner
-    slots: threading.BoundedSemaphore
+    slots: FairSlots
 
     def do_GET(self) -> None:
         if self.path != "/health":
@@ -91,7 +94,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _run(self, body: bytes) -> None:
         arrived = time.monotonic()
-        if not self.slots.acquire(timeout=QUEUE_SECONDS):
+        owner = self.headers.get(OWNER_HEADER, "")[:100]
+        if not self.slots.acquire(owner, timeout=QUEUE_SECONDS):
             self._busy()
             return
         # Held until the answer is out: shutdown waits for the slots. Taken before parsing, which
@@ -117,7 +121,7 @@ class Handler(BaseHTTPRequestHandler):
             logger.exception("The sandbox process is gone")
             os._exit(1)
         finally:
-            self.slots.release()
+            self.slots.release(owner)
 
     def _busy(self) -> None:
         logger.warning("busy")
@@ -198,7 +202,7 @@ def main() -> None:
 
     slot_count = int(os.environ.get("CODE_RUNNER_SLOTS", "2"))
     Handler.runner = Runner()
-    Handler.slots = threading.BoundedSemaphore(slot_count)
+    Handler.slots = FairSlots(slot_count)
     _self_test(Handler.runner)
     threading.Thread(target=_watch, args=(Handler.runner,), daemon=True).start()
 
@@ -218,7 +222,7 @@ def main() -> None:
     server.shutdown()
     # Holding every slot means nothing is running any more.
     for _ in range(slot_count):
-        Handler.slots.acquire(timeout=REQUEST_SECONDS)
+        Handler.slots.acquire("", timeout=REQUEST_SECONDS)
 
 
 if __name__ == "__main__":
