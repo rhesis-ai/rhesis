@@ -37,6 +37,7 @@ def cmd_init(args: argparse.Namespace) -> None:
     values: dict[Any, Any] = {}
     if instance is not None:
         api_url = normalize_url(args.url or DEFAULT_API_URLS[instance])
+        _refuse_silent_switch(args, local.get(SettingKey.API_URL.value), api_url)
         if local.get(SettingKey.API_URL.value) not in (None, api_url):
             # A project from another instance means nothing on this one.
             values[SettingKey.PROJECT_ID] = None
@@ -57,9 +58,20 @@ def cmd_init(args: argparse.Namespace) -> None:
         f"Project: {settings.project_id}" if settings.project_id else None,
         *work_lines(work),
         "No --url given, so this is the default address. If the instance runs elsewhere, run "
-        "`rhesis init --local --url <its API URL>`."
+        "`rhesis init --local --url <its API URL> --switch`."
         if instance == InstanceKind.LOCAL and not args.url
         else None,
+    )
+
+
+def _refuse_silent_switch(args: argparse.Namespace, current: str | None, wanted: str) -> None:
+    """A coding agent that skips `rhesis init` would otherwise replace the developer's choice."""
+    if current in (None, wanted) or args.switch:
+        return
+    raise CliError(
+        f"This repo already uses {current}.",
+        f"Keep it: run `rhesis login` next. Only when the developer asks for {wanted} instead, "
+        "repeat the command with --switch.",
     )
 
 
@@ -73,6 +85,9 @@ def register(sub: argparse._SubParsersAction) -> None:
     p.add_argument(
         "--url",
         help=f"API URL of the instance (local default: {DEFAULT_API_URLS[InstanceKind.LOCAL]})",
+    )
+    p.add_argument(
+        "--switch", action="store_true", help="replace the instance this repo already uses"
     )
     p.add_argument("--project", help="project id to remember")
     p.add_argument("--json", action="store_true", help="print the resolved settings as JSON")

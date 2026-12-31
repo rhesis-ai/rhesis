@@ -18,7 +18,7 @@ from rhesis.sdk.repo_settings import RepoSettings, resolve
 from rhesis.sdk.work_context import work_headers
 
 HTTP_TIMEOUT_S = 60
-FIX_LOGIN = "Run `rhesis login`, or set RHESIS_API_KEY."
+FIX_LOGIN = "Run `rhesis login`. It opens a browser to sign in. In CI, set RHESIS_API_KEY."
 #: Sign-in goes to Rhesis cloud until the repo names another instance.
 LOCAL_FIRST = "For a local or self-hosted Rhesis, run `rhesis init --local --url <address>` first."
 

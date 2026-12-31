@@ -139,7 +139,7 @@ def test_login_says_it_still_waits_and_what_to_do_when_nobody_approves(api, caps
     FakeAuthServer(api)
     with pytest.raises(CliError, match="Nobody approved") as raised:
         login(api.url, None, timeout_s=0.2)
-    assert "asks its developer" in raised.value.fix
+    assert "Stop here and ask the developer" in raised.value.fix
     assert "Still waiting for the sign-in" in capsys.readouterr().err
 
 

@@ -47,7 +47,7 @@ def test_init_local_writes_local_file_and_excludes_it(repo, capsys):
     assert shown["instance"] == "local"
 
     # Running again does not add a second exclude line.
-    assert main(["init", "--local", "--url", "http://localhost:9090/"]) == 0
+    assert main(["init", "--local", "--url", "http://localhost:9090/", "--switch"]) == 0
     assert _exclude(repo).count("/.rhesis/settings.local.json") == 1
     assert resolve().api_url == "http://localhost:9090"
 
@@ -244,7 +244,7 @@ def test_project_and_switching_instance(repo, capsys):
     assert main(["init", "--cloud", "--project", "p-1"]) == 0
     assert resolve().project_id == "p-1"
 
-    assert main(["init", "--local"]) == 0
+    assert main(["init", "--local", "--switch"]) == 0
     assert resolve().project_id is None  # a cloud project means nothing on a local instance
 
 
@@ -263,6 +263,19 @@ def test_broken_settings_file_is_an_error(repo, capsys):
 def test_init_local_says_when_it_used_the_default_address(repo, capsys):
     assert main(["init", "--local"]) == 0
     assert "No --url given" in capsys.readouterr().out
-    assert main(["init", "--local", "--url", "http://localhost:8380"]) == 0
+    assert main(["init", "--local", "--url", "http://localhost:8380", "--switch"]) == 0
     assert "No --url given" not in capsys.readouterr().out
     assert resolve().api_url == "http://localhost:8380"
+
+
+def test_init_does_not_replace_the_instance_without_being_told(repo, capsys):
+    assert main(["init", "--local", "--url", "http://localhost:8150"]) == 0
+    assert main(["init", "--local", "--url", "http://localhost:8150"]) == 0
+    capsys.readouterr()
+
+    assert main(["init", "--cloud"]) == 1
+    err = capsys.readouterr().err
+    assert "already uses http://localhost:8150" in err and "--switch" in err
+
+    assert main(["init", "--cloud", "--switch"]) == 0
+    assert "https://api.rhesis.ai" in capsys.readouterr().out

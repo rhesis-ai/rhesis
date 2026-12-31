@@ -97,8 +97,8 @@ def _check_callback(params: dict[str, str] | None, state: str, issuer: str) -> s
     if params is None:
         raise CliError(
             "Nobody approved the sign-in in the browser in time.",
-            "Run `rhesis login` again once someone is there to approve it. A coding agent asks "
-            "its developer and stops here: another instance or a key it finds is no way around it.",
+            "Stop here and ask the developer to say when they are at their browser, then run "
+            "`rhesis login` again. Nothing on this machine can replace that click.",
         )
     if params.get("state") != state:
         raise CliError("Sign-in answer did not match this request.", "Run `rhesis login` again.")
@@ -172,6 +172,12 @@ def login(
         print(url, file=sys.stderr)
         if open_browser is not None:
             open_browser(url)
+        print(
+            f"Waiting up to {timeout_s / 60:.0f} minutes for a click on Allow in the browser. "
+            "Only a person can do this: a coding agent that opens the link doesn't sign in.",
+            file=sys.stderr,
+            flush=True,
+        )
         _wait_for_approval(server.done, timeout_s)
     finally:
         server.shutdown()
