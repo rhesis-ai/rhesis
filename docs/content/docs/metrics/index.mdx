@@ -153,14 +153,9 @@ Check the `metadata` for token counts. A response that uses more than
 
 #### Compare with what the test expects
 
-Type `@` in the evaluation prompt to pick a value from the test:
-
-| Pick | The judge gets | Judges |
-| --- | --- | --- |
-| **Expected response** | The answer a single-turn test wants | Each turn, the whole run |
-| **Expected tool calls** | The tools the endpoint should call, beside the calls it made | Each turn, the conversation, the whole run |
-| **Goal** | What a multi-turn test should achieve | Each turn, the conversation, the whole run |
-| **Restrictions** | What the endpoint must not do in a multi-turn test | Each turn, the conversation, the whole run |
+Type `@` in the evaluation prompt to pick a value from the test. A judge on each turn offers the
+**Expected response** and the **Expected tool calls**. A judge on the whole conversation offers the
+**Expected tool calls**, the **Goal** and the **Restrictions**.
 
 ```text
 Does the response say the same as @Expected response?

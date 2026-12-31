@@ -46,10 +46,16 @@ export const QUESTION_NAMES: Record<QuestionName, NameCopy> = {
   },
 };
 
-/** The names the list offers for a metric judging `on`. A single step is held to none. */
+/**
+ * The names the list offers for a metric judging `on`: a goal and restrictions belong to a
+ * whole conversation, an expected response to one reply. A single step is held to none.
+ */
 export function offeredNames(on: string): QuestionName[] {
   const all = Object.values(QUESTION_NAME);
-  if (on === METRIC_TARGET.TURN || on === METRIC_TARGET.RUN) return all;
+  if (on === METRIC_TARGET.RUN) return all;
+  if (on === METRIC_TARGET.TURN) {
+    return [QUESTION_NAME.RESPONSE, QUESTION_NAME.TOOL_CALLS];
+  }
   if (on === METRIC_TARGET.CONVERSATION) {
     return all.filter(name => name !== QUESTION_NAME.RESPONSE);
   }

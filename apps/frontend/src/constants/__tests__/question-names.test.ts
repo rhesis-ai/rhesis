@@ -22,7 +22,10 @@ it('has the names of the SDK', () => {
 });
 
 it('offers what a judge of the target can be given', () => {
-  expect(offeredNames('turn')).toContain('expected.response');
+  expect(offeredNames('turn')).toEqual([
+    'expected.response',
+    'expected.tool_calls',
+  ]);
   // A multi-turn test has a goal, and no expected response.
   expect(offeredNames('conversation')).toContain('expected.goal');
   expect(offeredNames('conversation')).not.toContain('expected.response');
