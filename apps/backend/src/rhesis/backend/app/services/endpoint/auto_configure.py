@@ -193,15 +193,18 @@ class AutoConfigureService:
 
     # ------------------------------------------------------------------
 
+    def _sanitized_input(self, request: AutoConfigureRequest) -> str:
+        sanitized = self._redact_secrets(request.input_text)
+        if sanitized != request.input_text:
+            logger.info("Redacted potential secrets from auto-configure input")
+        return sanitized
+
     async def _analyse(self, request: AutoConfigureRequest) -> AutoConfigureResult:
         """Single LLM call: analyse input and generate mappings + probe body."""
-        sanitized_input = self._redact_secrets(request.input_text)
-        if sanitized_input != request.input_text:
-            logger.info("Redacted potential secrets from auto-configure input")
         return await self._call_llm(
             "auto_configure.jinja2",
             {
-                "input_text": sanitized_input,
+                "input_text": self._sanitized_input(request),
                 "url": request.url,
                 "method": request.method,
             },
@@ -211,15 +214,17 @@ class AutoConfigureService:
     async def _correct(
         self,
         result: AutoConfigureResult,
+        request: AutoConfigureRequest,
         error_body: str,
         error_status_code: int | None,
     ) -> AutoConfigureResult:
-        """Single LLM call: fix the result based on a probe error."""
+        """Single LLM call: fix the result based on a probe error and what the user gave."""
         try:
             return await self._call_llm(
                 "auto_configure_correct.jinja2",
                 {
                     "result": result,
+                    "input_text": self._sanitized_input(request),
                     "error_body": error_body,
                     "error_status_code": error_status_code,
                 },
@@ -318,7 +323,7 @@ class AutoConfigureService:
             # Ask LLM to correct if we have more attempts
             if attempt < self.MAX_PROBE_ATTEMPTS - 1:
                 error_str = json.dumps(probe.body) if probe.body else str(probe.error)
-                corrected = await self._correct(result, error_str, probe.status_code)
+                corrected = await self._correct(result, request, error_str, probe.status_code)
                 # Preserve probe diagnostics on the corrected result
                 corrected.probe_attempts = result.probe_attempts
                 corrected.probe_error = result.probe_error

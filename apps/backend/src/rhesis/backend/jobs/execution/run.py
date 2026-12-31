@@ -282,7 +282,7 @@ def update_test_run_status(
     )
 
     if status_name in _TERMINAL_RUN_STATUSES:
-        _announce_when_committed(session, test_run, status_name)
+        announce_when_committed(session, test_run, status_name)
 
 
 _TERMINAL_RUN_STATUSES = frozenset(
@@ -295,7 +295,7 @@ _TERMINAL_RUN_STATUSES = frozenset(
 )
 
 
-def _announce_when_committed(session: Session, test_run: TestRun, status_name: str) -> None:
+def announce_when_committed(session: Session, test_run: TestRun, status_name: str) -> None:
     """Say the run is over once that is true for everyone, not just here.
 
     ``update_item`` flushes; the commit belongs to whoever owns the session.

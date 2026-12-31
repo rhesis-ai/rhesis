@@ -88,9 +88,7 @@ class TestAnalyse:
     """Tests for the single-LLM-call analysis."""
 
     @pytest.mark.asyncio
-    async def test_analyse_returns_auto_configure_result(
-        self, service, mock_llm, sample_result
-    ):
+    async def test_analyse_returns_auto_configure_result(self, service, mock_llm, sample_result):
         mock_llm.a_generate.return_value = sample_result
         request = AutoConfigureRequest(input_text="openai.chat.completions.create(...)")
 
@@ -102,9 +100,7 @@ class TestAnalyse:
         mock_llm.a_generate.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_analyse_passes_url_to_template(
-        self, service, mock_llm, sample_result
-    ):
+    async def test_analyse_passes_url_to_template(self, service, mock_llm, sample_result):
         mock_llm.a_generate.return_value = sample_result
         request = AutoConfigureRequest(
             input_text="some code",
@@ -253,6 +249,30 @@ class TestProbe:
 
             assert result.probe_success is True
             assert result.probe_attempts == 2
+
+    @pytest.mark.asyncio
+    async def test_the_correction_sees_what_the_user_wrote(self, service, mock_llm, sample_result):
+        """An error body says nothing of the reply, so only the user's text names its field."""
+        from rhesis.backend.app.services.endpoint.auto_configure import ProbeOutcome
+
+        key = "sk-" + "a" * 30
+        mock_llm.a_generate.return_value = sample_result.model_copy()
+        outcomes = [
+            ProbeOutcome(False, {"error": "missing field"}, 422, "HTTP 422"),
+            ProbeOutcome(True, {"reply": "Hi"}, 200, None),
+        ]
+        with patch.object(service, "_probe_endpoint", AsyncMock(side_effect=outcomes)):
+            await service._probe_with_retries(
+                sample_result,
+                AutoConfigureRequest(
+                    input_text=f"It answers with {{reply: string}}. Key {key}",
+                    url="https://api.example.com",
+                ),
+            )
+
+        prompt = mock_llm.a_generate.call_args.args[0]
+        assert "It answers with {reply: string}." in prompt
+        assert key not in prompt
 
     @pytest.mark.asyncio
     async def test_probe_all_retries_exhausted(self, service, mock_llm, sample_result):
