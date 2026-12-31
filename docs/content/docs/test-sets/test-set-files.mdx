@@ -141,11 +141,10 @@ The holdout is a guard rail and not access control. The tests are readable in th
 
 ## In CI
 
-The job needs `RHESIS_API_KEY`, `RHESIS_PROJECT_ID` and a running agent:
+The job needs `RHESIS_API_KEY` and `RHESIS_PROJECT_ID`. This starts the agent, runs the tests and stops it:
 
 ```bash
-rhesis serve my_agent.app:chat
-rhesis run --fail-on worse
+rhesis run my_agent.app:chat --fail-on worse
 ```
 
 `--fail-on worse` sets the exit code:

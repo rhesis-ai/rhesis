@@ -33,8 +33,8 @@ substitute.
 - The developer signs in through `/mcp` in Claude Code, which opens their browser for one click.
   Other agents sign in through their own MCP client, or with `rhesis login` for `rhesis mcp`.
 - The development cycle (test, fix and measure an agent from its code) runs on the `rhesis`
-  CLI in every agent, with or without MCP: `uv tool install rhesis-sdk` once, or
-  `uvx --python 3.12 --from rhesis-sdk@latest rhesis ...`. See `references/dev-cycle.md`.
+  CLI in every agent, with or without MCP: `uv add rhesis-sdk` and `uv run rhesis ...` in a Python
+  agent, else `uv tool install rhesis-sdk` once. See `references/dev-cycle.md`.
 - When the MCP server is not connected, a `rhesis` command these references name doesn't exist,
   or Rhesis refuses an old SDK or connector, run the `rhesis-update` skill (`/rhesis-update`)
   before anything else.

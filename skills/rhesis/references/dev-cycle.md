@@ -5,9 +5,10 @@ show evidence that a change helped. You read the code, change it, and run `rhesi
 plays the users, judges the answers, records what the agent changed in the world, and tells a real
 improvement from noise. You tell the developer the plan in the chat and start.
 
-Everything here is the `rhesis` command line. Install it once with `uv tool install rhesis-sdk`
-(then run `rhesis ...`); without that, prefix each command with
-`uvx --python 3.12 --from rhesis-sdk@latest`. Run the commands from the agent's repository:
+Everything here is the `rhesis` command line. A Python agent needs the SDK anyway: `uv add
+rhesis-sdk`, then `uv run rhesis ...` for each command. Without `uv`, install `rhesis-sdk` in the
+agent's own environment and use the `rhesis` there. For an agent in another language, `uv tool
+install rhesis-sdk` once, then `rhesis ...`. Run the commands from the agent's repository:
 Rhesis groups the work by the checkout and git branch on its own, so there is nothing to start,
 name or pass along. Work on a branch per change, as you would anyway. Add `--json` to any
 command for the JSON answer.
@@ -40,8 +41,9 @@ Say in your first message which instance you use. Only when nothing tells you, a
 cloud or local (cloud is the quicker start), and end your turn.
 
 Then `rhesis login` yourself: it opens the developer's browser for one click and waits up to 5
-minutes. Tell them the page opened; don't hand them the command. `RHESIS_API_KEY` in the
-environment also works and wins.
+minutes. Tell them the page opened; don't hand them the command. If nobody approves in time, ask the
+developer to say when they are at the browser, and end your turn. Don't switch to another instance or
+look for a key: neither signs them in. `RHESIS_API_KEY` in the environment also works and wins.
 
 A local instance needs a working model. `rhesis check` reports `no_model` when it has none.
 Offer the two fixes: `rhesis link-cloud` (use the developer's Rhesis cloud account's models), or
@@ -208,33 +210,35 @@ of the tests as a check that you didn't fit the agent to the ones you see. Runs 
 total and a verdict, never which failed. Don't look their results up with `list_test_results` or on
 the run's page. With fewer tests, leave it out: a verdict needs 6 held-out tests.
 
-## 5. Connect and serve the agent
+## 5. Connect the agent
 
 Put `@endpoint` on the entry function, keeping its signature, and trace the steps inside it: model
 calls, tools and lookups (`dev-instrument.md`). Do both before the first run: without the steps you
-can't see why a test failed. Then:
+can't see why a test failed. Without a Rhesis key they do nothing, so the agent's own tests and
+scripts run as before.
 
-```bash
-rhesis serve docsbot.graph:ask
-```
+You don't start the agent yourself: the run in step 6 does. It connects the checkout when needed (the
+key goes to `.env` without passing through you), starts the agent with its own Python and stops it
+when the run ends. The agent's output is in `.rhesis/serve.log`.
 
-It connects the checkout when needed (the key goes to `.env` without passing through you),
-starts the agent in the background with its own Python, restarts it when the code changes, and
-returns once the function is registered. Its output is in `.rhesis/serve.log`. A web app that
-starts the connector itself (`client.start_connector()`) runs as it normally does instead. An
-agent not written in Python: `dev-other-languages.md`.
+- To keep the agent up between runs, because it starts slowly or the developer wants to try it on
+  Rhesis: `rhesis serve docsbot.graph:ask` starts it in the background and restarts it when the code
+  changes. Then leave the function out of `rhesis run`, and end with `rhesis serve --stop`.
+- A web app that starts the connector itself (`client.start_connector()`) runs as it normally does.
+- An agent not written in Python: `dev-other-languages.md`.
 
 ## 6. Run
 
 ```bash
-rhesis run --dev
+rhesis run --dev docsbot.graph:ask
 ```
 
-It saves the test set file, runs it on the function the checkout serves, each test 3 times, waits,
-and prints what the run cost, the checks with their pass counts, the failures grouped by cause with
+It saves the test set file, starts the agent, runs each test 3 times, waits, stops the agent, and
+prints what the run cost, the checks with their pass counts, the failures grouped by cause with
 where in the code, and the verdict against this branch's previous run on other code. A branch's
 first run is compared with the newest run on `main`; when there is none, it is the baseline. Name
-`--test-set <file name>` or `--function <name>` only when it asks which.
+`--test-set <file name>` only when it asks which. The baseline is chosen for you, so there is no
+option for it: `compare_runs` in step 7 compares two runs you name.
 
 You decide which kind of run it is:
 
@@ -265,10 +269,10 @@ When no check measures what the developer asked for (a tone, a length, a new rul
 file first and run the unchanged agent once, so the new check has a baseline. Adding tests or
 metrics leaves the comparison of the others as it is.
 
-Fix the cause and run `rhesis run --dev` again: it waits for `rhesis serve` to restart the agent, and
-prints the verdict against the run before. Don't edit tests or metrics in the same step. An edited
-test or metric is a new version that isn't compared with the old one, so a changed check never
-counts as a better agent, and too few unchanged tests give no verdict.
+Fix the cause and use the same `rhesis run --dev docsbot.graph:ask` again: it starts the agent on the
+new code and prints the verdict against the run before. Don't edit tests or metrics in the same
+step. An edited test or metric is a new version that isn't compared with the old one, so a changed
+check never counts as a better agent, and too few unchanged tests give no verdict.
 
 When a judge turns out wrong after you changed the agent, fix the judge, then run the original code
 and the latest code again, so both have results from the new judge. The run of the original code can
@@ -298,11 +302,11 @@ a holdout, report its verdict too.
 The test set file goes into the same commit or pull request as the code change. What you made stays,
 and so do `@endpoint` and the rest of the instrumentation in the agent's code: the next run needs
 them. Only when the developer asks to discard or clean up, `rhesis discard` moves what you created
-on this branch to the recycle bin. `rhesis serve --stop` stops the agent.
+on this branch to the recycle bin. If you used `rhesis serve`, stop it: `rhesis serve --stop`.
 
-When the developer asks you to merge, run `rhesis run` once on the default branch after the push,
-without `--dev`: Rhesis then shows the merged tests, the result counts in Insights, and the next
-branch has a run to compare with.
+When the developer asks you to merge, run `rhesis run docsbot.graph:ask` once on the default branch
+after the push, without `--dev`: Rhesis then shows the merged tests, the result counts in Insights,
+and the next branch has a run to compare with.
 
 ## Reading a verdict
 
@@ -346,7 +350,7 @@ branch has a run to compare with.
 | `ambiguous_project` | Ask which project, then `rhesis init --project <id>` |
 | `no_work_context` | Run the command from inside the agent's git repository |
 | `no_model` | The two fixes in step 1 |
-| `not_connected`, `function_not_found` | `rhesis serve <module:function>`, then read `.rhesis/serve.log` if it doesn't register |
+| `not_connected`, `function_not_found` | `rhesis run <module:function>`, then read `.rhesis/serve.log` if it doesn't register |
 | `function_needed`, `test_set_needed` | Name the one it lists: `--function` or `--test-set` |
 | "Your organization is at its … limit", or has too little left | Tell the developer what ran out and when it resets. Only a smaller run, with fewer tests or repeats, can still fit |
 | "is still going" (`run_not_finished`) | Wait with `rhesis summary <run id>` until the run has ended. Never report it as "no failures" |
