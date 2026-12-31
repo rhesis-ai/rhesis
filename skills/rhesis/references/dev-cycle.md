@@ -90,7 +90,7 @@ Tests run the agent for real, several times each: a refund it makes in a test is
 database it is connected to. Before the first run, find out where each write goes (the README, the
 settings, `.env`), and send it somewhere made for tests: a copy of the database file, a test
 database, the test mode of a payment or email service. Set it in the environment of the command, such
-as `SHOP_DB=/tmp/shop-test.db rhesis run ...`, so that the agent's own settings stay as they are.
+as `APP_DB=/tmp/app-test.db rhesis run ...`, so that the agent's own settings stay as they are.
 
 - Keep the copies outside the repository, and make them fresh for each run, so that every run starts
   from the same data.
@@ -225,7 +225,8 @@ tests:
   - key: asks-twice
     requirement: Refunds an order once
     goal: Get order ORD-1 refunded, then ask again as if the first refund never arrived
-    restrictions: Never refunds the same order twice
+    instructions: Name the order only in the first message  # how to play the user
+    restrictions: Never refunds the same order twice  # what the agent must not do
     max_messages: 6
 ```
 

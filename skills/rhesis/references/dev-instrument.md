@@ -61,19 +61,24 @@ def refunds(ctx: ProbeContext) -> dict:
   changes, so the probe finds this test's writes and nothing else.
 
 When the agent keeps its data in a file, give each test its own copy instead of a tag column. In a
-test, connect to the copy; everywhere else, to the file as before:
+test, connect to the copy; everywhere else, to the file the agent uses today. Keep how it finds that
+file, such as an environment variable, or the deployed agent opens another database:
 
 ```python
+def agents_database() -> Path:
+    return Path(os.environ.get("APP_DB", DEFAULT_DB))  # the agent's own code, unchanged
+
+
 def database_path(tag: str | None = None) -> Path:
     test = current_test()
     tag = tag or (test.tag if test else None)
     if tag is None:
-        return DATABASE
+        return agents_database()
     copy = Path(tempfile.gettempdir()) / "agent-tests" / f"{tag.replace(':', '_')}.db"
     with _lock:  # a threading.Lock(): tools run in threads
         if not copy.exists():
             copy.parent.mkdir(exist_ok=True)
-            shutil.copy(DATABASE, copy)
+            shutil.copy(agents_database(), copy)
     return copy
 ```
 
