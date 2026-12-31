@@ -2,6 +2,14 @@
 
 You are an API integration specialist. A previous attempt to probe an API endpoint failed. Analyze the error and produce corrected mappings and a new probe request.
 
+# User's Input
+
+The user described the endpoint with this material. It is the only source for how the response looks: the failed probe shows an error, not an answer.
+
+```
+{{ input_text }}
+```
+
 # Previous Configuration
 
 - URL: {{ result.url or "not specified" }}
@@ -93,7 +101,7 @@ Endpoints
    - A new `probe_request` body that addresses the error
    - Updated `reasoning` and `warnings`
 
-4. Preserve fields that were not the cause of the error.
+4. Preserve fields that were not the cause of the error. Change `response_mapping` only when the user's input shows it is wrong, never to match the error body.
 
 # Output
 
