@@ -25,7 +25,7 @@ import Link from 'next/link';
 import { useState, useEffect, useRef } from 'react';
 import { signIn } from 'next-auth/react';
 import { getBaseUrl } from '../../utils/url-resolver';
-import { RETURN_TO_PARAM, safeReturnTo } from '@/utils/return-to';
+import { RETURN_TO_PARAM, goToReturnTo, safeReturnTo } from '@/utils/return-to';
 import {
   DEFAULT_PASSWORD_POLICY,
   validatePassword,
@@ -282,6 +282,11 @@ export default function AuthForm({ isRegistration = false }: AuthFormProps) {
         );
       }
 
+      // Read before signing in: the page around the form redirects as soon as
+      // the session appears, and the URL changes with it.
+      const returnTo = new URLSearchParams(window.location.search).get(
+        RETURN_TO_PARAM
+      );
       const result = await signIn('credentials', {
         code: data.auth_code,
         redirect: false,
@@ -291,8 +296,7 @@ export default function AuthForm({ isRegistration = false }: AuthFormProps) {
         throw new Error(result.error);
       }
 
-      const searchParams = new URLSearchParams(window.location.search);
-      window.location.href = safeReturnTo(searchParams.get(RETURN_TO_PARAM));
+      goToReturnTo(returnTo);
     } catch (err) {
       setFormError(
         err instanceof Error ? err.message : 'Authentication failed'

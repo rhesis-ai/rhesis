@@ -3,10 +3,16 @@
 import { clearAllSessionData } from './session';
 import { signOut } from 'next-auth/react';
 
+const SIGNED_OUT_URL = '/?session_expired=true&force_logout=true';
+
 // Add a flag to prevent multiple simultaneous logout attempts
 let isLoggingOut = false;
 
-export async function handleClientSignOut(sessionToken?: string) {
+/** Signs out, then opens `callbackUrl`: the sign-in page unless told otherwise. */
+export async function handleClientSignOut(
+  sessionToken?: string,
+  callbackUrl: string = SIGNED_OUT_URL
+) {
   // Prevent multiple simultaneous logout attempts
   if (isLoggingOut) {
     return;
@@ -24,11 +30,11 @@ export async function handleClientSignOut(sessionToken?: string) {
     // Then call NextAuth signOut with redirect to ensure complete cleanup
     await signOut({
       redirect: true,
-      callbackUrl: '/?session_expired=true&force_logout=true',
+      callbackUrl,
     });
   } catch (_error) {
     // Ultimate fallback: force redirect with session expired flags
-    window.location.href = '/?session_expired=true&force_logout=true';
+    window.location.href = callbackUrl;
   } finally {
     // Reset the flag
     isLoggingOut = false;

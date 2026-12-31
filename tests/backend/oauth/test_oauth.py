@@ -21,6 +21,7 @@ from rhesis.backend.app.auth.token_utils import (
     get_jwt_algorithm,
     get_secret_key,
 )
+from rhesis.backend.app.crud.organization import find_organization
 from rhesis.backend.app.models.oauth_grant import OAuthGrant
 from rhesis.backend.app.models.refresh_token import RefreshToken
 from rhesis.backend.app.models.token import Token
@@ -168,6 +169,16 @@ class TestConsent:
             "first_party": True,
         }
         assert body["scopes"] == ["full"]
+
+    def test_preview_names_the_account(self, client, issuer, person, test_db):
+        params, _ = _authorize_params()
+        response = client.post(
+            "/oauth/authorize/preview", json=params, headers=_session_headers(person)
+        )
+        assert response.json()["account"] == {
+            "email": person.email,
+            "organization": find_organization(test_db, person.organization_id).name,
+        }
 
     def test_preview_needs_a_signed_in_person(self, client, issuer):
         params, _ = _authorize_params()

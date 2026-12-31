@@ -6,9 +6,10 @@ import LandingPage from '../page';
 const mockSignIn = jest.fn();
 const mockRouter = { replace: jest.fn() };
 let mockQuickStart = true;
+let mockSession: { data: unknown; status: string };
 
 jest.mock('next-auth/react', () => ({
-  useSession: () => ({ data: null, status: 'unauthenticated' }),
+  useSession: () => mockSession,
   signIn: (...args: unknown[]) => mockSignIn(...args),
   signOut: jest.fn(),
 }));
@@ -36,6 +37,7 @@ function visit(query: string) {
 beforeEach(() => {
   jest.clearAllMocks();
   mockQuickStart = true;
+  mockSession = { data: null, status: 'unauthenticated' };
   mockFetch.mockResolvedValue({
     ok: true,
     json: async () => ({ auth_code: 'code-1' }),
@@ -88,4 +90,18 @@ it('shows the sign-in form outside Quick Start', async () => {
   visit('?return_to=%2Ftools&session_expired=true');
   expect(await screen.findByText('Sign-in form')).toBeInTheDocument();
   expect(mockFetch).not.toHaveBeenCalled();
+});
+
+describe('Already signed in', () => {
+  it.each([
+    ['the default page', '', '/architect'],
+    ['the page asked for', '?return_to=%2Ftools%3Ftab%3Done', '/tools?tab=one'],
+  ])('opens %s', async (_, query, target) => {
+    mockQuickStart = false;
+    mockSession = { data: { user: { name: 'Ana' } }, status: 'authenticated' };
+    visit(query);
+    await waitFor(() =>
+      expect(mockRouter.replace).toHaveBeenCalledWith(target)
+    );
+  });
 });

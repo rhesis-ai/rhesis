@@ -111,7 +111,11 @@ class GitHubProvider(AuthProvider):
             )
 
         oauth = self._get_oauth()
-        return await oauth.github.authorize_redirect(request, redirect_uri)
+        return await oauth.github.authorize_redirect(
+            request,
+            redirect_uri,
+            prompt="select_account",  # Always show account selector
+        )
 
     async def _get_verified_email(
         self, oauth: OAuth, token: dict, profile_email: Optional[str]

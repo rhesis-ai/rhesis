@@ -136,7 +136,7 @@ export default function LandingPage() {
         })();
       } else {
         setBackendSessionValid(true);
-        router.replace('/architect');
+        router.replace(safeReturnTo(urlParams.get(RETURN_TO_PARAM)));
       }
     }
   }, [session, status, router, sessionExpired, backendSessionValid]);

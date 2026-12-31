@@ -9,8 +9,8 @@ export type OAuthScope = (typeof OAuthScope)[keyof typeof OAuthScope];
 
 /** One sentence per scope, shown on the consent page. */
 export const OAUTH_SCOPE_DESCRIPTIONS: Record<OAuthScope, string> = {
-  [OAuthScope.FULL]: 'Read and change everything you can in your organization',
-  [OAuthScope.READ]: 'Read everything you can see in your organization',
+  [OAuthScope.FULL]: 'Read and change everything you can in this organization',
+  [OAuthScope.READ]: 'Read everything you can see in this organization',
   [OAuthScope.MODELS]:
     "Let the Rhesis instance on this computer use your account's models",
 };

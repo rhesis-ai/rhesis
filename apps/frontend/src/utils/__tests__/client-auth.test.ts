@@ -40,6 +40,15 @@ describe('handleClientSignOut', () => {
     });
   });
 
+  it("sends the browser to the caller's URL when it gives one", async () => {
+    await handleClientSignOut(undefined, '/?return_to=%2Foauth%2Fauthorize');
+
+    expect(signOut).toHaveBeenCalledWith({
+      redirect: true,
+      callbackUrl: '/?return_to=%2Foauth%2Fauthorize',
+    });
+  });
+
   it('does not re-throw when signOut throws an error (catches and redirects)', async () => {
     (signOut as jest.Mock).mockRejectedValue(new Error('signOut failed'));
 

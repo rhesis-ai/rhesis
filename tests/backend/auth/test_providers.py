@@ -6,7 +6,7 @@ provider implementations (Email, Google, GitHub).
 """
 
 import os
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from faker import Faker
@@ -318,6 +318,21 @@ class TestGitHubProvider:
 
         provider = GitHubProvider()
         assert provider.is_oauth is True
+
+    @pytest.mark.unit
+    async def test_github_provider_always_shows_the_account_picker(self):
+        """Signing out of Rhesis leaves GitHub signed in, so switching needs the picker."""
+        from rhesis.backend.app.auth.providers.github import GitHubProvider
+
+        oauth = MagicMock()
+        oauth.github.authorize_redirect = AsyncMock()
+        with (
+            patch.object(GitHubProvider, "is_enabled", True),
+            patch.object(GitHubProvider, "_get_oauth", return_value=oauth),
+        ):
+            await GitHubProvider().get_authorization_url(MagicMock(), "https://app.example/cb")
+
+        assert oauth.github.authorize_redirect.call_args.kwargs["prompt"] == "select_account"
 
     @pytest.mark.unit
     def test_github_provider_disabled_without_credentials(self):

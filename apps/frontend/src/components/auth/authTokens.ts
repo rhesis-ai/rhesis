@@ -60,6 +60,7 @@ export interface AuthTokens {
   fieldBorder: string;
   /** Eyebrow pill fill. */
   pill: string;
+  pillShadow: string;
   /** Badge fill in the fact row. */
   badge: string;
   /** GitHub chip in the nav. */
@@ -80,6 +81,7 @@ const LIGHT: AuthTokens = {
   field: '#ffffff',
   fieldBorder: '#dde3e3',
   pill: '#ffffff',
+  pillShadow: '0 2px 20px 0 rgba(21,21,22,0.07)',
   badge: 'rgba(255,255,255,0.6)',
   chip: '#f3f4f6',
   cardShadow: '0 1px 3px rgba(0,0,0,0.06), 0 18px 40px -14px rgba(0,0,0,0.16)',
@@ -102,6 +104,7 @@ const DARK: AuthTokens = {
   field: 'rgba(255,255,255,0.04)',
   fieldBorder: 'rgba(255,255,255,0.16)',
   pill: 'rgba(255,255,255,0.1)',
+  pillShadow: 'none',
   badge: 'transparent',
   chip: 'rgba(255,255,255,0.08)',
   cardShadow: '0 1px 3px rgba(0,0,0,0.4), 0 18px 40px -14px rgba(0,0,0,0.6)',

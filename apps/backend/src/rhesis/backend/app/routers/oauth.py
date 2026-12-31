@@ -30,6 +30,7 @@ from rhesis.backend.app.auth.oauth_clients import (
 from rhesis.backend.app.auth.user_utils import require_interactive_user
 from rhesis.backend.app.config.settings import get_frontend_settings
 from rhesis.backend.app.crud.oauth_grant import list_active_grants
+from rhesis.backend.app.crud.organization import find_organization
 from rhesis.backend.app.dependencies import (
     OffLoopSession,
     get_db_session,
@@ -126,9 +127,10 @@ def _consent_error(failure: OAuthFailure) -> JSONResponse:
 async def authorize_preview(
     request: Request,
     params: AuthorizeRequest,
+    db: OffLoopSession = Depends(get_off_loop_db_session),
     current_user: User = Depends(require_interactive_user),
 ):
-    """Check an authorization request and say who is asking for what."""
+    """Check an authorization request and say who is asking for what, on whose account."""
     _require_json(request)
     issuer = _issuer(request)
     try:
@@ -143,7 +145,14 @@ async def authorize_preview(
                 "first_party": failure.first_party,
             }
         return _consent_error(failure)
+    organization = await anyio.to_thread.run_sync(
+        find_organization, db, current_user.organization_id
+    )
     return {
+        "account": {
+            "email": current_user.email,
+            "organization": organization.name if organization else None,
+        },
         "client": {
             "id": valid.client.client_id,
             # Where the client's document lives: the one name a client can't choose.
