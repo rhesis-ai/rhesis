@@ -6,6 +6,7 @@ The code runner and the model are stand-ins here; ``tests/code_runner`` runs rea
 import threading
 import time
 import uuid
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import httpx
@@ -226,6 +227,12 @@ class TestSave:
         assert refused.status_code == 422, refused.text
         reviewer.generate.assert_not_called()
 
+    @pytest.mark.parametrize("code", [{"a": 1}, 7])
+    def test_non_string_code_is_a_422_even_without_the_sdk(self, code):
+        # _refuse_unreadable guards before the SDK import, so a core install 422s, not 500s.
+        with pytest.raises(on_save.CodeRefused):
+            on_save._refuse_unreadable(code)
+
     def test_code_that_changed_during_the_check_is_not_written_over(
         self, authenticated_client, reviewer, monkeypatch
     ):
@@ -307,16 +314,23 @@ class TestSave:
         assert found["verdict"] == "not_reviewed"
         assert reason in found["reason"]
 
-    def test_the_retries_of_a_review_share_one_time_limit(self, authenticated_client, reviewer):
-        left = []
+    def test_the_retries_of_a_review_share_one_time_limit(
+        self, authenticated_client, reviewer, monkeypatch
+    ):
+        clock, left = [1000.0], []
+        monkeypatch.setattr(review, "time", SimpleNamespace(monotonic=lambda: clock[0]))
 
         def generate(*args, **kwargs):
             left.append(resolve_remaining_budget())
+            clock[0] += 12
+            if len(left) == 1:
+                return {"verdict": "suspicious", "findings": []}  # no reason, so asked again
             return {"verdict": "ok", "findings": []}
 
         reviewer.generate.side_effect = generate
         assert _create(authenticated_client).status_code == 200
-        assert 0 < left[0] <= review.REVIEW_TIMEOUT_SECONDS
+        # The second try gets what the first left, not a fresh limit.
+        assert left == [review.REVIEW_TIMEOUT_SECONDS, review.REVIEW_TIMEOUT_SECONDS - 12]
 
     def test_only_changed_code_is_reviewed_again(self, authenticated_client, reviewer):
         saved = _create(authenticated_client).json()

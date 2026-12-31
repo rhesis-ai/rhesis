@@ -56,6 +56,9 @@ def check_code_on_save(
 
 def _refuse_unreadable(code: Any) -> None:
     """A judge's config may hold anything as ``code``, so check it before a model reads it."""
+    if not isinstance(code, str):
+        # Before the SDK import, so a core install turns bad code into a 422, not a 500.
+        raise CodeRefused("Invalid config: code must be a string")
     try:
         from rhesis.sdk.metrics.providers.native.code_metric import check_code
     except ImportError:  # a core install, which runs no metric
