@@ -344,7 +344,7 @@ Call this **before** `create_test_set_bulk` so that when test objects reference 
 ### `update_requirement`
 Update an existing requirement's fields.
 
-Useful for adding a description to a requirement that was auto-created without one.
+Useful for adding a description to a requirement that was auto-created without one. Refused with `kept_in_file` for the name or description of one defined in a file: change them there.
 
 **Key parameters:**
 - `requirement_id` (required, path parameter)
@@ -1208,7 +1208,7 @@ Full metric including `evaluation_prompt`.
 ### `update_test_set`
 Update test set metadata only (name, description). Does not regenerate tests.
 
-**Kept in a file:** a test set, test or metric whose `kept_in_file` is set (`repo`, `path`) is read-only here. `update_test_set`, `update_test` and `update_metric` answer `kept_in_file` with the file to edit; don't make a copy to get around it. Running, tagging and commenting still work.
+**Kept in a file:** a test set, test or metric whose `kept_in_file` is set (`repo`, `path`) is read-only here. `update_test_set`, `update_test` and `update_metric` answer `kept_in_file` with the file to edit; don't make a copy to get around it. Of a requirement with `kept_in_file`, the name, the description and the metrics in `file_metric_ids` are read-only; the rest can change. Running, tagging and commenting still work.
 
 **Key parameters:** `test_set_identifier` (required; UUID, nano_id, or slug); send only fields to change.
 
@@ -1228,7 +1228,7 @@ Direct field edits on a metric. Does not change requirement links.
 ### `remove_requirement_from_metric`
 Unlink a requirement from a metric. Inverse of `add_requirement_to_metric`.
 
-**CHAIN:** confirm link via `get_metric_requirements` first.
+**CHAIN:** confirm link via `get_metric_requirements` first. Refused with `kept_in_file` for a metric in the requirement's `file_metric_ids`: take it out of the file.
 
 **Key parameters:** `metric_id`, `requirement_id` (required)
 
@@ -1273,7 +1273,7 @@ Get one project by ID.
 ### `get_requirement`
 Get one requirement including linked metrics.
 
-Also returns `parent`, `impact`, `sources` (each with an optional `note`), `children_count`, `examples_count`, `test_counts`, and `review` (the last stored AI review of the wording, or null).
+Also returns `parent`, `impact`, `sources` (each with an optional `note`), `children_count`, `examples_count`, `test_counts`, `review` (the last stored AI review of the wording, or null), and for one defined in a repository's file `kept_in_file` and `file_metric_ids`.
 
 **CHAIN:** complement `get_metric_requirements` — requirement-centric view of metric links.
 
@@ -1302,7 +1302,7 @@ Fix an individual test prompt without regenerating the whole set.
 ### `get_test_set_metrics`
 List metrics attached to a test set (execution overrides).
 
-**CHAIN:** pre-flight before `execute_test_set`. Empty list → requirement metrics apply.
+**CHAIN:** pre-flight before `execute_test_set`. Empty list → requirement metrics apply. A test set kept in a file can also give metrics to single requirements; they are not listed here, see `file_metric_ids` in `get_requirement`.
 
 **Key parameters:** `test_set_identifier` (required)
 

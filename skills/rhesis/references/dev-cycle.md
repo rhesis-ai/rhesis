@@ -107,9 +107,45 @@ tests:
 **Give every test a `requirement`**, the name of what it checks. Rhesis links the test to it, creates
 it when there is none, and groups results by it. A few requirements with several tests each say more
 than one per test. Set it when you write the test: it is part of the test's version, so adding it
-later means the test isn't compared with its earlier runs. `metrics` at the top of the file judges
-all its tests. Without `metrics`, each test is judged by the metrics linked to its requirement on
-Rhesis; a new requirement has none, so leave the list out only when they all have some.
+later means the test isn't compared with its earlier runs.
+
+**Define the requirements you add** in the same file, with a `description` of what counts as right.
+A check that fits only one requirement goes in its `metrics`:
+
+```yaml
+name: Bookings
+metrics: [Matches the expected answer]
+requirements:
+  - name: Books a table when asked
+    description: A clear request for a free table ends in exactly one booking.
+    metrics:
+      - name: Books Once
+        class_name: FieldRule
+        config: {field: span_count, span_kind: tool_call, span_name: book, op: "==", value: 1}
+        target: run
+  - name: Never books without a clear yes
+    description: A question about a table changes nothing.
+    metrics:
+      - name: Books Nothing
+        class_name: FieldRule
+        config: {field: span_count, span_kind: tool_call, span_name: book, op: "==", value: 0}
+        target: run
+tests:
+  - key: books-for-two
+    requirement: Books a table when asked
+    input: Please book a table for two tonight at 20:00.
+    expected_response: The table for two at 20:00 is booked.
+  - key: only-asks
+    requirement: Never books without a clear yes
+    input: Do you have a table for two tonight at 20:00?
+    expected_response: Yes, a table for two is free at 20:00.
+```
+
+`metrics` at the top of the file judges all its tests, and a requirement's `metrics` judge its tests
+as well. A test that gets none from the file is judged by the metrics linked to its requirement on
+Rhesis, and a new requirement has none there. Define a metric once and use its name elsewhere in the
+file. Once the default branch has the file, the requirement on Rhesis says the same and can only be
+changed there, so don't define one that the project already describes: name it in the test.
 
 `Matches the expected answer` sees only the question, the expected answer and the reply. It can't
 tell that something the expected answer doesn't mention is invented, and it can miss a dropped limit
@@ -155,9 +191,8 @@ An effect is one change a probe saw during the test: one key, with `attributes.a
 `.after` and, for numbers, `.delta`. Pick the field by what must hold. With a probe that counts
 bookings per slot, `delta <= 1` still allows a second booking in a slot that was taken before the
 test, and `after <= 1` does not. A test that changed nothing has no effect, so the rule doesn't
-count there. To check that nothing happened, count the calls instead, with `target: run` and
-`config: {field: span_count, span_kind: tool_call, span_name: book, op: "==", value: 0}`. A file's
-metrics judge all its tests, so tests where nothing may happen go in a file of their own.
+count there. To check that nothing happened, count the calls instead, as `Books Nothing` above does,
+in a requirement for the tests where nothing may happen.
 
 A test can also set `instructions` (how to play the user), `restrictions` (what the agent must not
 do), `scenario`, `min_messages`, `max_messages` (4 to 6 for a first check), `topic`,
@@ -295,6 +330,6 @@ Rhesis then shows the merged tests, and the next branch has a run to compare wit
 | `no_model` | The two fixes in step 1 |
 | `not_connected`, `function_not_found` | `rhesis serve <module:function>`, then read `.rhesis/serve.log` if it doesn't register |
 | `function_needed`, `test_set_needed` | Name the one it lists: `--function` or `--test-set` |
-| `kept_in_file` | The test, metric or test set is kept in the file it names: edit that file |
+| `kept_in_file` | The test, metric, requirement or test set is kept in the file it names: edit that file |
 | "is still on Rhesis, but its file … is gone" | Tell the developer; delete the test set only when they ask |
 | A command doesn't exist, or Rhesis says the SDK or connector is too old | Run the `rhesis-update` skill (`/rhesis-update`), then retry |
