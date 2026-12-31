@@ -43,9 +43,8 @@ export default function InsightsSummaryBar({
   return (
     <Box
       sx={{
-        px: 1.75,
-        py: 1.25,
-        borderRadius: 1.5,
+        p: 2,
+        borderRadius: 2,
         border: 1,
         borderColor: 'divider',
         bgcolor: 'background.paper',
