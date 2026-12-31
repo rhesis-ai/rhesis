@@ -14,6 +14,7 @@ import pytest
 from rhesis.backend.app import models
 from rhesis.backend.app.database import get_db_with_tenant_variables
 from rhesis.backend.app.services.tool import issues
+from rhesis.backend.app.services.tool.rest.config import build_client
 from rhesis.backend.app.services.tool.rest.github import GitHubRestClient
 from tests.backend._helpers import records_thread
 from tests.backend.fixtures.database import AdminSessionLocal
@@ -27,7 +28,7 @@ CREDENTIALS = {
 }
 CLIENTS = {
     "github": GitHubRestClient,
-    "jira": issues.get_manifest("jira").rest_client(CREDENTIALS["jira"]).__class__,
+    "jira": build_client("jira", CREDENTIALS["jira"]).__class__,
     "linear": issues.LinearMcpClient,
 }
 
