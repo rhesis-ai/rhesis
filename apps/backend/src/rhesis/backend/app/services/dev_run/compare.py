@@ -240,6 +240,10 @@ class Measured:
     def delta(self) -> float:
         return _mean(self.after) - _mean(self.before)
 
+    @property
+    def on_repeats(self) -> bool:
+        return noise.uses_repeats([a - b for a, b in zip(self.after, self.before, strict=True)])
+
     def view(self) -> Dict[str, Any]:
         return {
             "name": self.name,
@@ -257,11 +261,6 @@ def _seed(before: Side, after: Side, key: str) -> str:
     return f"{before.run.id}:{after.run.id}:{key}"
 
 
-def _on_repeats(tests: int) -> bool:
-    """Too few tests for the sign-flip test, and enough to ask their repeats."""
-    return noise.MIN_TESTS_ON_REPEATS <= tests < noise.MIN_TESTS
-
-
 def _measured(
     key: str, name: str, before: Dict[str, List[int]], after: Dict[str, List[int]], seed: str
 ) -> Measured:
@@ -269,7 +268,7 @@ def _measured(
     rates_before = [_rate(before[t]) for t in tests]
     rates_after = [_rate(after[t]) for t in tests]
     diffs = [a - b for a, b in zip(rates_after, rates_before, strict=True)]
-    if _on_repeats(len(tests)):
+    if noise.uses_repeats(diffs):
         flip = noise.shuffled_repeats([before[t] for t in tests], [after[t] for t in tests])
     else:
         flip = noise.sign_flip(diffs, seed)
@@ -480,10 +479,10 @@ def _runs_needed(
         if most >= noise.MIN_TESTS:
             return None
         return (
-            f"This holds for the {most} tests both runs have, too few to say how the agent does "
-            f"on others. Add tests: at least {noise.MIN_TESTS} have to match for that."
+            f"This covers only the {most} tests both runs have. To say how the agent does on "
+            f"others, add tests until at least {noise.MIN_TESTS} match."
         )
-    alone = next((m for m in measured if m.verdict in moved and m.k >= noise.MIN_TESTS), None)
+    alone = next((m for m in measured if m.verdict in moved), None)
     if alone:
         return (
             f"{alone.name} is {alone.verdict.value} on its own, but with {len(measured)} metrics "
@@ -508,21 +507,21 @@ def _runs_needed(
 
 
 def _method(k: int, before: Side, after: Side, measured: Sequence[Measured]) -> str:
-    repeats = f"{before.repeats} and {after.repeats} repeats"
-    on_repeats = [m for m in measured if _on_repeats(m.k)]
-    if measured and len(on_repeats) == len(measured):
-        test = f"Exact test on each test's repeats ({k} matched tests, {repeats})"
-    else:
+    on_repeats = [m for m in measured if m.on_repeats]
+    tests = []
+    if not measured or len(on_repeats) < len(measured):
         exact = all(m.flip.exact for m in measured)
         patterns = "all sign patterns" if exact else f"{noise.SAMPLED_PATTERNS:,} sampled patterns"
-        test = (
-            f"Paired sign-flip test on per-test pass rates ({k} matched tests, {repeats}, "
-            f"{patterns})"
-        )
-        if on_repeats:
-            test += f", or an exact test on the repeats of a metric with under {noise.MIN_TESTS}"
+        tests.append(f"paired sign-flip test on per-test pass rates ({patterns})")
+    if on_repeats:
+        tests.append(f"exact test on repeats for a metric with under {noise.MIN_TESTS} tests")
+    said = " and ".join(tests)
     holm = f", the overall verdict uses Holm's correction across {len(measured)} metrics"
-    return f"{test}; a metric differs when p <= {noise.ALPHA}{holm if len(measured) > 1 else ''}."
+    return (
+        f"{said[0].upper()}{said[1:]}, on {k} matched tests with {before.repeats} and "
+        f"{after.repeats} repeats; a metric differs when p <= {noise.ALPHA}"
+        f"{holm if len(measured) > 1 else ''}."
+    )
 
 
 # --- The tool ----------------------------------------------------------------------------

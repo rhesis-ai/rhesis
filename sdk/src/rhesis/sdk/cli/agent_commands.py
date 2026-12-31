@@ -54,9 +54,8 @@ NO_BASELINE = "no_baseline"
 TEST_SET_NOT_FOUND = "test_set_not_found"
 DECIDED = {"better", "worse"}
 NOTHING_TO_IMPROVE = (
-    "Every test passed, so these tests can't show an improvement. That is weak evidence that the "
-    "agent is right: add tests where it could fail, such as a retry, a changed mind or an id that "
-    "doesn't exist."
+    "Every test passed, so these tests can't show an improvement. Add tests "
+    "where the agent could fail, such as a retry or an id that doesn't exist."
 )
 
 
@@ -217,7 +216,8 @@ def _compare(api: Api, run_id: str) -> tuple[list[str], dict[str, Any] | None]:
 def _all_passed(summary: dict[str, Any]) -> bool:
     metrics = summary.get("metrics") or []
     checked = bool(metrics) and not summary.get("errors") and not summary.get("not_judged")
-    return checked and all(m["passed"] == m["of"] for m in metrics)
+    counts = [*metrics, *filter(None, [summary.get("held_out")])]
+    return checked and all(c["passed"] == c["of"] for c in counts)
 
 
 def _reached(fail_on: str, comparison: dict[str, Any]) -> bool:

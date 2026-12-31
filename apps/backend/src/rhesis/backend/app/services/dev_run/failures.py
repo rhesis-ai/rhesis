@@ -477,8 +477,8 @@ def run_status(test_run: Any) -> str:
     return test_run.status.name if test_run.status else RunStatus.QUEUED.value
 
 
-def _require_ended(db: Session, test_run: Any) -> None:
-    """An empty answer about a run that is still going would read as "no failures"."""
+def require_ended(db: Session, test_run: Any, what: str) -> None:
+    """Refuse to list ``what`` of a run that is still going: an empty answer reads as "none"."""
     status = run_status(test_run)
     if status in TERMINAL_RUN_STATUSES:
         return
@@ -491,9 +491,9 @@ def _require_ended(db: Session, test_run: Any) -> None:
     raise DevWorkProblem(
         409,
         DevRunError.RUN_NOT_FINISHED,
-        f"Run {test_run.id} is still going ({status.lower()}{progress}), so its failures "
-        "aren't known yet.",
-        "Look at its summary until the run has ended, then ask for the failures again.",
+        f"Run {test_run.id} is still going ({status.lower()}{progress}), so its {what} "
+        "aren't all known yet.",
+        "Look at its summary until the run has ended, then ask again.",
     )
 
 
@@ -504,7 +504,7 @@ def run_failure_groups(
     the reason and the reply.
     ``skip`` counts groups, or with ``key`` that group's samples. Refused while the run is
     still going."""
-    _require_ended(db, test_run)
+    require_ended(db, test_run, "failures")
     groups = failure_groups(db, test_run)
     if key is None:
         page = groups[skip : skip + limit]

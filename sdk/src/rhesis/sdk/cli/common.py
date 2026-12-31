@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -101,13 +102,13 @@ def untrusted_error(exc: credentials.UntrustedInstanceError) -> CliError:
 
 def _limit_reached(body: dict[str, Any]) -> CliError:
     """What a plan limit's 402 says, which has its text at the top level."""
-    resets = (
-        f" The limit resets on {str(body['period_end'])[:10]}." if body.get("period_end") else ""
-    )
+    message = body["message"]
+    if last_day := body.get("period_end"):
+        message += f" The limit resets on {date.fromisoformat(last_day[:10]) + timedelta(days=1)}."
     return CliError(
-        f"{body['message']}{resets}",
-        "Tell the developer: their plan has to change, or the limit has to reset. The Usage page "
-        "in Rhesis shows every limit.",
+        message,
+        "Tell the developer. A smaller run may still fit; otherwise the plan has to change or the "
+        "limit has to reset. The Usage page in Rhesis shows every limit.",
         body.get("error"),
     )
 

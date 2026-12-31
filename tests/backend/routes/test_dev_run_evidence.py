@@ -233,11 +233,12 @@ class TestFailureGroups:
         run = world.run(set())
         run.attributes = {**run.attributes, "status": "Progress", "total_tests": 24}
         world.db.commit()
-        response = authenticated_client.get(f"/test_runs/{run.id}/failure_groups")
-        assert response.status_code == status.HTTP_409_CONFLICT, response.text
-        detail = response.json()["detail"]
-        assert detail["code"] == "run_not_finished"
-        assert f"progress, {TESTS * REPEATS} of 24 done" in detail["message"]
+        for route in ("failure_groups", "replies"):
+            response = authenticated_client.get(f"/test_runs/{run.id}/{route}")
+            assert response.status_code == status.HTTP_409_CONFLICT, response.text
+            detail = response.json()["detail"]
+            assert detail["code"] == "run_not_finished"
+            assert f"progress, {TESTS * REPEATS} of 24 done" in detail["message"]
 
     def test_one_group_per_cause_with_samples_and_code(self, authenticated_client, world):
         run = world.run(BROKEN)

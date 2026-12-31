@@ -124,7 +124,8 @@ else here), `effects` (`probe`, `tests_changed`, `keys_changed`), `errors`, `not
 
 ### `list_failure_groups`
 A run's failures grouped by cause, most failing first. A group's `key` is the same in every run,
-so after a change you can say a group is gone. CLI: `rhesis failures`.
+so after a change you can say a group is gone. Refused with `run_not_finished` until the run has
+ended. CLI: `rhesis failures`.
 
 **Key parameters:** `test_run_id`, `key` (one group with 10 samples, their reasons and the replies),
 `skip` (groups to skip, or samples with `key`: when `count` is above 10, `skip=10` gives the next).
@@ -149,7 +150,7 @@ Use it instead of `get_trace` to read a failure. CLI: `rhesis trace`.
 
 ### `compare_runs`
 Whether a run is better or worse than a baseline beyond the noise: a paired sign-flip test per
-metric over per-test pass rates, Holm's correction across metrics. `rhesis run` prints it
+metric over per-test pass rates (on 3 to 5 tests, an exact test on their repeats), Holm's correction across metrics. `rhesis run` prints it
 against the same baseline as `auto`.
 
 **Key parameters:** `test_run_id`, `baseline` (`auto`, this branch's previous run on other

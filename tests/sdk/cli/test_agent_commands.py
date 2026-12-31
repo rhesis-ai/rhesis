@@ -126,6 +126,7 @@ def test_run_says_when_its_tests_are_too_easy(api, api_key, capsys, monkeypatch)
         (passed, None, False),  # Better: the tests did show an improvement.
         (DONE, none, False),
         ({**passed, "errors": 1}, none, False),
+        ({**passed, "held_out": {"passed": 1, "of": 2, "tests": 1}}, none, False),
     ):
         _finished(api, monkeypatch, compare=compare)
         api.route("GET", "/test_runs/r-1/summary", Reply(body=summary))
@@ -137,7 +138,7 @@ def test_a_plan_limit_says_what_ran_out(api, api_key, capsys):
     limit = {
         "error": "quota_exceeded",
         "resource": "model_tokens",
-        "period_end": "2027-02-01T00:00:00+00:00",
+        "period_end": "2027-01-31",
         "message": "Your organization is at its model tokens limit for this period.",
     }
     api.route("POST", "/dev_work/runs", Reply(402, limit))

@@ -107,7 +107,7 @@ def test_replies_print_the_verdict_and_the_reply(api, api_key, capsys):
 def test_no_failures(api, api_key, capsys):
     api.route("GET", "/test_runs/r-1/failure_groups", Reply(body=[]))
     assert main(["failures", "r-1"]) == 0
-    assert "No failures." in capsys.readouterr().out
+    assert "No failures among the tests that finished." in capsys.readouterr().out
 
 
 def test_trace_sends_the_stored_project_and_prints_the_text(api, api_key, capsys):
@@ -135,7 +135,7 @@ def test_a_comparison_prints_the_verdict_method_and_runs_needed():
 
 def test_an_undecided_comparison_says_it_is_no_evidence():
     text = "\n".join(comparison_lines({**COMPARISON, "tests_only_in_one": 5}))
-    assert "no evidence that the change helped or hurt" in text
+    assert "no evidence of a change" in text
     assert "5 tests ran in only one of the two runs, so this says nothing about them." in text
     decided = "\n".join(comparison_lines({**COMPARISON, "verdict": "better"}))
     assert "no evidence" not in decided and "only one of the two" not in decided

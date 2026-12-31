@@ -16,9 +16,9 @@ from rhesis.backend.app.constants import ComparisonVerdict
 ALPHA = 0.05
 #: Fewer matched tests than this can never reach ALPHA: with 5, the smallest p is 2/32.
 MIN_TESTS = 6
-#: From this many tests to MIN_TESTS, their repeats can still show a clear change. Not from
+#: With fewer than MIN_TESTS, repeats can show a clear change once this many tests moved. Not
 #: one or two: a reply cached for a whole run repeats itself.
-MIN_TESTS_ON_REPEATS = 3
+MIN_MOVED_ON_REPEATS = 3
 #: Up to this many tests every sign pattern is counted; above it, a seeded sample.
 EXACT_MAX_TESTS = 16
 SAMPLED_PATTERNS = 20_000
@@ -28,6 +28,8 @@ SETTLE_MIN_DELTA = 0.02
 Counts = Sequence[int]
 # Float sums of the same values in another order differ in the last bits.
 _TOLERANCE = 1e-9
+#: Wider, for totals added up from rounded steps.
+_TOTAL_TOLERANCE = 1e-6
 
 
 @dataclass(frozen=True)
@@ -72,6 +74,12 @@ def sign_flip(diffs: Sequence[float], seed: str = "") -> SignFlip:
     return SignFlip(p=p, noise=noise, exact=exact)
 
 
+def uses_repeats(diffs: Sequence[float]) -> bool:
+    """Too few tests for the sign-flip test, and enough of them moved to ask their repeats."""
+    moved = sum(abs(d) > _TOLERANCE for d in diffs)
+    return len(diffs) < MIN_TESTS and moved >= MIN_MOVED_ON_REPEATS
+
+
 def _repeat_differences(before: Counts, after: Counts) -> Dict[float, float]:
     """The difference in one test's pass rate, and how likely each is, when its results are
     dealt to the two runs at random."""
@@ -101,10 +109,13 @@ def shuffled_repeats(before: Sequence[Counts], after: Sequence[Counts]) -> SignF
                 step[key] = step.get(key, 0.0) + p * chance
         totals = step
     observed = abs(sum(a[0] / a[1] - b[0] / b[1] for b, a in zip(before, after, strict=True)))
-    p = sum(chance for total, chance in totals.items() if abs(total) >= observed - 1e-6)
+    sizes: Dict[float, float] = {}
+    for total, chance in totals.items():
+        sizes[abs(total)] = sizes.get(abs(total), 0.0) + chance
+    p = sum(chance for size, chance in sizes.items() if size >= observed - _TOTAL_TOLERANCE)
     beyond, noise = 0.0, 0.0
-    for size in sorted({abs(total) for total in totals}, reverse=True):
-        beyond += sum(chance for total, chance in totals.items() if abs(total) == size)
+    for size in sorted(sizes, reverse=True):
+        beyond += sizes[size]
         if beyond > ALPHA + _TOLERANCE:
             noise = size / k
             break
@@ -116,7 +127,7 @@ def can_show_a_change(tests: int, repeats: int) -> bool:
     if tests >= MIN_TESTS:
         return True
     never, always = [(0, repeats)] * tests, [(repeats, repeats)] * tests
-    return tests >= MIN_TESTS_ON_REPEATS and shuffled_repeats(never, always).p <= ALPHA
+    return tests >= MIN_MOVED_ON_REPEATS and shuffled_repeats(never, always).p <= ALPHA
 
 
 def holm(p_values: Mapping[str, float]) -> Dict[str, float]:
@@ -165,11 +176,14 @@ class MetricOutcome:
 
 def overall_verdict(outcomes: Sequence[MetricOutcome]) -> ComparisonVerdict:
     """``worse`` when any metric is worse after Holm's correction, ``better`` when at least one
-    is better and none worse. Metrics with fewer than ``MIN_TESTS`` tests count only when no
-    metric has more, and without a clear change they give ``too_few_tests``."""
+    is better and none worse. A metric with fewer than ``MIN_TESTS`` tests can make it
+    ``better`` only when no metric has more, but can always make it ``worse``."""
     testable = [o for o in outcomes if o.k >= MIN_TESTS] or outcomes
     adjusted = holm({o.key: o.p for o in testable})
-    if any(adjusted[o.key] <= ALPHA and o.delta < 0 for o in testable):
+    among_all = holm({o.key: o.p for o in outcomes})
+    if any(
+        o.delta < 0 and min(among_all[o.key], adjusted.get(o.key, 1.0)) <= ALPHA for o in outcomes
+    ):
         return ComparisonVerdict.WORSE
     if any(adjusted[o.key] <= ALPHA and o.delta > 0 for o in testable):
         return ComparisonVerdict.BETTER

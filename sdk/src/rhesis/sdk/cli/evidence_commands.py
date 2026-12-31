@@ -13,10 +13,11 @@ from rhesis.sdk.cli.common import Api, CliError, api_parent, counted, output
 #: Groups the route returns at a time, and samples when it returns one group.
 PAGE_SIZE = 10
 REPLIES_PAGE_SIZE = 20
+NO_FAILURES = "No failures among the tests that finished. Held-out tests are not listed here."
 #: Said under a verdict that is easy to report as a win.
 UNDECIDED = {
-    "not_distinguishable": "The difference could be noise: no evidence that the change helped or hurt.",
-    "too_few_tests": "Too few tests to tell: no evidence that the change helped or hurt.",
+    "not_distinguishable": "This is no evidence of a change, as the difference could be noise.",
+    "too_few_tests": "This is no evidence of a change, as there are too few tests to tell.",
 }
 
 
@@ -58,7 +59,7 @@ def cmd_failures(args: argparse.Namespace) -> None:
 
 
 def _nothing(skip: int) -> str:
-    return f"No failure groups after the first {skip}." if skip else "No failures."
+    return f"No failure groups after the first {skip}." if skip else NO_FAILURES
 
 
 def _more_line(args: argparse.Namespace, result: Any) -> str | None:

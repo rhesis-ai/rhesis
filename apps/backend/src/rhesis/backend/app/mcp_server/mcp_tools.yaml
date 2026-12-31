@@ -3856,10 +3856,10 @@ tools:
       Is a run better or worse than its baseline, beyond the noise? Pairs
       the runs by test, takes each test's pass rate over its repeats, and
       runs a paired sign-flip test per metric. verdict is better, worse,
-      not_distinguishable or too_few_tests. With 3 to 5 matched tests an
-      exact test on their repeats is used instead: it shows only a big
-      change, and says nothing about other tests. Say so when you report it;
-      fewer than 3 never show a change. Per metric: before, after, delta, noise (a
+      not_distinguishable or too_few_tests. With 3 to 5 matched tests it
+      uses an exact test on their repeats, which shows only a big change on
+      at least 3 of them. Report that verdict as covering only those tests.
+      With fewer than 3 there is never a verdict. Per metric: before, after, delta, noise (a
       change that did nothing stays within plus or minus noise 95% of the
       time) and p. The overall verdict uses Holm's correction across
       metrics. Also flipped tests, effect rule failures before and after,
