@@ -19,6 +19,7 @@ from rhesis.backend.app.constants import (
     CODE_METRIC_CODE,
     MetricBackendType,
     MetricConfigKey,
+    MetricType,
 )
 from rhesis.backend.app.crud import metric as metric_crud
 from rhesis.backend.app.database import temporary_project_scope
@@ -39,6 +40,7 @@ from rhesis.backend.app.schemas.metric import (
     read_target,
     supported_target_values,
 )
+from rhesis.backend.app.schemas.metric_types import ScoreType, ThresholdOperator
 from rhesis.backend.app.services.code_metric.on_save import CodeCheck, check_code_on_save
 from rhesis.backend.app.services.code_metric.review import CodeRefused
 from rhesis.backend.app.services.endpoint_report import (
@@ -159,6 +161,28 @@ _CHANGED_MEANWHILE = "Someone else changed this metric while it was being saved.
 def _code_of(metric: models.Metric) -> Tuple[Optional[str], Any]:
     """What decides whether a metric runs code, and which."""
     return metric.class_name, (metric.config or {}).get(CODE_METRIC_CODE)
+
+
+def _relabel_on_class_change(update: schemas.MetricUpdate, stored: models.Metric) -> None:
+    """Make an update that turns a metric into code, or code into something else, carry what
+    the new class needs, as a create would."""
+    to_code = update.class_name == CODE_METRIC_CLASS
+    if update.class_name is None or to_code == (stored.class_name == CODE_METRIC_CLASS):
+        return
+    if to_code:
+        update.metric_type = MetricType.CUSTOM_CODE
+        update.backend_type = update.backend_type or MetricBackendType.RHESIS
+        # What CodeMetric always has: its code says pass or fail.
+        update.score_type = ScoreType.NUMERIC
+        update.min_score, update.max_score, update.threshold = 0.0, 1.0, 1.0
+        update.threshold_operator = ThresholdOperator.GREATER_THAN_OR_EQUAL
+        update.categories = update.passing_categories = None
+        return
+    if update.metric_type in (None, MetricType.CUSTOM_CODE):
+        update.metric_type = MetricType.CUSTOM_PROMPT
+    code_keys = (CODE_METRIC_CODE, MetricConfigKey.CODE_REVIEW.value)
+    config = update.config if update.config is not None else stored.config or {}
+    update.config = {key: value for key, value in config.items() if key not in code_keys}
 
 
 def _lock_saved_target(db: Session, organization_id: str, saved_target_id: Any) -> None:
@@ -298,7 +322,6 @@ def generate_metric(
     endpoint reports; for one its settings rule out, no metric is created and the 422 says
     what to map.
     """
-    from rhesis.backend.app.constants import MetricType
     from rhesis.sdk.metrics.synthesizer import GeneratedMetricRejected, MetricSynthesizer
 
     organization_id, user_id = tenant_context
@@ -1022,6 +1045,7 @@ def update_metric(
     )
     if metric.config is not None:
         metric.config = _checked_config(metric, db_metric)
+    _relabel_on_class_change(metric, db_metric)
     try:
         check_updated_score_fields(metric, db_metric)
     except ValueError as e:

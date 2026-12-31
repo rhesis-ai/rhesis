@@ -190,6 +190,31 @@ class TestSave:
         assert turned.json()["config"]["code_review"]["verdict"] == "ok"
         assert len(code_runner.requests) == 1
 
+    def test_a_judge_turned_into_code_is_labelled_and_scored_as_code(
+        self, authenticated_client, reviewer, code_runner
+    ):
+        saved = self._judge(authenticated_client, CODE, threshold=0.5, max_score=10)
+        turned = authenticated_client.put(
+            f"/metrics/{saved['id']}", json={"class_name": "CodeMetric"}
+        )
+        assert turned.status_code == 200, turned.text
+        body = turned.json()
+        assert body["metric_type"]["type_value"] == "custom-code"
+        assert (body["min_score"], body["max_score"], body["threshold"]) == (0, 1, 1)
+        assert body["threshold_operator"] == ">="
+
+    def test_code_turned_into_a_judge_keeps_no_code(self, authenticated_client, reviewer):
+        saved = _create(authenticated_client).json()
+        assert "code_review" in saved["config"]
+        turned = authenticated_client.put(
+            f"/metrics/{saved['id']}",
+            json={"class_name": "NumericJudge", "evaluation_prompt": "Is it good?"},
+        )
+        assert turned.status_code == 200, turned.text
+        body = turned.json()
+        assert body["metric_type"]["type_value"] == "custom-prompt"
+        assert body["config"] == {"target": {"on": "turn"}}
+
     @pytest.mark.parametrize("code", [{"a": 1}, 7, "x" * 300_000, "def nope(): pass"])
     def test_a_judge_turned_into_code_is_read_before_it_is_reviewed(
         self, authenticated_client, reviewer, code
@@ -219,9 +244,10 @@ class TestSave:
         refused = authenticated_client.put(f"/metrics/{saved['id']}", json={"config": config})
         assert refused.status_code == 409, refused.text
 
-    def _judge(self, client, code):
+    def _judge(self, client, code, **fields):
         judge = {
             **_body(),
+            **fields,
             "class_name": "NumericJudge",
             "metric_type": "custom-prompt",
             "evaluation_prompt": "Is it good?",
