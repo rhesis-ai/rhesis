@@ -107,12 +107,15 @@ def check_batch(target, seeds: list[int], counts: dict) -> list[dict]:
     if status != 200:
         return [{"kind": "http", "seeds": seeds, "status": status, "answer": answer}]
     found = []
-    for seed, result in zip(seeds, answer["results"], strict=True):
-        error = (result["error"] or {}).get("type")
-        key = f"{result['status']}/{error}" if error else result["status"]
-        counts[key] = counts.get(key, 0) + 1
-        if result["status"] == "ok" and result["reason"] != f"seed={seed}":
-            found.append({"kind": "wrong-unit", "seed": seed, "result": result})
+    try:
+        for seed, result in zip(seeds, answer["results"], strict=True):
+            error = (result["error"] or {}).get("type")
+            key = f"{result['status']}/{error}" if error else result["status"]
+            counts[key] = counts.get(key, 0) + 1
+            if result["status"] == "ok" and result["reason"] != f"seed={seed}":
+                found.append({"kind": "wrong-unit", "seed": seed, "result": result})
+    except (KeyError, TypeError, ValueError, AttributeError) as error:
+        found.append({"kind": "bad-answer", "seeds": seeds, "error": repr(error), "answer": answer})
     return found
 
 
