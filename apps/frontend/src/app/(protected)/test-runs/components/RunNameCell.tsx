@@ -9,8 +9,10 @@ import ScheduleIcon from '@mui/icons-material/Schedule';
 import Link from 'next/link';
 import type { TestRunDetail } from '@/utils/api-client/interfaces/test-run';
 import type { TestRunBatchSummary } from '@/utils/api-client/interfaces/test-run-batch';
+import { RUN_ORIGIN } from '@/constants/run-origin';
 import { SCHEDULE_TRIGGER, scheduleLink } from '@/constants/test-run-schedules';
 import { batchTitle } from '@/utils/test-run-batch';
+import { compactChipSx } from './batch-cells';
 
 export interface RunSchedule {
   id: string;
@@ -27,6 +29,14 @@ export function scheduleOf(run: TestRunDetail): RunSchedule | null {
   }
   const name = (schedule as { name?: unknown }).name;
   return typeof name === 'string' ? { id: String(config.id), name } : null;
+}
+
+/** What to say about a development run, or null for any other run. */
+export function developmentOf(run: TestRunDetail): string | null {
+  if (run.origin !== RUN_ORIGIN.LOCAL) return null;
+  return run.dev_work
+    ? `Development run on branch ${run.dev_work.branch}`
+    : 'Development run';
 }
 
 export interface RunBatch {
@@ -79,7 +89,7 @@ export function BatchNameCell({ batch }: { batch: TestRunBatchSummary }) {
         aria-label={`Batch of ${runs}`}
         size="small"
         variant="outlined"
-        sx={{ flexShrink: 0, height: 20, '& .MuiChip-label': { px: 0.75 } }}
+        sx={{ ...compactChipSx, flexShrink: 0 }}
       />
     </Box>
   );
@@ -88,10 +98,38 @@ export function BatchNameCell({ batch }: { batch: TestRunBatchSummary }) {
 export default function RunNameCell({
   name,
   schedule,
+  development = null,
 }: {
   name: string;
   schedule: RunSchedule | null;
+  development?: string | null;
 }) {
+  if (development) {
+    return (
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 0.75,
+          height: '100%',
+          minWidth: 0,
+        }}
+      >
+        <Typography variant="body2" noWrap>
+          {name}
+        </Typography>
+        <Tooltip describeChild title={development}>
+          <Chip
+            tabIndex={0}
+            label="Dev"
+            size="small"
+            variant="outlined"
+            sx={{ ...compactChipSx, flexShrink: 0 }}
+          />
+        </Tooltip>
+      </Box>
+    );
+  }
   if (!schedule) return <>{name}</>;
   return (
     <WithOrigin

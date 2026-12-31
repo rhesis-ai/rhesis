@@ -177,9 +177,15 @@ export const insightsSpanKeys = {
     endpointId: string;
     timeRange: string;
     testRunIds: readonly string[];
+    includeDevRuns: boolean;
     source: string;
     groupBy: string;
   }) => [...insightsSpanKeys.all(), scope] as const,
+};
+
+/** Whether an endpoint without results has development runs, which are left out. */
+export const insightsDevRunKeys = {
+  scope: (filters: object) => ['insights-dev-runs', filters] as const,
 };
 
 /** The run picker in the Insights filter drawer. */

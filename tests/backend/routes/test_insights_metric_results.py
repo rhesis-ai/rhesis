@@ -473,3 +473,20 @@ class TestMetricUnitEntity:
         )
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+
+def test_leaving_development_runs_out_can_keep_production(authenticated_client, results, test_db):
+    """Production results belong to no run, so a run scope alone would drop them too."""
+
+    def judged(**runs):
+        query = {"entity": "metric_unit", "measures": ["count"], "group_by": ["source"]}
+        response = authenticated_client.post("/insights/query", json={"q": {**query, "runs": runs}})
+        assert response.status_code == status.HTTP_200_OK, response.text
+        return {row["source"] for row in response.json()["q"]["rows"]}
+
+    assert judged(include_dev_runs=False, include_production=True) == {"test", "trace"}
+    test_db.get(models.TestRun, results["run_id"]).origin = "local"
+    test_db.commit()
+    assert judged(include_dev_runs=False, include_production=True) == {"trace"}
+    assert judged(include_dev_runs=False) == set()
+    assert judged() == {"test"}

@@ -316,7 +316,7 @@ class TestRunAgent:
             return {"test_run_id": uuid.uuid4(), "task_id": "task-1"}
 
         monkeypatch.setattr(start_module, "execute_test_set_on_endpoint", execute)
-        response = _run(authenticated_client, work, test_set_id=test_set["id"])
+        response = _run(authenticated_client, work, test_set_id=test_set["id"], dev=True)
 
         assert response.status_code == status.HTTP_200_OK, response.text
         body = response.json()
@@ -336,6 +336,17 @@ class TestRunAgent:
         assert stored.git_sha == CODE["git_sha"] and stored.dirty is True
         # The test set was made in this branch's work, so it stays a created item.
         assert {("TestRun", "created"), ("Endpoint", "used"), ("TestSet", "created")} <= roles
+
+    def test_a_run_not_marked_as_development_is_a_regular_one(
+        self, authenticated_client, work, agent, test_set, monkeypatch
+    ):
+        _connected(monkeypatch)
+        captured = {}
+        _starts(monkeypatch, captured)
+        response = _run(authenticated_client, work, test_set_id=test_set["id"])
+        assert response.status_code == status.HTTP_200_OK, response.text
+        dev_run = captured["test_configuration_attributes"][DEV_RUN_KEY]
+        assert dev_run["origin"] == RunOrigin.CLI.value
 
     def test_runs_the_versions_it_is_given(
         self,
@@ -677,13 +688,27 @@ class TestRepeats:
         assert run.attributes["version_info"] == {"git_sha": "4f2c1a9", "dirty": 2}
         assert run.attributes["version_info_source"] == "sdk"
 
+    @pytest.mark.parametrize(
+        "origin, stamped",
+        [(RunOrigin.LOCAL, RunOrigin.LOCAL), (RunOrigin.CLI, RunOrigin.PLATFORM)],
+    )
+    def test_only_a_development_run_rescores_as_one(
+        self, test_db, db_test_run, work, origin, stamped
+    ):
+        db_test_run.origin, db_test_run.dev_work_id = origin.value, uuid.UUID(work["work_id"])
+        test_db.flush()
+        run = models.TestRun(attributes={}, origin=RunOrigin.PLATFORM.value)
+        stamp_dev_run(test_db, run, {"reference_test_run_id": str(db_test_run.id)})
+        assert (run.origin, run.dev_work_id) == (stamped.value, None)
+
 
 class TestSummaryWarnings:
-    def test_a_local_run_without_code_or_usage_warns(self):
+    @pytest.mark.parametrize("origin", [RunOrigin.LOCAL, RunOrigin.CLI])
+    def test_a_run_without_code_or_usage_warns(self, origin):
         from rhesis.backend.app.services.dev_run.summary import _warnings
 
         run = models.TestRun(
-            origin=RunOrigin.LOCAL.value,
+            origin=origin.value,
             attributes={"run_warnings": [RunWarning.CODE_CHANGED_DURING_RUN.value]},
         )
         codes = [w["code"] for w in _warnings(run, [])]

@@ -1,3 +1,4 @@
+import { RUN_ORIGIN } from '@/constants/run-origin';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { PassFailStats } from '@/utils/api-client/interfaces/test-results';
 import type {
@@ -156,6 +157,7 @@ export type InsightsRunFilters = Pick<
   | 'timeRange'
   | 'testRunIds'
   | 'includeExperiments'
+  | 'includeDevRuns'
   | 'runTags'
 >;
 
@@ -175,6 +177,7 @@ export function insightsRunQuery(filters: InsightsRunFilters): {
     runs: {
       tags: filters.runTags,
       include_experiments: filters.includeExperiments,
+      include_dev_runs: filters.includeDevRuns,
       ...(filters.runFilterMode === 'timeRange'
         ? {
             created_after: runsCreatedAfter(
@@ -234,15 +237,14 @@ export function buildRunTagFilter(tags: string[]): string {
 }
 
 function buildInsightsRunsFilter(
-  endpointId: string,
-  timeRange: InsightsTimeRange | undefined,
-  includeExperiments: boolean,
-  runTags: string[]
+  scope: Omit<InsightsRunPickerScope, 'timeRange'>,
+  timeRange: InsightsTimeRange | undefined
 ): string {
-  const tags = runTags.filter(tag => tag.trim());
+  const tags = scope.runTags.filter(tag => tag.trim());
   return [
-    buildEndpointRunFilter(endpointId),
-    includeExperiments ? '' : 'experiment_id eq null',
+    buildEndpointRunFilter(scope.endpointId),
+    scope.includeExperiments ? '' : 'experiment_id eq null',
+    scope.includeDevRuns ? '' : `origin ne '${RUN_ORIGIN.LOCAL}'`,
     tags.length > 0 ? buildRunTagFilter(tags) : '',
     timeRange ? buildTestRunTimeFilter(timeRange) : '',
   ]
@@ -253,7 +255,11 @@ function buildInsightsRunsFilter(
 /** Which runs the filter drawer offers. */
 export type InsightsRunPickerScope = Pick<
   InsightsFilters,
-  'endpointId' | 'timeRange' | 'includeExperiments' | 'runTags'
+  | 'endpointId'
+  | 'timeRange'
+  | 'includeExperiments'
+  | 'includeDevRuns'
+  | 'runTags'
 >;
 
 /** What the run picker shows: when it ran, its name and its test set. */
@@ -268,10 +274,8 @@ function getPickerRuns(
   limit: number
 ) {
   const inScope = buildInsightsRunsFilter(
-    scope.endpointId,
-    resolveInsightsTimeRange(scope.timeRange),
-    scope.includeExperiments,
-    scope.runTags
+    scope,
+    resolveInsightsTimeRange(scope.timeRange)
   );
   return new ApiClientFactory().getTestRunsClient().getTestRuns({
     filter: clause ? `${inScope} and (${clause})` : inScope,
@@ -319,31 +323,6 @@ export async function fetchInsightsRunsByIds(
   return pages.flatMap(page => page.data);
 }
 
-/** The ids among `endpointIds` with at least one test run in `timeRange`. */
-export async function findEndpointIdsWithRuns(
-  endpointIds: string[],
-  timeRange?: InsightsTimeRange,
-  factory: ApiClientFactory = new ApiClientFactory()
-): Promise<string[]> {
-  const client = factory.getTestRunsClient();
-  const timeFilter = timeRange ? buildTestRunTimeFilter(timeRange) : '';
-  const hasRuns = await Promise.all(
-    endpointIds.map(async id => {
-      const filter = [buildEndpointRunFilter(id), timeFilter]
-        .filter(Boolean)
-        .join(' and ');
-      const response = await client.getTestRuns({
-        filter,
-        skip: 0,
-        limit: 1,
-        select: ['id'],
-      });
-      return response.data.length > 0;
-    })
-  );
-  return endpointIds.filter((_id, i) => hasRuns[i]);
-}
-
 /** The newest runs that count, up to `limit`, and how many there are in all. */
 export async function fetchNewestInsightsRunIds(
   filters: InsightsRunFilters,
@@ -359,12 +338,10 @@ export async function fetchNewestInsightsRunIds(
     .getTestRunsClient()
     .getTestRuns({
       filter: buildInsightsRunsFilter(
-        filters.endpointId,
+        filters,
         filters.runFilterMode === 'timeRange'
           ? resolveInsightsTimeRange(filters.timeRange)
-          : undefined,
-        filters.includeExperiments,
-        filters.runTags
+          : undefined
       ),
       skip: 0,
       limit,
@@ -376,6 +353,27 @@ export async function fetchNewestInsightsRunIds(
     ids: response.data.map(run => run.id),
     total: response.pagination.totalCount,
   };
+}
+
+/** The ids among `endpointIds` that would show results with these filters. */
+export async function findEndpointIdsWithRuns(
+  endpointIds: string[],
+  filters: InsightsFilters
+): Promise<string[]> {
+  const found = await Promise.all(
+    endpointIds.map(endpointId =>
+      fetchNewestInsightsRunIds(
+        {
+          ...filters,
+          endpointId,
+          testRunIds: [],
+          runFilterMode: 'timeRange',
+        },
+        1
+      )
+    )
+  );
+  return endpointIds.filter((_id, i) => found[i].total > 0);
 }
 
 /** Map key for a group id; the null group (no impact / no parent) gets its own. */

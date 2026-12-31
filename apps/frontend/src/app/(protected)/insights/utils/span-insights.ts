@@ -77,15 +77,22 @@ export function buildSpanInsightsQueries({
   source,
   groupBy,
 }: {
-  filters: Pick<InsightsFilters, 'endpointId' | 'testRunIds' | 'timeRange'>;
+  filters: Pick<
+    InsightsFilters,
+    'endpointId' | 'testRunIds' | 'timeRange' | 'includeDevRuns'
+  >;
   source: SpanSource;
   groupBy: SpanGroup;
 }): InsightsQueryRequest {
   const scope: Pick<
     InsightsQuery,
-    'filters' | 'months' | 'start_date' | 'end_date'
+    'filters' | 'runs' | 'months' | 'start_date' | 'end_date'
   > = {
     filters: sourceFilters(source, filters),
+    // Production results belong to no run, so keep them; `sources` narrows them.
+    ...(filters.includeDevRuns
+      ? {}
+      : { runs: { include_dev_runs: false, include_production: true } }),
     ...timeRangeToStatsParams(filters.timeRange),
   };
   return {

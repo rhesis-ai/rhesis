@@ -36,10 +36,17 @@ export default function InsightsTestRunFilterSection({
   endpointId,
   timeRange,
   includeExperiments,
+  includeDevRuns,
   runTags,
 }: InsightsTestRunFilterSectionProps) {
   const enabled = useIsAuthenticated() && open && !!endpointId;
-  const scope = { endpointId, timeRange, includeExperiments, runTags };
+  const scope = {
+    endpointId,
+    timeRange,
+    includeExperiments,
+    includeDevRuns,
+    runTags,
+  };
   const [input, setInput] = React.useState('');
   const search = useDebouncedSearch(input);
   // Names for runs picked just now, until the lookup below includes them.
@@ -66,7 +73,7 @@ export default function InsightsTestRunFilterSection({
     enabled: enabled && selectedIds.length > 0,
   });
 
-  // Drop picked runs outside the period, tags or experiments now chosen, so
+  // Drop picked runs outside the period, tags or kinds of run now chosen, so
   // Apply never submits runs the drawer wouldn't offer.
   React.useEffect(() => {
     if (!picked.data) return;

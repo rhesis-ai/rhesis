@@ -70,6 +70,15 @@ describe('testRunsList filters', () => {
     ).toBe('tasks/any()');
   });
 
+  it('tells development runs from regular ones', () => {
+    const filter = (source: string) =>
+      buildListFilter(testRunsList, { ...empty, source });
+    expect(filter('development')).toBe("origin eq 'local'");
+    expect(filter('manual')).toBe("origin ne 'local'");
+    expect(filter('schedule')).toBeUndefined();
+    expect(filter('all')).toBeUndefined();
+  });
+
   it('leaves runKind/reviews out of $filter entirely -- they are dedicated query params', () => {
     expect(
       buildListFilter(testRunsList, {
@@ -93,6 +102,7 @@ describe('testRunsList extraParams', () => {
     expect(params('schedule').trigger).toBe('schedule');
     expect(params('manual').trigger).toBe('manual');
     expect(params('all').trigger).toBeUndefined();
+    expect(params('development').trigger).toBeUndefined();
   });
 
   it('maps runKind to has_experiment', () => {

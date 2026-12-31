@@ -871,7 +871,10 @@ tools:
       'Completed'). Pass endpoint_id for only the runs against one
       endpoint. A run whose tests failed is usually "Completed"; "Failed"
       means the run itself broke. Pass trigger=schedule for only the runs a schedule
-      started, trigger=manual for the ones a person started.
+      started, trigger=manual for the ones a person started. origin is
+      "local" for development runs, started with rhesis run --dev (dev_work
+      has the branch), "cli" for other runs of the rhesis command, else
+      "platform". Leave development runs out with $filter=origin ne 'local'.
 
   - name: get_test_run
     label: Checking test run status

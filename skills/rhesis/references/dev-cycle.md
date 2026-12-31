@@ -77,7 +77,7 @@ Look for tests that are already there, and reuse them:
 - A file in `.rhesis/test-sets/` that covers the flow: run it on the current code first, and that
   run is the baseline. Add tests to it for what it misses.
 - A test set made on Rhesis (`rhesis tool list_test_sets --args '{"$select": "id,name"}'`): run it
-  as it is with `rhesis run --test-set <id>`. When its tests need changes, `rhesis pull "<name>"`
+  as it is with `--test-set <id>` (step 6 says when to add `--dev`). When its tests need changes, `rhesis pull "<name>"`
   first writes it to a file; it keeps its runs. Its tests can then only be edited in the file, so
   tell the developer.
 
@@ -227,7 +227,7 @@ agent not written in Python: `dev-other-languages.md`.
 ## 6. Run
 
 ```bash
-rhesis run
+rhesis run --dev
 ```
 
 It saves the test set file, runs it on the function the checkout serves, each test 3 times, waits,
@@ -235,6 +235,15 @@ and prints what the run cost, the checks with their pass counts, the failures gr
 where in the code, and the verdict against this branch's previous run on other code. A branch's
 first run is compared with the newest run on `main`; when there is none, it is the baseline. Name
 `--test-set <file name>` or `--function <name>` only when it asks which.
+
+You decide which kind of run it is:
+
+- **Development run**, `rhesis run --dev`: you are changing the agent or its tests. This includes the
+  baseline you take before the change. Rhesis marks the run and Insights leave it out.
+- **Regular run**, `rhesis run`: you change nothing and the developer only wants the tests run, or it
+  is a run in CI, on a schedule, or on the default branch after a merge. It counts in Insights.
+
+Both kinds can be compared with each other.
 
 Files can differ between branches: a run plays what your branch says, and Rhesis shows the test
 set as it is on the pushed default branch.
@@ -256,7 +265,7 @@ When no check measures what the developer asked for (a tone, a length, a new rul
 file first and run the unchanged agent once, so the new check has a baseline. Adding tests or
 metrics leaves the comparison of the others as it is.
 
-Fix the cause and run `rhesis run` again: it waits for `rhesis serve` to restart the agent, and
+Fix the cause and run `rhesis run --dev` again: it waits for `rhesis serve` to restart the agent, and
 prints the verdict against the run before. Don't edit tests or metrics in the same step. An edited
 test or metric is a new version that isn't compared with the old one, so a changed check never
 counts as a better agent, and too few unchanged tests give no verdict.
@@ -291,8 +300,9 @@ and so do `@endpoint` and the rest of the instrumentation in the agent's code: t
 them. Only when the developer asks to discard or clean up, `rhesis discard` moves what you created
 on this branch to the recycle bin. `rhesis serve --stop` stops the agent.
 
-When the developer asks you to merge, run `rhesis run` once on the default branch after the push:
-Rhesis then shows the merged tests, and the next branch has a run to compare with.
+When the developer asks you to merge, run `rhesis run` once on the default branch after the push,
+without `--dev`: Rhesis then shows the merged tests, the result counts in Insights, and the next
+branch has a run to compare with.
 
 ## Reading a verdict
 

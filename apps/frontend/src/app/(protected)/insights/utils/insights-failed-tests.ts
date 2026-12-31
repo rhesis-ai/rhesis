@@ -16,6 +16,7 @@ export const INSIGHTS_RUN_FILTER_MODE_PARAM = 'runFilterMode';
 export const INSIGHTS_TIME_RANGE_PARAM = 'timeRange';
 export const INSIGHTS_TEST_RUN_IDS_PARAM = 'testRunIds';
 export const INSIGHTS_INCLUDE_EXPERIMENTS_PARAM = 'includeExperiments';
+export const INSIGHTS_INCLUDE_DEV_RUNS_PARAM = 'includeDevRuns';
 /** Repeated once per tag, since a tag name can contain a comma. */
 export const INSIGHTS_RUN_TAG_PARAM = 'runTag';
 
@@ -47,6 +48,7 @@ export interface InsightsFailedTestsFilter extends InsightsFailedTestsScope {
   timeRange: InsightsTimeRange;
   testRunIds: string[];
   includeExperiments: boolean;
+  includeDevRuns: boolean;
   runTags: string[];
 }
 
@@ -83,6 +85,9 @@ export function buildInsightsFailedTestsUrl(
   }
   if (filters.includeExperiments) {
     params.set(INSIGHTS_INCLUDE_EXPERIMENTS_PARAM, '1');
+  }
+  if (filters.includeDevRuns) {
+    params.set(INSIGHTS_INCLUDE_DEV_RUNS_PARAM, '1');
   }
   for (const tag of filters.runTags) {
     params.append(INSIGHTS_RUN_TAG_PARAM, tag);
@@ -207,6 +212,7 @@ export function parseInsightsFailedTestsSearchParams(
     ...runFilters,
     includeExperiments:
       searchParams.get(INSIGHTS_INCLUDE_EXPERIMENTS_PARAM) === '1',
+    includeDevRuns: searchParams.get(INSIGHTS_INCLUDE_DEV_RUNS_PARAM) === '1',
     runTags: cleanRunTags(searchParams.getAll(INSIGHTS_RUN_TAG_PARAM)),
     requirementId: searchParams.get('requirementId') || undefined,
     requirementName: searchParams.get('requirementName') || undefined,

@@ -263,6 +263,8 @@ def _start(api: Api, body: dict[str, Any]) -> dict[str, Any]:
 def cmd_run(args: argparse.Namespace) -> int:
     api = Api()
     body: dict[str, Any] = {"repeats": args.repeats, **_test_set_to_run(api, args)}
+    if args.dev:
+        body["dev"] = True
     if args.function is not None:
         body["function"] = args.function
     if args.tag:
@@ -386,6 +388,11 @@ def register(sub: argparse._SubParsersAction) -> None:
         "--probe", action="append", default=[], help="read only this probe (default: all)"
     )
     probes.add_argument("--no-probes", action="store_true", help="read no probes")
+    p.add_argument(
+        "--dev",
+        action="store_true",
+        help="mark it as a development run, which Insights leave out (default: a regular run)",
+    )
     waiting = p.add_mutually_exclusive_group()
     waiting.add_argument("--no-wait", action="store_true", help="start the run and return")
     waiting.add_argument(

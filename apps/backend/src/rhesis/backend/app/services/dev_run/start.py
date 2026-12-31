@@ -1,9 +1,9 @@
 """``rhesis run``: run a test set on the developer's local agent (contract 7.1).
 
-The run is tagged local, carries the code the agent reported, and repeats each test inside
-one run. With no test set or function named, it takes this branch's own: the test set its
-work created after its last run, else the one that run used, and the only function this
-checkout serves.
+The run is tagged cli, or local when it is a development run, carries the code the agent
+reported, and repeats each test inside one run. With no test set or function named, it takes this
+branch's own: the test set its work created after its last run, else the one that run used,
+and the only function this checkout serves.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from rhesis.backend.app.constants import (
     DevWorkStatus,
     EntityType,
     ExecutionMode,
+    RunOrigin,
     WorkItemRole,
 )
 from rhesis.backend.app.crud import dev_work as dev_work_crud
@@ -298,7 +299,9 @@ def run_agent(db: Session, user: User, work: DevWork, request: RunAgentRequest) 
     code_version = upsert_code_version(db, agent.get("code"), str(work.organization_id), project_id)
     attributes = {
         REPEATS_KEY: request.repeats,
-        DEV_RUN_KEY: dev_run_attributes(work.id, code_version),
+        DEV_RUN_KEY: dev_run_attributes(
+            work.id, code_version, RunOrigin.LOCAL if request.dev else RunOrigin.CLI
+        ),
     }
     if probes:
         attributes[PROBES_KEY] = probes

@@ -1,6 +1,6 @@
 """Which run a comparison measures against (contract 10.6).
 
-``previous`` (and ``auto``) takes the newest earlier local run of the same test set on another
+``previous`` (and ``auto``) takes the newest earlier `rhesis run` of the same test set on another
 code version and the same git branch: this checkout's own work first, then another checkout of
 the branch. A branch without one is compared with the default branch's newest, which it started
 from. A run on any other branch is never the baseline: its code differs for other reasons.
@@ -74,7 +74,7 @@ def _candidates(db: Session, run: TestRun) -> Query:
 def previous_baseline(db: Session, run: TestRun) -> Optional[TestRun]:
     if run.dev_work_id is None:
         return None
-    query = _candidates(db, run).filter(TestRun.origin == RunOrigin.LOCAL.value)
+    query = _candidates(db, run).filter(TestRun.origin != RunOrigin.PLATFORM.value)
     if run.code_version_id is not None:
         query = query.filter(
             or_(TestRun.code_version_id.is_(None), TestRun.code_version_id != run.code_version_id)

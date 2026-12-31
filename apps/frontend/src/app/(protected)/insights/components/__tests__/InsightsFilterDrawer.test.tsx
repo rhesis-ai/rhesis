@@ -15,7 +15,9 @@ jest.mock('@/utils/api-client/client-factory', () => ({
   })),
 }));
 
-import InsightsFilterDrawer from '../InsightsFilterDrawer';
+import InsightsFilterDrawer, {
+  countActiveInsightsDrawerFilters,
+} from '../InsightsFilterDrawer';
 
 function renderDrawer(props: Record<string, unknown> = {}) {
   const defaults = {
@@ -173,4 +175,28 @@ describe('InsightsFilterDrawer span source', () => {
 
     expect(onSpanSourceChange).toHaveBeenCalledWith('both');
   });
+});
+
+describe('InsightsFilterDrawer development runs', () => {
+  it.each(['requirements', 'spans'] as const)(
+    'can include them in the %s view, and counts that as a filter',
+    async scope => {
+      const user = userEvent.setup();
+      const onApply = jest.fn();
+      renderDrawer({ filters: FILTERS, onApply, scope });
+
+      const box = screen.getByRole('checkbox', {
+        name: 'Include development runs',
+      });
+      expect(box).not.toBeChecked();
+      await user.click(box);
+      await user.click(screen.getByRole('button', { name: /apply/i }));
+
+      const applied = onApply.mock.calls[0][0];
+      expect(applied.includeDevRuns).toBe(true);
+      expect(countActiveInsightsDrawerFilters(applied, scope)).toBe(
+        countActiveInsightsDrawerFilters(FILTERS, scope) + 1
+      );
+    }
+  );
 });

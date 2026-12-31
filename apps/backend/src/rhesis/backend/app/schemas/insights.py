@@ -22,6 +22,10 @@ class InsightsRunScope(BaseModel):
     # Runs carrying any of these, ignoring case. Empty means every run.
     tags: List[str] = Field(default_factory=list)
     include_experiments: bool = True
+    # Runs of `rhesis run --dev`, often on unfinished code.
+    include_dev_runs: bool = True
+    # Production results belong to no run, so a scope leaves them out unless this is set.
+    include_production: bool = False
 
 
 class InsightsQuery(BaseModel):

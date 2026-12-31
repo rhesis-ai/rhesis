@@ -45,6 +45,28 @@ describe('InsightsEmptyState', () => {
     expect(mockPush).toHaveBeenCalledWith('/test-sets');
   });
 
+  it('says when there are only development runs, and can include them', async () => {
+    const user = userEvent.setup();
+    const onIncludeDevRuns = jest.fn();
+    render(
+      <InsightsEmptyState
+        variant="no-test-results"
+        endpointName="Refund agent"
+        onIncludeDevRuns={onIncludeDevRuns}
+      />
+    );
+
+    expect(
+      screen.getByRole('heading', {
+        name: 'Only development runs of Refund agent match your filters',
+      })
+    ).toBeInTheDocument();
+    await user.click(
+      screen.getByRole('button', { name: 'Include development runs' })
+    );
+    expect(onIncludeDevRuns).toHaveBeenCalled();
+  });
+
   it('names the endpoint and offers to switch to one with results', async () => {
     const user = userEvent.setup();
     const onSelectEndpoint = jest.fn();

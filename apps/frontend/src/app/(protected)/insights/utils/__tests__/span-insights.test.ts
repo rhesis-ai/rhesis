@@ -32,6 +32,7 @@ describe('buildSpanInsightsQueries', () => {
       measures: ['passed', 'failed', 'not_applicable'],
       months: 1,
       filters: scope,
+      runs: { include_dev_runs: false, include_production: true },
     });
     expect(queries.breakdown).toMatchObject({ group_by: ['agent'] });
     // Metric is a breakdown here, not a filter, so no query narrows to one.
@@ -54,6 +55,23 @@ describe('buildSpanInsightsQueries', () => {
     });
     expect(both.summary?.filters).toEqual({});
   });
+
+  it.each(Object.values(SPAN_SOURCE))(
+    'leaves development runs out of %s, unless they are included',
+    source => {
+      const runs = (includeDevRuns: boolean) =>
+        buildSpanInsightsQueries({
+          filters: { ...filters, includeDevRuns },
+          source,
+          groupBy: SPAN_GROUP.AGENT,
+        }).summary?.runs;
+      expect(runs(false)).toEqual({
+        include_dev_runs: false,
+        include_production: true,
+      });
+      expect(runs(true)).toBeUndefined();
+    }
+  );
 });
 
 describe('span breakdown rows', () => {

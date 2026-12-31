@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from rhesis.sdk.cli import agent_commands, main
 from tests.sdk.cli.conftest import Reply
 
@@ -198,6 +200,15 @@ def test_run_passes_what_is_named(api, api_key, monkeypatch):
         "test_set_id": "ts",
         "function": "handle",
     }
+
+
+@pytest.mark.parametrize("flags, dev", [([], False), (["--dev"], True)])
+def test_only_a_marked_run_is_a_development_run(api, api_key, monkeypatch, flags, dev):
+    _finished(api, monkeypatch)
+
+    assert main(["run", *flags]) == 0
+
+    assert api.calls("POST", "/dev_work/runs")[0].json.get("dev", False) is dev
 
 
 def test_fail_on_sets_the_exit_code(api, api_key, monkeypatch):

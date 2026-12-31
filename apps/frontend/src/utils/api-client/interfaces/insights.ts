@@ -14,6 +14,9 @@ export interface InsightsRunScope {
   /** Runs carrying any of these, ignoring case. */
   tags?: string[];
   include_experiments?: boolean;
+  include_dev_runs?: boolean;
+  /** Keeps results from production, which belong to no run. */
+  include_production?: boolean;
 }
 
 /** One named sub-query in a POST /insights/query request. */
