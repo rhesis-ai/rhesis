@@ -29,7 +29,7 @@ async function freeSolo(page: Page, box: ReturnType<Page['getByRole']>, text: st
   const opt = page.getByRole('option', { name: text, exact: true }).first();
   if (await opt.isVisible({ timeout: 1500 }).catch(() => false)) await opt.click();
   else {
-    const add = page.getByRole('option', { name: new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) }).first();
+    const add = page.getByRole('option', { name: new RegExp(escaped(text)) }).first();
     if (await add.isVisible({ timeout: 1000 }).catch(() => false)) await add.click();
     else await box.press('Enter');
   }

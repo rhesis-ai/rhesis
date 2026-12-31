@@ -1,7 +1,7 @@
 /* Work items: W1-W8. */
 import { test, core, full, expect, seed, named, clean, rows } from '../fixture';
 import * as h from '../helpers';
-import { choose } from '../helpers/ui';
+import { choose, escaped } from '../helpers/ui';
 
 const POLICY_DOC = 'Scenario returns guide. Parcels can be returned within 45 days. Gift cards are never refunded.';
 // A 1x1 PNG.
@@ -94,7 +94,7 @@ test('W4 create a task, assign it, comment and complete it', core, async ({ sc }
     await page.getByRole('button', { name: 'New Task' }).click();
     await page.getByLabel('Task Title').fill(title);
     await page.getByRole('combobox', { name: 'Assignee' }).click();
-    await page.getByRole('option', { name: new RegExp(h.escaped(assignee)) }).first().click();
+    await page.getByRole('option', { name: new RegExp(escaped(assignee)) }).first().click();
     await page.getByRole('button', { name: 'Create Task' }).click();
     await expect(page.getByText(title).first()).toBeVisible({ timeout: 30_000 });
   });
