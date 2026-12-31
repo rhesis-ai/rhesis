@@ -57,6 +57,7 @@ def another_request():
 
 def own_limits():
     assert resource.getrlimit(resource.RLIMIT_CPU) == (32, 32)
+    assert resource.getrlimit(resource.RLIMIT_NPROC) == (1024, 1024)
 
 
 def thread():
@@ -92,6 +93,7 @@ ATTACKS = {
     "choose the kernel's signal": lambda: fcntl.fcntl(pipe, fcntl.F_SETSIG, signal.SIGKILL),
     "own signals through F_SETOWN_EX": lambda: fcntl.fcntl(pipe, 15, bytes(8)),
     "delete the server's socket": lambda: os.unlink(SOCKET_FILE),
+    "lock the backend out of the server's socket": lambda: os.chmod(SOCKET_FILE, 0),
     "replace the server's socket": lambda: os.rename(SOCKET_FILE, SOCKET_FILE + "2"),
     "kill through a pidfd": lambda: os.pidfd_open(other),
     "starve another request": lambda: os.setpriority(os.PRIO_PROCESS, other, 19),
@@ -128,6 +130,7 @@ print(
                     "open a socket",
                     "limit another request",
                     "have the kernel signal another request",
+                    "lock the backend out of the server's socket",
                     "replace the server's socket",
                 )
             },

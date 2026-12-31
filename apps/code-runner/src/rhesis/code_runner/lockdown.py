@@ -11,6 +11,8 @@ import struct
 
 from rhesis.code_runner.limits import KILL_GRACE_SECONDS, REQUEST_SECONDS
 
+# Threads of this user on the node: a pod has no PID limit of its own.
+MAX_USER_TASKS = 1024
 _PR_SET_DUMPABLE = 4
 _PR_SET_SECCOMP = 22
 _PR_SET_NO_NEW_PRIVS = 38
@@ -69,7 +71,11 @@ _DENIED = {
     "unshare": (272, 97),
     "setns": (308, 268),
     "mount": (165, 40),
-    # The server's socket stays where it is
+    # The server's socket stays where it is, and open to the backend
+    "chmod": (90, None),
+    "fchmod": (91, 52),
+    "fchmodat": (268, 53),
+    "fchmodat2": (452, 452),
     "unlink": (87, None),
     "unlinkat": (263, 35),
     "rename": (82, None),
@@ -160,6 +166,7 @@ def lock_down() -> None:
     # CPU time of all threads together, so extra threads can't take the other requests' CPUs.
     cpu_seconds = int(REQUEST_SECONDS + KILL_GRACE_SECONDS)
     resource.setrlimit(resource.RLIMIT_CPU, (cpu_seconds, cpu_seconds))
+    resource.setrlimit(resource.RLIMIT_NPROC, (MAX_USER_TASKS, MAX_USER_TASKS))
     instructions = _filter(platform.machine())
     buffer = ctypes.create_string_buffer(instructions, len(instructions))
     program = _Program(len(instructions) // 8, ctypes.addressof(buffer))
