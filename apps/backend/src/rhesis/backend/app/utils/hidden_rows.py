@@ -14,10 +14,11 @@ it lives here rather than in either one.
 
 from typing import Callable, Type
 
-from sqlalchemy import ColumnElement, and_, or_, select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.orm import Query
 
 from rhesis.backend.app import models
+from rhesis.backend.app.schemas.explorer_metadata import TOPIC_MARKER_LABEL
 
 
 def exclude_metric_owned(model: Type) -> Callable[[Query], Query]:
@@ -68,3 +69,10 @@ def is_kept_in_file() -> ColumnElement[bool]:
 def only_listed_tests(query: Query) -> Query:
     """The tests ``GET /tests`` shows, apart from the Explorer's."""
     return exclude_metric_owned(models.Test)(query).filter(is_current_test())
+
+
+def is_runnable_test() -> ColumnElement[bool]:
+    """Tests a run executes: not the Explorer's topic markers, which hold its tree and ask
+    nothing."""
+    label = models.Test.test_metadata["label"].astext
+    return func.coalesce(label, "") != TOPIC_MARKER_LABEL

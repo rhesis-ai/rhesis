@@ -285,6 +285,9 @@ def invoke_metric_on_case(
     failure = _failure_from_result(metric, result)
     if failure:
         return _error_result(failure)
+    # The metric names a value the case doesn't hold, so it judged nothing.
+    if result.get("not_applicable"):
+        return _error_result(result.get("reason") or "The metric does not apply to this case.")
 
     return MetricTuningCaseResult(
         verdict=verdict_from_score(metric, result.get("score")),

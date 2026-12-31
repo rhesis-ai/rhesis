@@ -6,7 +6,13 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from rhesis.backend.jobs.execution.evaluation import conversation_trace
-from rhesis.backend.metrics.applicability import applicable, applies, fits, metric_target
+from rhesis.backend.metrics.applicability import (
+    applicable,
+    applies,
+    fits,
+    metric_target,
+    without_unreported,
+)
 from rhesis.backend.metrics.evaluator import MetricEvaluator
 from rhesis.backend.metrics.inputs import ResponseTrace
 from rhesis.backend.metrics.strategies.local import LocalStrategy
@@ -245,3 +251,10 @@ class TestANamedValue:
         )
         assert results["Goal met"]["not_applicable"] is True
         assert "no expected goal" in results["Goal met"]["reason"]
+
+    def test_calls_the_endpoint_cannot_report_are_not_compared(self):
+        metric = config(evaluation_prompt="{{ expected.tool_calls }}")
+        kept, skipped = without_unreported([metric], {"tool_call": "Map tool_calls."})
+
+        assert kept == []
+        assert "can't report" in next(iter(skipped.values()))["reason"]

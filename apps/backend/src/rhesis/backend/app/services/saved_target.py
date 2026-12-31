@@ -23,6 +23,7 @@ from rhesis.backend.app.crud.saved_target import (
     set_metric_config,
 )
 from rhesis.backend.app.schemas.metric import (
+    JUDGE_TEXTS,
     MetricCreate,
     MetricUpdate,
     accepted_params,
@@ -140,7 +141,12 @@ def check_same_project(metric_project_id: Any, saved_target: models.SavedTarget)
 
 
 # What a target is checked against on a metric (linked_config reads them).
-_CLASS_FIELDS = ("class_name", "ground_truth_required", "evaluation_examples", "score_type")
+_CLASS_FIELDS = (
+    "class_name",
+    "ground_truth_required",
+    *JUDGE_TEXTS,
+    "score_type",
+)
 
 
 def _class_of(metric: Union[MetricCreate, MetricUpdate], stored: Optional[models.Metric]) -> Any:

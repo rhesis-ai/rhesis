@@ -17,7 +17,7 @@ Then it keeps the metrics that can judge the test:
 | Test `test_type` | Runs | Left out |
 |---|---|---|
 | `Single-Turn` | Every target except `conversation` | `conversation` metrics |
-| `Multi-Turn` | Every target. `turn` judges each turn on its own | Metrics with `ground_truth_required` (a conversation has no reference answer) |
+| `Multi-Turn` | Every target. `turn` judges each turn on its own | Metrics that need the expected response, with `ground_truth_required` or `{{ expected.response }}` in the prompt (a conversation has none) |
 
 A per-span target (`tool_call`, `retrieval`, ...) that matches nothing in a test's trace is reported as **not applicable** for that test, with the reason. A test whose metrics are all not applicable is Inconclusive.
 
@@ -82,7 +82,7 @@ If not, add a `turn` metric for that requirement or move it to a Multi-Turn set.
 |---|---|
 | Single-Turn test set, every linked metric targets `conversation` | No metric runs; the tests get no scores |
 | Context-retention FR judged only by a `turn` metric | Each reply is judged on its own; nothing checks retention across the thread |
-| Reference-answer metric (`ground_truth_required`) on a Multi-Turn set | Left out of every Multi-Turn test |
+| Metric that needs the expected response (`ground_truth_required`, or `{{ expected.response }}` in its prompt) on a Multi-Turn set | Left out of every Multi-Turn test |
 | Per-span target on an endpoint that reports no such spans | Not applicable on every test |
 
 ## Creation order reminder

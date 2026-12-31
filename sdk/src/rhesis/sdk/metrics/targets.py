@@ -849,8 +849,8 @@ def _compares(metric: Any) -> List[str]:
     # An instance's setting, or a class that always compares with one (DeepEval's recall).
     if getattr(metric, "requires_ground_truth", False) is True:
         compares.append(ExpectationName.RESPONSE)
-    if not isinstance(metric, type):
-        compares += [name.field for name in getattr(metric, "names", ())]
+    if not isinstance(metric, type) and getattr(metric, "TAKES_NAMES", False) is True:
+        compares += [name.field for name in metric.names]
     return compares
 
 

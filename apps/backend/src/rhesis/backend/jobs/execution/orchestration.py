@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app.crud.test_set import get_test_versions
 from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_run import TestRun
-from rhesis.backend.app.schemas.explorer_metadata import TOPIC_MARKER_LABEL
+from rhesis.backend.app.schemas.explorer_metadata import is_topic_marker
 from rhesis.backend.app.services.test_set import (
     count_test_set_tests,
     filter_tests_by_tags,
@@ -30,11 +30,6 @@ from rhesis.backend.jobs.execution.run import TestExecutionError
 from rhesis.backend.jobs.execution.sequential import execute_tests_sequentially
 
 logger = logging.getLogger(__name__)
-
-
-def _is_topic_marker(test: Any) -> bool:
-    metadata = test.test_metadata
-    return isinstance(metadata, dict) and metadata.get("label") == TOPIC_MARKER_LABEL
 
 
 def execute_test_cases(
@@ -80,7 +75,7 @@ def execute_test_cases(
         test_set.tests if test_ids is None else get_test_versions(session, test_set.id, test_ids)
     )
     # The Explorer's topic markers hold its tree and ask nothing.
-    in_run = [test for test in in_run if not _is_topic_marker(test)]
+    in_run = [test for test in in_run if not is_topic_marker(test.test_metadata)]
     # Run them in the order the grid shows them. `test_set.tests` comes back in
     # whatever order the join produced, while the metric plan's `test_order`
     # snapshot is `ORDER BY Test.id`, so without this the live strip fills in

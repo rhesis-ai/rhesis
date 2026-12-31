@@ -7,6 +7,7 @@ import pytest
 from rhesis.sdk.metrics import Metric
 from rhesis.sdk.metrics.mentions import Mention, fill, mention_problems, mentions
 from rhesis.sdk.metrics.providers.native.categorical_judge import CategoricalJudge
+from rhesis.sdk.metrics.providers.native.numeric_judge import NumericJudge
 from rhesis.sdk.metrics.providers.native.trajectory_judge import TrajectoryJudge
 from rhesis.sdk.metrics.targets import supported_targets
 
@@ -67,6 +68,21 @@ class TestJudging:
         assert prompt is not None and result.details["is_successful"] is True
         assert "rhesis_expected>" not in prompt
 
+    def test_a_numeric_judge(self):
+        judge = NumericJudge(
+            evaluation_prompt="How close to {{ expected.response }}?",
+            min_score=0,
+            max_score=1,
+            threshold=0.5,
+        )
+        result, prompt = _judged(judge, input="Capital?", output="Paris")
+        assert prompt is None and result.details["not_applicable"] is True
+        with patch.object(judge.model, "a_generate", new_callable=AsyncMock) as model:
+            model.return_value = {"score": 1.0, "reason": "ok"}
+            result = judge.evaluate(input="Capital?", output="Paris", expectations="Paris")
+        assert result.details["is_successful"] is True
+        assert "How close to the expected response?" in model.call_args.args[0]
+
     def test_expected_calls_are_shown_with_the_calls_made(self):
         judge = _judge("Were the calls in {{ expected.tool_calls }} made?")
         expected = [{"name": "issue_refund", "arguments": {"order": 42}}, {"name": "send_mail"}]
@@ -117,6 +133,14 @@ class TestTargets:
         assert not {"conversation", "tool_call"} & set(response)
         calls = [kind.value for kind in supported_targets(_judge("{{ expected.tool_calls }}"))]
         assert "conversation" in calls and "tool_call" not in calls
+
+    def test_a_metric_of_your_own_may_have_names(self):
+        class Mine:
+            names = ["a"]
+
+            def evaluate(self, output=""): ...
+
+        assert "turn" in [kind.value for kind in supported_targets(Mine())]
 
     def test_a_judge_that_already_reads_the_calls_takes_no_names(self):
         assert TrajectoryJudge(evaluation_prompt="{{ expected.response }}").names == []

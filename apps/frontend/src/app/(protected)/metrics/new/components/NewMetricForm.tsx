@@ -1401,7 +1401,7 @@ export default function NewMetricForm({
                       color: 'text.primary',
                     }}
                   >
-                    {step}
+                    <QuestionText text={step} />
                   </Typography>
                 </Box>
               ))}
@@ -1433,7 +1433,7 @@ export default function NewMetricForm({
                 color: 'text.primary',
               }}
             >
-              {formData.reasoning}
+              <QuestionText text={formData.reasoning} />
             </Typography>
           </Box>
         </Box>

@@ -4,6 +4,11 @@ import uuid
 
 import pytest
 
+from rhesis.backend.app import models
+from rhesis.backend.app.schemas.metric import JUDGE_TEXTS, MetricUpdate
+from rhesis.backend.app.services.saved_target import _class_of, linked_config
+from rhesis.sdk.metrics.mentions import MENTIONING_TEXT
+
 
 def _judge(prompt, target="turn", **extra):
     return {
@@ -62,3 +67,35 @@ class TestSaving:
 
         assert refused.status_code == 422
         assert allowed.status_code == 200, allowed.text
+
+    def test_text_that_was_already_wrong_does_not_stop_other_edits(
+        self, create, authenticated_client, test_db
+    ):
+        metric = create("Is it polite?").json()
+        stored = test_db.get(models.Metric, uuid.UUID(metric["id"]))
+        stored.evaluation_prompt = "Compare with {{ expected }}"
+        test_db.flush()
+        url = f"/metrics/{metric['id']}"
+
+        same = {"evaluation_prompt": "Compare with {{ expected }}", "reasoning": "Quote it"}
+        assert authenticated_client.put(url, json=same).status_code == 200
+        worse = {"evaluation_prompt": "Compare with {{ expected.answer }}"}
+        assert authenticated_client.put(url, json=worse).status_code == 422
+
+
+@pytest.mark.unit
+def test_the_backend_reads_the_texts_the_sdk_reads():
+    assert JUDGE_TEXTS == MENTIONING_TEXT
+
+
+@pytest.mark.unit
+def test_a_linked_target_is_held_to_what_the_stored_text_names():
+    """An update that only links a saved target sends no text."""
+    stored = models.Metric(
+        class_name="CategoricalJudge", evaluation_prompt="{{ expected.response }}"
+    )
+    checked = _class_of(MetricUpdate(), stored)
+
+    assert linked_config(checked, {"on": "turn"}, None)["target"]["on"] == "turn"
+    with pytest.raises(ValueError):
+        linked_config(checked, {"on": "tool_call"}, None)

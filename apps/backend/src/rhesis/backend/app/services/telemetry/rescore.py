@@ -9,7 +9,7 @@ when it is asked for, and a project runs one at a time. The work is the
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from sqlalchemy.orm import Session
 
@@ -113,17 +113,23 @@ def _rescored_metric_rows(
     return [found[i] for i in wanted]
 
 
+def _needed(required: Sequence[str]) -> str:
+    if "response" in required:
+        return "a reference answer"
+    return f"the test's {required[0].replace('_', ' ')}"
+
+
 def _metric_warnings(rows: List[models.Metric]) -> List[str]:
     """One line per chosen metric a stored trace cannot feed, as preflight does for a run.
 
-    A trace carries no reference answer, so a metric that needs one gives no verdict on it.
+    A trace carries nothing a test expects, so a metric comparing with it gives no verdict.
     These are warnings, not refusals: the other metrics still judge the traces.
     """
     return [
-        f"{row.name or row.class_name} needs a reference answer to compare against, which a "
+        f"{row.name or row.class_name} needs {_needed(required)} to compare against, which a "
         "stored trace does not carry. Its result will be not applicable."
         for row in rows
-        if "response" in required_expectations(row)
+        if (required := required_expectations(row))
     ]
 
 

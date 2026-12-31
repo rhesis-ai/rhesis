@@ -172,6 +172,11 @@ class ExplorerTestSetAttributes(BaseModel):
         return self.adaptive_settings.default_endpoint_id if self.adaptive_settings else None
 
 
+def is_topic_marker(raw: Any) -> bool:
+    """Whether a test's metadata marks it as a node of the Explorer's topic tree."""
+    return isinstance(raw, Mapping) and raw.get("label") == TOPIC_MARKER_LABEL
+
+
 def parse_explorer_test_metadata(raw: Optional[Mapping[str, Any]]) -> ExplorerTestMetadata:
     """Parse ``Test.test_metadata``. Never raises -- see module docstring."""
     try:

@@ -1166,7 +1166,7 @@ export function MetricDetailView({
                                 {index + 1}
                               </Typography>
                               <Typography sx={{ whiteSpace: 'pre-wrap' }}>
-                                {step}
+                                <QuestionText text={step} />
                               </Typography>
                             </Paper>
                           );
@@ -1206,7 +1206,7 @@ export function MetricDetailView({
                       wordBreak: 'break-word',
                     }}
                   >
-                    {metric.reasoning || '-'}
+                    <QuestionText text={metric.reasoning || '-'} />
                   </Typography>
                 )}
               </InfoRow>

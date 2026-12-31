@@ -8,7 +8,6 @@ from sqlalchemy import and_, delete, func, insert, or_, select, true
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
-from rhesis.backend.app.schemas.explorer_metadata import TOPIC_MARKER_LABEL
 from rhesis.backend.app.utils.crud_utils import (
     bulk_delete_by_ids,
     create_item,
@@ -16,7 +15,11 @@ from rhesis.backend.app.utils.crud_utils import (
     get_item_detail,
     update_item,
 )
-from rhesis.backend.app.utils.hidden_rows import exclude_metric_owned, is_kept_in_file
+from rhesis.backend.app.utils.hidden_rows import (
+    exclude_metric_owned,
+    is_kept_in_file,
+    is_runnable_test,
+)
 
 if TYPE_CHECKING:
     from rhesis.backend.app.schemas.test_set import TagMatch
@@ -439,8 +442,7 @@ def count_set_tests(
     """
     query = _active_set_tests(db, test_set_id, [func.count(models.Test.id)], test_ids)
     if runnable:
-        label = models.Test.test_metadata["label"].astext
-        query = query.filter(func.coalesce(label, "") != TOPIC_MARKER_LABEL)
+        query = query.filter(is_runnable_test())
     if tests_tagged:
         query = query.filter(_tagged(tests_tagged, match))
     if without_output_in_run is not None:

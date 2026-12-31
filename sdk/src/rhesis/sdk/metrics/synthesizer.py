@@ -76,8 +76,8 @@ class GeneratedMetric(BaseModel):
     )
     evaluation_prompt: str = Field(
         description=(
-            "Evaluation criteria text only — no template placeholders, "
-            "nothing substitutes them. Roughly 6-15 lines: name something "
+            "Evaluation criteria text only. No placeholders, except the "
+            "{{ expected... }} names of what a test expects. Roughly 6-15 lines: name something "
             "a reader could point at in the output, then one bullet per "
             "testable clause, then score bands tied to conditions rather "
             "than adverbs. The evaluation engine injects runtime context "

@@ -112,21 +112,44 @@ def builtin_metric_class(class_name: Optional[str]) -> Optional[type]:
     return DeepEvalMetricFactory._metrics.get(class_name)
 
 
+#: A judge's texts, which can name expected values. The SDK's ``MENTIONING_TEXT``.
+JUDGE_TEXTS = ("evaluation_prompt", "evaluation_steps", "reasoning", "evaluation_examples")
+
+
+def _read(metric: Any, field: str) -> Any:
+    return metric.get(field) if isinstance(metric, dict) else getattr(metric, field, None)
+
+
+def _takes_names(metric: Any) -> bool:
+    """Whether the metric is a judge whose texts can name expected values. Raises ImportError
+    on a core install."""
+    class_name = _read(metric, "class_name") or default_judge_class(_read(metric, "score_type"))
+    return getattr(builtin_metric_class(class_name), "TAKES_NAMES", False) is True
+
+
 def named_expectations(metric: Any) -> Tuple[str, ...]:
     """The expected values a judge's texts name (``{{ expected.response }}`` is
     ``"response"``), of a row, config or dict; none for a metric that takes no names."""
     try:
-        from rhesis.sdk.metrics.mentions import MENTIONING_TEXT, mentions
+        from rhesis.sdk.metrics.mentions import mentions
+
+        if not _takes_names(metric):
+            return ()
     except ImportError:  # a core install, which runs no metric
         return ()
+    return tuple(name.field for name in mentions(_read(metric, key) for key in JUDGE_TEXTS))
 
-    def read(field: str) -> Any:
-        return metric.get(field) if isinstance(metric, dict) else getattr(metric, field, None)
 
-    cls = builtin_metric_class(read("class_name") or default_judge_class(read("score_type")))
-    if not getattr(cls, "TAKES_NAMES", False):
-        return ()
-    return tuple(name.field for name in mentions(read(key) for key in MENTIONING_TEXT))
+def unknown_names(metric: Any) -> List[str]:
+    """A sentence for each ``{{ expected... }}`` in a judge's texts that names nothing."""
+    try:
+        from rhesis.sdk.metrics.mentions import mention_problems
+
+        if not _takes_names(metric):
+            return []
+    except ImportError:  # a core install, which runs no metric
+        return []
+    return list(mention_problems(_read(metric, key) for key in JUDGE_TEXTS))
 
 
 def metric_targets(
@@ -342,24 +365,26 @@ def check_updated_config(update: "MetricUpdate", stored: Any) -> Optional[Dict[s
 
 def _with_changes(update: "MetricUpdate", stored: Any) -> Dict[str, Any]:
     """The fields that decide a metric's names, as the update leaves them."""
-    from rhesis.sdk.metrics.mentions import MENTIONING_TEXT
-
     return {
         field: getattr(update if field in update.model_fields_set else stored, field, None)
-        for field in ("class_name", "score_type", *MENTIONING_TEXT)
+        for field in ("class_name", "score_type", *JUDGE_TEXTS)
     }
 
 
 def check_updated_names(update: "MetricUpdate", stored: Any) -> None:
-    """Refuse a text naming an expected value the stored target can't be held to, for an
-    update that sends no config (ValueError)."""
-    try:
-        after = _with_changes(update, stored)
-    except ImportError:  # a core install, which runs no metric
-        return
+    """Refuse a text naming what no test expects, or what the stored target can't be held to
+    (ValueError). What was already wrong with the metric doesn't stop other changes."""
+    after = _with_changes(update, stored)
+    new = [problem for problem in unknown_names(after) if problem not in unknown_names(stored)]
+    if new:
+        raise ValueError(new[0])
     names = named_expectations(after)
     config = getattr(stored, "config", None)
-    if set(names) <= set(named_expectations(stored)) or not isinstance(config, dict):
+    if (
+        update.config is not None  # checked with the names it is saved with
+        or set(names) <= set(named_expectations(stored))
+        or not isinstance(config, dict)
+    ):
         return
     check_metric_config(after["class_name"], config, names=names, score_type=after["score_type"])
 
@@ -405,17 +430,6 @@ def check_updated_score_fields(update: "MetricUpdate", stored: Any) -> None:
     )
 
 
-def refuse_unknown_names(metric: Any) -> None:
-    """Refuse a text holding an ``{{ expected... }}`` that names nothing (ValueError)."""
-    try:
-        from rhesis.sdk.metrics.mentions import MENTIONING_TEXT, mention_problems
-    except ImportError:  # a core install, which runs no metric
-        return
-    problem = next(mention_problems(getattr(metric, key, None) for key in MENTIONING_TEXT), None)
-    if problem:
-        raise ValueError(problem)
-
-
 class _ChecksConfig:
     """Checked on writes only: a stored row is read back whatever it holds."""
 
@@ -446,7 +460,6 @@ class _ChecksConfig:
 
     @model_validator(mode="after")
     def validate_config(self):
-        refuse_unknown_names(self)
         try:
             self.config = check_metric_config(
                 self.class_name,
@@ -510,6 +523,8 @@ class MetricCreate(_ChecksConfig, _NamesSavedTarget, _StepsAsList, _Named, Metri
     def validate_score_type_fields(self) -> "MetricCreate":
         check_score_fields(self.score_type, **self._score_fields())
         check_categories(self.categories)
+        if problems := unknown_names(self):
+            raise ValueError(problems[0])
         return self
 
     @model_validator(mode="after")

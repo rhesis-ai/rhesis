@@ -251,7 +251,7 @@ def _unreported_target(metric: Any, unreported: Mapping[str, str]) -> Optional[s
     from rhesis.sdk.metrics.targets import ExpectationName, TargetKind
 
     by_expectation = {ExpectationName.TOOL_CALLS.value: TargetKind.TOOL_CALL.value}
-    required = getattr(metric_class(metric), "REQUIRED_EXPECTATIONS", ())
+    required = required_expectations(metric)
     return next((by_expectation[f] for f in required if by_expectation.get(f) in unreported), None)
 
 

@@ -1048,11 +1048,10 @@ def update_metric(
     )
     if metric.config is not None:
         metric.config = _checked_config(metric, db_metric)
-    else:
-        try:
-            check_updated_names(metric, db_metric)
-        except ValueError as e:
-            raise HTTPException(status_code=422, detail=str(e)) from e
+    try:
+        check_updated_names(metric, db_metric)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
     _relabel_on_class_change(metric, db_metric)
     try:
         check_updated_score_fields(metric, db_metric)

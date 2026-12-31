@@ -69,7 +69,7 @@ A per-span target only matches what the endpoint reports, so pick it from the en
 
 | Kind | Targets | Reads | Expectations | Model calls per unit |
 |---|---|---|---|---|
-| Judge (numeric, categorical, OWASP) | Every target; with `ground_truth_required`, no per-span target and no `conversation` | Input and output, or the unit's trace with `judge_input: trace` | The expected response, when it needs one | 1 |
+| Judge (numeric, categorical, OWASP) | Every target. One that needs the expected response takes no per-span target and no `conversation`, and one that names the expected tool calls takes no per-span target | Input and output, or the unit's trace with `judge_input: trace` | The expected response when the test has one, and what its prompt names | 1 |
 | Conversational judge (Conversational Judge, Goal Achievement) | `conversation`, `run` | The conversation's turns | The test's goal, for Goal Achievement | 1 |
 | Trajectory Judge | `run`, `conversation`, `turn`, `agent` | The unit's trace, always | Expected tool calls when the unit has them, else its criteria | 1 |
 | Code metric (`CodeMetric`) | Every target | The arguments its function declares | What it reads from `expectations` | 0 |
