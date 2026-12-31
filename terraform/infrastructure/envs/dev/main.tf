@@ -91,9 +91,10 @@ module "gke_dev" {
 module "connect_gateway_dev" {
   source = "../../modules/connect-gateway/gcp"
 
-  project_id  = var.project_id
-  environment = "dev"
-  cluster_id  = module.gke_dev.cluster_id
+  project_id           = var.project_id
+  environment          = "dev"
+  cluster_id           = module.gke_dev.cluster_id
+  github_wif_pool_name = data.terraform_remote_state.wireguard.outputs.github_wif_pool_name
 
   depends_on = [module.gke_dev]
 }

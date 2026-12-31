@@ -38,19 +38,24 @@ terraform {
 # but terraform-<env> holds roles/editor + roles/iam.securityAdmin +
 # roles/resourcemanager.projectIamAdmin on the whole project (verified via
 # `gcloud projects get-iam-policy`, identical across dev/stg/prd) --
-# effectively full project control. rhesis-ee's license-issue.yml and
-# license-mint-selfhosted.yml authenticate with a static, long-lived
-# GCP_SA_KEY (not WIF, unlike this repo's own terraform-infrastructure.yml),
-# stored as a secret in a *different* repository. A leaked key would hand
-# out near-owner access to the whole GCP project, for a task that only ever
-# needs to create Jobs in one K8s namespace, read two Secret Manager entries,
-# and run a Cloud Run Job -- so this module now creates its own SA instead,
-# scoped to exactly that.
+# effectively full project control. The license workflows only ever need to
+# create Jobs in one K8s namespace, read two Secret Manager entries, and run a
+# Cloud Run Job -- so this module creates its own SA instead, scoped to exactly
+# that.
 resource "google_service_account" "license_ci" {
   project      = var.project_id
   account_id   = "license-ci-${var.environment}"
   display_name = "License issuance/mint CI (rhesis-ee)"
-  description  = "Identity rhesis-ee's license-issue.yml / license-mint-selfhosted.yml authenticate as via GCP_SA_KEY. Scoped to exactly what those workflows do -- see the roles granted alongside this resource."
+  description  = "Identity rhesis-ee's license-issue.yml / license-mint-selfhosted.yml federate to. Scoped to exactly what those workflows do -- see the roles granted alongside this resource."
+}
+
+# Keyless: a job exchanges its GitHub OIDC token for the account through the
+# shared github-actions pool. The subject names the job's GitHub Environment, so
+# each environment reaches only its own account.
+resource "google_service_account_iam_member" "license_ci_federation" {
+  service_account_id = google_service_account.license_ci.name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "principal://iam.googleapis.com/${var.github_wif_pool_name}/subject/repo:${var.enterprise_repository}:environment:${var.environment}"
 }
 
 resource "google_project_service" "gkehub" {
@@ -111,7 +116,7 @@ resource "google_project_iam_member" "ci_gkehub_viewer" {
 # Secret Manager access is scoped per-secret, not project-wide -- peqy
 # correctly flagged an earlier version of this module granting
 # roles/secretmanager.admin at the project level as still too broad a blast
-# radius for a long-lived key sitting in a different repository's secrets.
+# radius for an identity used by a different repository.
 # The signing key + kid are managed entirely out-of-band (not Terraform
 # resources anywhere in this repo -- `gcloud secrets create`/`versions add`,
 # manually), so they're referenced here by their literal, predictable
@@ -216,7 +221,7 @@ resource "google_service_account_iam_member" "ci_act_as_default_compute" {
 # rhesis-ee's Rhesis Enterprise back office (customers, subscriptions, license
 # grants) has its own identity, separate from license-ci: its workflows run
 # under an ungated GitHub Environment (routine bookkeeping shouldn't wait for
-# prd reviewers), so its key must not be able to read the signing key or touch
+# prd reviewers), so it must not be able to read the signing key or touch
 # the "rhesis" namespace. It can only reach the cluster through Connect Gateway,
 # where its RoleBinding (kubernetes/clusters/<env>/rhesis-enterprise/
 # runner-rbac.yaml) lets it run Jobs in the "rhesis-enterprise" namespace,
@@ -225,7 +230,13 @@ resource "google_service_account" "enterprise_ci" {
   project      = var.project_id
   account_id   = "enterprise-ci-${var.environment}"
   display_name = "Rhesis Enterprise registry CI (rhesis-ee)"
-  description  = "Identity rhesis-ee's enterprise-*.yml workflows authenticate as via GCP_SA_KEY of GitHub Environment enterprise-<env>. Connect Gateway + its own namespace + its image repository only; no Secret Manager access."
+  description  = "Identity rhesis-ee's enterprise-*.yml workflows federate to from GitHub Environment enterprise-<env>. Connect Gateway + its own namespace + its image repository only; no Secret Manager access."
+}
+
+resource "google_service_account_iam_member" "enterprise_ci_federation" {
+  service_account_id = google_service_account.enterprise_ci.name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "principal://iam.googleapis.com/${var.github_wif_pool_name}/subject/repo:${var.enterprise_repository}:environment:enterprise-${var.environment}"
 }
 
 resource "google_project_iam_member" "enterprise_ci_gateway_editor" {
