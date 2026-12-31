@@ -9,9 +9,9 @@ from fastapi import status
 from rhesis.telemetry.schemas import SpanKind, StatusCode
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import JobType
+from rhesis.backend.app.constants import AISpanAttributes, JobType
 from rhesis.backend.app.crud.project import create_project
-from rhesis.backend.app.crud.telemetry import create_trace_spans
+from rhesis.backend.app.crud.telemetry import create_trace_spans, move_spans_to_trace
 from rhesis.backend.app.models.enums import JobStatus
 from rhesis.backend.app.schemas.telemetry import OTELSpanCreate
 from tests.backend.fixtures.rls import scope_to_project
@@ -46,6 +46,13 @@ def _trace(db, org_id, project_id, turns=1, **kwargs):
     ]
     create_trace_spans(db, spans, organization_id=org_id)
     return trace_id
+
+
+def _moved_turn(db, org_id, project_id):
+    """A conversation's trace id, and the one its second turn was sent with."""
+    conversation, turn = (_trace(db, org_id, project_id) for _ in range(2))
+    move_spans_to_trace(db, turn, conversation, "chat-1", AISpanAttributes.SOURCE_TRACE_ID)
+    return conversation, turn
 
 
 def _metric(db, org_id, user_id, name="Relevance", ground_truth_required=False):
@@ -166,9 +173,11 @@ class TestDryRun:
             user_id=authenticated_user_id,
         )
         with as_project(test_db, other.id):
-            elsewhere = _trace(test_db, test_org_id, other.id)
+            conversation, turn = _moved_turn(test_db, test_org_id, other.id)
 
-        response = _post(authenticated_client, db_project, trace_ids=[elsewhere], dry_run=True)
+        response = _post(
+            authenticated_client, db_project, trace_ids=[conversation, turn], dry_run=True
+        )
 
         assert response.json()["traces"] == 0
 
@@ -189,6 +198,31 @@ class TestStart:
         assert task.name.endswith(JobType.TRACE_RESCORE.value)
         assert trace_ids == [trace_id]
         assert metric_ids == [str(m.id) for m in project_metrics]
+
+    def test_a_moved_turns_own_id_covers_its_conversation_once(
+        self, authenticated_client, test_db, test_org_id, db_project, project_metrics
+    ):
+        conversation, turn = _moved_turn(test_db, test_org_id, db_project.id)
+
+        for trace_ids in ([turn], [turn, conversation, uuid.uuid4().hex]):
+            with patch(LAUNCH) as launch:
+                response = _post(authenticated_client, db_project, trace_ids=trace_ids)
+
+            assert response.status_code == status.HTTP_200_OK, response.text
+            body = response.json()
+            assert (body["traces"], body["matched"], body["turns"]) == (1, 1, 2)
+            assert launch.call_args.args[1] == [conversation]
+
+    def test_a_trace_with_a_root_goes_by_its_id_whatever_moved_from_it(
+        self, authenticated_client, test_db, test_org_id, db_project, project_metrics
+    ):
+        _, turn = _moved_turn(test_db, test_org_id, db_project.id)
+        create_trace_spans(test_db, [_root(turn, db_project.id)], organization_id=test_org_id)
+
+        with patch(LAUNCH) as launch:
+            _post(authenticated_client, db_project, trace_ids=[turn])
+
+        assert launch.call_args.args[1] == [turn]
 
     def test_a_dry_run_counts_against_neither_cap_nor_limit(
         self, authenticated_client, db_project, project_metrics

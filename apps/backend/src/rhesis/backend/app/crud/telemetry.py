@@ -313,15 +313,28 @@ def get_first_root_id(
     return row[0] if row else None
 
 
-def current_trace_id(db: Session, trace_id: str) -> str:
-    """The trace to open for *trace_id*: the conversation's, for a turn that moved onto it,
-    else *trace_id* itself."""
+def current_trace_ids(db: Session, trace_ids: List[str]) -> Dict[str, str]:
+    """The trace to open for each of *trace_ids*: the conversation's, for a turn that moved
+    onto it, else the id itself."""
+    trace = models.Trace
+    roots = db.query(trace.trace_id).filter(
+        trace.trace_id.in_(trace_ids), trace.parent_span_id.is_(None)
+    )
     # A trace with a root of its own didn't move, whatever another span gives as its source.
-    if get_first_root_id(db, trace_id):
-        return trace_id
-    # A turn's spans move together, so any of them tells.
-    row = db.query(models.Trace.trace_id).filter(models.Trace.source_trace_id == trace_id).first()
-    return row[0] if row else trace_id
+    others = set(trace_ids) - {trace_id for (trace_id,) in roots.distinct()}
+    current = {trace_id: trace_id for trace_id in trace_ids}
+    if others:
+        # A turn's spans move together, so any of them tells.
+        moved = db.query(trace.source_trace_id, trace.trace_id).filter(
+            trace.source_trace_id.in_(others)
+        )
+        current.update(moved.distinct().all())
+    return current
+
+
+def current_trace_id(db: Session, trace_id: str) -> str:
+    """``current_trace_ids`` for a single id."""
+    return current_trace_ids(db, [trace_id])[trace_id]
 
 
 def effect_totals(
@@ -2168,12 +2181,12 @@ def newest_trace_ids(
     test_run_id: Optional[Any] = None,
 ) -> Tuple[List[str], int]:
     """Ids of the project's traces with a root span, newest first by their latest root,
-    and how many matched before ``limit``: among ``trace_ids`` when given, else those whose
-    roots match the filters."""
+    and how many matched before ``limit``: among ``trace_ids`` when given (a moved turn's old
+    id stands for its conversation), else those whose roots match the filters."""
     trace = models.Trace
     criteria = [trace.project_id == project_id, trace.parent_span_id.is_(None)]
     if trace_ids is not None:
-        criteria.append(trace.trace_id.in_(trace_ids))
+        criteria.append(trace.trace_id.in_(set(current_trace_ids(db, trace_ids).values())))
     if since is not None:
         criteria.append(trace.start_time >= since)
     if until is not None:
