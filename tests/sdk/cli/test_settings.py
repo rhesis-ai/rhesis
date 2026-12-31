@@ -278,4 +278,12 @@ def test_init_does_not_replace_the_instance_without_being_told(repo, capsys):
     assert "already uses http://localhost:8150" in err and "--switch" in err
 
     assert main(["init", "--cloud", "--switch"]) == 0
-    assert "https://api.rhesis.ai" in capsys.readouterr().out
+    assert resolve().api_url == CLOUD_API_URL
+
+
+def test_an_address_written_by_hand_is_not_another_instance(repo):
+    assert main(["init", "--local", "--url", "http://localhost:8150"]) == 0
+    settings = repo / ".rhesis" / "settings.local.json"
+    settings.write_text(settings.read_text().replace("localhost:8150", "localhost:8150/"))
+
+    assert main(["init", "--local", "--url", "http://localhost:8150"]) == 0

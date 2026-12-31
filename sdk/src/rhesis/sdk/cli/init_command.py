@@ -37,8 +37,9 @@ def cmd_init(args: argparse.Namespace) -> None:
     values: dict[Any, Any] = {}
     if instance is not None:
         api_url = normalize_url(args.url or DEFAULT_API_URLS[instance])
-        _refuse_silent_switch(args, local.get(SettingKey.API_URL.value), api_url)
-        if local.get(SettingKey.API_URL.value) not in (None, api_url):
+        current = normalize_url(local.get(SettingKey.API_URL.value) or "") or None
+        _refuse_silent_switch(args, current, api_url)
+        if current not in (None, api_url):
             # A project from another instance means nothing on this one.
             values[SettingKey.PROJECT_ID] = None
         values.update({SettingKey.INSTANCE: instance, SettingKey.API_URL: api_url})
