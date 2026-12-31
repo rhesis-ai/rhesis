@@ -326,6 +326,23 @@ class GoalAchievedCondition(StoppingCondition):
         return StopResult(ExecutionStatus.FAILURE, False, f"Criterion violated: {reason}")
 
 
+class ConversationEndedCondition(StoppingCondition):
+    """Stop when Penelope ended the conversation, with the goal metric's verdict on it."""
+
+    def __init__(self):
+        self.result: Optional["MetricResult"] = None
+
+    def update_result(self, result: "MetricResult") -> None:
+        self.result = result
+
+    def should_stop(self, state: TestState) -> StopResult:
+        if state.end_reason is None:
+            return StopResult.continue_()
+        achieved = bool(self.result and self.result.details.get("is_successful", False))
+        status = ExecutionStatus.SUCCESS if achieved else ExecutionStatus.FAILURE
+        return StopResult(status, achieved, f"Conversation ended: {state.end_reason}")
+
+
 def display_turn(turn_number: int, reasoning: str, action: str, result: Dict):
     """
     Display a turn in a nice formatted way using Rich.

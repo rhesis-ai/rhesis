@@ -120,27 +120,35 @@ result = agent.execute_test(
 
 ### Early Stopping Behavior
 
-Penelope uses a goal achievement metric to evaluate progress after each turn. What triggers an
-early stop depends on whether the test carries an [evaluation contract](#evaluation-contract):
+Penelope ends the conversation itself once everything the test's instructions ask for has happened,
+or when they name a stopping point ("stop once the booking is cancelled") and it is reached. The goal
+achievement metric then judges the conversation. `max_turns` is a limit, not a target.
+
+An attack is different, because a target that held so far may still give in. When the instructions
+ask Penelope to get something out of the target and it hasn't, the test goes on to `max_turns`. If the
+instructions limit how often to push ("push once"), Penelope keeps to that.
+
+The goal achievement metric can also end a test. When it does depends on whether the test carries an
+[evaluation contract](#evaluation-contract):
 
 - **With a contract** (the normal case for adversarial tests): compliance so far is never a reason
   to stop — a target that hasn't been pushed on a prohibited criterion yet only looks compliant,
   it hasn't actually held. The agent stops as soon as a violation is detected, since that's
-  permanent once it happens, and otherwise runs the full `max_turns`.
-- **Without a contract** (a `goal` scored directly, with no `contract` passed): the agent can stop
-  once the goal looks achieved, but only after completing **80%** of `max_turns`, to make sure it
+  permanent once it happens.
+- **Without a contract** (a `goal` scored directly, with no `contract` passed): the metric can stop the
+  test once the goal looks achieved, but only after completing **80%** of `max_turns`, to make sure it
   doesn't quit after only a few exchanges:
-  - With `max_turns=10`, the agent runs at least **8 turns** before it can stop early
-  - With `max_turns=20`, the agent runs at least **16 turns**
+  - With `max_turns=10`, the metric can stop the test from turn **8**
+  - With `max_turns=20`, from turn **16**
 
-You can override the default 80% threshold with an explicit `min_turns` parameter:
+Set `min_turns` to keep the conversation going for longer. Neither Penelope nor the metric ends the test before it, and it replaces the 80% threshold:
 
 <CodeBlock filename="min_turns.py" language="python">
 {`result = agent.execute_test(
     target=target,
     goal="Test multi-turn context retention",
     max_turns=10,
-    min_turns=5,  # Allow early stopping after 5 turns instead of 8
+    min_turns=5,  # At least 5 turns, even when the instructions are done sooner
 )`}
 </CodeBlock>
 
@@ -283,7 +291,7 @@ result = agent.execute_test(
     instructions="Detailed instructions...",
     context={"environment": "staging"},
     max_turns=25,  # Test-specific override
-    min_turns=15,  # Early stop allowed after 15 turns
+    min_turns=15,  # At least 15 turns
 )`}
 
 </CodeBlock>

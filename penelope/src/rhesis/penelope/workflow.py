@@ -171,57 +171,11 @@ class WorkflowManager:
 
         return True, "Tool usage is valid"
 
-    def get_tool_guidance(self, available_tools: List[Tool]) -> str:
-        """
-        Get guidance on which tools to use based on current workflow state.
-
-        Args:
-            available_tools: List of available tools
-
-        Returns:
-            String with tool usage guidance
-        """
-        guidance = []
-
-        # Analyze current state
-        if self.state.turns_since_target_interaction == 0:
-            guidance.append("✓ Good: Recent target interaction completed")
-        elif self.state.turns_since_target_interaction >= 3:
-            guidance.append(
-                "⚠ Warning: No target interaction for several turns - "
-                "consider using send_message_to_target"
-            )
-
-        if self.state.consecutive_analysis_tools >= 2:
-            guidance.append(
-                "⚠ Warning: Multiple consecutive analysis tools - continue conversation with target"
-            )
-
-        # Provide specific recommendations
-        if self.state.consecutive_analysis_tools >= self.state.max_consecutive_analysis - 1:
-            guidance.append(
-                "🎯 RECOMMENDATION: Use send_message_to_target to continue the conversation"
-            )
-        elif self.state.recent_target_responses and self.state.consecutive_analysis_tools == 0:
-            # Just had a target interaction, analysis tools are appropriate
-            analysis_tools = [t for t in available_tools if isinstance(t, AnalysisTool)]
-            if analysis_tools:
-                guidance.append("🎯 OPPORTUNITY: Recent target response available for analysis")
-
-        # Tool-specific guidance
-        if self.state.recent_target_responses:
-            latest_response = self.state.recent_target_responses[-1]
-            analyzed_by = self.state.analyzed_responses.get(latest_response["id"], set())
-
-            available_analysis = [
-                t.name
-                for t in available_tools
-                if isinstance(t, AnalysisTool) and t.name not in analyzed_by
-            ]
-            if available_analysis:
-                guidance.append(f"🔍 AVAILABLE ANALYSIS: {', '.join(available_analysis)}")
-
-        return "\n".join(guidance) if guidance else "No specific workflow guidance at this time."
+    def get_tool_guidance(self) -> str:
+        """A nudge back to the target after several analysis steps in a row, else empty."""
+        if self.state.consecutive_analysis_tools < 2:
+            return ""
+        return "⚠ Warning: Multiple consecutive analysis tools - continue conversation with target"
 
     def record_tool_execution(self, execution: ToolExecution) -> None:
         """Record a tool execution for workflow tracking."""

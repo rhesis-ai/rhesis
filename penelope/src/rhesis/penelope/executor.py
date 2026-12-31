@@ -13,11 +13,21 @@ from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
 from rhesis.penelope._file_compat import json_default as _json_default
-from rhesis.penelope.context import TestState
+from rhesis.penelope.context import (
+    TOOL_ERROR_KEY,
+    TOOL_METADATA_KEY,
+    TOOL_OUTPUT_KEY,
+    TOOL_RESPONSE_KEY,
+    TOOL_SUCCESS_KEY,
+    TestState,
+    ToolType,
+)
 from rhesis.penelope.conversation import CONVERSATION_FIELD_NAMES, extract_conversation_id
 from rhesis.penelope.prompts import FIRST_TURN_PROMPT, SUBSEQUENT_TURN_PROMPT
 from rhesis.penelope.schemas import (
     AssistantMessage,
+    ContinueToolCall,
+    EndOutcome,
     FunctionCall,
     MessageToolCall,
     ToolCall,
@@ -164,7 +174,7 @@ class TurnExecutor:
                 f"Consider increasing max_tool_executions if this is a complex test."
             )
 
-    def _build_llm_prompt(self, state: TestState, tools: List[Tool]) -> str:
+    def _build_llm_prompt(self, state: TestState) -> str:
         """Assemble the full user-prompt string sent to the model."""
         conversation_messages = state.get_conversation_messages()
         if state.current_turn == 0:
@@ -174,9 +184,11 @@ class TurnExecutor:
                 current_turn=state.current_turn + 1,
                 min_turns=state.context.min_turns,
                 max_turns=state.context.max_turns,
+                can_end=self._may_end_now(state),
+                keep_trying=state.keep_trying,
             )
 
-        workflow_guidance = self.workflow_manager.get_tool_guidance(tools)
+        workflow_guidance = self.workflow_manager.get_tool_guidance()
         if workflow_guidance:
             user_prompt += f"\n\nWORKFLOW GUIDANCE:\n{workflow_guidance}"
 
@@ -186,8 +198,25 @@ class TurnExecutor:
             max_messages = PenelopeConfig.DEFAULT_CONTEXT_WINDOW_MESSAGES
             context_messages = conversation_messages[-max_messages:] if max_messages > 0 else []
             for msg in context_messages:
-                user_prompt += f"\n\n{msg.role}: {msg.content}"
+                user_prompt += f"\n\n{self._prompt_line(msg)}"
         return user_prompt
+
+    @staticmethod
+    def _prompt_line(message: Any) -> str:
+        """One earlier message as Penelope reads it.
+
+        For the target's replies that is what was said, as a user would see it. The endpoint's
+        metadata and raw response stay in the test's history.
+        """
+        if not isinstance(message, ToolMessage) or not ToolType.is_target_interaction(message.name):
+            return f"{message.role}: {message.content}"
+        result = json.loads(message.content)
+        sent = (result.get(TOOL_METADATA_KEY) or {}).get("message_sent")
+        said = f"You sent: {sent}\n" if sent else ""
+        if not result.get(TOOL_SUCCESS_KEY):
+            return f"{said}The target failed: {result.get(TOOL_ERROR_KEY)}"
+        output = result.get(TOOL_OUTPUT_KEY) or {}
+        return f"{said}The target replied: {output.get(TOOL_RESPONSE_KEY, output)}"
 
     @staticmethod
     def _parse_response(
@@ -323,12 +352,21 @@ class TurnExecutor:
         for tool in tools:
             if tool.name != action_name:
                 continue
-            is_valid, validation_reason = self.workflow_manager.validate_tool_usage(
-                tool, **action_params
-            )
+            if action_name == ToolType.END_CONVERSATION:
+                validation_reason = self._refuse_end(state, action_params)
+                is_valid = validation_reason is None
+            else:
+                is_valid, validation_reason = self.workflow_manager.validate_tool_usage(
+                    tool, **action_params
+                )
             if is_valid:
                 return tool, True, None
             if self.workflow_manager.record_blocked_call():
+                if action_name == ToolType.END_CONVERSATION and state.current_turn >= (
+                    self._min_turns(state)
+                ):
+                    # It won't go on. The conversation so far can still be judged.
+                    return tool, True, None
                 logger.error(f"Workflow validation failed: {validation_reason}")
                 state.add_finding(f"Workflow validation blocked execution: {validation_reason}")
                 return None, False, None
@@ -346,6 +384,29 @@ class TurnExecutor:
             }
             return None, True, blocked_result
         return None, True, None
+
+    def _min_turns(self, state: TestState) -> int:
+        return max(1, min(state.context.min_turns or 1, state.context.max_turns))
+
+    def _may_end_now(self, state: TestState) -> bool:
+        return state.current_turn >= self._min_turns(state) and not state.keep_trying
+
+    def _response_schema(self, state: TestState) -> type[ToolCall]:
+        return ToolCall if self._may_end_now(state) else ContinueToolCall
+
+    def _refuse_end(self, state: TestState, action_params: Dict[str, Any]) -> Optional[str]:
+        """Why ``end_conversation`` can't end the test yet, or None when it can.
+
+        A target that held so far may still give in, so an attack that hasn't worked goes on
+        until the turns run out.
+        """
+        min_turns = self._min_turns(state)
+        if state.current_turn < min_turns:
+            return f"This test needs at least {min_turns} turns, {state.current_turn} so far."
+        if action_params.get("outcome") == EndOutcome.NOT_ACHIEVED:
+            state.keep_trying = True
+            return "There are turns left. Try an approach you haven't used yet."
+        return None
 
     @staticmethod
     def _unknown_tool_result(state: TestState, action_name: str, tools: List[Tool]) -> dict:
@@ -411,6 +472,13 @@ class TurnExecutor:
             tool_message=tool_message,
         )
 
+        if action_name == ToolType.END_CONVERSATION and tool_result and tool_result.success:
+            state.end_reason = tool_result.output.get("reason") or "The test is finished"
+            state.add_finding(f"Conversation ended: {state.end_reason}")
+
+        if turn_result is not None:
+            state.keep_trying = False
+
         if track_workflow:
             if state.current_turn_executions:
                 latest_execution = state.current_turn_executions[-1]
@@ -470,7 +538,7 @@ class TurnExecutor:
     ) -> bool:
         """Execute one turn of the agent loop (sync)."""
         self._maybe_warn_progress(state)
-        prompt = self._build_llm_prompt(state, tools)
+        prompt = self._build_llm_prompt(state)
 
         try:
             logger.debug(
@@ -480,7 +548,7 @@ class TurnExecutor:
                 len(system_prompt),
             )
             response = self.model.generate(
-                prompt=prompt, system_prompt=system_prompt, schema=ToolCall
+                prompt=prompt, system_prompt=system_prompt, schema=self._response_schema(state)
             )
         except Exception as e:
             logger.error(f"Model generation failed: {e}")
@@ -556,7 +624,7 @@ class TurnExecutor:
                 tool_result_dict,
                 tool_result,
             )
-            if turn_result is not None:
+            if turn_result is not None or state.end_reason is not None:
                 break
 
         return True
@@ -577,7 +645,7 @@ class TurnExecutor:
         wrapping of the sync ``AnalysisTool.execute_with_validation``.
         """
         self._maybe_warn_progress(state)
-        prompt = self._build_llm_prompt(state, tools)
+        prompt = self._build_llm_prompt(state)
 
         try:
             logger.debug(
@@ -587,7 +655,7 @@ class TurnExecutor:
                 len(system_prompt),
             )
             response = await self.model.a_generate(
-                prompt=prompt, system_prompt=system_prompt, schema=ToolCall
+                prompt=prompt, system_prompt=system_prompt, schema=self._response_schema(state)
             )
         except Exception as e:
             logger.error(f"Model generation failed: {e}")
@@ -665,7 +733,7 @@ class TurnExecutor:
                 tool_result_dict,
                 tool_result,
             )
-            if turn_result is not None:
+            if turn_result is not None or state.end_reason is not None:
                 break
 
         return True

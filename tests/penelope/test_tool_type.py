@@ -19,6 +19,7 @@ class TestToolType:
         assert ToolType.EVALUATE_OUTPUT == "evaluate_output"
         assert ToolType.CHECK_API_RESULT == "check_api_result"
         assert ToolType.VALIDATE_RESPONSE == "validate_response"
+        assert ToolType.END_CONVERSATION == "end_conversation"
 
     def test_get_target_interaction_tools(self):
         """Test getting all target interaction tools."""
@@ -43,10 +44,10 @@ class TestToolType:
             "evaluate_output",
             "check_api_result",
             "validate_response",
+            "end_conversation",
         }
 
         assert internal_tools == expected_tools
-        assert len(internal_tools) == 5
 
     def test_is_target_interaction_true(self):
         """Test is_target_interaction for target interaction tools."""

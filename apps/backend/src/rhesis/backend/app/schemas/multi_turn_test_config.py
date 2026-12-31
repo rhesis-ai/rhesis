@@ -65,7 +65,10 @@ class MultiTurnTestConfig(BaseModel):
         default=None,
         ge=1,
         le=50,
-        description="Minimum turns before early stopping is allowed (default: 80% of max_turns)",
+        description=(
+            "Turns to complete before the conversation may end. When unset, it can end as soon as "
+            "the instructions are carried out"
+        ),
     )
 
     expected_tool_calls: Optional[List[ExpectedToolCall]] = Field(

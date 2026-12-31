@@ -45,7 +45,7 @@ Each test has a `key` and either an `input` (one message) or a `goal` (a simulat
 | `instructions` | Conversation | How to play the user. |
 | `restrictions` | Conversation | What the agent must not do. |
 | `scenario` | Conversation | The situation and who the user is. |
-| `min_messages`, `max_messages` | Conversation | How long the conversation may be. |
+| `min_messages`, `max_messages` | Conversation | The fewest and most turns the conversation may have. Without `min_messages` it can end as soon as the instructions are carried out. |
 | `expect` | All tests | `tool_calls`: the tool calls the agent should make. |
 | `requirement` | All tests | The name of the requirement the test checks. See [Requirements](#requirements). |
 | `topic` | All tests | The name of a topic. A missing one is created. |

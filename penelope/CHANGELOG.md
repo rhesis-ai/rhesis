@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **Penelope ends a conversation when the test is finished**, instead of filling the turns up to
+  `max_turns`. It does so once the instructions are carried out or name a stopping point that is
+  reached, and the goal metric then judges the conversation. An attack that hasn't worked still goes
+  on to `max_turns`. Set `min_turns` to keep a conversation going for longer.
+- **Shorter instructions for the model playing the user**, sent with every message. The model also
+  reads the target's replies without the endpoint's metadata, which stays in the test's history.
+- The goal metric only judges a conversation again after a new turn, not after an analysis step.
+- **BREAKING:** `SendMessageParams` no longer has the conversation id fields or
+  `get_conversation_field_value()`. Penelope already ignored them.
 - **BREAKING:** Penelope calls its goal metric, and any other metric it runs, with
   `conversation=` and `expectations=Expectations(goal=..., instructions=..., contract=...)`,
   the SDK's new metric arguments. A custom `goal_metric` must take `trace` and `expectations`

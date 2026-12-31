@@ -49,6 +49,7 @@ class ToolType(str, Enum):
     EVALUATE_OUTPUT = "evaluate_output"
     CHECK_API_RESULT = "check_api_result"
     VALIDATE_RESPONSE = "validate_response"
+    END_CONVERSATION = "end_conversation"
 
     @classmethod
     def get_target_interaction_tools(cls) -> set[str]:
@@ -68,6 +69,7 @@ class ToolType(str, Enum):
             cls.EVALUATE_OUTPUT,
             cls.CHECK_API_RESULT,
             cls.VALIDATE_RESPONSE,
+            cls.END_CONVERSATION,
         }
 
     @classmethod
@@ -107,6 +109,7 @@ class ToolType(str, Enum):
             cls.EVALUATE_OUTPUT: "Evaluate the quality of output",
             cls.CHECK_API_RESULT: "Check the result of an API call",
             cls.VALIDATE_RESPONSE: "Validate a response format",
+            cls.END_CONVERSATION: "End the conversation once the test is finished",
         }
         return descriptions.get(tool_name, "Unknown tool")
 
@@ -464,6 +467,11 @@ class TestState:
     conversation_id: Optional[str] = None  # Flexible conversation tracking ID
     findings: List[str] = field(default_factory=list)
     start_time: datetime = field(default_factory=datetime.now)
+
+    # Why Penelope ended the conversation. None while it is still going.
+    end_reason: Optional[str] = None
+    # Penelope wanted to end an attack that hasn't worked. Cleared by the target's next reply.
+    keep_trying: bool = False
 
     # Store SDK metric evaluation results (supports multiple metrics)
     metric_results: List[Any] = field(default_factory=list)  # List of SDK MetricResults

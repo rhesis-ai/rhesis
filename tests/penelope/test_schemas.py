@@ -1,11 +1,14 @@
 """Tests for Penelope Pydantic schemas."""
 
+import json
+
 import pytest
 from pydantic import ValidationError
 
 from rhesis.penelope.schemas import (
     AnalyzeResponseParams,
     AssistantMessage,
+    ContinueToolCall,
     ExtractInformationParams,
     FunctionCall,
     MessageToolCall,
@@ -99,19 +102,11 @@ def test_tool_message_validation():
 
 
 def test_send_message_params():
-    """Test SendMessageParams schema."""
-    params = SendMessageParams(message="Hello", session_id="session-123")
-
-    assert params.message == "Hello"
-    assert params.session_id == "session-123"
-
-
-def test_send_message_params_optional_session():
-    """Test SendMessageParams with optional session_id."""
+    """The model can't set a conversation id: Penelope keeps track of it."""
     params = SendMessageParams(message="Hello")
 
     assert params.message == "Hello"
-    assert params.session_id is None
+    assert set(SendMessageParams.model_json_schema()["properties"]) == {"message", "include_files"}
 
 
 def test_analyze_response_params():
@@ -147,7 +142,7 @@ def test_tool_call_with_send_message():
         tool_calls=[
             ToolCallItem(
                 tool_name="send_message_to_target",
-                parameters=SendMessageParams(message="Hello", session_id="session-123"),
+                parameters=SendMessageParams(message="Hello"),
             )
         ],
     )
@@ -201,3 +196,18 @@ def test_tool_call_validation():
     """Test ToolCall requires all fields."""
     with pytest.raises(ValidationError):
         ToolCall(reasoning="Test")  # Missing tool_name and parameters
+
+
+def test_only_tool_call_offers_end_conversation():
+    """A turn that has to go on gets a schema without it."""
+    assert "end_conversation" in json.dumps(ToolCall.model_json_schema())
+    assert "end_conversation" not in json.dumps(ContinueToolCall.model_json_schema())
+
+
+@pytest.mark.parametrize("schema", [ToolCall, ContinueToolCall])
+def test_the_model_is_asked_for_a_few_calls_at_most(schema):
+    """A model that wants to stop but can't has filled its whole output with goodbyes."""
+    call = {"tool_name": "send_message_to_target", "parameters": {"message": "Hi"}}
+
+    assert schema.model_json_schema()["properties"]["tool_calls"]["maxItems"] == 3
+    assert len(schema(reasoning="r", tool_calls=[call] * 5).tool_calls) == 5

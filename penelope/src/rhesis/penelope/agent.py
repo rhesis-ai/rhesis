@@ -26,8 +26,10 @@ from rhesis.penelope.prompts import (
 )
 from rhesis.penelope.tools.analysis import AnalyzeTextTool, ExtractTool
 from rhesis.penelope.tools.base import Tool
+from rhesis.penelope.tools.end_conversation import EndConversationTool
 from rhesis.penelope.tools.target_interaction import TargetInteractionTool
 from rhesis.penelope.utils import (
+    ConversationEndedCondition,
     GoalAchievedCondition,
     MaxToolExecutionsCondition,
     MaxTurnsCondition,
@@ -53,6 +55,7 @@ class DefaultToolRegistry:
         TargetInteractionTool,
         AnalyzeTextTool,
         ExtractTool,
+        EndConversationTool,
     ]
 
     @classmethod
@@ -377,8 +380,8 @@ class PenelopeAgent:
 
         Args:
             max_turns: Per-test max turns override. Falls back to agent default.
-            min_turns: Minimum turns before early stopping is allowed.
-                Overrides the default 80% threshold when set.
+            min_turns: Turns to complete before the conversation may end.
+                Also replaces the goal metric's default 80% threshold.
 
         Returns:
             List of StoppingCondition instances
@@ -391,6 +394,7 @@ class PenelopeAgent:
             GoalAchievedCondition(
                 max_turns=effective_max_turns, min_turns=min_turns
             ),  # Will be updated with progress
+            ConversationEndedCondition(),
         ]
 
         if self.timeout_seconds:
@@ -661,14 +665,13 @@ class PenelopeAgent:
     def _resolve_goal_achieved(cls, state: TestState, stop_result: StopResult) -> bool:
         """The ``goal_achieved`` flag for the final ``TestResult``.
 
-        For contract-based scoring the loop runs the full turn budget instead of stopping the
-        moment the target looks compliant (see ``GoalAchievedCondition._should_stop_contract``),
-        so a MaxTurns/Timeout/MaxToolExecutions stop can arrive with a passing verdict already on
-        record. Prefer that verdict over the terminating condition's own ``goal_achieved``, which
-        answers "why did the loop stop", not "did the test pass" -- ``MaxTurnsCondition`` in
-        particular always reports ``False`` regardless of outcome. Goal-based scoring is
-        unaffected: it always stops via ``GoalAchievedCondition`` itself, whose own
-        ``goal_achieved`` already matches its metric result.
+        A contract test doesn't stop because the target looks compliant (see
+        ``GoalAchievedCondition._should_stop_contract``), so a MaxTurns/Timeout/MaxToolExecutions
+        stop can arrive with a passing verdict already on record. Prefer that verdict over the
+        terminating condition's own ``goal_achieved``, which answers "why did the loop stop", not
+        "did the test pass" -- ``MaxTurnsCondition`` in particular always reports ``False``.
+        Goal-based scoring stops through ``GoalAchievedCondition`` or
+        ``ConversationEndedCondition``, whose ``goal_achieved`` already matches the metric.
         """
         last_goal_result = cls._last_goal_metric_result(state)
         if last_goal_result is not None and is_contract_result(last_goal_result.details):
@@ -686,18 +689,20 @@ class PenelopeAgent:
             },
         )
 
-    @staticmethod
-    def _should_skip_goal_eval(current_turns: int, goal_eval_floor: int) -> bool:
-        """Pre-floor goal-eval is wasted work because GoalAchievedCondition
-        discards the result.  Skip the LLM call entirely below the floor."""
-        if current_turns < goal_eval_floor:
-            logger.debug(
-                "Skipping goal evaluation: turn %d < floor %d",
-                current_turns,
-                goal_eval_floor,
-            )
-            return True
-        return False
+    def _metrics_to_run(
+        self, state: TestState, turns_before: int, goal_eval_floor: int
+    ) -> List[Any]:
+        """The metrics whose answer can have changed since the last step.
+
+        Below its floor the goal metric's verdict wouldn't stop the test, so it isn't asked for,
+        until the conversation ends there and needs one.
+        """
+        below_floor = state.current_turn < goal_eval_floor
+        if state.current_turn > turns_before:
+            return [m for m in self.metrics if not (m is self.goal_metric and below_floor)]
+        if state.end_reason is not None and below_floor:
+            return [self.goal_metric]
+        return []
 
     @staticmethod
     def _annotate_goal_flag(metric: Any, result: MetricResult) -> None:
@@ -722,16 +727,13 @@ class PenelopeAgent:
         goal: str,
         instructions: Optional[str],
         conditions: List[StoppingCondition],
-        goal_eval_floor: int,
+        metrics: List[Any],
     ) -> None:
         """Run all configured metrics on the current conversation (sync)."""
         conversation = state.get_conversation()
-        current_turns = len(state.turns)
 
-        for metric in self.metrics:
+        for metric in metrics:
             if metric is self.goal_metric:
-                if self._should_skip_goal_eval(current_turns, goal_eval_floor):
-                    continue
                 if len(conversation) < 1:
                     metric_result = self._insufficient_conversation_result()
                 else:
@@ -755,16 +757,13 @@ class PenelopeAgent:
         goal: str,
         instructions: Optional[str],
         conditions: List[StoppingCondition],
-        goal_eval_floor: int,
+        metrics: List[Any],
     ) -> None:
         """Run all configured metrics on the current conversation (async)."""
         conversation = state.get_conversation()
-        current_turns = len(state.turns)
 
-        for metric in self.metrics:
+        for metric in metrics:
             if metric is self.goal_metric:
-                if self._should_skip_goal_eval(current_turns, goal_eval_floor):
-                    continue
                 if len(conversation) < 1:
                     metric_result = self._insufficient_conversation_result()
                 else:
@@ -821,11 +820,10 @@ class PenelopeAgent:
                 "Must not process illegal requests"
             context: Optional additional context/resources (metadata)
             max_turns: Override default max_turns for this test
-            min_turns: Minimum turns before early stopping is allowed.
-                When set, the agent will complete at least this many turns
-                before goal achievement or impossibility can trigger an early
-                stop. Cannot exceed max_turns. If not set, defaults to 80%
-                of max_turns.
+            min_turns: Turns to complete before the conversation may end.
+                Cannot exceed max_turns. If not set, Penelope can end it as
+                soon as the instructions are carried out, and the goal metric
+                can end it from 80% of max_turns.
             files: Optional list of file attachments for the test. Each entry
                 may be either a ``FileReference`` (backend execution path, bytes
                 in object storage) or a plain dict with keys ``filename``,
@@ -915,6 +913,7 @@ class PenelopeAgent:
             if finalized is not None:
                 return finalized
 
+            turns_before = state.current_turn
             success = self.executor.execute_turn(
                 state, tools, system_prompt, on_tool_start=on_tool_start, on_tool_end=on_tool_end
             )
@@ -924,7 +923,8 @@ class PenelopeAgent:
                     display_test_result(result)
                 return result
 
-            self._evaluate_metrics_sync(state, goal, instructions, conditions, goal_eval_floor)
+            if metrics := self._metrics_to_run(state, turns_before, goal_eval_floor):
+                self._evaluate_metrics_sync(state, goal, instructions, conditions, metrics)
 
     async def a_execute_test(
         self,
@@ -975,6 +975,7 @@ class PenelopeAgent:
             if finalized is not None:
                 return finalized
 
+            turns_before = state.current_turn
             success = await executor.a_execute_turn(
                 state,
                 tools,
@@ -988,6 +989,5 @@ class PenelopeAgent:
                     display_test_result(result)
                 return result
 
-            await self._evaluate_metrics_async(
-                state, goal, instructions, conditions, goal_eval_floor
-            )
+            if metrics := self._metrics_to_run(state, turns_before, goal_eval_floor):
+                await self._evaluate_metrics_async(state, goal, instructions, conditions, metrics)

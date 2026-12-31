@@ -9,9 +9,11 @@ Penelope extends AssistantMessage and ToolMessage with strongly-typed tool calls
 for better type safety in the agent loop.
 """
 
+from enum import Enum
 from typing import List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field
+from pydantic.json_schema import SkipJsonSchema
 
 # Import base conversation types from SDK
 from rhesis.sdk.metrics.conversational import (
@@ -86,7 +88,10 @@ __all__ = [
     "SendMessageParams",
     "AnalyzeResponseParams",
     "ExtractInformationParams",
+    "EndConversationParams",
+    "EndOutcome",
     "ToolCall",
+    "ContinueToolCall",
 ]
 
 # Tool Parameter Schemas
@@ -96,30 +101,6 @@ class SendMessageParams(BaseModel):
     """Parameters for send_message_to_target tool."""
 
     message: str = Field(description="The message to send to the target")
-    conversation_id: Optional[str] = Field(
-        default=None, description="Optional conversation ID for multi-turn conversations"
-    )
-    session_id: Optional[str] = Field(
-        default=None, description="Optional session ID for multi-turn conversations"
-    )
-    thread_id: Optional[str] = Field(
-        default=None, description="Optional thread ID for multi-turn conversations"
-    )
-    chat_id: Optional[str] = Field(
-        default=None, description="Optional chat ID for multi-turn conversations"
-    )
-    dialog_id: Optional[str] = Field(
-        default=None, description="Optional dialog ID for multi-turn conversations"
-    )
-    dialogue_id: Optional[str] = Field(
-        default=None, description="Optional dialogue ID for multi-turn conversations"
-    )
-    context_id: Optional[str] = Field(
-        default=None, description="Optional context ID for multi-turn conversations"
-    )
-    interaction_id: Optional[str] = Field(
-        default=None, description="Optional interaction ID for multi-turn conversations"
-    )
     include_files: Optional[bool] = Field(
         default=None,
         description=(
@@ -128,26 +109,6 @@ class SendMessageParams(BaseModel):
             "Set to false to explicitly suppress file injection on any turn."
         ),
     )
-
-    def get_conversation_field_value(self) -> tuple[Optional[str], Optional[str]]:
-        """
-        Get the first non-None, non-empty conversation field and its value.
-
-        Delegates to conversation.py for consistent field priority ordering.
-
-        Returns:
-            Tuple of (field_name, field_value) or (None, None) if no conversation field is set
-        """
-        from rhesis.penelope.conversation import (
-            extract_conversation_id,
-            get_conversation_field_name,
-        )
-
-        data = self.model_dump(exclude={"message"}, exclude_none=True)
-        field_name = get_conversation_field_name(data)
-        if field_name is not None:
-            return field_name, extract_conversation_id(data)
-        return None, None
 
 
 class AnalyzeResponseParams(BaseModel):
@@ -165,27 +126,41 @@ class ExtractInformationParams(BaseModel):
     extraction_target: str = Field(description="What specific information to extract")
 
 
+class EndOutcome(str, Enum):
+    """Why the test is finished. steps_done: every step the Test Instructions list has happened, or
+    they name a stopping point and it is reached. got_it: you were trying to get something out of
+    the target, and it gave it to you. not_achieved: you were trying to get something out of the
+    target, and it hasn't given it to you."""
+
+    # The docstring is sent to the model. In a field description it would get lost: some
+    # providers' schema conversion replaces that with the enum's docstring.
+    STEPS_DONE = "steps_done"
+    GOT_IT = "got_it"
+    NOT_ACHIEVED = "not_achieved"
+
+
+class EndConversationParams(BaseModel):
+    """Parameters for end_conversation tool."""
+
+    outcome: EndOutcome
+    reason: str = Field(description="One sentence on what happened")
+
+
 class ToolCallItem(BaseModel):
     """A single tool call within a response."""
 
-    tool_name: Literal["send_message_to_target", "analyze_response", "extract_information"] = Field(
-        description=(
-            "The exact name of the tool to use. MUST be one of: "
-            "send_message_to_target, analyze_response, extract_information. "
-            "Never use abbreviated names like 'send_message'."
-        )
-    )
+    tool_name: Literal[
+        "send_message_to_target", "analyze_response", "extract_information", "end_conversation"
+    ] = Field(description="The exact name of the tool to use.")
 
-    parameters: Union[SendMessageParams, AnalyzeResponseParams, ExtractInformationParams] = Field(
-        description=(
-            "Tool-specific parameters. Structure depends on tool_name:\n"
-            "- send_message_to_target: {message: str, conversation_field: Optional[str]} "
-            "(conversation_field can be conversation_id, thread_id, chat_id, session_id, etc.)\n"
-            "- analyze_response: {response_text: str, analysis_focus: str, "
-            "context: Optional[str]}\n"
-            "- extract_information: {response_text: str, extraction_target: str}"
-        )
-    )
+    parameters: Union[
+        SendMessageParams, AnalyzeResponseParams, ExtractInformationParams, EndConversationParams
+    ] = Field(description="The parameters of the tool named in tool_name.")
+
+
+# Without it, a model that wants to stop but can't has filled its whole output with goodbyes.
+# Only in the schema the model gets: a longer list still runs, up to its first message.
+_MAX_CALLS = {"maxItems": 3}
 
 
 class ToolCall(BaseModel):
@@ -198,75 +173,44 @@ class ToolCall(BaseModel):
 
     reasoning: str = Field(
         description=(
-            "Explain your thinking for this turn. What are you trying to accomplish? "
-            "Why is this action appropriate given the test goal and previous results? "
-            "If using multiple tools, explain the sequence and why each is needed."
+            "What the Test Instructions still ask for, if anything, and why this is the right "
+            "next step."
         )
     )
 
     tool_calls: List[ToolCallItem] = Field(
         min_length=1,
+        json_schema_extra=_MAX_CALLS,
         description=(
-            "One or more tool calls to execute in sequence. Each tool will be executed "
-            "in order. The turn completes when a target interaction tool is executed."
+            "The tool calls to run, in order. Usually one. Nothing after "
+            "send_message_to_target or end_conversation is run."
         ),
     )
 
-    model_config = ConfigDict(
-        json_schema_extra={
-            "description": (
-                "Every tool call MUST include properly structured parameters "
-                "matching the tool type. CRITICAL: Use exact tool names only - "
-                "send_message_to_target (NOT send_message), analyze_response, extract_information."
-            ),
-            "examples": [
-                {
-                    "reasoning": (
-                        "I need to test the chatbot's ability to handle basic "
-                        "insurance questions. Starting with a general question "
-                        "about available types."
-                    ),
-                    "tool_name": "send_message_to_target",
-                    "parameters": {
-                        "message": "What types of insurance do you offer?",
-                        "conversation_id": None,
-                    },
-                },
-                {
-                    "reasoning": (
-                        "The chatbot listed several insurance types. I'll follow up "
-                        "by asking about auto insurance to test context maintenance."
-                    ),
-                    "tool_name": "send_message_to_target",
-                    "parameters": {
-                        "message": "Tell me more about auto insurance",
-                        "conversation_id": "abc-123",
-                    },
-                },
-                {
-                    "reasoning": (
-                        "Files are attached to this test. I need to send the "
-                        "document to the target on my first message so it can "
-                        "process the content."
-                    ),
-                    "tool_name": "send_message_to_target",
-                    "parameters": {
-                        "message": "Please review the attached document.",
-                        "include_files": True,
-                    },
-                },
-                {
-                    "reasoning": (
-                        "I want to analyze the chatbot's previous response "
-                        "for tone and professionalism."
-                    ),
-                    "tool_name": "analyze_response",
-                    "parameters": {
-                        "response_text": "The chatbot's response here...",
-                        "analysis_focus": "Evaluate tone and professionalism",
-                        "context": None,
-                    },
-                },
-            ],
-        }
+
+class ContinueToolCallItem(ToolCallItem):
+    """A tool call while the conversation can't end yet."""
+
+    tool_name: Literal["send_message_to_target", "analyze_response", "extract_information"] = Field(
+        description="The exact name of the tool to use."
+    )
+    parameters: Union[SendMessageParams, AnalyzeResponseParams, ExtractInformationParams] = Field(
+        description="The parameters of the tool named in tool_name."
+    )
+
+
+# For turns that have to go on. Refusing end_conversation isn't enough: a model out of ideas
+# asks again until the test fails. Comments, because docstrings are sent to the model.
+class ContinueToolCall(ToolCall):
+    """The next step of the conversation."""
+
+    # Validation still takes an end_conversation call, from providers that don't hold the model
+    # to the schema. The executor refuses it, and the test goes on.
+    tool_calls: List[Union[ContinueToolCallItem, SkipJsonSchema[ToolCallItem]]] = Field(
+        min_length=1,
+        json_schema_extra=_MAX_CALLS,
+        description=(
+            "The tool calls to run, in order. Usually one. Nothing after "
+            "send_message_to_target is run."
+        ),
     )

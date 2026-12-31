@@ -91,7 +91,7 @@ class TestConfiguration(BaseModel):
     restrictions: str = ""  # Optional - forbidden requirements for the target
     scenario: str = ""  # Optional - contextual framing for the test
     max_turns: Optional[int] = None  # Maximum conversation turns (default: 10)
-    min_turns: Optional[int] = None  # Minimum turns before early stopping
+    min_turns: Optional[int] = None  # Turns to complete before the conversation may end
     # The tools the endpoint should call, in order; read by ToolCallTrajectory
     expected_tool_calls: Optional[List[ExpectedToolCall]] = None
     # A multi-turn test's calls turn by turn: item i is turn i+1's, None where it doesn't say
