@@ -124,10 +124,10 @@ class TestCatalogShape:
         or not at all.
         """
         assert bundled_catalog[LicenseEdition.COMMUNITY].limits == {
-            QuotaResource.TEST_EXECUTIONS: 1_000,
+            QuotaResource.TEST_EXECUTIONS: 500,
             QuotaResource.TRACING_SPANS: 50_000,
             QuotaResource.TEST_GENERATION: 100,
-            QuotaResource.MODEL_TOKENS: 2_000_000,
+            QuotaResource.MODEL_TOKENS: 1_000_000,
             QuotaResource.SEATS: 3,
             QuotaResource.PROJECTS: 3,
             QuotaResource.ENDPOINTS: 3,
@@ -426,13 +426,13 @@ class TestLoadTierConfig:
                 f"team:\n  limits: {{}}\n  hosted_model_limit_factor: {json.dumps(value)}\n",
             )
 
-    def test_bigger_plans_get_higher_hosted_model_limits(self, bundled_catalog):
-        factors = [
-            bundled_catalog[edition].to_policy().hosted_model_limit_factor
-            for edition in (LicenseEdition.COMMUNITY, LicenseEdition.TEAM, LicenseEdition.ENTERPRISE)
-        ]
-        assert factors[0] == 1
-        assert factors == sorted(set(factors))
+    def test_only_enterprise_gets_higher_hosted_model_limits(self, bundled_catalog):
+        factors = {
+            edition: tier.to_policy().hosted_model_limit_factor
+            for edition, tier in bundled_catalog.items()
+        }
+        assert factors[LicenseEdition.COMMUNITY] == factors[LicenseEdition.TEAM] == 1
+        assert factors[LicenseEdition.ENTERPRISE] > 1
 
     def test_null_retention_days_means_unlimited(self, tmp_path, monkeypatch):
         """Matches the config's own `null = unlimited` convention; the sweep

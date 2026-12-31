@@ -124,10 +124,10 @@ class OveragePolicy(str, Enum):
 # ee/.../licensing/tier_config.yaml. These must stay equal to that file's
 # `community` entry (asserted by tests/backend/ee/licensing/test_tiers.py).
 FREE_TIER_LIMITS: dict[QuotaResource, int | None] = {
-    QuotaResource.TEST_EXECUTIONS: 1_000,
+    QuotaResource.TEST_EXECUTIONS: 500,
     QuotaResource.TRACING_SPANS: 50_000,
     QuotaResource.TEST_GENERATION: 100,
-    QuotaResource.MODEL_TOKENS: 2_000_000,
+    QuotaResource.MODEL_TOKENS: 1_000_000,
     QuotaResource.SEATS: 3,
     QuotaResource.PROJECTS: 3,
     QuotaResource.ENDPOINTS: 3,

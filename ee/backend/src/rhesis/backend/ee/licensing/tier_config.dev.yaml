@@ -58,7 +58,6 @@ team:
   trace_retention_days: 90
   overage: soft
   overage_tolerance_percent: 25
-  hosted_model_limit_factor: 3
 
 enterprise: &unlimited_tier
   all_features: true

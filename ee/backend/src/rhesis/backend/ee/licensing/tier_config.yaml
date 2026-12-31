@@ -31,10 +31,10 @@ community:
   all_features: false
   features: []
   limits:
-    test_executions: 1000
+    test_executions: 500
     tracing_spans: 50000
     test_generation: 100
-    model_tokens: 2000000
+    model_tokens: 1000000
     seats: 3
     projects: 3
     endpoints: 3
@@ -56,7 +56,6 @@ team:
   trace_retention_days: 90
   overage: soft
   overage_tolerance_percent: 25
-  hosted_model_limit_factor: 3
 
 enterprise: &unlimited_tier
   all_features: true
