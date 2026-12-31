@@ -244,6 +244,11 @@ class NumericJudge(JudgeBase, NumericEvaluationMixin):
         input, output, template_vars, rendered = self._judge_vars(trace, input, output)
         context = template_vars.pop("context")
         template_vars["expected_text"] = self._expected_text(trace, expectations)
+        template_vars["goal_place"] = (
+            'the "Conversation Goal" below'
+            if template_vars.get("conversation_turns")
+            else self._goal_place(trace)
+        )
         self._validate_evaluate_inputs(input, output, expected, context)
 
         prompt = self._get_prompt_template(input, output, expected or "", context, **template_vars)

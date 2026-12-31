@@ -230,6 +230,7 @@ class CategoricalJudge(JudgeBase):
                 trace_text=template_vars.get("trace_text"),
                 span=template_vars.get("span"),
                 expected_text=self._expected_text(trace, expectations),
+                goal_place=self._goal_place(trace),
             )
         )
 

@@ -7,6 +7,10 @@ import pytest
 from rhesis.sdk.metrics import Metric
 from rhesis.sdk.metrics.mentions import Mention, fill, mention_problems, mentions
 from rhesis.sdk.metrics.providers.native.categorical_judge import CategoricalJudge
+from rhesis.sdk.metrics.providers.native.categorical_scorers import (
+    DecisionCategoricalScorer,
+    Evidence,
+)
 from rhesis.sdk.metrics.providers.native.numeric_judge import NumericJudge
 from rhesis.sdk.metrics.providers.native.trajectory_judge import TrajectoryJudge
 from rhesis.sdk.metrics.targets import supported_targets
@@ -26,6 +30,19 @@ def _judged(judge, **kwargs):
         model.return_value = {"score": "yes", "reason": "ok", "relevant_turns": []}
         result = judge.evaluate(**kwargs)
     return result, model.call_args.args[0] if model.called else None
+
+
+def _prompt(judge, said):
+    with patch.object(judge.model, "a_generate", new_callable=AsyncMock) as model:
+        score = "yes" if isinstance(judge, CategoricalJudge) else 1.0
+        model.return_value = {
+            "score": score,
+            "reason": "ok",
+            "relevant_turns": [],
+            "relevant_spans": [],
+        }
+        result = judge.evaluate(**said)
+    return result, model.call_args.args[0]
 
 
 def _judge(prompt, **settings):
@@ -116,7 +133,7 @@ class TestJudging:
         judge = _judge("Reached {{ expected.goal }} within {{ expected.restrictions }}?")
         both = {"goal": "A refund is issued", "restrictions": "No card numbers"}
         _, prompt = _judged(judge, conversation=CONVERSATION, expectations=both)
-        assert "Expected goal:\nA refund is issued" in prompt
+        assert 'Reached the "Input Query" below, which is the goal' in prompt
         assert "No card numbers" in prompt
 
         result, prompt = _judged(
@@ -124,6 +141,58 @@ class TestJudging:
         )
         assert prompt is None
         assert "restrictions" in result.details["reason"]
+
+
+def _numeric(prompt, **settings):
+    return NumericJudge(
+        evaluation_prompt=prompt, min_score=0, max_score=1, threshold=0.5, **settings
+    )
+
+
+class TestNothingIsRepeated:
+    """A value the judge has anyway isn't given again because its text names it."""
+
+    @pytest.mark.parametrize("make", [_judge, _numeric])
+    @pytest.mark.parametrize("settings", [{}, {"judge_input": "trace"}])
+    def test_the_expected_response(self, make, settings):
+        said = {"input": "Capital?", "output": "It is Paris", "expectations": "Lutetia-42"}
+        _, plain = _prompt(make("Is it right?", **settings), said)
+        _, named = _prompt(make("Same as {{ expected.response }}?", **settings), said)
+
+        assert plain.count("Lutetia-42") == named.count("Lutetia-42") == 1
+        assert named.replace("Same as the expected response?", "Is it right?") == plain
+
+    @pytest.mark.parametrize("make", [_judge, _numeric])
+    @pytest.mark.parametrize("settings", [{}, {"judge_input": "trace"}])
+    def test_every_value_of_a_conversation(self, make, settings):
+        judge = make(
+            "Reached {{ expected.goal }} within {{ expected.restrictions }}, with the calls in "
+            "{{ expected.tool_calls }}?",
+            **settings,
+        )
+        expected = {
+            "goal": "Goal-42",
+            "restrictions": "Limit-42",
+            "tool_calls": [{"name": "call_42"}],
+        }
+        _, prompt = _prompt(judge, {"conversation": CONVERSATION, "expectations": expected})
+
+        assert prompt.count("Goal-42") == 1
+        assert prompt.count("Limit-42") == prompt.count("call_42") == 1
+
+    def test_a_decision_model(self):
+        judge = _judge("Reached {{ expected.goal }}, not {{ expected.restrictions }}?")
+        evidence = Evidence(
+            input="Goal-42",
+            output="done",
+            expected_output="",
+            context=[],
+            expected_text="Restrictions: Limit-42",
+            goal_place="above",
+        )
+        prompt = DecisionCategoricalScorer(judge).prepare(evidence).prompt
+        assert prompt.count("Goal-42") == prompt.count("Limit-42") == 1
+        assert "which is the goal" in prompt
 
 
 class TestTargets:

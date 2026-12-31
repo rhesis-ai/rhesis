@@ -70,11 +70,13 @@ def mention_problems(texts: Iterable[Any]) -> Iterator[str]:
             yield f"{{{{ {word} }}}} is not something a test expects.{hint}"
 
 
-def fill(text: Optional[str]) -> Optional[str]:
-    """``text`` as the judge reads it: each name in words that point at its value."""
+def fill(text: Optional[str], goal: Optional[str] = None) -> Optional[str]:
+    """``text`` as the judge reads it: each name in words that point at its value. ``goal`` is
+    where the judge already has the goal, if it does."""
+    words = {**_WORDS, Mention.GOAL: goal} if goal else _WORDS
     known = set(Mention)
     return text and _MENTION.sub(
-        lambda found: _WORDS[Mention(found[1])] if found[1] in known else found[0], text
+        lambda found: words[Mention(found[1])] if found[1] in known else found[0], text
     )
 
 
@@ -94,10 +96,13 @@ def _noun(name: Mention) -> str:
     return name.field.replace("_", " ")
 
 
-def expected_text(names: Sequence[Mention], trace: Trace, expectations: Expectations) -> str:
-    """The named values the judge isn't already shown, as sections of its prompt."""
+def expected_text(
+    names: Sequence[Mention], trace: Trace, expectations: Expectations, goal_shown: bool = False
+) -> str:
+    """The named values the judge isn't already shown, as sections of its prompt. It always has
+    the expected response, and the goal when ``goal_shown``, so neither is repeated."""
     sections = []
-    if Mention.GOAL in names:
+    if Mention.GOAL in names and not goal_shown:
         sections.append(f"Expected goal:\n{expectations.goal}")
     if Mention.RESTRICTIONS in names:
         sections.append(f"Restrictions (what the agent must not do):\n{expectations.restrictions}")

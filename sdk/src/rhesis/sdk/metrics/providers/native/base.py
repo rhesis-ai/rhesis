@@ -64,13 +64,22 @@ class JudgeBase(BaseMetric, SerializationMixin, BackendSyncMixin):
             return []
         return mentions(getattr(self, key) for key in MENTIONING_TEXT)
 
-    def _filled(self) -> Dict[str, Optional[str]]:
-        """Its texts as the model reads them."""
+    def _filled(self, goal: Optional[str] = None) -> Dict[str, Optional[str]]:
+        """Its texts as the model reads them; ``goal`` is where the prompt shows the goal."""
         texts = {key: getattr(self, key) for key in MENTIONING_TEXT}
-        return {key: fill(text) for key, text in texts.items()} if self.TAKES_NAMES else texts
+        if not self.TAKES_NAMES:
+            return texts
+        return {key: fill(text, goal) for key, text in texts.items()}
+
+    def _goal_place(self, trace: Trace) -> Optional[str]:
+        """Where the prompt already has the goal: a conversation's input is its goal."""
+        return 'the "Input Query" below, which is the goal' if trace.is_conversation else None
 
     def _expected_text(self, trace: Trace, expectations: Optional[Expectations]) -> Optional[str]:
-        return expected_text(self.names, trace, expectations) or None if expectations else None
+        if not expectations:
+            return None
+        goal_shown = trace.is_conversation
+        return expected_text(self.names, trace, expectations, goal_shown) or None
 
     def evaluate(self, *args, **kwargs) -> MetricResult:
         raise NotImplementedError("Subclasses should override this method")
@@ -276,7 +285,7 @@ class JudgeBase(BaseMetric, SerializationMixin, BackendSyncMixin):
 
         # Prepare base template variables
         template_vars = {
-            **self._filled(),
+            **self._filled(additional_template_vars.pop("goal_place", None)),
             "input": input,
             "context_text": context_text,
             "expected_output": expected_output,
