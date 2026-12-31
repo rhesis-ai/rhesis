@@ -26,6 +26,12 @@ _DEFAULT_BRANCH_REFS = ("refs/remotes/origin/HEAD", "origin/main", "origin/maste
 #: Untracked files a running agent writes as it runs (``nohup ... > agent.log``). They change
 #: with every request, so counting them would report the code as changed during every run.
 RUNTIME_OUTPUT_SUFFIXES = (".log", ".out", ".pid", ".tmp", ".swp")
+#: The agent's data, which its own tests change. Not code, also when it is committed.
+DATABASE_SUFFIXES = tuple(
+    f"{suffix}{extra}"
+    for suffix in (".db", ".sqlite", ".sqlite3")
+    for extra in ("", "-journal", "-shm", "-wal")
+)
 
 _cache: dict[str, tuple[float, dict[str, Any]]] = {}
 _cache_lock = threading.Lock()
@@ -113,6 +119,8 @@ def _file_hash(path: Path) -> Optional[str]:
 def _is_not_code(path: str, file_status: FileStatus) -> bool:
     # Test sets, settings and notes for Rhesis: writing them doesn't change the agent.
     if SETTINGS_DIR in Path(path).parts:
+        return True
+    if path.lower().endswith(DATABASE_SUFFIXES):
         return True
     return file_status == FileStatus.UNTRACKED and path.lower().endswith(RUNTIME_OUTPUT_SUFFIXES)
 
