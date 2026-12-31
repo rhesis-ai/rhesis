@@ -9,6 +9,7 @@ import OAuthConsent, { readAuthorizeRequest } from '../OAuthConsent';
 const mockPreview = jest.fn();
 const mockDecide = jest.fn();
 const mockNavigate = jest.fn();
+const mockSignOut = jest.fn();
 
 jest.mock('@/utils/api-client/client-factory', () => ({
   ApiClientFactory: jest.fn().mockImplementation(() => ({
@@ -24,6 +25,16 @@ jest.mock('@/utils/browser-navigation', () => ({
   navigateTo: (url: string) => mockNavigate(url),
 }));
 
+jest.mock('@/utils/client-auth', () => ({
+  handleClientSignOut: (...args: unknown[]) => mockSignOut(...args),
+}));
+
+let mockQuickStart = false;
+jest.mock('@/contexts/QuickStartContext', () => ({
+  ...jest.requireActual('@/contexts/QuickStartContext'),
+  useQuickStart: () => mockQuickStart,
+}));
+
 const REQUEST = {
   client_id: 'https://api.rhesis.ai/oauth/clients/cli.json',
   redirect_uri: 'http://127.0.0.1:53682/callback',
@@ -33,7 +44,10 @@ const REQUEST = {
   state: 'xyz',
 };
 
+const ACCOUNT = { email: 'person@example.com', organization: 'Example Org' };
+
 const FIRST_PARTY = {
+  account: ACCOUNT,
   client: {
     id: REQUEST.client_id,
     host: 'api.rhesis.ai',
@@ -46,11 +60,12 @@ const FIRST_PARTY = {
 };
 
 const THIRD_PARTY = {
+  account: ACCOUNT,
   client: {
     id: 'https://tools.example/client.json',
     host: 'tools.example',
     name: 'Example Tool',
-    uri: null,
+    uri: 'https://www.tools.example',
     first_party: false,
   },
   redirect_uri: 'https://tools.example/callback',
@@ -75,6 +90,8 @@ beforeEach(() => {
   mockPreview.mockReset();
   mockDecide.mockReset();
   mockNavigate.mockReset();
+  mockSignOut.mockReset();
+  mockQuickStart = false;
 });
 
 describe('readAuthorizeRequest', () => {
@@ -106,19 +123,18 @@ describe('OAuthConsent', () => {
 
     expect(
       await screen.findByRole('heading', {
-        name: 'Allow Rhesis CLI to use your account?',
+        name: 'Rhesis CLI wants to use your account',
       })
     ).toBeInTheDocument();
     expect(
-      screen.getByText('The app says its website is https://rhesis.ai')
-    ).toBeInTheDocument();
-    expect(
       screen.getByText(
-        'Read and change everything you can in your organization'
+        'Read and change everything you can in this organization'
       )
     ).toBeInTheDocument();
     expect(screen.getByText('127.0.0.1:53682')).toBeInTheDocument();
-    expect(screen.getByText('api.rhesis.ai')).toBeInTheDocument();
+    expect(screen.getByText(/app on this computer/)).toBeInTheDocument();
+    expect(screen.getByText(/under API Tokens/)).toBeInTheDocument();
+    expect(screen.queryByText(/its website is/)).not.toBeInTheDocument();
     expect(screen.queryByText(/not made by Rhesis/)).not.toBeInTheDocument();
   });
 
@@ -127,8 +143,57 @@ describe('OAuthConsent', () => {
     renderConsent();
 
     expect(await screen.findByText(/not made by Rhesis/)).toBeInTheDocument();
+    expect(
+      screen.getByText('The app says its website is https://www.tools.example')
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/on this computer/)).not.toBeInTheDocument();
     // The client's own host, and where it sends you back.
     expect(screen.getAllByText('tools.example')).toHaveLength(2);
+  });
+
+  it('shows whose account the app would use', async () => {
+    mockPreview.mockResolvedValue(FIRST_PARTY);
+    renderConsent();
+
+    expect(await screen.findByText('Example Org')).toBeInTheDocument();
+    expect(screen.getByText('person@example.com')).toBeInTheDocument();
+  });
+
+  it('signs out and returns to the same request to switch account', async () => {
+    window.history.replaceState({}, '', '/oauth/authorize?client_id=c&state=x');
+    mockPreview.mockResolvedValue(FIRST_PARTY);
+    mockSignOut.mockReturnValue(new Promise(() => {}));
+    renderConsent();
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Use another account' })
+    );
+
+    const [, callbackUrl] = mockSignOut.mock.calls[0];
+    const query = new URL(callbackUrl, 'https://app.example').searchParams;
+    expect(query.get('return_to')).toBe('/oauth/authorize?client_id=c&state=x');
+    expect(query.get('force_logout')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Allow' })).toBeDisabled();
+    expect(mockDecide).not.toHaveBeenCalled();
+  });
+
+  it('offers no other account in Quick Start', async () => {
+    mockQuickStart = true;
+    mockPreview.mockResolvedValue(FIRST_PARTY);
+    renderConsent();
+
+    await screen.findByRole('button', { name: 'Allow' });
+    expect(
+      screen.queryByRole('button', { name: 'Use another account' })
+    ).not.toBeInTheDocument();
+  });
+
+  it('does not point a linked local instance to the signed-in apps', async () => {
+    mockPreview.mockResolvedValue({ ...FIRST_PARTY, scopes: ['models'] });
+    renderConsent();
+
+    await screen.findByRole('button', { name: 'Allow' });
+    expect(screen.queryByText(/under API Tokens/)).not.toBeInTheDocument();
   });
 
   it('shows a third-party error with a link instead of redirecting', async () => {

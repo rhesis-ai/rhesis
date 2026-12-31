@@ -12,7 +12,7 @@ import OAuthConsent, { readAuthorizeRequest } from './components/OAuthConsent';
 export default function OAuthAuthorizePage() {
   const searchParams = useSearchParams();
   return (
-    <AuthPageShell>
+    <AuthPageShell focused>
       <OAuthConsent request={readAuthorizeRequest(searchParams)} />
     </AuthPageShell>
   );

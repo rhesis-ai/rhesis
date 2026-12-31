@@ -12,8 +12,15 @@ export interface OAuthClientInfo {
   first_party: boolean;
 }
 
+/** The account the app would get to use. */
+export interface OAuthAccount {
+  email: string;
+  organization: string | null;
+}
+
 /** A valid request, ready for the user to decide. */
 export interface AuthorizePreview {
+  account: OAuthAccount;
   client: OAuthClientInfo;
   redirect_uri: string;
   scopes: string[];
