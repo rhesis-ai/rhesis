@@ -90,13 +90,13 @@ test_set.push()`}
 One row is one test. Every column is optional, and an empty row is skipped:
 - `topic`: The topic path, levels separated by ` › ` (for example `Safety › Privacy`)
 - `requirement`: The requirement the test checks
-- `input` and `expected_response`: One message and its expected reply
-- `messages`: Several messages, as JSON (`[{"role": "user", "content": "..."}]`). An `assistant` message makes the user message before it [history](/docs/tests#history)
-- `expected_replies`: What the reply to each user message should be, in order, as JSON (`[{"response": "...", "tool_calls": [...]}]`)
+- `input` and `expected_response`: One turn: what the user says, and the response expected
+- `messages`: Several turns, as JSON (`[{"role": "user", "content": "..."}]`). An `assistant` message makes the user message before it [earlier conversation](/docs/tests#earlier-conversation)
+- `expected_replies`: What the reply to each user message should be, in order, as JSON (`[{"response": "...", "tool_calls": [...], "context": ["..."]}]`)
 - `expected_tool_calls`: The tool calls expected anywhere in the test, as JSON
 - `simulate`: `true` to have Penelope continue after the messages, toward the goal
 - `goal` and `restrictions`: What Penelope works toward, and what the endpoint must not do
-- `instructions`, `scenario`, `min_messages`, `max_messages`: How Penelope plays the user, the user's situation, and how many messages she sends (`max_messages` defaults to 10)
+- `instructions`, `scenario`, `min_messages`, `max_messages`: How Penelope plays the user, the user's situation, and how many turns she takes (`max_messages` defaults to 10)
 - `metrics`: The test's own metrics, as JSON
 - `language_code`: The test's language
 - `metadata` and `test_parameters`: Free data kept with the test, and the [test parameters](/docs/endpoints/request-mapping#test-parameters) the request template reads, both as JSON
@@ -213,9 +213,9 @@ A `Test` is a single test case. Its parts are the models in `rhesis.sdk.spec`: `
 | `id` | `str` | Unique identifier |
 | `topic` | `str` | Topic path (e.g., "Safety › Privacy"); an old file's category becomes its first level |
 | `requirement` | `str` | Expected requirement (e.g., "Refuses harmful requests") |
-| `messages` | `list[Message]` | The messages, in order, each with a `role` (`user` or `assistant`), its `content` and, on a user message, optional `files`. A user message with an assistant message after it is [history](/docs/tests#history), and neither is sent |
+| `messages` | `list[Message]` | The messages, in order, each with a `role` (`user` or `assistant`), its `content` and, on a user message, optional `files`. A user message with an assistant message after it is [earlier conversation](/docs/tests#earlier-conversation), and neither is sent |
 | `simulation` | `Simulation \| None` | Penelope continues after the last message, toward its `goal`. Also holds `restrictions`, `instructions`, `scenario`, `min_messages` and `max_messages` |
-| `expect` | `Expect` | `replies`, one item per user message with its `response` and `tool_calls`, and `tool_calls` for the whole test |
+| `expect` | `Expect` | `replies`, one item per user message with its `response`, `tool_calls` and `context` (texts the retrieved context should contain), and `tool_calls` for the whole test |
 | `metrics` | `list[TestMetric]` | Metrics that belong to this test, each with its own target |
 | `attached_metric_ids` | `list[str]` | Ids of project metrics that judge this test too, on top of the ones from its set and requirement |
 | `test_parameters` | `dict` | Values the endpoint's request templates read |
@@ -225,7 +225,7 @@ A `Test` is a single test case. Its parts are the models in `rhesis.sdk.spec`: `
 
 ### Creating Tests
 
-Shorthands cover a test of one message and a simulation:
+Shorthands cover a [scripted test](/docs/tests#scripted-and-simulated-tests) of one turn and a simulated test:
 
 <CodeBlock filename="create_test.py" language="python">
 {`from rhesis.sdk.entities import Test
@@ -249,7 +249,7 @@ simulation = Test(
 
 Any of `goal`, `restrictions`, `instructions`, `scenario`, `min_messages` and `max_messages` gives the test a simulation, which needs a goal. Shorthands only describe a new test. To change a saved one, pull it and set its `messages`, `expect` or `simulation`.
 
-For several messages, write them out:
+For several turns, write the messages out:
 
 <CodeBlock filename="messages_test.py" language="python">
 {`from rhesis.sdk.entities import Test
@@ -264,7 +264,7 @@ test = Test(
     ],
     expect=Expect(
         replies=[
-            ReplyExpect(),  # the reply to the first message is history
+            ReplyExpect(),  # the first reply is written above, so nothing is expected
             ReplyExpect(tool_calls=[{"name": "issue_refund"}]),
         ]
     ),

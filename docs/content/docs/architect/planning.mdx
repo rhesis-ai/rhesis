@@ -54,7 +54,7 @@ Just reference the document by name in your message:
 
 Architect looks up the matching source in your platform knowledge library, passes its ID to the synthesizer, and the generated tests are grounded in that content automatically.
 
-Sources ground generated tests with and without a simulation.
+Sources ground both scripted and simulated tests.
 
 ## Metric targets
 
@@ -68,7 +68,7 @@ Each metric in the plan has a target: what it judges. The default is `turn`, whi
 
 A plan can carry a full target, with `name`, `within`, `where`, `read` and the pass rule, or a span target with its own conditions. Before it plans a span target or a `where` condition, Architect reads the project's attribute keys and previews the target on recent traces. When the preview finds nothing, it says what the endpoint must report instead of saving the target.
 
-The plan shows what each metric judges. Before saving, Architect checks that every requirement of a test set with written messages has at least one linked metric whose target isn't `conversation`. When it creates a metric, the target sent must match the one in the plan. Targets are compared by the spans they pick, what they read and their pass rule, so a preset and the same target written as a span target match.
+The plan shows what each metric judges. Before saving, Architect checks that every requirement of a test set with scripted tests has at least one linked metric whose target isn't `conversation`. When it creates a metric, the target sent must match the one in the plan. Targets are compared by the spans they pick, what they read and their pass rule, so a preset and the same target written as a span target match.
 
 → Every choice and how runs combine verdicts: [Metric Targets](/docs/metrics/targets)
 

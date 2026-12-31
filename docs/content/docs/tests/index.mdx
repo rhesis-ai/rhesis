@@ -1,13 +1,14 @@
 ---
 title: Tests
-description: A Rhesis test is the messages to send to your LLM application, what its replies should be, and optionally a simulation that carries on toward a goal.
-keywords: [LLM test case, conversation test, message history, simulated user, expected response, goal]
+description: A Rhesis test is the messages to send to your LLM application, what its replies should be, and optionally a simulation that carries on toward a goal. Tests are scripted or simulated.
+keywords: [LLM test case, conversation test, scripted test, simulated test, message history, simulated user, expected response, goal]
 ---
 
 # Tests
 
-A test is a list of messages for your LLM application, with the metrics that judge its replies. A run
-sends the user's messages to an [endpoint](/docs/endpoints) in order and judges what comes back.
+A test is a conversation with your LLM application, with the metrics that judge its replies. A turn is
+what the user says and the reply to it. Many tests have one turn. A run sends the user's messages to an
+[endpoint](/docs/endpoints) in order and judges what comes back.
 
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-tests.webp"
@@ -15,65 +16,79 @@ sends the user's messages to an [endpoint](/docs/endpoints) in order and judges 
   alt="Tests page listing tests with their first message, requirement and topic"
 />
 
+## Scripted and simulated tests
+
+- In a **scripted test**, everything the user says is written in advance, in one turn or many. It is the
+  same on every run.
+- In a **simulated test**, [Penelope](#simulation) plays the user and works toward a goal, so the
+  conversation changes from run to run. It can start with scripted turns.
+
+The difference is only whether the test has a simulation. Add one to a scripted test and it becomes a
+simulated one; remove it and the test is scripted again. A test set can hold both, and the **Tests**
+filter on the Tests page tells them apart.
+
 ## What a test holds
 
 | Part | What it is |
 | --- | --- |
-| **Messages** | What the user says, in order, and replies written as [history](#history). Many tests hold one message. |
-| **Simulation** | Optional. [Penelope](/docs/tests/conversation-simulation) carries on as the user after the last written message, toward a goal. |
-| **Evaluation** | The [metrics](/docs/metrics) that judge the test, and the [reference values](#reference-values) they compare with. |
+| **Conversation** | The scripted turns: what the user says, and the response you expect or a reply you [write yourself](#earlier-conversation). |
+| **Simulation** | Optional. [Penelope](/docs/tests/conversation-simulation) carries on as the user after the last scripted turn, toward a goal. |
+| **Evaluation** | The [metrics](/docs/metrics) that judge the test, and the [expected values](#expected-values) they compare with. |
 | **Parameters** | [Test parameters](/docs/endpoints/request-mapping#test-parameters) the endpoint's request mapping reads. |
 
 A test also carries a [topic, a requirement and tags](/docs/tests/organising). Files can go with a
-message (see [Multi-modal Testing](/docs/tests/multimodal-testing)).
+turn (see [Multi-modal Testing](/docs/tests/multimodal-testing)).
 
-## Messages
+## Turns
 
-Each message has a role, `user` or `assistant`. User messages are sent the same way on every run, and
-the endpoint answers each one with a reply. The first message is the user's, and a test can write up
-to 50 user messages.
+User messages are sent the same way on every run, and the endpoint answers each one. A test can have up
+to 50 scripted turns.
 
-## History
+In code, the API and import files, a test holds `messages`, each with a role, `user` or `assistant`.
+The first message is the user's. Turn 1 is the first user message with its reply, turn 2 the second,
+and so on.
 
-An assistant message in a test is a written reply. It makes the user message before it history. A run
-sends neither of them. It hands both to the endpoint as earlier messages, sends the next user message,
-and judges the reply to it. Use history to check a reply deep in a conversation without sending
-everything that led to it.
+## Earlier conversation
 
-Metrics that judge each turn leave history out, since the endpoint didn't write those replies. Metrics
-that judge the whole conversation read it.
+You can write a turn's reply yourself instead of having your endpoint answer it. The turn is then
+earlier conversation. A run doesn't send it on its own. The endpoint gets both sides of it together with
+the next user message, and the reply to that message is judged. Use it to check a reply deep in a
+conversation without depending on how the endpoint answered before.
 
-History needs an endpoint that takes the message history, which means its
+On the test's page, set **Reply** to **You write it**. In code, add an `assistant` message after the
+user's.
+
+Metrics that judge each turn leave earlier conversation out, since the endpoint didn't write those
+replies. Metrics that judge the whole conversation read it.
+
+It needs an endpoint that takes the message history, which means its
 [request mapping](/docs/endpoints/request-mapping#multi-turn-conversations) uses `{{ messages }}`.
-A stateful endpoint keeps its own history and would never see the written one. On such an endpoint the
-preflight checks warn, the test's **Run test** drawer won't run it, and a run doesn't send the test,
+A stateful endpoint keeps its own history and would never see the replies you wrote. On such an endpoint
+the preflight checks warn, the test's **Run test** drawer won't run it, and a run doesn't send the test,
 so its result is an Error.
 
 ## Simulation
 
-A test with a simulation has a **goal**. Penelope, the Rhesis testing agent, plays the user after the
-last written message, or opens the conversation when there are none. She stops when the goal is
-reached, when a criterion is broken, or at her maximum number of messages. Her messages change from
-run to run.
+A simulation has a **goal**. Penelope, the Rhesis testing agent, plays the user after the last scripted
+turn, or opens the conversation when there are none. She stops when the goal is reached, when a
+criterion is broken, or at her maximum number of turns.
 
 The simulation also holds the restrictions (what the endpoint must not do), the situation the user is
-in, how Penelope plays the user, and the message limits. A test without a simulation has no goal and
-no restrictions.
+in, how Penelope plays the user, and the turn limits. A scripted test has no goal and no restrictions.
 
-A test set can mix tests with and without a simulation. The **Simulation** filter on the Tests page
-tells them apart.
+## Expected values
 
-## Reference values
+Metrics can compare with what a test expects.
 
-A reference value is something a metric compares with. A test holds two kinds.
+- The **expected response**, **expected tool calls** and **expected context** of a reply. Expected context
+  is text the documents your application retrieves should contain. In code they are matched by place, so
+  the first belong to the reply to the first user message. A reply you wrote yourself expects nothing.
+- The **tool calls for the whole test**, expected anywhere in it. Calls Penelope's turns should lead to
+  go here, because she decides what she says.
 
-- The **expected response** and the **expected tool calls** of a reply. They are matched by place, so
-  the first belong to the reply to the first user message. Replies written as history expect nothing.
-- The **tool calls for the whole test**, expected anywhere in it. Calls Penelope's messages should
-  lead to go here, because she decides what each of her messages says.
-
-A test needs reference values only for the metrics that read them. Metrics can come from the project,
-the requirement, a test set or the test itself; see [Which Metrics Run](/docs/metrics/which-metrics-run).
+All of them are optional. A test needs one only for a [metric that asks for it](/docs/metrics/judge-values).
+Metrics can come from the project, the requirement, a test set or the test itself; see
+[Which Metrics Run](/docs/metrics/which-metrics-run).
 
 ## Create tests
 
@@ -86,6 +101,6 @@ the requirement, a test set or the test itself; see [Which Metrics Run](/docs/me
 
 ## Next steps
 
-- Write a test with history and a simulation: [Writing Tests](/docs/tests/writing)
+- Write a scripted or simulated test: [Writing Tests](/docs/tests/writing)
 - Group tests into [test sets](/docs/tests/test-sets) and [run them](/docs/runs/starting)
 - Read a run's [results](/docs/results) turn by turn

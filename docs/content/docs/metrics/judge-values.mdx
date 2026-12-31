@@ -1,0 +1,96 @@
+---
+title: What a Judge Is Given
+description: Compare a reply with the expected response, tool calls or context of its test by typing @ in the evaluation prompt, and see when a metric is not applicable.
+keywords: [LLM judge, expected response, reference answer, expected tool calls, expected context, evaluation prompt, not applicable]
+---
+
+import { CodeBlock } from "@/components/CodeBlock";
+import { ThemeAwareImage } from "@/components/ThemeAwareImage";
+
+# What a Judge Is Given
+
+A judge always reads what its [target](/docs/metrics/targets) picks, such as a turn or the whole conversation. A judge of a turn also reads the turns before it. An evaluation prompt that needs nothing else is written in plain words:
+
+```text
+Is the answer polite?
+```
+
+## Comparing with what the test expects
+
+To compare a reply with the answer its test expects, type `@` in the **Evaluation Prompt** and pick **Expected response**:
+
+```text
+Does the answer say the same as @Expected response?
+```
+
+<ThemeAwareImage
+  lightSrc="/screenshots/rhesis-ai-metric-expected-value.webp"
+  darkSrc="/screenshots/rhesis-ai-metric-expected-value-dark.webp"
+  alt="Evaluation Prompt with @ typed after a question, and the list of values from the test: expected response, tool calls, context and restrictions"
+/>
+
+The judge then gets the test's expected response, and the metric runs only where a test has one. On any other test, and on live traces, it is **not applicable**: no model is called, and the result counts neither as a pass nor as a failure. The line under the prompt says when the metric runs.
+
+When you write "expected response" in plain words, the form offers to use the value. **Keep my words** leaves the text as it is.
+
+A prompt that names no expected value still gets the test's expected response when there is one, and also runs without it.
+
+## Everything you can name
+
+In the SDK, the API and MCP, write the name in double braces. The app shows the same metric with its `@` name.
+
+| In the app | Written as | What the judge gets |
+| --- | --- | --- |
+| **@Expected response** | `{{ expected.response }}` | The answer the test expects |
+| **@Expected tool calls** | `{{ expected.tool_calls }}` | The tools the endpoint should call |
+| **@Expected context** | `{{ expected.context }}` | Texts the retrieved context should contain |
+| **@Goal** | `{{ expected.goal }}` | The goal of the test's [simulation](/docs/tests#simulation) |
+| **@Restrictions** | `{{ expected.restrictions }}` | What the endpoint must not do |
+| **@Everything expected** | `{{ expected }}` | All of the above that the test has. The goal is left out when a turn is judged |
+| **@Retrieved context** | `{{ context }}` | The documents the search returned |
+| **@Tool calls made** | `{{ tool_calls }}` | The tools the endpoint called |
+| **@Agents**, **@Model calls** | `{{ agents }}`, `{{ model_calls }}` | The agents that ran, and each call to a model |
+| **@User's message**, **@Response**, **@Earlier turns** | `{{ input }}`, `{{ output }}`, `{{ before }}` | The turn around a judged step, such as a tool call |
+
+`{{ guardrails }}` and `{{ changes }}` give the guardrail checks and the state changes a [probe](/sdk/connector/probes) found.
+
+- Each name is required. A metric that names two values runs only where both are there.
+- A metric that names expected values gets those and no other expected values.
+- An agent that made none of the calls in `{{ expected.tool_calls }}` is judged, not passed over.
+- A single step has no expected values of its own, so a metric that judges one can't name them.
+- Names also work in the evaluation steps, the reasoning instructions and the examples.
+
+A name that doesn't exist, such as `{{ response }}`, is refused when you save, with a suggestion. A metric saved earlier with such a name keeps running, and the judge reads the braces as text.
+
+<CodeBlock filename="expected_tools.py" language="python">
+{`from rhesis.sdk.metrics import Metric
+
+metric = Metric(
+    name="Calls the expected tools",
+    evaluation_prompt="Did the agent make the calls in {{ expected.tool_calls }}?",
+    categories=["yes", "no"],
+    passing_categories=["yes"],
+    target="conversation",
+)
+metric.push()`}
+</CodeBlock>
+
+When the order of the calls matters, use [Tool Call Trajectory](/docs/metrics/tool-calls) instead of a judge.
+
+## When a value is missing
+
+- The test's **Evaluation** tab says which metric can't judge it, and links to the turn that needs an expected response.
+- The checks before a run warn about metrics whose values the tests don't have.
+- A metric that judged no test in a run is marked **Checked nothing** on the run's Summary.
+
+## Metrics with a "Judge input" card
+
+Metrics made before names existed can have two settings, shown as **Judge input** on their page. They keep working.
+
+- **Needs a reference answer** (`ground_truth_required`) makes the metric not applicable without an expected response, as `{{ expected.response }}` does.
+- **The trace** (`judge_input: trace`) has the judge [read the trace](/docs/metrics/trace-judges).
+
+## Next steps
+
+- Write the values your tests are compared with: [Writing Tests](/docs/tests/writing#evaluation)
+- Check whether the judge agrees with you: [Tuning a Metric](/docs/metrics/tuning)

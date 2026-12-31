@@ -28,11 +28,11 @@ Each thing a target picks is judged as a trace of its own: the span and everythi
 
 Every unit is judged with the goal, instructions and restrictions of the test's simulation, when it has one. Expected responses and tool calls are looked up by place:
 
-- A reply is compared with what the test expects of the reply at that place (`rhesis.turn.index`, which a test run stamps on each message's root span). [History](/docs/tests#history) counts as places, so it doesn't shift them.
+- A reply is compared with what the test expects of the reply at that place (`rhesis.turn.index`, which a test run stamps on each message's root span). [Earlier conversation](/docs/tests#earlier-conversation) counts as places, so it doesn't shift them.
 - A span is compared with what the reply it sits in expects.
-- The whole test and the whole run are compared with the test's own expected tool calls. A test without a simulation that has none is compared with the calls of every reply, joined in order, when each reply to a sent message lists them.
+- The whole test and the whole run are compared with the test's own expected tool calls. A scripted test that has none is compared with the calls of every reply, joined in order, when each reply to a sent message lists them.
 
-A metric that needs a reference answer can't take a per-span target, and the [Tool Call Trajectory](/docs/metrics/tool-calls) metric takes `turn`, `conversation` or `run`.
+A metric that [compares with what the test expects](/docs/metrics/judge-values) can't take a per-span target, and the [Tool Call Trajectory](/docs/metrics/tool-calls) metric takes `turn`, `conversation` or `run`.
 
 Otherwise a metric can take the targets that fit what it reads. A judge reads input and output, so it can judge replies and any kind of span. A [code metric](/docs/metrics/code-metrics) that declares `trace` can take every target. A conversational metric judges the whole conversation. A target the metric can't take is refused when it is saved, with the choices it can take. Each metric the API returns lists its `supported_targets`. `GET /metrics/targets` returns `targets`, every choice with its label, `span_kind`, and `noun` and `noun_plural` ("tool call", "tool calls"; null for a target judged once). It also returns what a span target is built from: `operators` and `special_fields` for its conditions, and `readers` and `event_prefix` for its `read` (see [Span targets](#span-targets)). A core install, which runs no metrics, gets empty lists and a `null` `event_prefix`.
 
@@ -238,26 +238,27 @@ The target is optional. A metric created without one gets its default, which is 
 | Goal Achievement, and the DeepEval conversational metrics | `conversation` |
 | Tool Call Trajectory, and code metrics that read only `trace` | `run` |
 
-A metric with no target, such as one a test lists for itself without one or one created before targets were stored, judges its default target, from the table above. A metric whose default is `turn` judges every reply the endpoint sent, history left out, and combines them into one verdict. To judge the whole conversation once with such a metric, give it the `conversation` target.
+A metric with no target, such as one a test lists for itself without one or one created before targets were stored, judges its default target, from the table above. A metric whose default is `turn` judges every reply the endpoint sent, earlier conversation left out, and combines them into one verdict. To judge the whole conversation once with such a metric, give it the `conversation` target.
 
 ## What each kind of metric takes
 
 | | Judge | Goal Achievement | Trajectory Judge | Code metric | Rule | Framework metric |
 | --- | --- | --- | --- | --- | --- | --- |
 | Examples | Numeric and categorical judges, the OWASP judges | Goal Achievement | Trajectory Judge | A function decorated with `@metric` | Field rules, `ResponseRule`, Tool Call Trajectory | DeepEval, Ragas, Garak |
-| Targets | Every target. One that needs a reference answer doesn't take the per-span targets | `conversation`, `run` | `run`, `conversation`, `turn`, `agent` | What its parameters allow: `input` or `output` give `turn` and every per-span target, `trace` gives every target | A field rule takes every target. `ResponseRule` takes `turn`, and Tool Call Trajectory `turn`, `conversation` and `run` | `turn` and every per-span target for one that reads input and output, `conversation` and `run` for a conversational one |
-| Reads | The unit's input and output, or with [`judge_input: trace`](/docs/metrics/trace-judges) the unit's trace as numbered spans | The messages and replies | The unit's trace, always | The arguments its function declares | One field of the unit, such as its duration, status, tokens or an attribute, or its tool calls | The unit's input, output and context, or the messages and replies |
-| Reference values | The expected response, when it needs a reference answer | The simulation's goal and restrictions, for Goal Achievement | The expected tool calls when the unit has them, else its criteria | What it reads from `expectations` | `ResponseRule` the expected response, Tool Call Trajectory the expected tool calls, a field rule none | The expected response, for one that compares with it |
+| Targets | Every target. One that compares with what the test expects doesn't take the per-span targets | `conversation`, `run` | `run`, `conversation`, `turn`, `agent` | What its parameters allow: `input` or `output` give `turn` and every per-span target, `trace` gives every target | A field rule takes every target. `ResponseRule` takes `turn`, and Tool Call Trajectory `turn`, `conversation` and `run` | `turn` and every per-span target for one that reads input and output, `conversation` and `run` for a conversational one |
+| Reads | The unit's input and output, the turns before a turn, and any [value it names](/docs/metrics/judge-values), or with [`judge_input: trace`](/docs/metrics/trace-judges) the unit's trace as numbered spans | The messages and replies | The unit's trace, always | The arguments its function declares | One field of the unit, such as its duration, status, tokens or an attribute, or its tool calls | The unit's input, output and context, or the messages and replies |
+| Reference values | The expected values it names, or the expected response when it names none | The simulation's goal and restrictions, for Goal Achievement | The expected tool calls when the unit has them, else its criteria | What it reads from `expectations` | `ResponseRule` the expected response, Tool Call Trajectory the expected tool calls, a field rule none | The expected response, for one that compares with it |
 | Model calls per unit | 1 | 1 | 1 | Not known ahead | 0 | Not known ahead |
 
 Which reference values a unit is compared with is described under [Choices](#choices). The model calls per unit are what the [cost estimate](#estimating-the-cost) multiplies by; a metric whose calls aren't known ahead gets no estimate.
 
 ## Which tests a metric runs on
 
-- Every target runs on every test, whether the test has one message or several.
-- `turn` judges every reply on its own. The metric fails when a reply fails, and the result reads "2 of 3 turns passed".
+- Every target runs on every test, whether the test has one turn or several.
+- `turn` judges every reply on its own. The metric fails when a reply fails, and the result reads "2 of 3 turns passed". A turn the endpoint failed on never passes.
+- A conversation that ends on a turn the endpoint failed on never passes either. An earlier failure the application recovered from is for the metric to judge.
 - Goal Achievement needs a goal, so it runs only on tests with a [simulation](/docs/tests#simulation).
-- A metric that compares with an expected response (`ground_truth_required`, or **Needs a reference answer** on a judge) or with expected tool calls is not applicable to a test that gives none, on any reply, and to live traces. That doesn't count as a pass or a failure.
+- A metric that needs an expected value is not applicable to a test that gives none, on any reply, and to live traces. See [What a Judge Is Given](/docs/metrics/judge-values). That doesn't count as a pass or a failure.
 
 ### Turns without stamps
 
@@ -401,7 +402,7 @@ Stored metrics were given a target from their class and scope:
 | A metric scoped to both, Tool Call Trajectory, or a code metric that reads only the trace | `run` |
 | Every other metric | `turn` |
 
-A metric scoped to both keeps doing what it did: `run` judges the one reply of a test of one message, and a longer conversation once, on its goal and whole transcript. This covers the built-in OWASP metrics, which look for attacks that build up over several messages. To judge each turn on its own instead, set the target to `turn`.
+A metric scoped to both keeps doing what it did: `run` judges the one reply of a test of one turn, and a longer conversation once, on its goal and whole transcript. This covers the built-in OWASP metrics, which look for attacks that build up over several messages. To judge each turn on its own instead, set the target to `turn`.
 
 A metric that can't read the whole trace got `turn` whatever its scope. That is one that reads only a message and its reply (Garak detectors, the DeepEval metrics that read one exchange, code metrics that don't read the trace), or always compares with a reference answer (DeepEval's contextual precision and recall). A metric that was given `conversation` no longer requires a reference answer: it was scored against an empty one before.
 

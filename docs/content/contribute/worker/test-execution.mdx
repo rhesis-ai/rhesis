@@ -19,7 +19,7 @@ run_plays (engine/__init__.py): prefetch, then one loop
 run_loop (engine/loop.py): every play under the concurrency limit, then recovery passes
     ↓
 run_play (engine/play.py), for each test at each repeat
-    ├─→ converse: run_conversation (conversation.py), written messages then the simulation
+    ├─→ converse: run_conversation (conversation.py), scripted turns, then the simulation
     ├─→ judge: judge_test (evaluation.py), the trace judged by every metric that reaches the test
     └─→ write: persist_result (engine/persist.py)
     ↓
@@ -34,7 +34,7 @@ collect_results`}
    repeat, writes error rows for plays that wrote none, then queues `collect_results`.
 3. **Play** (`engine/play.py`): converse under the test's time limit, judge, write. A play that
    already has a result is skipped.
-4. **Conversation** (`conversation.py`): sends each message or writes it as history, then hands over to
+4. **Conversation** (`conversation.py`): sends each message or writes it as earlier conversation, then hands over to
    Penelope when the test has a simulation.
 5. **Evaluation** (`evaluation.py`): `judge_test` reads the trace once and judges it with the
    metrics that apply, each against what the reply it judges should be. A metric with no

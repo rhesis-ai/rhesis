@@ -94,9 +94,9 @@ You add a test in one of two places.
 - **Add test** asks for a topic and what the user says first.
 - The row above the grid takes what the user says and adds it under the selected topic when you press Enter.
 
-Either way the test starts with that one message and runs on the session's endpoint as soon as it's added.
+Either way the test starts with that one turn and runs on the session's endpoint as soon as it's added.
 
-Click a row to open the test in the same editor as the test page. There you add messages, write replies as [history](/docs/tests#history), set up a [simulation](/docs/tests#simulation), set expected responses and tool calls, or give the test its own metrics. The drawer also moves the test to another topic. See [Writing Tests](/docs/tests/writing) for the editor.
+Click a row to open the test in the same editor as the test page. There you add turns, write replies as [earlier conversation](/docs/tests#earlier-conversation), set up a [simulation](/docs/tests#simulation), set expected responses and tool calls, or give the test its own metrics. The drawer also moves the test to another topic. See [Writing Tests](/docs/tests/writing) for the editor.
 
 ## Running tests
 
@@ -144,9 +144,9 @@ flowchart LR
 
 Explorer samples up to 10 tests from the session as examples. With a topic selected, it samples only tests under that topic and writes the new tests for that topic.
 
-Suggestions follow the examples. When none of them has a simulation, neither do the suggestions. When all of them have one, so do the suggestions. With a mix, Explorer writes both.
+Suggestions follow the examples. Scripted examples give scripted suggestions, and simulated ones give simulated suggestions. With both kinds, Explorer writes both.
 
-Each suggestion runs once on the session's endpoint and is judged by the same metrics a run would use, and each try counts as a test execution. A suggestion with a simulation runs Penelope, so it takes longer.
+Each suggestion runs once on the session's endpoint and is judged by the same metrics a run would use, and each try counts as a test execution. A simulated suggestion runs Penelope, so it takes longer.
 
 ### Diversity ordering
 

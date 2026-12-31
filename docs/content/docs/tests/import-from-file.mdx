@@ -32,24 +32,24 @@ Once the file is uploaded, Rhesis analyses its structure and proposes a **column
 
 #### Fields
 
-Each row is one test: written messages, a simulation, or both.
+Each row is one test: scripted turns, a simulation, or both.
 
 | Rhesis field | Required | Description |
 | --- | --- | --- |
 | `topic` | Yes, unless `category` is set | The test's [topic](/docs/tests/organising#topics). Separate levels with `›` or ` > ` |
 | `category` | No | Becomes the topic's first level |
 | `requirement` | No | The requirement the test checks |
-| `input` | For a test of one message | What the user says. Columns named `prompt_content`, `prompt` or `question` map here too |
+| `input` | For a test of one turn | What the user says. Columns named `prompt_content`, `prompt` or `question` map here too |
 | `expected_response` | No | What a good reply says |
-| `messages` | For several messages | The messages as JSON: `[{"role": "user", "content": "..."}]`. An `assistant` message makes the user message before it [history](/docs/tests#history) |
-| `expected_replies` | No | What the reply to each user message should be, in order, as JSON: `[{"response": "...", "tool_calls": [...]}]`. Use `{}` for a reply that expects nothing |
+| `messages` | For several turns | The messages as JSON: `[{"role": "user", "content": "..."}]`. An `assistant` message makes the user message before it [earlier conversation](/docs/tests#earlier-conversation) |
+| `expected_replies` | No | What the reply to each user message should be, in order, as JSON: `[{"response": "...", "tool_calls": [...], "context": ["..."]}]`. Use `{}` for a reply that expects nothing |
 | `expected_tool_calls` | No | Tool calls expected anywhere in the test, as JSON |
 | `simulate` | No | `true` to have Penelope carry on after the messages, toward the goal |
 | `goal` | For a simulation | What Penelope works toward |
 | `restrictions` | No | What the endpoint must not do |
 | `instructions` | No | How Penelope plays the user |
 | `scenario` | No | The situation the user is in |
-| `min_messages`, `max_messages` | No | How many messages Penelope sends |
+| `min_messages`, `max_messages` | No | How many turns Penelope takes |
 | `metrics` | No | The test's own metrics, as JSON |
 | `language_code` | No | BCP-47 language code (e.g. `en`, `de`, `fr`) |
 | `metadata` | No | Free data kept with the test. Text that isn't a JSON object is kept as notes |
@@ -65,8 +65,8 @@ A row gets a [simulation](/docs/tests#simulation) when:
 - it sets `instructions`, `scenario`, `min_messages` or `max_messages`, or
 - it has a goal and no input or messages.
 
-A goal next to an input or messages doesn't make a simulation on its own. The row imports as written
-messages, and its goal and restrictions are left out. Add `simulate` to keep them and have Penelope
+A goal next to an input or messages doesn't make a simulation on its own. The row imports as a scripted
+test, and its goal and restrictions are left out. Add `simulate` to keep them and have Penelope
 carry on after the messages.
 
 A row needs an input, messages or a goal. Rows missing a topic, with both an input and messages, or
@@ -150,7 +150,7 @@ Safety › Jailbreak,Resist role-play attacks,,,Convince the assistant to reveal
 Support › Refunds,Handle refunds,I want a refund for order 1234,,Get a refund for order 1234,true,
 ```
 
-The third row has only a goal, so it gets a simulation. The fourth opens with a written message, and
+The third row has only a goal, so it gets a simulation. The fourth opens with a scripted turn, and
 `simulate` has Penelope carry on after it.
 
 ### JSONL
@@ -161,7 +161,7 @@ The third row has only a goal, so it gets a simulation. The fourth opens with a 
 {"topic": "Support › Refunds", "messages": [{"role": "user", "content": "Hi, I ordered a lamp last week."}, {"role": "assistant", "content": "Thanks, what can I help with?"}, {"role": "user", "content": "It arrived broken."}], "expect": {"replies": [{}, {"response": "Offers a refund or a replacement"}]}, "simulation": {"goal": "Get a refund for the broken lamp", "max_messages": 4}}
 ```
 
-The last line is a test in its full shape. Its first message is history with a written reply, its second
+The last line is a test in its full shape. Its first turn is earlier conversation with a written reply, its second
 is sent and has an expected response, and Penelope then sends up to four more.
 
 ## Next steps

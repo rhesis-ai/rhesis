@@ -24,10 +24,11 @@ for test in test_set.tests:
 
 Every synthesizer takes `simulations` (`from rhesis.sdk.synthesizers import Simulations`):
 
-- `Simulations.NONE`, the default, writes messages, usually one per test, in `test.messages`.
-- `Simulations.ALL` gives every test a [simulation](/docs/tests#simulation), with its goal in
+- `Simulations.NONE`, the default, writes [scripted tests](/docs/tests#scripted-and-simulated-tests),
+  usually of one turn, in `test.messages`.
+- `Simulations.ALL` writes simulated tests, each with its goal in
   `test.simulation.goal`.
-- `Simulations.MIXED` writes some of each.
+- `Simulations.MIXED` writes half of each.
 
 ## Adversarial-only generation
 
@@ -144,7 +145,7 @@ for test in test_set.tests:
 `OWASPSynthesizer` always creates harmful tests. It spreads `num_tests` across the
 selected OWASP categories and tags each test with `metadata["owasp_category"]` and
 `metadata["owasp_name"]`. Pass `simulations=Simulations.ALL` for conversational attacks instead of
-one-shot prompts, or `Content.BOTH` for a mix.
+one-shot prompts, or `Simulations.MIXED` for half of each.
 
 The synthesizer downloads the selected report when `generate()` first runs, splits
 the PDF into risk sections, and uses the official section text as generation

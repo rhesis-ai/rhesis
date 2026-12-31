@@ -65,7 +65,7 @@ failed_ids = Insights(entity="test_result", filters={"test_run_ids": ["your-run-
 
 `category` and the `categories` filter read the first level of the test's [topic](/docs/tests/organising#topics).
 
-`has_simulation` is `true` or `false`. `sent_messages` counts the written user messages the test sends, leaving out history and Penelope's messages, so a test where Penelope opens has `0`. A result reads both from the test as it ran. Both are `null` on a production metric result.
+`has_simulation` is `true` or `false`. `sent_messages` counts the written user messages the test sends, leaving out earlier conversation and Penelope's messages, so a test where Penelope opens has `0`. A result reads both from the test as it ran. Both are `null` on a production metric result.
 
 **Rows.** Grouping by a dimension backed by an entity (`requirement`, `impact`, `requirement_parent`, `topic`, `test_run`, `test_set`, `endpoint`, `executor`, `status`) groups by its ID and returns both the name and `<dimension>_id`, so two requirements that share a name stay separate. `impact` and `requirement_parent` come from the test's requirement; a requirement with no impact or no parent lands in a row where both keys are `null`, so it still counts. `category` is the first level of the topic path (`Harmful` for `Harmful › Jailbreak`) and returns no ID. `period` is the start date of a time bucket in UTC; set its size with `time_grain`: `day`, `week`, `month` (the default), `quarter` or `year`.
 
