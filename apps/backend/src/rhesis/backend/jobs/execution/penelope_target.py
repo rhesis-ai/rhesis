@@ -29,19 +29,6 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T")
 
 
-def _takes_our_conversation_id(endpoint: Endpoint) -> bool:
-    """Whether we name the endpoint's conversations, from the first message on.
-
-    Not when its response mapping says where its own id comes back: it may refuse an id it
-    didn't create. Not when we keep the history for it either, as that has an id already.
-    """
-    return (
-        bool(endpoint.request_mapping)
-        and not ConversationTracker.detect_stateless_mode(endpoint)
-        and ConversationTracker.detect_conversation_field(endpoint) is None
-    )
-
-
 def run_async(coro: Coroutine[Any, Any, T]) -> T:
     """
     Run async coroutine in sync context, handling existing event loops.
@@ -145,7 +132,7 @@ class BackendEndpointTarget(Target):
         self._endpoint_connection_type = None
 
         if endpoint:
-            self._names_conversations = _takes_our_conversation_id(endpoint)
+            self._names_conversations = ConversationTracker.takes_our_conversation_id(endpoint)
             self._endpoint_name = endpoint.name
             self._endpoint_url = endpoint.url
             self._endpoint_description = endpoint.description
@@ -167,7 +154,7 @@ class BackendEndpointTarget(Target):
                 project_id=self.project_id,
             )
             if endpoint:
-                self._names_conversations = _takes_our_conversation_id(endpoint)
+                self._names_conversations = ConversationTracker.takes_our_conversation_id(endpoint)
                 self._endpoint_name = endpoint.name
                 self._endpoint_url = endpoint.url
                 self._endpoint_description = endpoint.description

@@ -5,6 +5,7 @@ import logging
 import os
 import socket
 from typing import AbstractSet, Any, Dict, Optional
+from uuid import uuid4
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
@@ -96,6 +97,15 @@ class EndpointService:
         if endpoint is None:
             endpoint = self._get_endpoint(db, endpoint_id, organization_id, project_id)
         logger.debug(f"Invoking endpoint {endpoint.name} ({endpoint.connection_type})")
+
+        # Without an id, an agent with a memory puts every new conversation in its default one,
+        # and one test answers another.
+        if (
+            not find_conversation_id(input_data)
+            and ConversationTracker.takes_our_conversation_id(endpoint)
+            and ConversationTracker.sends_conversation_id(endpoint)
+        ):
+            input_data = {**input_data, "conversation_id": str(uuid4())}
 
         try:
             # ------------------------------------------------------------------
