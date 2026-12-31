@@ -1,4 +1,4 @@
-/* Tests and sets: T1-T13. */
+/* Tests and sets: T1-T12. */
 import { test, core, full, expect, seed, named, clean, rows, ADMIN_TOKEN } from '../fixture';
 import * as h from '../helpers';
 
@@ -234,7 +234,10 @@ test('T10 assign tests to a set: one type at a time', core, async ({ sc }) => {
     expect.soft(sc.fact('list.mixed_selection', await h.assignAllowedForSelection(sc, [question, goal]))).toEqual({ assign_enabled: false });
   });
   await sc.check('a Multi-Turn test is not offered a Single-Turn set', async () => {
-    expect.soft(sc.fact('list.multi_selection', await h.assignAllowedForSelection(sc, [goal], name))).toEqual({ assign_enabled: true, offers_set: false });
+    expect.soft(sc.fact('list.multi_selection', await h.assignAllowedForSelection(sc, [goal], name))).toEqual({ assign_enabled: true, drawer_opened: true, offers_set: false });
+  });
+  await sc.check('a Single-Turn test is offered it', async () => {
+    expect.soft(sc.fact('list.single_selection', await h.assignAllowedForSelection(sc, [question], name))).toEqual({ assign_enabled: true, drawer_opened: true, offers_set: true });
   });
 });
 
@@ -259,7 +262,7 @@ test('T12 delete a test that has results', core, async ({ sc }) => {
     await sc.page.waitForURL(/\/tests(\?|$)/, { timeout: 30_000 }).catch(() => undefined);
     return (await sc.api('GET', `/tests/${victim.id}`)).status;
   });
-  expect.soft(sc.fact('test_after_delete.status', status), 'the test is gone').toBeGreaterThanOrEqual(400);
+  expect.soft(sc.fact('test_after_delete.status', status), 'the test is gone').toBe(410);
   expect.soft(sc.fact('results_after', (await h.allResults(sc, run)).length), 'its result stays').toBe(2);
   expect.soft(sc.fact('set_count_after', (await h.testsInSet(sc, sid)).length)).toBe(1);
   await sc.check('run grid after delete', async () => {

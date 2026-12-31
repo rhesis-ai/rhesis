@@ -72,7 +72,7 @@ test('W3 attach a file to a test, download it, delete it', core, async ({ sc }) 
   }
   const text = await h.rawFetch(sc, `/files/?entity_id=${t.id}&entity_type=Test`, { method: 'POST', body: h.form('files', 'plain text', 'notes.txt', 'text/plain') });
   sc.fact('text_file_status', text.status);
-  expect.soft(text.status, 'a text file is refused').toBeGreaterThanOrEqual(400);
+  expect.soft(text.status, 'a text file is refused').toBe(422);
   await sc.check('Delete it on the test page', async () => {
     await page.reload();
     await page.getByRole('button', { name: 'Delete file' }).first().click();

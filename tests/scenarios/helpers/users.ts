@@ -67,6 +67,14 @@ export async function apiAs(page: Page, method: string, p: string, body?: any, p
 /** Edit affordances on a test's page, as the page renders them for this user. */
 export async function testPageAffordances(page: Page, testId: string) {
   await page.goto(`/tests/${testId}`);
+  // A new member is asked about themselves first, in a dialog that hides the page.
+  const survey = page.getByRole('dialog', { name: 'Tell us a bit about yourself' });
+  await survey.waitFor({ timeout: 10_000 }).catch(() => undefined);
+  if (await survey.isVisible()) {
+    await survey.getByRole('button', { name: 'Skip' }).click();
+    await expect(survey).toBeHidden();
+  }
+  await expect(page.getByRole('tab').or(page.getByRole('heading')).first()).toBeVisible();
   await page.waitForLoadState('networkidle').catch(() => undefined);
   await page.waitForTimeout(2000);
   const buttons = page.getByRole('button', { name: /^(edit|delete|add to test set|duplicate)/i });

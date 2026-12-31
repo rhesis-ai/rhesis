@@ -4,6 +4,7 @@
 
 UPGRADE_DB="rhesis-db"
 UPGRADE_DATA_BROKEN=""
+UPGRADE_YES=false
 CANDIDATE_STARTED=""
 
 # The last platform release, asked of the release tool itself.
@@ -79,6 +80,21 @@ upgrade_start() {
     [ -z "$(celery_worktree_pids)" ] \
         || die "This checkout's worker is running" "Stop ./rh dev worker first; the release's worker takes its place"
     dev_container_running "$DEV_POSTGRES_CONTAINER" || die "Postgres is not running" "Run: ./rh dev up"
+
+    # The migrations run where .env points, so that has to be the database emptied here.
+    grep -qE "^DB_NAME=\"?$UPGRADE_DB\"?\$" "$SCRIPT_DIR/apps/backend/.env" \
+        && grep -qE "^DB_PORT=\"?$DEV_POSTGRES_PORT\"?\$" "$SCRIPT_DIR/apps/backend/.env" \
+        || die "apps/backend/.env doesn't point at this checkout's $UPGRADE_DB on port $DEV_POSTGRES_PORT" "Run: ./rh dev init"
+    # Before anything is emptied, so a failed download changes nothing.
+    note "   pulling release $version's images"
+    local role
+    for role in backend worker; do
+        docker pull -q "ghcr.io/rhesis-ai/$role:$version" >/dev/null || die "Could not pull the $version $role image"
+    done
+    if [ "$UPGRADE_YES" != true ]; then
+        warn "This deletes everything in this checkout's dev database and redis ($DEV_POSTGRES_CONTAINER)."
+        confirm "Continue?" || die "Nothing was changed" "Pass --yes to run it without asking, in a checkout made for this"
+    fi
 
     note "   emptying $UPGRADE_DB and redis"
     docker exec "$DEV_POSTGRES_CONTAINER" psql -q -U rhesis-user -d postgres \

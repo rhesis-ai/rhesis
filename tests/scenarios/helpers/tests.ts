@@ -357,7 +357,8 @@ export async function assignAllowedForSelection(sc: Scenario, texts: string[], o
     await fab.click();
     await page.waitForTimeout(3000);
     const s = page.getByPlaceholder(/^Search test sets/);
-    if (await s.isVisible().catch(() => false)) {
+    out.drawer_opened = await s.isVisible().catch(() => false);
+    if (out.drawer_opened) {
       await s.fill(clean(offeredSet));
       await page.waitForTimeout(2000);
     }

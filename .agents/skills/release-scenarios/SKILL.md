@@ -45,13 +45,13 @@ Check the model settings without printing them. In `apps/backend/.env`, `DEFAULT
 ./rh scenarios --seed --run <version>-core
 ./rh scenarios --tier full-only --run <version>-full
 # stop the backend and worker you started; the upgrade run starts its own
-./rh scenarios --from upgrade --run <version>-upgrade
+./rh scenarios --from upgrade --yes --run <version>-upgrade
 ./rh scenarios --install
 ```
 
 The first seeds a fresh install and runs the core tier; the second runs the real-model scenarios.
-The third runs the core tier on the last release's data after upgrading it (it empties the
-database). The fourth checks a new user's `./rh start`. Each prints a summary and exits non-zero on
+The third runs the core tier on the last release's data after upgrading it. It empties the
+database, and `--yes` skips the question, so use it only in the worktree made for this check. The fourth checks a new user's `./rh start`. Each prints a summary and exits non-zero on
 a failure. Run them in the background and wait for them to finish; don't poll.
 
 ## 3. Read every failure

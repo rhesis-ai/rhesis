@@ -57,8 +57,8 @@ make a few hundred calls on a small, cheap model.
 
 ## Upgrade and install
 
-`--from upgrade` checks the migrations on real data. It empties this checkout's database, starts
-the last release (the release tool's last `v*` tag) from its GHCR backend and worker images, and
+`--from upgrade` checks the migrations on real data. It asks before it
+empties this checkout's database (`--yes` skips the question), then starts the last release (the release tool's last `v*` tag) from its GHCR backend and worker images, and
 seeds it through its own API with `seed/previous.py`. Then it runs this checkout's migrations and
 stops if one fails (output in `out/logs/upgrade-migrate.log`). It starts this checkout's backend and
 worker itself and checks that the release's data reads back as it was: tests (what each asks and

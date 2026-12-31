@@ -478,12 +478,22 @@ view_logs() {
 # ./rh check
 # ============================================================================
 
+# Only looks: `up` would start a stopped stack, and could recreate services whose settings
+# ./rh start set for itself.
 check_all() {
     cd_or_die "$SCRIPT_DIR" "Script"
     step "Waiting for every service to be healthy..."
-    # A container that keeps crashing never turns healthy, so --wait fails.
-    # shellcheck disable=SC2086
-    qs_compose up -d --wait --wait-timeout 600 $QUICKSTART_SERVICES || die "A service did not turn healthy" "See: ./rh logs"
+    local service id health
+    for service in $QUICKSTART_SERVICES; do
+        id=$(qs_compose ps -q "$service" 2>/dev/null)
+        [ -n "$id" ] || die "$service is not running" "Start everything: ./rh start"
+        for _ in $(seq 1 120); do
+            health=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id" 2>/dev/null)
+            case "$health" in healthy|running) break ;; esac
+            sleep 5
+        done
+        case "$health" in healthy|running) ;; *) die "$service did not turn healthy (${health:-gone})" "See: ./rh logs" ;; esac
+    done
     local backend_port frontend_port
     backend_port=$(quickstart_env_port BACKEND_PORT 8080)
     frontend_port=$(quickstart_env_port FRONTEND_PORT 3000)

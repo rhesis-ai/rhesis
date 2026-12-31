@@ -109,7 +109,7 @@ test('I1 a tool connection that cannot be reached says so and is not saved', cor
     await page.getByRole('button', { name: 'Test Connection' }).click();
     sc.fact('test_status', (await tested).status());
   });
-  expect.soft(sc.facts.test_status, 'the test fails').toBeGreaterThanOrEqual(400);
+  expect.soft(sc.facts.test_status, 'the test fails').toBe(400);
   expect.soft(sc.fact('connect_enabled_after_failed_test', await connect.isEnabled())).toBe(false);
   const tools = rows((await sc.api('GET', '/tools/?limit=100')).body).filter((t: any) => t.name === name);
   expect.soft(sc.fact('saved', tools.length)).toBe(0);
@@ -167,7 +167,7 @@ test('I2 an API client trades an identity provider token for API access', core, 
     new_secret: (await exchange(rotated.client_secret)).status,
   })).toEqual({ old_secret: 401, old_token: 401, new_secret: 200 });
   await sc.must('POST', `/organizations/${acc.orgId}/auth-clients/${client.id}/disable`, {}, as);
-  expect.soft(sc.fact('disabled_client_exchange', (await exchange(rotated.client_secret)).status)).toBeGreaterThanOrEqual(400);
+  expect.soft(sc.fact('disabled_client_exchange', (await exchange(rotated.client_secret)).status)).toBe(401);
 });
 
 test('I3 a finished run mails its owner, and a schedule mails as its notify setting says', core, async ({ sc }) => {

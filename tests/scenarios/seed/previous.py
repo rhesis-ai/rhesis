@@ -12,6 +12,9 @@ import sys
 import seed
 from seed import MOCK_JUDGE, POLICY, REFUND_CALLS, STUB, find, load, req, rows, save, set_tests
 
+ANNOTATION = "Release annotation: answer cites the wrong policy."
+REPORT_TITLE = "Release report"
+
 
 def in_docker(url):
     return url.replace("localhost", "host.docker.internal").replace(
@@ -152,7 +155,7 @@ def release_run(state, P):
             "entity_type": "TestResult",
             "entity_id": res[1]["id"],
             "status_id": statuses.get("Open") or next(iter(statuses.values())),
-            "comments": "Release annotation: answer cites the wrong policy.",
+            "comments": ANNOTATION,
         },
     )
     report = req(
@@ -161,7 +164,7 @@ def release_run(state, P):
         project=P,
         json={
             "project_id": P,
-            "title": "Release report",
+            "title": REPORT_TITLE,
             "endpoint_id": state["endpoints"]["E1"],
             "test_run_ids": [run],
             "requirement_ids": [],
@@ -358,8 +361,14 @@ def check():
     problems += explorer_problems(P, rel.get("explorer"))
     if not rows(req("GET", f"/tests/{state['UT1']['file_test']}/files", project=P)):
         problems.append(f"UT1: test {state['UT1']['file_test']} lost its file")
-    req("GET", f"/annotations/{rel['annotation']}", project=P)
-    req("GET", f"/reports/{rel['report']}", project=P)
+    note = req("GET", f"/annotations/{rel['annotation']}", project=P)
+    if note.get("comments") != ANNOTATION or not note.get("entity_id"):
+        problems.append(f"annotation {rel['annotation']}: {note.get('comments')!r}")
+    report = req("GET", f"/reports/{rel['report']}", project=P)
+    if report.get("title") != REPORT_TITLE or report.get("test_run_ids") != [rel["run"]]:
+        problems.append(
+            f"report {rel['report']}: {report.get('title')!r}, runs {report.get('test_run_ids')}"
+        )
     if problems:
         sys.exit("The release's data did not read back whole:\n  " + "\n  ".join(problems))
     print(

@@ -177,6 +177,11 @@ def licence(state, P):
         cwd=REPO / "apps" / "backend",
         capture_output=True,
         text=True,
+        # Passed by name: uv keeps the first value in .env, which may be another key.
+        env={
+            **os.environ,
+            "RHESIS_LICENSE_PRIVATE_KEY": (ROOT / "out" / "keys" / "private.pem").read_text(),
+        },
     )
     if out.returncode or "organization.license updated" not in out.stdout:
         # Only the last stderr line: the CLI never prints the key, but keep the output short.
@@ -552,6 +557,11 @@ def results(P, run):
     return rows(req("GET", f"/test_results/?$filter=test_run_id eq {run}&limit=100", project=P))
 
 
+def prompt_of(result):
+    test = result.get("test") or {}
+    return (test.get("prompt") or {}).get("content") or ""
+
+
 def runs():
     state = load()
     P = state["projects"]["P"]
@@ -568,11 +578,13 @@ def runs():
         judge = [{"id": i, "name": n} for n, i in state.get("seeded_metrics", {}).items()]
         single_run = execute(P, state["test_sets"]["TS1"], E1, rules + judge)
         print("question run", wait_run(P, single_run), flush=True)
-        res = results(P, single_run)
+        # By what they asked: a parallel run's results come in any order, and A1, A5 and A9
+        # need the JSON answer to keep its pass.
+        asked = {prompt_of(r): r["id"] for r in results(P, single_run)}
         statuses = {s["name"]: s["id"] for s in rows(req("GET", "/statuses/?limit=100"))}
         req(
             "PUT",
-            f"/test_results/{res[0]['id']}",
+            f"/test_results/{asked['Close my account now.']}",
             project=P,
             json={"status_id": statuses.get("Fail") or statuses["Failed"]},
         )
@@ -583,7 +595,7 @@ def runs():
             json={
                 "project_id": P,
                 "entity_type": "TestResult",
-                "entity_id": res[1]["id"],
+                "entity_id": asked["What is your refund policy?"],
                 "status_id": statuses.get("Open") or next(iter(statuses.values())),
                 "comments": "UT8 annotation: answer cites the wrong policy.",
             },

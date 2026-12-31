@@ -52,19 +52,6 @@ export async function toast(page: Page, text: string | RegExp, timeout = 20_000)
   return (await t.innerText()).replace(/\s+/g, ' ');
 }
 
-/** One chip in a section of an open filter drawer. Sections can share chip names. */
-export const filterChip = (drawer: Locator, section: string, chip: string) =>
-  drawer.getByRole('button', { name: section, exact: true }).locator('..').getByRole('button', { name: chip, exact: true });
-
-/** Open a list's filter drawer, press one chip and apply it. */
-export async function filterBy(page: Page, section: string, chip: string) {
-  await page.getByRole('button', { name: /^Filters/ }).first().click();
-  const drawer = page.getByRole('dialog', { name: 'Filter' });
-  await filterChip(drawer, section, chip).click();
-  await drawer.getByRole('button', { name: 'Apply', exact: true }).click();
-  await expect(drawer).toBeHidden();
-}
-
 /** Name textbox on the new-metric form (the first one; the builder has its own). */
 export const nameBox = (page: Page) => page.getByRole('textbox', { name: 'Name', exact: true }).first();
 

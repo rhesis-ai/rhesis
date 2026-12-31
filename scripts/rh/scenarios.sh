@@ -9,7 +9,7 @@ SCENARIO_PIDS=()
 
 scenarios_usage() {
     cat <<EOF
-Usage: ./rh scenarios [--tier core|full|full-only] [--from fresh|upgrade] [--only <ids>] [--seed] [--run <name>]
+Usage: ./rh scenarios [--tier core|full|full-only] [--from fresh|upgrade] [--only <ids>] [--seed] [--run <name>] [--yes]
        ./rh scenarios --install
 
   --tier core   Deterministic scenarios only: mock judge, stubs, no real model (default)
@@ -18,7 +18,8 @@ Usage: ./rh scenarios [--tier core|full|full-only] [--from fresh|upgrade] [--onl
   --only T1,R2  Run only these scenario ids
   --seed        Seed the stack first (done automatically when it was never seeded)
   --run <name>  Name of the output folder under tests/scenarios/out (default: <tier>-<time>)
-  --from upgrade  Run on the last release's data, upgraded to this checkout (empties the database)
+  --from upgrade  Run on the last release's data, upgraded to this checkout (empties the database, after asking)
+  --yes         Don't ask before emptying the database
   --install     Only check a new user's ./rh start on the last release's images
 
 Needs ./rh dev up plus ./rh dev backend, worker and frontend running in this checkout.
@@ -150,9 +151,43 @@ sys.exit(3)
 PY
 }
 
+# A backend or worker started before the settings block was written mails through the
+# developer's own SMTP server. The worker sends a run's mail and the backend a sign-in link.
+check_mail_settings() {
+    local pids probe again="Restart ./rh dev backend and ./rh dev worker, then run again"
+    pids=$(lsof -nP -iTCP:"$DEV_BACKEND_PORT" -sTCP:LISTEN -t 2>/dev/null)
+    [ -n "$(celery_worktree_pids)" ] || die "This checkout's worker is not running" "Start it: ./rh dev worker"
+    # shellcheck disable=SC2046,SC2086
+    started_after "$SCRIPT_DIR/apps/backend/.env" $pids $(celery_worktree_pids) \
+        || die "The backend or worker started before apps/backend/.env last changed" "$again"
+    probe="sc-probe-$(date +%s)@local.dev"
+    curl -sf -o /dev/null -H 'Content-Type: application/json' -d "{\"email\": \"$probe\"}" "$BACKEND_URL/auth/magic-link"
+    for _ in $(seq 1 30); do
+        curl -sf "$MAIL_URL/messages?to=$probe" | grep -q '"subject"' && return 0
+        sleep 1
+    done
+    die "The backend's mail doesn't reach the mail catcher" "$again"
+}
+
+# Whether every process started after the file last changed.
+started_after() {
+    python3 - "$@" <<'PY'
+import subprocess, sys
+from datetime import datetime
+from pathlib import Path
+
+changed = Path(sys.argv[1]).stat().st_mtime
+for pid in sys.argv[2:]:
+    out = subprocess.run(["ps", "-o", "lstart=", "-p", pid], capture_output=True, text=True, env={"LC_ALL": "C", "PATH": "/bin:/usr/bin"}).stdout.strip()
+    # ps rounds down to the second.
+    if out and datetime.strptime(out, "%a %b %d %H:%M:%S %Y").timestamp() + 1 < changed:
+        sys.exit(1)
+PY
+}
+
 scenarios_summary() {
-    local report="$1" out="$2"
-    python3 - "$report" "$out" <<'PY'
+    local report="$1" out="$2" only="$3"
+    python3 - "$report" "$out" "$only" <<'PY'
 import json, sys
 from pathlib import Path
 
@@ -187,7 +222,11 @@ for sid, status, title, bugs in bad:
     print(f"         outcome {out / (sid + '.json')}")
     print(f"         video   {out / sid / 'video.webm'}")
     print(f"         trace   npx playwright show-trace {out / sid / 'trace.zip'}")
-sys.exit(1 if bad or not rows or (auth and auth[0][1] != "passed") else 0)
+# An id with no row was mistyped or belongs to the other tier.
+missing = sorted(set(filter(None, sys.argv[3].split(","))) - {r[0] for r in rows})
+if missing:
+    print(f"  NOT RUN {', '.join(missing)}: no such scenario in this tier")
+sys.exit(1 if bad or missing or not rows or (auth and auth[0][1] != "passed") else 0)
 PY
 }
 
@@ -199,6 +238,10 @@ run_scenarios() {
             --only) only="$2"; shift 2 ;;
             --seed) seed=true; shift ;;
             --run) run="$2"; shift 2 ;;
+            --yes)
+                # shellcheck disable=SC2034  # upgrade_start reads it
+                UPGRADE_YES=true
+                shift ;;
             --from) from="$2"; shift 2 ;;
             --install) install_check; return ;;
             -h|--help) scenarios_usage; return 0 ;;
@@ -231,6 +274,8 @@ run_scenarios() {
         || die "Playwright is not installed" "Run: cd apps/frontend && npm ci"
 
     [ -f "$SCRIPT_DIR/apps/backend/.env" ] || die "No apps/backend/.env in this checkout" "Run: ./rh dev init"
+    # Made here, where a failure stops the run: stack_settings would write its message to .env.
+    licence_key public >/dev/null
     write_stack_settings
     case $? in
         0) ;;
@@ -254,6 +299,8 @@ run_scenarios() {
 
     # seed.py adds what previous.py didn't.
     [ "$from" = upgrade ] && { upgrade_start; seed=true; }
+    # Before seeding, whose runs mail their owner.
+    check_mail_settings
     if ! seed_is_current; then
         rm -f "$SCENARIOS_STATE"
         seed=true
@@ -273,28 +320,18 @@ run_scenarios() {
     fi
     seed_phase links runs traffic
 
-    # A backend or worker started before the settings block still mails elsewhere.
-    local probe
-    probe="sc-probe-$(date +%s)@local.dev"
-    curl -sf -o /dev/null -H 'Content-Type: application/json' -d "{\"email\": \"$probe\"}" "$BACKEND_URL/auth/magic-link"
-    for _ in $(seq 1 30); do
-        curl -sf "$MAIL_URL/messages?to=$probe" | grep -q '"subject"' && break
-        sleep 1
-    done
-    curl -sf "$MAIL_URL/messages?to=$probe" | grep -q '"subject"' \
-        || die "The backend's mail doesn't reach the mail catcher" "Restart ./rh dev backend and ./rh dev worker, then run again"
-
     step "Running Playwright"
     local args=(test -c "$SCENARIOS_DIR/playwright.config.ts")
     [ "$tier" = core ] && args+=(--grep-invert @full)
     [ "$tier" = full-only ] && args+=(--grep-invert @core)
     [ -n "$only" ] && args+=(--grep "\\b($(echo "$only" | tr ',' '|')) ")
     (cd "$SCRIPT_DIR/apps/frontend" && npx playwright install chromium >/dev/null 2>&1)
-    (cd "$SCRIPT_DIR/apps/frontend" && NODE_PATH="$SCRIPT_DIR/apps/frontend/node_modules" npx playwright "${args[@]}")
-
-    local out="$SCENARIOS_DIR/out/$run"
-    scenarios_summary "$out/_report.json" "$out"
-    local rc=$?
+    # An earlier run of this name must not answer for this one.
+    local out="$SCENARIOS_DIR/out/$run" rc=0 played=0
+    rm -f "$out/_report.json"
+    (cd "$SCRIPT_DIR/apps/frontend" && NODE_PATH="$SCRIPT_DIR/apps/frontend/node_modules" npx playwright "${args[@]}") || played=$?
+    scenarios_summary "$out/_report.json" "$out" "$only" || rc=$?
+    [ "$played" = 0 ] || [ "$rc" != 0 ] || { err "Playwright ended with an error ($played)"; rc=1; }
     [ -z "$UPGRADE_DATA_BROKEN" ] || { err "$UPGRADE_DATA_BROKEN"; rc=1; }
     note "Outcomes, videos and traces: $out"
     note "Helper logs: $SCENARIOS_LOGS"

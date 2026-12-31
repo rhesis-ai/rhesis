@@ -38,7 +38,10 @@ test('U1 a viewer cannot edit tests or schedules, a member can', core, async ({ 
         expect.soft(status, `${label} ${k}`).toBe(want);
       }
       await sc.check(`${label}: test page affordances`, async () => {
-        sc.fact(`${label}.test_page_buttons`, await h.testPageAffordances(page, target.id));
+        const buttons = sc.fact(`${label}.test_page_buttons`, await h.testPageAffordances(page, target.id));
+        // A viewer reads the page without a button that changes the test.
+        if (can) expect.soft(buttons, 'an editor can edit').toContainEqual(expect.stringMatching(/^edit/i));
+        else expect.soft(buttons, 'a viewer cannot').toEqual([]);
         await page.screenshot({ path: path.join(sc.dir, `${label}-test-page.png`) });
       });
     } finally {

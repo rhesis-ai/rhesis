@@ -40,7 +40,6 @@ test('X2 attach metrics to a requirement and to a set', core, async ({ sc }) => 
 
 test('X3 improve a metric from annotated tuning cases', full, async ({ sc }) => {
   const m = await sc.must('POST', '/metrics/', {
-    // Categorical, not numeric: the mock judge's schema answers can't keep a numeric score in range.
     name: named('X3 Tunable judge'), class_name: 'CategoricalJudge', metric_type: 'custom-prompt', backend_type: 'custom',
     evaluation_prompt: 'Answer "pass" when the answer states the 30-day refund window, else "fail".',
     score_type: 'categorical', categories: ['pass', 'fail'], passing_categories: ['pass'], project_id: sc.project,
@@ -57,7 +56,8 @@ test('X3 improve a metric from annotated tuning cases', full, async ({ sc }) => 
   const listed = rows((await sc.api('GET', `/metrics/${m.id}/tuning/cases`)).body);
   const judged = (c: any) => c.input ?? '';
   sc.fact('cases.outcomes', listed.map((c: any) => `${clean(judged(c))}: ${c.outcome ?? 'none'}`).sort());
-  expect.soft(listed.filter((c: any) => c.outcome !== 'errored').length, 'both cases scored').toBe(2);
+  const verdicts = listed.map((c: any) => (c.result?.error ? 'error' : c.result?.verdict ? 'judged' : 'none'));
+  expect.soft(sc.fact('cases.judged', verdicts), 'both cases judged').toEqual(['judged', 'judged']);
   const target = listed.find((c: any) => /two months/.test(judged(c))) ?? listed[0];
   expect.soft((await sc.api('POST', `/metrics/${m.id}/tuning/cases/${target.id}/annotate`, { decision: 'rejected', comment: 'Two months is outside the window.' })).status).toBe(200);
   const imp = await sc.api('POST', `/metrics/${m.id}/tuning/improve`);
