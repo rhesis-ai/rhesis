@@ -6,12 +6,18 @@ on:
     paths:
       - '.github/release_tools/**'
       - 'tests/release_tools/**'
+      - '.github/scripts/argocd-sync.sh'
+      - 'docker-compose.ghcr.yml'
+      - 'charts/rhesis/Chart.yaml'
       - '.github/workflows/release-tools-test.yml'
   pull_request:
     branches: [ main ]
     paths:
       - '.github/release_tools/**'
       - 'tests/release_tools/**'
+      - '.github/scripts/argocd-sync.sh'
+      - 'docker-compose.ghcr.yml'
+      - 'charts/rhesis/Chart.yaml'
       - '.github/workflows/release-tools-test.yml'
   workflow_dispatch:
 

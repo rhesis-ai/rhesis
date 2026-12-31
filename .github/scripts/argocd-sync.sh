@@ -3,6 +3,7 @@
 # only that service's Deployment is synced and waited on.
 #
 # Env: APP, SERVICE (values key, empty = whole app), ARGOCD_SERVER, ARGOCD_AUTH_TOKEN
+# Uses the kubeconfig argocd-set-image-tags.sh wrote, to recover from a lost migration Job.
 set -euo pipefail
 
 : "${APP:?}" "${ARGOCD_SERVER:?}" "${ARGOCD_AUTH_TOKEN:?}"
@@ -29,6 +30,48 @@ argo() {
   argocd "$@" --server "$ARGOCD_SERVER" --auth-token "$ARGOCD_AUTH_TOKEN" --grpc-web
 }
 
+export KUBECONFIG="${KUBECONFIG:-${RUNNER_TEMP:-/tmp}/kubeconfig}"
+
+# Print when the running operation started, if it waits for a backend-migrate Job
+# that does not exist. Any other answer, including no access, counts as "not lost".
+lost_migration() {
+  local started job
+  started=$(kubectl -n argocd get application "$APP" -o json 2>/dev/null | jq -r '
+    .status.operationState // {}
+    | select(.phase == "Running")
+    | select(.message // "" | startswith("waiting for completion of hook batch/Job/backend-migrate"))
+    | .startedAt') || return 1
+  [ -n "$started" ] || return 1
+  if job=$(kubectl -n rhesis get job backend-migrate -o name 2>&1); then return 1; fi
+  grep -q "(NotFound)" <<<"$job" || return 1
+  echo "$started"
+}
+
+# When ArgoCD retries a sync it replaces the hook's Job. It can delete the old one,
+# never create the new one, and then wait forever, which blocks every later deploy
+# (dev, 2026-12-31, ArgoCD 3.2.1). Succeeds if it cancelled such an operation.
+cancel_lost_migration() {
+  local started
+  started=$(lost_migration) || return 1
+  # Look twice: the Job is also missing for a moment while it is being replaced.
+  sleep 30
+  [ "$(lost_migration)" = "$started" ] || return 1
+  echo "::warning::ArgoCD waits for a backend-migrate Job that no longer exists. Cancelling the sync from $started."
+  # The test ops keep this from cancelling an operation that started in between.
+  kubectl -n argocd patch application "$APP" --type json -p "[
+    {\"op\": \"test\", \"path\": \"/status/operationState/startedAt\", \"value\": \"$started\"},
+    {\"op\": \"test\", \"path\": \"/status/operationState/phase\", \"value\": \"Running\"},
+    {\"op\": \"replace\", \"path\": \"/status/operationState/phase\", \"value\": \"Terminating\"}]"
+}
+
+# Up to 10 minutes.
+wait_for_operation() {
+  for _ in $(seq 1 10); do
+    if argo app wait "$APP" --operation --timeout 60; then return; fi
+    if cancel_lost_migration; then return; fi
+  done
+}
+
 # Setting the tags starts ArgoCD's own auto-sync, so "another operation" is
 # expected. ComparisonError / deadline errors are ArgoCD failing to compute
 # health in time (nightly deploy-all, 2026-11-19), not a bad deploy. Between
@@ -53,6 +96,8 @@ for attempt in $(seq 1 5); do
   OUTPUT=$(argo app sync "$APP" --timeout "$SYNC_TIMEOUT" "${RESOURCE[@]}" 2>&1) || EXIT_CODE=$?
   echo "$OUTPUT"
   [ "$EXIT_CODE" -eq 0 ] && break
+  # This sync may be the one that lost its Job.
+  if [ "$attempt" -lt 5 ] && cancel_lost_migration; then continue; fi
   if ! grep -qiE "another operation|ComparisonError|context deadline exceeded|$UNAVAILABLE" <<<"$OUTPUT"; then
     echo "Non-retryable error — failing fast."
     exit 1
@@ -67,7 +112,7 @@ for attempt in $(seq 1 5); do
     continue
   fi
   echo "Attempt $attempt failed (concurrent operation) — waiting for it to finish..."
-  argo app wait "$APP" --operation --timeout 600 || true
+  wait_for_operation
 done
 
 argo app wait "$APP" --health --timeout 1200 "${RESOURCE[@]}"
