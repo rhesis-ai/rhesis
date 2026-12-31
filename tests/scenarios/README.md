@@ -46,11 +46,11 @@ since the last seed. All ports come from `scripts/rh/ports.sh`, so two worktrees
 suite at once. A helper that already answers its health check is reused; anything else on its
 port stops the run.
 
-| Tier | Needs | Takes |
-|---|---|---|
-| `core` | the dev stack; judges run on the mock judge, endpoints are the stub | about 20 minutes |
+| Tier        | Needs                                                                                                                                                                    | Takes            |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------- |
+| `core`      | the dev stack; judges run on the mock judge, endpoints are the stub                                                                                                      | about 20 minutes |
 | `full-only` | the stack's real model in `apps/backend/.env` (`DEFAULT_*_MODEL` and its key), and `GEMINI_API_KEY` there for the travel agent (Vertex credentials alone don't start it) | about 20 minutes |
-| `full` | both of the above, in one run | about 40 minutes |
+| `full`      | both of the above, in one run                                                                                                                                            | about 40 minutes |
 
 The real-model scenarios (Penelope conversations, generation, the Architect, the travel agent)
 make a few hundred calls on a small, cheap model.
@@ -96,83 +96,83 @@ release's run against this one, and labels each `same`, `differs`, `fixed` or `b
 exact verdicts. `@full` scenarios use the real model and assert only shape (counts within limits,
 a verdict present, the asked kind of test), never text.
 
-| Id | Tier | What it checks |
-|---|---|---|
-| T1 | core | Manual Test Writer: a Single-Turn test with an expected response; tool calls added on the test page; read back through the API and the page |
-| T2 | core | Manual Test Writer: a Multi-Turn test with a goal, instructions, minimum and maximum turns |
-| T3 | core | Edit the expected response and tool calls on the test page; nothing dropped |
-| T4 | core | Bulk-create Single-Turn and Multi-Turn sets through the API and the SDK; a set of both types is refused |
-| T5 | core | CSV import of Single-Turn tests, Multi-Turn tests, and a file with a row of the other type, which is refused. A downloaded set imports back with the same tests |
-| T6 | full | Generate Single-Turn and Multi-Turn tests from a prompt, and Single-Turn tests from a source |
-| T7 | full | Generate an OWASP set; import a Garak probe |
-| T8 | core | Explorer: import a set, get outputs and evaluate for one topic, label a test, run the session (its tests, not its topics) and export it |
-| T9 | full | Playground: send three messages, save the conversation as a Multi-Turn test and one message as a Single-Turn test; a suggested requirement is one the project has |
-| T10 | core | Assign tests to a set: a selection of both types is not allowed, and a Multi-Turn test is not offered a Single-Turn set |
-| T11 | core | Search tests by text (API and list) |
-| T12 | core | Delete a test that has results; the results stay |
-| R1 | core | Run a Single-Turn set on REST from the drawer with three rule metrics and a judge |
-| R2 | full | Run a Multi-Turn set with Penelope; each conversation within its turn limit with a Goal Achievement verdict |
-| R3 | core | Run on WebSocket and on the SDK connector (the echo connector app) |
-| R4 | core | Run a batch of two sets |
-| R5 | core | Run with two metrics picked in the drawer; only those run |
-| R6 | core | A set's own metric takes the place of its requirement's |
-| R7 | core | Preflight fails a model that doesn't exist and warns about an output mapping that finds nothing; warns about a metric that can't be judged on the endpoint, in the API and the drawer; counts the tests without an expected response for a judge that names it; and says a conversation metric is left out of a Single-Turn set |
-| R8 | core | Schedules: create, edit, refuse too often, pause, resume, skip, run now, and let one fire |
-| R9 | core | Cancel a run in flight |
-| R10 | core | Near the usage cap: each test counts once (not its judge calls), a run past the cap gets a 402, the usage page shows the count |
-| R11 | full | Run on a real agent over the SDK connector (the travel agent) |
-| A1 | core | Result view of a Single-Turn test: tabs, checks and one score per metric |
-| A2 | core | Run grid status filter and pagination |
-| A3 | core | Compare two runs of a set |
-| A4 | core | Override a verdict in the drawer and annotate from the grid |
-| A5 | core | Insights filters and grouping by category and topic |
-| A5b | core | Insights split into Single-Turn and Multi-Turn tests |
-| A6 | core | Export results to CSV |
-| A7 | core | The endpoint report panel |
-| A8 | core | Re-score a run with another metric: a new run, the old one unchanged |
-| A9 | core | A saved report's numbers |
-| X1 | core | Create a rule metric and a judge metric with targets and preview |
-| X2 | core | Attach metrics to a requirement and a set |
-| X3 | full | Improve a metric from annotated tuning cases |
-| X4 | full | Generate a metric from a prompt |
-| X5 | core | Create a judge with `@Expected response` in the app: it is stored as `{{ expected.response }}`, listed first, and runs only on the test that has one; an unknown name is refused |
-| P1 | core | Stub and OTLP traces arrive and are scored by project trace metrics |
-| P2 | core | Trace list filters |
-| P3 | core | Re-score production traces in place |
-| P4 | core | Trace view: results on the turn and the spans |
-| G1 | full | The Architect builds and runs a test set from a short PRD |
-| G2 | full | The Architect adds Multi-Turn tests to an existing set |
-| G3 | core | MCP: create sets, run, read results and insights |
-| G4 | core | MCP schedule tools: create, pause, run now |
-| G6 | core | SDK: pull a set, edit, push, export CSV |
-| G7 | core | `rhesis migrate` copies a project and verifies |
-| U1 | core | A viewer can't edit tests or schedules, a member can (RBAC, magic-link sign-in) |
-| U2 | core | The audit log records test, set, schedule and run changes |
-| U3 | core | Deleting an org with runs and schedules (the operator procedure) removes all its rows and keeps every other org's |
-| U4 | core | Sign in, switch project, land on the Architect |
-| U5 | core | A connector app registers on this SDK; the PyPI release registers or is told which version to install |
-| S1 | core | Add a model provider on the models page; Connect waits for a passing connection test; a wrong endpoint fails the test |
-| S2 | core | Test an unsaved and a saved endpoint, and from the endpoint page |
-| S3 | full | Auto-configure an endpoint from its URL; the mapping it finds answers |
-| S4 | core | Create an API token on the tokens page, use it, refresh it (the old one stops working), delete it |
-| S5 | core | Invite a member from the team page; they sign in from the mail; making them a viewer stops their writes |
-| S6 | core | Create a project in the wizard, switch to it; its sets stay out of other projects |
-| S7 | core | Organization settings: the product name saves from the Branding tab, a partial update keeps the rest, a bad colour is refused |
-| S8 | core | A new user signs in from the mail and sets up an organization and project in onboarding |
-| W1 | core | Upload a knowledge source on the knowledge page; its text is extracted and shown |
-| W2 | full | Generate questions from a file uploaded as a source (T6 uses a typed source) |
-| W3 | core | Attach a picture on the test page, download it, delete it; a text file is refused |
-| W4 | core | Create a task on the tasks page and assign it (the assignee gets a mail), comment, complete it |
-| W5 | core | The annotations page as a review queue: an open annotation is listed as open until it is resolved |
-| W6 | core | Create a report in the drawer, publish it, export the PDF, copy it as a new draft |
-| W7 | core | Create an experiment and version its parameters: the same values make no new version |
-| W8 | core | The dashboard opens the insights with a pass rate |
-| I1 | core | A tool connection that can't be reached fails its test and can't be saved |
-| I2 | core | An API client trades an identity provider token for API access; read scope can't write; rotating and disabling cut it off |
-| I3 | core | A finished run mails its owner; a schedule mails when set to "always" and not when set to "never" |
-| I4 | core | Sign in with a link from the mail; the link works once |
-| I5 | core | Sign up with a password, verify the address from the mail, sign in; a wrong password is refused |
-| I6 | core | Set up SSO on the SSO tab with the mock identity provider; a member signs in through it, an unknown address doesn't |
+| Id  | Tier | What it checks                                                                                                                                                                                                                                                                                                                  |
+| --- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T1  | core | Manual Test Writer: a Single-Turn test with an expected response; tool calls added on the test page; read back through the API and the page                                                                                                                                                                                     |
+| T2  | core | Manual Test Writer: a Multi-Turn test with a goal, instructions, minimum and maximum turns                                                                                                                                                                                                                                      |
+| T3  | core | Edit the expected response and tool calls on the test page; nothing dropped                                                                                                                                                                                                                                                     |
+| T4  | core | Bulk-create Single-Turn and Multi-Turn sets through the API and the SDK; a set of both types is refused                                                                                                                                                                                                                         |
+| T5  | core | CSV import of Single-Turn tests, Multi-Turn tests, and a file with a row of the other type, which is refused. A downloaded set imports back with the same tests                                                                                                                                                                 |
+| T6  | full | Generate Single-Turn and Multi-Turn tests from a prompt, and Single-Turn tests from a source                                                                                                                                                                                                                                    |
+| T7  | full | Generate an OWASP set; import a Garak probe                                                                                                                                                                                                                                                                                     |
+| T8  | core | Explorer: import a set, get outputs and evaluate for one topic, label a test, run the session (its tests, not its topics) and export it                                                                                                                                                                                         |
+| T9  | full | Playground: send three messages, save the conversation as a Multi-Turn test and one message as a Single-Turn test; a suggested requirement is one the project has                                                                                                                                                               |
+| T10 | core | Assign tests to a set: a selection of both types is not allowed, and a Multi-Turn test is not offered a Single-Turn set                                                                                                                                                                                                         |
+| T11 | core | Search tests by text (API and list)                                                                                                                                                                                                                                                                                             |
+| T12 | core | Delete a test that has results; the results stay                                                                                                                                                                                                                                                                                |
+| R1  | core | Run a Single-Turn set on REST from the drawer with three rule metrics and a judge                                                                                                                                                                                                                                               |
+| R2  | full | Run a Multi-Turn set with Penelope; each conversation within its turn limit with a Goal Achievement verdict                                                                                                                                                                                                                     |
+| R3  | core | Run on WebSocket and on the SDK connector (the echo connector app)                                                                                                                                                                                                                                                              |
+| R4  | core | Run a batch of two sets                                                                                                                                                                                                                                                                                                         |
+| R5  | core | Run with two metrics picked in the drawer; only those run                                                                                                                                                                                                                                                                       |
+| R6  | core | A set's own metric takes the place of its requirement's                                                                                                                                                                                                                                                                         |
+| R7  | core | Preflight fails a model that doesn't exist and warns about an output mapping that finds nothing; warns about a metric that can't be judged on the endpoint, in the API and the drawer; counts the tests without an expected response for a judge that names it; and says a conversation metric is left out of a Single-Turn set |
+| R8  | core | Schedules: create, edit, refuse too often, pause, resume, skip, run now, and let one fire                                                                                                                                                                                                                                       |
+| R9  | core | Cancel a run in flight                                                                                                                                                                                                                                                                                                          |
+| R10 | core | Near the usage cap: each test counts once (not its judge calls), a run past the cap gets a 402, the usage page shows the count                                                                                                                                                                                                  |
+| R11 | full | Run on a real agent over the SDK connector (the travel agent)                                                                                                                                                                                                                                                                   |
+| A1  | core | Result view of a Single-Turn test: tabs, checks and one score per metric                                                                                                                                                                                                                                                        |
+| A2  | core | Run grid status filter and pagination                                                                                                                                                                                                                                                                                           |
+| A3  | core | Compare two runs of a set                                                                                                                                                                                                                                                                                                       |
+| A4  | core | Override a verdict in the drawer and annotate from the grid                                                                                                                                                                                                                                                                     |
+| A5  | core | Insights filters and grouping by category and topic                                                                                                                                                                                                                                                                             |
+| A5b | core | Insights split into Single-Turn and Multi-Turn tests                                                                                                                                                                                                                                                                            |
+| A6  | core | Export results to CSV                                                                                                                                                                                                                                                                                                           |
+| A7  | core | The endpoint report panel                                                                                                                                                                                                                                                                                                       |
+| A8  | core | Re-score a run with another metric: a new run, the old one unchanged                                                                                                                                                                                                                                                            |
+| A9  | core | A saved report's numbers                                                                                                                                                                                                                                                                                                        |
+| X1  | core | Create a rule metric and a judge metric with targets and preview                                                                                                                                                                                                                                                                |
+| X2  | core | Attach metrics to a requirement and a set                                                                                                                                                                                                                                                                                       |
+| X3  | full | Improve a metric from annotated tuning cases                                                                                                                                                                                                                                                                                    |
+| X4  | full | Generate a metric from a prompt                                                                                                                                                                                                                                                                                                 |
+| X5  | core | Create a judge with `@Expected response` in the app: it is stored as `{{ expected.response }}`, listed first, and runs only on the test that has one; an unknown name is refused                                                                                                                                                |
+| P1  | core | Stub and OTLP traces arrive and are scored by project trace metrics                                                                                                                                                                                                                                                             |
+| P2  | core | Trace list filters                                                                                                                                                                                                                                                                                                              |
+| P3  | core | Re-score production traces in place                                                                                                                                                                                                                                                                                             |
+| P4  | core | Trace view: results on the turn and the spans                                                                                                                                                                                                                                                                                   |
+| G1  | full | The Architect builds and runs a test set from a short PRD                                                                                                                                                                                                                                                                       |
+| G2  | full | The Architect adds Multi-Turn tests to an existing set                                                                                                                                                                                                                                                                          |
+| G3  | core | MCP: create sets, run, read results and insights                                                                                                                                                                                                                                                                                |
+| G4  | core | MCP schedule tools: create, pause, run now                                                                                                                                                                                                                                                                                      |
+| G6  | core | SDK: pull a set, edit, push, export CSV                                                                                                                                                                                                                                                                                         |
+| G7  | core | `rhesis migrate` copies a project and verifies                                                                                                                                                                                                                                                                                  |
+| U1  | core | A viewer can't edit tests or schedules, a member can (RBAC, magic-link sign-in)                                                                                                                                                                                                                                                 |
+| U2  | core | The audit log records test, set, schedule and run changes                                                                                                                                                                                                                                                                       |
+| U3  | core | Deleting an org with runs and schedules (the operator procedure) removes all its rows and keeps every other org's                                                                                                                                                                                                               |
+| U4  | core | Sign in, switch project, land on the Architect                                                                                                                                                                                                                                                                                  |
+| U5  | core | A connector app registers on this SDK; the PyPI release registers or is told which version to install                                                                                                                                                                                                                           |
+| S1  | core | Add a model provider on the models page; Connect waits for a passing connection test; a wrong endpoint fails the test                                                                                                                                                                                                           |
+| S2  | core | Test an unsaved and a saved endpoint, and from the endpoint page                                                                                                                                                                                                                                                                |
+| S3  | full | Auto-configure an endpoint from its URL; the mapping it finds answers                                                                                                                                                                                                                                                           |
+| S4  | core | Create an API token on the tokens page, use it, refresh it (the old one stops working), delete it                                                                                                                                                                                                                               |
+| S5  | core | Invite a member from the team page; they sign in from the mail; making them a viewer stops their writes                                                                                                                                                                                                                         |
+| S6  | core | Create a project in the wizard, switch to it; its sets stay out of other projects                                                                                                                                                                                                                                               |
+| S7  | core | Organization settings: the product name saves from the Branding tab, a partial update keeps the rest, a bad colour is refused                                                                                                                                                                                                   |
+| S8  | core | A new user signs in from the mail and sets up an organization and project in onboarding                                                                                                                                                                                                                                         |
+| W1  | core | Upload a knowledge source on the knowledge page; its text is extracted and shown                                                                                                                                                                                                                                                |
+| W2  | full | Generate questions from a file uploaded as a source (T6 uses a typed source)                                                                                                                                                                                                                                                    |
+| W3  | core | Attach a picture on the test page, download it, delete it; a text file is refused                                                                                                                                                                                                                                               |
+| W4  | core | Create a task on the tasks page and assign it (the assignee gets a mail), comment, complete it                                                                                                                                                                                                                                  |
+| W5  | core | The annotations page as a review queue: an open annotation is listed as open until it is resolved                                                                                                                                                                                                                               |
+| W6  | core | Create a report in the drawer, publish it, export the PDF, copy it as a new draft                                                                                                                                                                                                                                               |
+| W7  | core | Create an experiment and version its parameters: the same values make no new version                                                                                                                                                                                                                                            |
+| W8  | core | The dashboard opens the insights with a pass rate                                                                                                                                                                                                                                                                               |
+| I1  | core | A tool connection that can't be reached fails its test and can't be saved                                                                                                                                                                                                                                                       |
+| I2  | core | An API client trades an identity provider token for API access; read scope can't write; rotating and disabling cut it off                                                                                                                                                                                                       |
+| I3  | core | A finished run mails its owner; a schedule mails when set to "always" and not when set to "never"                                                                                                                                                                                                                               |
+| I4  | core | Sign in with a link from the mail; the link works once                                                                                                                                                                                                                                                                          |
+| I5  | core | Sign up with a password, verify the address from the mail, sign in; a wrong password is refused                                                                                                                                                                                                                                 |
+| I6  | core | Set up SSO on the SSO tab with the mock identity provider; a member signs in through it, an unknown address doesn't                                                                                                                                                                                                             |
 
 Ids follow the original scenario list. R11 is R3's real-agent half, split out so R3 stays
 deterministic. Not carried over:
