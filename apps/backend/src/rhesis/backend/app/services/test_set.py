@@ -1134,11 +1134,11 @@ def count_test_set_tests(
     match: "TagMatch | None" = None,
     test_ids: Sequence[str] | None = None,
 ) -> int:
-    """Count active tests in a test set, or only those carrying ``tests_tagged``.
+    """Count the tests a run of the set would execute, or only those carrying ``tests_tagged``.
 
     ``test_ids`` counts among those versions of a file's tests instead."""
     return test_set_crud.count_set_tests(
-        db, test_set_id, tests_tagged, match=match, test_ids=test_ids
+        db, test_set_id, tests_tagged, match=match, test_ids=test_ids, runnable=True
     )
 
 
@@ -1309,6 +1309,7 @@ def _validate_reference_test_run(
         tests_tagged,
         without_output_in_run=db_ref_run.id,
         test_ids=test_ids,
+        runnable=True,
     )
     if missing:
         ref_tags = run_tests_tagged(db_ref_run)
