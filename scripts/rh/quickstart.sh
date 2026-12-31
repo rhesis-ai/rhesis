@@ -7,7 +7,8 @@
 # ============================================================================
 
 # A dedicated project name keeps ./rh delete off containers created elsewhere.
-PROJECT_NAME="rhesis-quickstart"
+# ./rh scenarios --install sets its own, so it never touches yours.
+PROJECT_NAME="${RHESIS_QUICKSTART_PROJECT:-rhesis-quickstart}"
 
 # Written by start/restart so the other commands reuse the same compose merge.
 QUICKSTART_COMPOSE_MODE_FILE="$SCRIPT_DIR/.rhesis-quickstart-compose.mode"
@@ -471,6 +472,35 @@ view_logs() {
     else
         qs_compose logs -f "$1"
     fi
+}
+
+# ============================================================================
+# ./rh check
+# ============================================================================
+
+# Only looks: `up` would start a stopped stack, and could recreate services whose settings
+# ./rh start set for itself.
+check_all() {
+    cd_or_die "$SCRIPT_DIR" "Script"
+    step "Waiting for every service to be healthy..."
+    local service id health
+    for service in $QUICKSTART_SERVICES; do
+        id=$(qs_compose ps -q "$service" 2>/dev/null)
+        [ -n "$id" ] || die "$service is not running" "Start everything: ./rh start"
+        for _ in $(seq 1 120); do
+            health=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id" 2>/dev/null)
+            case "$health" in healthy|running) break ;; esac
+            sleep 5
+        done
+        case "$health" in healthy|running) ;; *) die "$service did not turn healthy (${health:-gone})" "See: ./rh logs" ;; esac
+    done
+    local backend_port frontend_port
+    backend_port=$(quickstart_env_port BACKEND_PORT 8080)
+    frontend_port=$(quickstart_env_port FRONTEND_PORT 3000)
+    curl -fsS -o /dev/null "http://localhost:$backend_port/health" || die "The backend's /health did not answer"
+    curl -fsS -o /dev/null "http://localhost:$frontend_port/api/health" || die "The frontend's /api/health did not answer"
+    curl -fsS -o /dev/null "http://localhost:$frontend_port/" || die "The app's front page did not load"
+    ok "Every service is healthy and the app answers"
 }
 
 # ============================================================================
