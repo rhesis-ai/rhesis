@@ -13,24 +13,6 @@ import EmailIcon from '@mui/icons-material/EmailOutlined';
 import { useSession } from 'next-auth/react';
 import { getBaseUrl } from '@/utils/url-resolver';
 
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
-
-/** What to tell the user, given when their account locks (if it does). */
-export function verificationMessage(
-  dueAt: string | null | undefined,
-  now: number = Date.now()
-): string {
-  const due = dueAt ? Date.parse(dueAt) : NaN;
-  if (Number.isNaN(due)) {
-    return 'Please verify your email address. Check your inbox for a verification link.';
-  }
-  const daysLeft = Math.ceil((due - now) / MS_PER_DAY);
-  if (daysLeft <= 1) {
-    return 'Verify your email today to keep access to your account. Check your inbox for the link.';
-  }
-  return `Verify your email within ${daysLeft} days to keep access to your account. Check your inbox for the link.`;
-}
-
 export default function VerificationBanner() {
   const theme = useTheme();
   const { data: session } = useSession();
@@ -40,8 +22,9 @@ export default function VerificationBanner() {
   const user = session?.user;
   const isEmailVerified = user?.is_email_verified ?? true;
 
-  // Not dismissible: the account locks if the address isn't verified in time.
-  if (isEmailVerified || !user?.email) {
+  // Only older accounts, which have no deadline, can be in the app unverified. An account
+  // with one is locked out until it verifies, or its instance can't send the email at all.
+  if (isEmailVerified || !user?.email || user.email_verification_due_at) {
     return null;
   }
 
@@ -103,7 +86,7 @@ export default function VerificationBanner() {
         >
           {resent
             ? 'Verification email sent! Check your inbox.'
-            : verificationMessage(user.email_verification_due_at)}
+            : 'Please verify your email address. Check your inbox for a verification link.'}
         </Typography>
         {!resent && (
           <Button

@@ -185,6 +185,29 @@ export function decodeJwtUser(jwt: string): SessionUserClaims | null {
   }
 }
 
+/**
+ * The session's copy of the user, brought up to date from a newer token.
+ * Without this it keeps its sign-in values, such as an unverified email.
+ */
+function withLatestClaims<T extends SessionUserClaims>(
+  user: T,
+  sessionToken: string | undefined
+): T {
+  const claims = sessionToken ? decodeJwtUser(sessionToken) : null;
+  if (!claims) return user;
+  return {
+    ...user,
+    organization_id: claims.organization_id ?? user.organization_id,
+    name: claims.name ?? user.name,
+    email: claims.email ?? user.email,
+    image: claims.picture ?? user.image,
+    picture: claims.picture ?? user.picture,
+    is_email_verified: claims.is_email_verified ?? user.is_email_verified,
+    email_verification_due_at:
+      claims.email_verification_due_at ?? user.email_verification_due_at,
+  };
+}
+
 interface TokenFreshness {
   session_token?: string;
   refresh_token?: string;
@@ -306,12 +329,18 @@ export async function getFreshAccessToken(req: {
   let refreshedCookie: string | null = null;
   if (refreshed.session_token !== sessionToken) {
     // An actual refresh happened (as opposed to the token already being
-    // fresh) — re-encode the full original claims with only the
+    // fresh) — re-encode the full original claims with only the user and
     // token/expiry fields swapped, so nothing else carried on the token
-    // (`user`, `sub`, etc.) is lost.
+    // (`sub`, etc.) is lost.
     refreshedCookie = await defaultEncode({
       token: {
         ...token,
+        ...(token.user && {
+          user: withLatestClaims(
+            token.user as SessionUserClaims,
+            refreshed.session_token
+          ),
+        }),
         session_token: refreshed.session_token,
         refresh_token: refreshed.refresh_token,
         access_token_expires: refreshed.access_token_expires,
@@ -498,19 +527,7 @@ export const authConfig: NextAuthConfig = {
         token.session_token = session.session_token;
         token.access_token_expires = decodeJwtExpiry(session.session_token);
         if (token.user) {
-          // Reflect any updated org/profile claims from the new token.
-          const claims = decodeJwtUser(session.session_token);
-          if (claims) {
-            token.user = {
-              ...token.user,
-              organization_id:
-                claims.organization_id ?? token.user.organization_id,
-              name: claims.name ?? token.user.name,
-              email: claims.email ?? token.user.email,
-              image: claims.picture ?? token.user.image,
-              picture: claims.picture ?? token.user.picture,
-            };
-          }
+          token.user = withLatestClaims(token.user, session.session_token);
         }
         delete token.error;
         return token;
@@ -526,6 +543,9 @@ export const authConfig: NextAuthConfig = {
         },
         incomingClientHeaders
       );
+      if (token.user && refreshed.session_token !== token.session_token) {
+        token.user = withLatestClaims(token.user, refreshed.session_token);
+      }
       token.session_token = refreshed.session_token;
       token.refresh_token = refreshed.refresh_token;
       token.access_token_expires = refreshed.access_token_expires;
