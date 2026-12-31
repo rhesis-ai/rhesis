@@ -90,7 +90,7 @@ def endpoint_attributes(client: Any, function_name: str) -> dict | None:
 
 
 def endpoint(
-    name: str | None = None,
+    name: str | Callable | None = None,
     request_mapping: dict | None = None,
     response_mapping: dict | None = None,
     serializers: dict | None = None,
@@ -268,6 +268,9 @@ def endpoint(
 
     Without a RhesisClient and without RHESIS_API_KEY the function is left as it is.
     """
+
+    if callable(name):  # written as @endpoint, without parentheses
+        return endpoint()(name)
 
     def decorator(func: Callable) -> Callable:
         _default_client = decorator_client("endpoint")

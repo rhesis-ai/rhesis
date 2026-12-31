@@ -15,7 +15,7 @@ def _check_signature(func: Callable) -> None:
 
 
 def probe(
-    name: str | None = None,
+    name: str | Callable | None = None,
     partitioned: bool = False,
     description: str | None = None,
 ) -> Callable:
@@ -39,6 +39,9 @@ def probe(
             rows = db.execute("select order_id, count(*) from refunds where tag = ?", [ctx.tag])
             return {f"orders/{order}": {"refunds": n} for order, n in rows}
     """
+
+    if callable(name):  # written as @probe, without parentheses
+        return probe()(name)
 
     def decorator(func: Callable) -> Callable:
         client = decorator_client("probe")

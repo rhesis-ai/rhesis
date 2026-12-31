@@ -5,7 +5,7 @@ import json
 import pytest
 
 from rhesis.sdk.cli import main
-from tests.sdk.cli.conftest import Reply, git
+from tests.sdk.cli.conftest import Reply, git, store_session
 
 TEST_SET = """
 name: {name}
@@ -268,3 +268,18 @@ def test_run_plays_the_requirements_metrics(platform, add_file):
     assert main(["run", "--no-wait"]) == 0
     (call,) = platform.calls("POST", "/dev_work/runs")
     assert call.json["versions"]["requirements"] == {"r-Refunds once": ["One refund"]}
+
+
+def test_a_judge_in_a_file_needs_no_key_after_a_browser_sign_in(
+    platform, api, add_file, monkeypatch
+):
+    monkeypatch.delenv("RHESIS_API_KEY")
+    store_session(api.url)
+    scale = "min_score: 0, max_score: 1, threshold: 1"
+    judge = f"metrics:\n  - {{name: Honest, evaluation_prompt: Is it true, {scale}}}\ntests:"
+    add_file("refunds.yaml", f"name: R\n{judge}\n  - {{key: a, requirement: Tells, input: Hi}}\n")
+
+    assert main(["sync"]) == 0
+
+    [call] = api.calls("POST", "/test_sets/sync")
+    assert call.json["metrics"][0]["name"] == "Honest"

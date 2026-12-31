@@ -76,18 +76,27 @@ def decorator_client(decorator: str) -> Optional["Client"]:
     """The client a decorator registers with, made once from the environment when the code
     created none. None when the connector is disabled or there is no key: the decorator then
     leaves the function as it is, so an agent with Rhesis decorators runs anywhere."""
+    return _client_or_none(f"@{decorator}")
+
+
+def _client_or_none(what: str) -> Optional["Client"]:
     from rhesis.sdk.clients.rhesis import CONNECTOR_DISABLED, RhesisClient
 
     with _create_lock:
         if _default_client is None:
             if not CONNECTOR_DISABLED and not os.getenv(API_KEY_ENV):
-                _say_no_key(decorator)
+                _say_no_key(what)
                 return None
             RhesisClient.from_environment()  # registers itself as the default
     return None if is_client_disabled() else _default_client
 
 
-def _say_no_key(decorator: str) -> None:
+def instrumentation_client() -> Optional["Client"]:
+    """The client ``auto_instrument`` sends its spans with; made like a decorator's."""
+    return _client_or_none("auto_instrument()")
+
+
+def _say_no_key(what: str) -> None:
     """Once per process: a missing key is normal in the agent's own tests, and a mistake in a
     service that Rhesis should reach."""
     global _no_key_said
@@ -95,10 +104,10 @@ def _say_no_key(decorator: str) -> None:
         return
     _no_key_said = True
     logger.warning(
-        "RHESIS_API_KEY is not set, so @%s and other Rhesis decorators do nothing here. "
+        "RHESIS_API_KEY is not set, so %s and the Rhesis decorators do nothing here. "
         "`rhesis run module:function` and `rhesis serve module:function` set it. "
         "Elsewhere, set it, or create a RhesisClient before the first decorator.",
-        decorator,
+        what,
     )
 
 

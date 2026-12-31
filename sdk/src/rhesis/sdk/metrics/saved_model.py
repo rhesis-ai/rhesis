@@ -1,5 +1,6 @@
 """A metric judging with a model saved on the platform: ``model=Models.pull(name=...)``."""
 
+from functools import cached_property
 from typing import Any, Dict, List, Optional
 
 from rhesis.sdk.entities.model import Model
@@ -31,6 +32,35 @@ class _PlatformOnlyModel(BaseLLM):
 
     def generate_batch(self, *args: Any, **kwargs: Any) -> List[Any]:
         raise ModelCallRefused(self._refusal)
+
+
+class DefaultModel(BaseLLM):
+    """The default model, made on first use. Reading a metric from a file needs no API key;
+    judging with it on this machine does."""
+
+    def __init__(self) -> None:
+        super().__init__("")
+
+    def load_model(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+    @cached_property
+    def _made(self) -> BaseLLM:
+        from rhesis.sdk.models.factory import get_model
+
+        return get_model()
+
+    def get_model_name(self, *args: Any, **kwargs: Any) -> str:
+        return self._made.get_model_name(*args, **kwargs)
+
+    def generate(self, *args: Any, **kwargs: Any) -> Any:
+        return self._made.generate(*args, **kwargs)
+
+    async def a_generate(self, *args: Any, **kwargs: Any) -> Any:
+        return await self._made.a_generate(*args, **kwargs)
+
+    def generate_batch(self, *args: Any, **kwargs: Any) -> List[Any]:
+        return self._made.generate_batch(*args, **kwargs)
 
 
 def model_to_judge_with(saved: Model) -> Any:

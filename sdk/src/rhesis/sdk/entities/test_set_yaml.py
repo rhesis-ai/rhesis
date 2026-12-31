@@ -314,6 +314,7 @@ def requirement_definitions(test_set: "TestSet") -> Dict[str, Any]:
 def _metric(entry: Any) -> Any:
     """A saved metric's name as it is, or the metric defined in the file."""
     from rhesis.sdk.metrics.metric import Metric
+    from rhesis.sdk.metrics.saved_model import DefaultModel
 
     if isinstance(entry, str):
         if not entry.strip():
@@ -329,7 +330,7 @@ def _metric(entry: Any) -> Any:
     steps = settings.get("evaluation_steps")
     if isinstance(steps, list) and all(isinstance(step, str) for step in steps):
         settings["evaluation_steps"] = "\n".join(f"{n}. {s}" for n, s in enumerate(steps, 1))
-    return Metric(**settings)
+    return Metric(**settings, model=DefaultModel())
 
 
 def _rule_classes() -> Dict[str, type]:

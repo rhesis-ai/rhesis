@@ -56,7 +56,7 @@ def _validate_metric_signature(func: Callable) -> list[str]:
 
 
 def metric(
-    name: str | None = None,
+    name: str | Callable | None = None,
     score_type: str = "numeric",
     description: str | None = None,
     **extra_metadata,
@@ -107,6 +107,9 @@ def metric(
         def at_most_five_tool_calls(trace: Trace) -> dict:
             return {"score": 1.0 if len(trace.tool_calls) <= 5 else 0.0}
     """
+
+    if callable(name):  # written as @metric, without parentheses
+        return metric()(name)
 
     def decorator(func: Callable) -> Callable:
         _default_client = decorator_client("metric")

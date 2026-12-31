@@ -7,6 +7,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from rhesis.sdk.decorators import _state, endpoint, metric, observe, probe
+from rhesis.sdk.telemetry import auto_instrument
 
 
 @pytest.fixture
@@ -132,3 +133,43 @@ def test_a_client_the_code_made_is_used_as_is(no_client, monkeypatch, rhesis_mod
     made.assert_not_called()
     assert explicit.register_endpoint.call_args.args[0] == "ask"
     assert _state.get_default_client() is explicit
+
+
+def test_decorators_work_without_parentheses(no_client, monkeypatch):
+    monkeypatch.setenv("RHESIS_API_KEY", "rh-key")
+
+    @endpoint
+    def ask(question: str) -> str:
+        return question
+
+    @probe
+    def refunds() -> dict:
+        return {"n": 1}
+
+    @metric
+    def always(output: str) -> dict:
+        return {"score": 1.0}
+
+    assert [(kind, name) for _, kind, name in no_client] == [
+        ("endpoint", "ask"),
+        ("probe", "refunds"),
+        ("metric", "always"),
+    ]
+    assert refunds() == {"n": 1}
+
+
+def test_auto_instrument_makes_the_client_or_does_nothing(no_client, monkeypatch, caplog):
+    integration = MagicMock(framework_name="fake")
+    monkeypatch.setattr(
+        "rhesis.sdk.telemetry.integrations.get_all_integrations", lambda: {"fake": integration}
+    )
+    monkeypatch.setattr("rhesis.sdk.telemetry.observer._instrumented_frameworks", [])
+    monkeypatch.setattr(_state, "_no_key_said", False)
+    monkeypatch.delenv("RHESIS_API_KEY", raising=False)
+
+    assert auto_instrument() == [] and not integration.enable.called
+    assert "so auto_instrument() and the Rhesis decorators do nothing" in caplog.text
+
+    monkeypatch.setenv("RHESIS_API_KEY", "rh-key")
+    integration.enable.side_effect = lambda: _state.get_default_client() is not None
+    assert auto_instrument() == ["fake"]
