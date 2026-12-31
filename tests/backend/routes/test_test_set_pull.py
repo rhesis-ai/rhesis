@@ -58,7 +58,7 @@ def api(authenticated_client, project, test_db, tmp_path):
         said = {"name": row.name, "description": row.description, "kept_in_file": kept}
         return {**said, "metrics": metrics}
 
-    def request(method, path, json_body=None):
+    def request(method, path, json_body=None, **_):
         # A real request has a session of its own, without the rows an earlier one loaded.
         test_db.flush()
         test_db.expunge_all()
@@ -237,7 +237,7 @@ def test_a_set_that_changed_meanwhile_is_refused(api, branch, make, test_db, cha
     made = make()
     real = api.request
 
-    def request(method, path, json_body=None):
+    def request(method, path, json_body=None, **_):
         if path == "/test_sets/sync":
             if change == "added":
                 extra = next(iter(shown(test_db, make(SINGLE[:1], name="Other"))))
