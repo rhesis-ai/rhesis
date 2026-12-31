@@ -23,9 +23,8 @@ what the user says and the reply to it. Many tests have one turn. A run sends th
 - In a **simulated test**, [Penelope](#simulation) plays the user and works toward a goal, so the
   conversation changes from run to run. It can start with scripted turns.
 
-The difference is only whether the test has a simulation. Add one to a scripted test and it becomes a
-simulated one; remove it and the test is scripted again. A test set can hold both, and the **Tests**
-filter on the Tests page tells them apart.
+Adding a simulation to a scripted test makes it a simulated one. A test set can hold both, and the
+**Tests** filter on the Tests page tells them apart.
 
 ## What a test holds
 
@@ -41,8 +40,7 @@ turn (see [Multi-modal Testing](/docs/tests/multimodal-testing)).
 
 ## Turns
 
-User messages are sent the same way on every run, and the endpoint answers each one. A test can have up
-to 50 scripted turns.
+A test can have up to 50 scripted turns.
 
 In code, the API and import files, a test holds `messages`, each with a role, `user` or `assistant`.
 The first message is the user's. Turn 1 is the first user message with its reply, turn 2 the second,
@@ -74,7 +72,7 @@ turn, or opens the conversation when there are none. She stops when the goal is 
 criterion is broken, or at her maximum number of turns.
 
 The simulation also holds the restrictions (what the endpoint must not do), the situation the user is
-in, how Penelope plays the user, and the turn limits. A scripted test has no goal and no restrictions.
+in, how Penelope plays the user, and the turn limits.
 
 ## Expected values
 

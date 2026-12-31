@@ -1,5 +1,5 @@
 /* Tests and sets: T1-T12. */
-import { test, core, full, expect, seed, named, clean, rows, ADMIN_TOKEN } from '../fixture';
+import { test, core, full, expect, seed, named, clean, rows, ADMIN_TOKEN, STUB } from '../fixture';
 import * as h from '../helpers';
 
 
@@ -403,4 +403,10 @@ test('T15 write the reply of a turn on the test page: the endpoint gets it as ea
   const [result] = await h.allResults(sc, run);
   const users = (result?.test_output?.messages ?? []).filter((m: any) => m.role === 'user');
   expect.soft(sc.fact('sources', users.map((m: any) => m.source))).toEqual(['given', 'script']);
+  expect.soft(sc.fact('execution', result?.execution)).toBe('ok');
+  // What the endpoint was really sent with turn 2.
+  const got: any[] = await (await fetch(`${STUB}/received?message=${encodeURIComponent('T15 what is your refund policy?')}`)).json();
+  expect.soft(sc.fact('received', got.map(m => [m.role, m.content])).slice(0, 2)).toEqual([
+    ['user', 'T15 I was charged twice for ORD-123456.'], ['assistant', 'Sorry about that. I can refund one charge.'],
+  ]);
 });

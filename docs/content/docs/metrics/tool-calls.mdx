@@ -78,7 +78,7 @@ When an endpoint both records its calls and reports them in its response, the re
 
 ## Judging the calls with a judge
 
-A judge can compare the calls too, when small differences are acceptable. Name [`@Expected tool calls`](/docs/metrics/judge-values) in its prompt, as in "Did the agent make the calls in @Expected tool calls?". The judge gets the expected calls and the calls made. Each expected call must be made as many times as it is listed, and arguments the test doesn't list don't matter. For the order of calls, use Tool Call Trajectory.
+When small differences are acceptable, use a judge that names [`@Expected tool calls`](/docs/metrics/judge-values). Each expected call must be made as many times as it is listed, and arguments the test doesn't list don't matter.
 
 ## Adding the metric
 

@@ -15,15 +15,12 @@ export type SimulationFilter =
 
 export const SIMULATION_FILTER_TITLE = 'Tests';
 
-export const SCRIPTED_LABEL = 'Scripted';
-export const SIMULATED_LABEL = 'Simulated';
-
 export const SIMULATION_FILTER_OPTIONS: {
   label: string;
   value: SimulationFilter;
 }[] = [
-  { label: SCRIPTED_LABEL, value: SIMULATION_FILTER.HAS_NOT },
-  { label: SIMULATED_LABEL, value: SIMULATION_FILTER.HAS },
+  { label: 'Scripted', value: SIMULATION_FILTER.HAS_NOT },
+  { label: 'Simulated', value: SIMULATION_FILTER.HAS },
 ];
 
 /** The `has_simulation` value a filter asks for, or undefined for either. */

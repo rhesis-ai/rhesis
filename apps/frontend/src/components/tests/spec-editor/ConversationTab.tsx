@@ -237,7 +237,11 @@ export default function ConversationTab({
             }}
           >
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              <Typography variant="subtitle2" component="h3">
+              <Typography
+                id={`${item.key}-turn`}
+                variant="subtitle2"
+                component="h3"
+              >
                 {label}
               </Typography>
               {reply && <GridBadge label={SPEC_COPY.HISTORY} />}
@@ -295,12 +299,12 @@ export default function ConversationTab({
                   component="p"
                   sx={{ mb: 0.5 }}
                 >
-                  {SPEC_COPY.WHO_REPLIES}
+                  {SPEC_COPY.REPLY}
                 </Typography>
                 <ToggleButtonGroup
                   exclusive
                   size="small"
-                  aria-labelledby={`${item.key}-replies`}
+                  aria-labelledby={`${item.key}-replies ${item.key}-turn`}
                   value={reply ? REPLY_BY.TEST : REPLY_BY.ENDPOINT}
                   onChange={(_e, by: unknown) => {
                     if (!by) return;
@@ -320,16 +324,14 @@ export default function ConversationTab({
             )}
             {!isEditing ? (
               <TurnText
-                label={
-                  reply ? SPEC_COPY.WRITTEN_REPLY : SPEC_COPY.EXPECTED_RESPONSE
-                }
+                label={reply ? SPEC_COPY.REPLY : SPEC_COPY.EXPECTED_RESPONSE}
                 text={reply ? reply.message.content : item.response}
               />
             ) : reply ? (
               <TextField
                 fullWidth
                 multiline
-                label={SPEC_COPY.WRITTEN_REPLY}
+                label={SPEC_COPY.REPLY}
                 value={reply.message.content}
                 onChange={e => setContent(reply, e.target.value)}
                 helperText={historyRefused ? undefined : SPEC_COPY.HISTORY_HINT}

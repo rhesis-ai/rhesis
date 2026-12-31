@@ -274,7 +274,7 @@ describe('TestConfigurationCard', () => {
     renderCard(SHAPES.one_message);
     startEditing();
     fireEvent.click(screen.getByRole('button', { name: 'Add turn' }));
-    const choice = within(screen.getByRole('group', { name: 'Reply' }));
+    const choice = within(screen.getByRole('group', { name: 'Reply Turn 1' }));
     const endpoint = choice.getByRole('button', {
       name: 'Your endpoint answers',
     });
@@ -284,7 +284,9 @@ describe('TestConfigurationCard', () => {
     fireEvent.click(written);
     expect(written).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('textbox', { name: 'Reply' })).toHaveValue('Paris');
-    expect(screen.getByText(/^Not sent on its own/)).toBeVisible();
+    expect(
+      screen.getByText(/^Your endpoint gets this turn together/)
+    ).toBeVisible();
 
     // Clicking the chosen one again changes nothing.
     fireEvent.click(written);

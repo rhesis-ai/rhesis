@@ -58,7 +58,7 @@ The **Conversation** tab lists the scripted turns. **Add turn** adds the next on
   sent.
 - **Reply**: **Your endpoint answers**, or **You write it** to give the endpoint this turn as
   [earlier conversation](/docs/tests#earlier-conversation). The choice shows when another turn or a
-  simulation follows. When you switch, the text of the field below moves along.
+  simulation follows.
 
 Upload files under **Attachments**, then pick which turn sends each one. A file on no turn is Penelope's
 to attach when she chooses; in a scripted test, it goes with the first turn sent.
@@ -112,10 +112,9 @@ reads each one as `{{ test_parameters.<key> }}`; see
 
 ## Running one test
 
-Click **Run test** on the test's page to try it on one endpoint. When a reply in the test is written by you and the
-endpoint's request mapping has no `{{ messages }}`, the drawer says the test will end in an error and
-keeps **Run Test** disabled. Add `{{ messages }}` to the endpoint's
-[request mapping](/docs/endpoints/request-mapping#stateless-endpoints), or pick another endpoint.
+Click **Run test** on the test's page to try it on one endpoint. If the endpoint can't take the test's
+[earlier conversation](/docs/tests#earlier-conversation), the drawer says so and keeps **Run Test**
+disabled.
 
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-run-test-no-history.webp"

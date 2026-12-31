@@ -165,7 +165,7 @@ Custom metrics are not saved to the test set.
 
 Select which model judges the run's [metrics](/docs/metrics), unless a metric names its own model.
 
-- **Default model**: Uses the default evaluation model configured in your [Model settings](/docs/models). The option shows the model's name.
+- **Default model**: Uses the default evaluation model configured in your [Model settings](/docs/models).
 - **Specific model**: Choose any model connected to your organization.
 
 ### Scoring Target
@@ -201,7 +201,7 @@ Choose how tests are processed:
 Select the model that drives [Penelope](/docs/tests/conversation-simulation) in simulated
 tests. The option is hidden when the one test set you run holds no such test.
 
-- **Default model**: Uses the default execution model configured in your [Model settings](/docs/models). The option shows the model's name.
+- **Default model**: Uses the default execution model configured in your [Model settings](/docs/models).
 - **Specific model**: Choose any model connected to your organization.
 
 <Callout type="info">
@@ -226,7 +226,7 @@ expandable to that set's checks.
 | Test Set Has Tests | All runs | Each selected test set contains tests |
 | Requirement-Metric Coverage | All runs | Tests have requirement and metric coverage for scoring |
 | Metric Functionality | All runs | Selected metrics can run before the full execution starts |
-| Metric-Endpoint Compatibility | All runs | Metrics have the data they need: `context` and `tool_calls` from the endpoint, and the [expected values](/docs/metrics/judge-values) they name from the tests. Expected values are counted per turn sent; earlier conversation and simulated tests are left out |
+| Metric-Endpoint Compatibility | All runs | Metrics have the data they need: `context` and `tool_calls` from the endpoint, and the [expected values](/docs/metrics/judge-values) they name from the tests. Expected responses and context are counted per turn sent, leaving out earlier conversation and simulated tests; other values once per test |
 | Judge Calls | All runs | Estimates how many judge calls the run makes, and from which scopes. A simulated test counts the scripted turns it sends, plus its turn limit, and Penelope's own goal check on each of her turns |
 
 <Callout type="info">

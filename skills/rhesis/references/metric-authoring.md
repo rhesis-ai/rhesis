@@ -317,8 +317,6 @@ the context sent on each turn.
 | Steps that repeat the criterion instead of acting on it | Adds tokens, not repeatability |
 | `reasoning` = "Explain your score" | The default behavior already does that; say what evidence to cite |
 | One metric covering several independent clauses | Hides which clause failed; split into one metric per pass condition |
-| `{{response}}` or another made-up name in `evaluation_prompt` | Refused. The judge already gets the reply; only the names above exist |
-| "Compare with the expected answer" in plain words | The metric also runs on tests that have none. Name `{{ expected.response }}` |
 
 ---
 

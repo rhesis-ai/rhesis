@@ -34,7 +34,7 @@ function renderScreen(
 }
 
 describe('TestInputScreen simulations choice', () => {
-  it('offers messages only, with a simulation and a mix', () => {
+  it('offers scripted and simulated tests', () => {
     renderScreen({ onSimulationsChange: jest.fn() });
     const group = screen.getByRole('group', { name: 'What to generate' });
     expect(group).toBeInTheDocument();

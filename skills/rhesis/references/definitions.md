@@ -15,7 +15,7 @@ Use this file when concepts get mixed up. Do **not** duplicate glossary definiti
 
 **Simulation vs metric target** — A **scripted** test holds messages written in advance. A **simulated** test has a simulated user who works toward a goal, and can start with scripted messages. The difference is only whether the test has a `simulation`, not how long it is, and one test set can hold both. A metric's target is what it judges. Every target runs on every test: a `conversation` target judges a test of one message as a conversation with one reply.
 
-**Message vs reply** — A message is what the test sends. A reply is what the endpoint answers. There is no "turn" in a test; traces and Penelope still use the word for one message and its reply. See `metric-targets.md` and glossary `metric-target`.
+**Turn, message, reply** — A message is what the user says, a reply what the endpoint answers, and a turn is the two together. See `metric-targets.md` and glossary `metric-target`.
 
 **Target vs saved target.** A target is part of one metric (`config.target`). A saved target is a named target in the project that several metrics follow (`saved_target_name`); editing it changes all of them. It holds no pass rule: each metric keeps its own `aggregate` and `min_share`. See `metric-targets.md`.
 

@@ -9,7 +9,7 @@ This page covers each part of a Test Explorer session: settings, the topic tree,
 From **Testing → Test Explorer**, start a session with one of these.
 
 - **New session** creates an empty session.
-- **Load test set** copies an existing test set into a new session. Every test is copied whole, with its messages, simulation, reference values and own metrics. Results aren't copied, and files attached to messages stay with the source test. The confirmation says how many files were left out.
+- **Load test set** copies an existing test set into a new session. Every test is copied whole, with its turns, simulation, expected values and own metrics. Results aren't copied, and files attached to messages stay with the source test. The confirmation says how many files were left out.
 
 A session is a test set of its own, kept out of the Test Sets list. Its tests are copies, so editing them doesn't change the test set you loaded.
 
@@ -119,8 +119,8 @@ While the run is in progress its rows show a spinner. A banner links to the run 
 
 The grid shows each test in three columns.
 
-- **Test** shows what the test asks first (its first message, or its goal when Penelope opens), a **Simulation** chip when it has one, the number of messages, and a **History** mark when it has written replies.
-- **Reply** shows the last reply the endpoint gave. When several messages were sent, it starts with their number.
+- **Test** shows what the test asks first (its first message, or its goal when Penelope opens), a **Simulation** chip when it has one, the number of turns, and an **Earlier conversation** mark when a reply is written in the test.
+- **Reply** shows the last reply the endpoint gave. It starts with the number of turns sent.
 - **Result** shows the latest verdict. Hover it to see each metric's result. A mark beside it means someone annotated the result. A test that hasn't run reads **Not run**.
 
 Click the verdict to open the result in the run's result drawer, with the conversation, each metric's reasoning and the trace. Override the verdict there with an annotation, as on any [run](/docs/runs#annotate-results), and the grid shows your verdict. To judge the same replies with other metrics without calling the endpoint again, [re-score](/docs/runs/re-scoring) the run from its page.

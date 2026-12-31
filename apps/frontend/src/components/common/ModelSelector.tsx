@@ -159,17 +159,16 @@ export default function ModelSelector({
               );
             }
             if (compact) {
-              const model = models.find(m => m.id === selectedValue);
               return (
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <ProviderIcon icon={model?.icon} />
+                  <ProviderIcon icon={selectedModel?.icon} />
                   <Box>
                     <Typography variant="body1">
-                      {model?.name ?? String(selectedValue)}
+                      {selectedModel?.name ?? String(selectedValue)}
                     </Typography>
-                    {model?.description && (
+                    {selectedModel?.description && (
                       <Typography variant="caption" color="text.secondary">
-                        {model.description}
+                        {selectedModel.description}
                       </Typography>
                     )}
                   </Box>
@@ -177,12 +176,11 @@ export default function ModelSelector({
               );
             }
 
-            const model = models.find(m => m.id === selectedValue);
             return (
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <ProviderIcon icon={model?.icon} />
+                <ProviderIcon icon={selectedModel?.icon} />
                 <Typography variant="body2">
-                  {model?.name ?? (selectedValue as string)}
+                  {selectedModel?.name ?? (selectedValue as string)}
                 </Typography>
               </Box>
             );

@@ -52,7 +52,7 @@ In the SDK, the API and MCP, write the name in double braces. The app shows the 
 | **@Agents**, **@Model calls** | `{{ agents }}`, `{{ model_calls }}` | The agents that ran, and each call to a model |
 | **@User's message**, **@Response**, **@Earlier turns** | `{{ input }}`, `{{ output }}`, `{{ before }}` | The turn around a judged step, such as a tool call |
 
-`{{ guardrails }}` and `{{ changes }}` give the guardrail checks and the state changes a [probe](/sdk/connector/probes) found.
+`{{ guardrails }}` gives the guardrail checks that ran, and `{{ changes }}` the state changes a [probe](/sdk/connector/probes) found.
 
 - Each name is required. A metric that names two values runs only where both are there.
 - A metric that names expected values gets those and no other expected values.
@@ -85,9 +85,9 @@ When the order of the calls matters, use [Tool Call Trajectory](/docs/metrics/to
 
 ## Metrics with a "Judge input" card
 
-Metrics made before names existed can have two settings, shown as **Judge input** on their page. They keep working.
+Two settings aren't on the form for a new metric. A metric that has one shows a **Judge input** card on its page.
 
-- **Needs a reference answer** (`ground_truth_required`) makes the metric not applicable without an expected response, as `{{ expected.response }}` does.
+- **Needs a reference answer** (`ground_truth_required`) is the older way to require an expected response. It keeps working; new metrics name `{{ expected.response }}`.
 - **The trace** (`judge_input: trace`) has the judge [read the trace](/docs/metrics/trace-judges).
 
 ## Next steps

@@ -142,7 +142,9 @@ test('R7 preflight warns about a metric that cannot be judged on an endpoint', c
     await sc.must('POST', `/test_sets/${sid}/metrics/${retention.id}`);
     const checked = sc.fact('conversation_metric_on_questions', await h.preflight(sc, { test_set_id: sid, endpoint_id: seed.endpoints.E1 }));
     expect.soft(checked.checks.metric_compatibility?.status).toBe('passed');
-    expect.soft(JSON.stringify(checked.checks)).not.toMatch(/conversation|single-turn/i);
+    // The earlier conversation check is about replies written in the tests, not about metrics.
+    const { given_turns: _written, ...others } = checked.checks;
+    expect.soft(JSON.stringify(others)).not.toMatch(/conversation|single-turn/i);
     await sc.api('DELETE', `/metrics/${retention.id}`);
   });
 });

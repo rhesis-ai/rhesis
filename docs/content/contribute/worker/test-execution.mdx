@@ -3,7 +3,7 @@ import { CodeBlock } from '@/components/CodeBlock'
 # Test Execution System
 
 Every test runs on one engine, whatever its shape and whatever the run's execution mode. This page
-covers the execution architecture; for how a test's messages, history and simulation run see
+covers the execution architecture; for how a test's messages, earlier conversation and simulation run see
 [Test Shapes](/contribute/worker/test-shapes), and for parallel vs. sequential runs see
 [Execution Modes](/contribute/worker/execution-modes).
 
@@ -65,7 +65,7 @@ conversation and judge steps, without a run or a stored result.
 │   ├── data.py                    # Data retrieval utilities
 │   ├── metrics.py                 # Metrics processing
 │   └── results.py                 # Result storage
-├── conversation.py                # Messages, history, simulation, evaluation contract
+├── conversation.py                # Messages, earlier conversation, simulation, evaluation contract
 ├── evaluation.py                  # One evaluation step on the trace
 ├── rescore.py                     # Re-score runs
 ├── orchestration.py               # Picks a run's tests
@@ -74,7 +74,7 @@ conversation and judge steps, without a run or a stored result.
 
 ## Related Documentation
 
-- [Test Shapes](/contribute/worker/test-shapes) - Messages, history and simulation
+- [Test Shapes](/contribute/worker/test-shapes) - Messages, earlier conversation and simulation
 - [Execution Modes](/contribute/worker/execution-modes) - Sequential vs Parallel
 - [Background Tasks](/contribute/worker/background-tasks) - Celery task system
 - [Architecture](/contribute/worker/architecture) - Worker system overview

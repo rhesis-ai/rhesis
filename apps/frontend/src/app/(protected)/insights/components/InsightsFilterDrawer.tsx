@@ -52,9 +52,9 @@ import InsightsStatusFilterSection from './InsightsStatusFilterSection';
 import InsightsTestRunFilterSection from './InsightsTestRunFilterSection';
 import InsightsTimeRangeFilterSection from './InsightsTimeRangeFilterSection';
 import {
-  SCRIPTED_LABEL,
-  SIMULATED_LABEL,
+  SIMULATION_FILTER_OPTIONS,
   SIMULATION_FILTER_TITLE,
+  simulationFilterValue,
   turnCountLabel,
   sortedTurnCounts,
 } from '@/constants/test-facets';
@@ -146,11 +146,11 @@ export function hasActiveInsightsDrawerFilters(
 const selectSx = filterDrawerSelectSx;
 
 // The values the Insights `has_simulation` filter takes.
-const SIMULATION_FILTER_OPTIONS = [
-  { id: 'false', name: SCRIPTED_LABEL },
-  { id: 'true', name: SIMULATED_LABEL },
-];
-const ALL_SIMULATION_IDS = SIMULATION_FILTER_OPTIONS.map(option => option.id);
+const SIMULATION_CHOICES = SIMULATION_FILTER_OPTIONS.map(option => ({
+  id: String(simulationFilterValue(option.value)),
+  name: option.label,
+}));
+const ALL_SIMULATION_IDS = SIMULATION_CHOICES.map(option => option.id);
 
 const experimentCheckboxSx = {
   p: '9px',
@@ -551,7 +551,7 @@ export default function InsightsFilterDrawer({
 
           <InsightsStatusFilterSection
             title={SIMULATION_FILTER_TITLE}
-            options={SIMULATION_FILTER_OPTIONS}
+            options={SIMULATION_CHOICES}
             checkedIds={checkedSimulationIds}
             onCheckedIdsChange={handleCheckedSimulationIdsChange}
           />

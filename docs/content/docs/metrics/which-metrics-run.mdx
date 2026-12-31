@@ -53,7 +53,7 @@ A metric that can judge none of a run's tests is listed under **Left out** on th
 
 `POST /tests/{id}/metrics/{metric_id}` attaches a metric to a test and `DELETE` on the same path
 removes it. `GET /tests/{id}/evaluation` lists every metric that judges the test, with the scopes each
-comes from and the reference values it needs. Over MCP, `update_test` takes `attached_metrics`, a list
+comes from and the expected values it needs. Over MCP, `update_test` takes `attached_metrics`, a list
 of metric names that replaces the test's attached metrics.
 
 ## Seeing where each metric came from

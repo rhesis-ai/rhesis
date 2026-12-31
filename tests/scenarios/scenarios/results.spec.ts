@@ -73,7 +73,9 @@ test('A5b runs and insights split into scripted and simulated tests', core, asyn
   expect.soft(simulated.rows.map(r => r.count ?? 0)).toEqual([0]);
   expect.soft(sc.fact('ui.filter_sections', await h.insightsFilterLabels(sc))).toEqual(expect.arrayContaining(['Tests']));
   await sc.check('the run grid filters scripted tests', async () => {
-    expect.soft(sc.fact('grid.filter', await h.gridSimulationFilter(sc, UT8().single_run))['Scripted']).toBe(9);
+    const shown = sc.fact('grid.filter', await h.gridSimulationFilter(sc, UT8().single_run));
+    expect.soft(shown['Scripted']).toBe(9);
+    expect.soft(shown['Simulated'], 'fewer rows once filtered').toBeLessThan(9);
   });
 });
 

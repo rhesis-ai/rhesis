@@ -15,13 +15,11 @@ export const SPEC_COPY = {
   USER_SAYS_REQUIRED: 'Write what the user says.',
   EXPECTED_RESPONSE_HINT: 'Optional. What a good reply says. Never sent.',
   NO_EXPECTED_RESPONSE: 'None written.',
-  WHO_REPLIES: 'Reply',
+  REPLY: 'Reply',
   ENDPOINT_REPLIES: 'Your endpoint answers',
   YOU_REPLY: 'You write it',
-  WRITTEN_REPLY: 'Reply',
   HISTORY: 'Earlier conversation, not sent',
-  HISTORY_HINT:
-    'Not sent on its own. Your endpoint gets this turn as earlier conversation.',
+  HISTORY_HINT: 'Your endpoint gets this turn together with the next message.',
   HISTORY_REFUSED:
     "This endpoint can't take earlier conversation, so this test will end in an error. Add {{ messages }} to its request mapping, or pick another endpoint.",
   LAST_IS_HISTORY:

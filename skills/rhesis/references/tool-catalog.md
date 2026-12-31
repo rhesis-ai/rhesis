@@ -484,9 +484,9 @@ Use this **only** when importing specific user-provided test prompts that must b
 - `priority` — the set's priority: integer (1, 2, 3), not a string
 - `metrics` — judges for every test in the set, by name or id, so no requirement is needed to link them
 
-A test takes `messages` (each `{role, content}`, in order; every user message is sent), `simulation` (a simulated user that carries on after the scripted messages; it needs a `goal`), `expect` (`replies`, one `{response, tool_calls, context}` per user message in order, and `tool_calls` for the whole test) and, rarely, `metrics` of its own. A simulated test takes its expected calls only in `expect.tool_calls`. A scripted test has no goal or restrictions. An assistant message makes the user message before it history: that exchange is never sent, and the test only runs on an endpoint whose request mapping has `{{ messages }}`. Never write assistant messages yourself; they are only for history the user gave you.
+A test takes `messages` (each `{role, content}`, in order; every user message is sent), `simulation` (a simulated user that carries on after the scripted messages; it needs a `goal`), `expect` (`replies`, one `{response, tool_calls, context}` per user message in order, and `tool_calls` for the whole test) and, rarely, `metrics` of its own. A simulated test takes its expected calls only in `expect.tool_calls`. A scripted test has no goal or restrictions. An assistant message makes that exchange earlier conversation: it is never sent on its own, and the test only runs on an endpoint whose request mapping has `{{ messages }}`. Never write assistant messages yourself; they are only for conversation the user gave you.
 
-Don't write tests with the fields of older versions (`prompt`, `test_configuration`, `test_type`, `category`): they are still read, but new tests use the ones above. `turns`, `expect.goal`, `priority` and `status_id` are refused with an error naming what replaced each; tag a test instead of giving it a priority or status. When a test has both, its scripted messages are sent first, then the simulation carries on.
+Don't write tests with the fields of older versions (`prompt`, `test_configuration`, `test_type`, `category`): they are still read, but new tests use the ones above. `turns`, `expect.goal`, `priority` and `status_id` are refused with an error naming what replaced each; tag a test instead of giving it a priority or status.
 
 The response carries `total_tests`: how many tests the set actually ended up with, which is not always how many you sent. Report that number, not the length of the array you built. When the two differ the response also carries a `_count_check` block naming both.
 
@@ -733,7 +733,7 @@ Always pass `entity` and `measures`. `group_by` is optional; omit it for a singl
 | `test` | test, including never-run ones | `requirement`, `category`, `topic`, `has_simulation`, `sent_messages`, `is_unrun`, `period` | `count`, `unrun_count`, `run_count`, `passed`, `failed`, `error_count`, `pass_rate` |
 | `trace` | trace (one request to your application) | `environment`, `operation`, `test_run`, `endpoint`, `has_error`, `period` | `count`, `error_count`, `error_rate`, `avg_duration_ms`, `p50_duration_ms`, `p95_duration_ms`, `p99_duration_ms`, `tokens`, `input_tokens`, `output_tokens`, `cost_usd`, `avg_cost_usd` |
 
-Grouping by an entity-backed dimension (`requirement`, `topic`, `test_run`, `endpoint`, …) returns both its name and `<dimension>_id` in each row: show the name, put the id in link URLs. `category` is the first level of the topic path and returns only its name. `has_simulation` is true or false, and `sent_messages` counts the written user messages a test sends (history and a simulated user's messages not counted). `period` is the start date of a time bucket in UTC, sized by `time_grain` (`day`, `week`, `month` by default, `quarter`, `year`).
+Grouping by an entity-backed dimension (`requirement`, `topic`, `test_run`, `endpoint`, …) returns both its name and `<dimension>_id` in each row: show the name, put the id in link URLs. `category` is the first level of the topic path and returns only its name. `has_simulation` is true or false, and `sent_messages` counts the scripted user messages a test sends (earlier conversation and a simulated user's messages not counted). `period` is the start date of a time bucket in UTC, sized by `time_grain` (`day`, `week`, `month` by default, `quarter`, `year`).
 
 **Shaping the result:** `order_by` sorts by a dimension or measure in the query (prefix `-` for descending), `limit` caps the rows (1–1000), and `min_count` drops groups smaller than N. Use `min_count` when ranking rates, so a topic with one test at 100% does not outrank one with 300 at 95%.
 
@@ -948,7 +948,7 @@ The span whose `status_code` is `"ERROR"`, or whose `duration_ms` dominates the 
 ---
 
 ### `get_trace_tool_calls`
-The tool calls a trace made, in the shape a test's expected tool calls take, read the way the Tool Call Trajectory rule reads them. A call both recorded and reported counts once within each turn, each turn's calls are the ones under that turn, and a failed turn a conversation retried is left out. `tool_calls` is the whole run's list; `per_turn` has one list per user message, in order, history included. The response is small, unlike `get_trace`.
+The tool calls a trace made, in the shape a test's expected tool calls take, read the way the Tool Call Trajectory rule reads them. A call both recorded and reported counts once within each turn, each turn's calls are the ones under that turn, and a failed turn a conversation retried is left out. `tool_calls` is the whole run's list; `per_turn` has one list per user message, in order, earlier conversation included. The response is small, unlike `get_trace`.
 
 **Key parameters:**
 - `trace_id` (required), the 32-char hex from a `list_traces` row or a test result's `trace_id`

@@ -2,9 +2,9 @@
 
 > **Docs:** https://docs.rhesis.ai/docs/metrics/targets.md
 
-Every metric has a **target** in its `config`: `config.target = {"on": ...}`. It says what the metric judges in a test's trace, and so which tests the metric runs on. A test is a list of **messages**. A **scripted** test sends the user messages you wrote; a **simulated** test has a simulated user who works toward a goal. One test set can hold both.
+Every metric has a **target** in its `config`: `config.target = {"on": ...}`. It says what the metric judges in a test's trace, and so which tests the metric runs on. A test is **scripted** or **simulated** (`definitions.md`), and one test set can hold both.
 
-The endpoint's answer to a message is a **reply**. (Other tools call a message and its reply a turn.)
+The endpoint's answer to a message is a **reply**; the two together are a **turn**.
 
 See [Glossary](https://docs.rhesis.ai/glossary.md) (`glossary/metric-target.md`) for the term; `definitions.md` for confusions.
 
@@ -38,7 +38,7 @@ Each thing a target picks is judged as its own trace: the span and everything un
 - When a test sends several messages, `turn` judges every reply on its own. The metric fails when a reply fails ("2 of 3 turns passed").
 - Each reply is held to its own expected response and tool calls, from its place in `expect.replies`. A judge that names an expected value, such as `{{ expected.response }}`, is not applicable to a test that has none, nor to live traces. It takes `turn` or `conversation`. See `metric-authoring.md`.
 - A turn the endpoint failed on never passes, and neither does a conversation that ends on one.
-- History (an assistant message written into the test) is never sent and never judged.
+- Earlier conversation (an exchange whose assistant message is written in the test) is never sent on its own and never judged.
 - On an SDK connector endpoint whose app runs rhesis-sdk older than 0.25.0, a `turn` metric on a test of several messages is **not judged** (no verdict, the reason names the version). Upgrade the app's SDK.
 
 ---

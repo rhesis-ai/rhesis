@@ -170,9 +170,7 @@ def contract_status(test: Any) -> EvaluationContractStatus:
     """
     config = authored_fields(test)
     if config is None:
-        return EvaluationContractStatus(
-            reason="Only a test with a simulation has a goal to interpret."
-        )
+        return EvaluationContractStatus(reason="Only a simulated test has a goal to interpret.")
 
     contract = read_contract(getattr(test, "contract", None))
     if not contract.interpreted_from:

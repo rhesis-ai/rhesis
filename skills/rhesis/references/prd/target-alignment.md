@@ -31,7 +31,7 @@ A per-span target (`tool_call`, `retrieval`, ...) that matches nothing in a test
 
 `generate_test_set` → `simulations`:
 
-- **`"none"`** (default): each test is scripted: written messages, usually one, each reply with its expected response
+- **`"none"`** (default): each test is scripted: messages written in advance, usually one, each reply with its expected response
 - **`"all"`**: each test has a simulation with a **goal**. Penelope plays the user.
 - **`"mixed"`**: some of each, in one set
 
