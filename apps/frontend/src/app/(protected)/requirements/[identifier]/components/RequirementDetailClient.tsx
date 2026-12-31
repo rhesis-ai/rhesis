@@ -4,6 +4,7 @@ import * as React from 'react';
 import { Box } from '@mui/material';
 import { format } from 'date-fns';
 import { PageLayout } from '@/components/layout/PageLayout';
+import KeptInFileNotice from '@/components/common/KeptInFileNotice';
 import DetailMetadataStrip from '@/components/common/DetailMetadataStrip';
 import type { RequirementWithMetrics } from '@/utils/api-client/interfaces/requirement';
 import type { TestDetail } from '@/utils/api-client/interfaces/tests';
@@ -117,6 +118,7 @@ export default function RequirementDetailClient({
         </FabGroup>
       }
     >
+      <KeptInFileNotice subject={requirement} label="requirement's wording" />
       <Box sx={{ flexGrow: 1 }}>
         <RequirementDetailTabs
           requirement={requirement}

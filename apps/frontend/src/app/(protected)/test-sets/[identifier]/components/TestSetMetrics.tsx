@@ -40,6 +40,8 @@ interface TestSetMetricsProps {
   testSetId: string;
   /** Whether the caller may change which metrics the set has. */
   editable: boolean;
+  /** Whether a repository's file decides what the set has. */
+  inFile?: boolean;
 }
 
 const getBackendIcon = (backendType?: string) => {
@@ -71,6 +73,7 @@ const getScoreTypeIcon = (scoreType?: string) => {
 export default function TestSetMetrics({
   testSetId,
   editable,
+  inFile = false,
 }: TestSetMetricsProps) {
   const { status } = useSession();
   const [isRemoving, setIsRemoving] = useState<string | null>(null);
@@ -177,7 +180,11 @@ export default function TestSetMetrics({
   const frame = (body: React.ReactNode) => (
     <SectionCard
       title="Metrics"
-      subtitle="Evaluation metrics linked to this test set"
+      subtitle={
+        inFile
+          ? 'Metrics that judge every test. The file can also give metrics to single requirements, which their pages list'
+          : 'Evaluation metrics linked to this test set'
+      }
       actions={loading ? undefined : addMetricButton}
     >
       {body}

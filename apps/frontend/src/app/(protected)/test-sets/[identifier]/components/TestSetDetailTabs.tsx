@@ -73,6 +73,7 @@ export default function TestSetDetailTabs({
         <TestSetMetrics
           testSetId={testSet.id as string}
           editable={canEditTestSet}
+          inFile={Boolean(testSet.kept_in_file)}
         />
         <EntityTagsCard
           entityType={EntityType.TEST_SET}

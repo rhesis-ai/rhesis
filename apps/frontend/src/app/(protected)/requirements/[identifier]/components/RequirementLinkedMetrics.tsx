@@ -306,14 +306,23 @@ export default function RequirementLinkedMetrics({
           ]
         : []),
       createRowActionsColumn({
-        canDelete: () => canEditRequirement,
+        canDelete: row =>
+          canEditRequirement &&
+          !requirement.file_metric_ids?.includes(row.id as UUID),
         onDelete: id =>
           accessibilityMode ? setPendingUnassign(id) : handleUnassign(id),
         deleteTooltip: 'Unassign',
         deleteIcon: LinkOffIcon,
       }),
     ],
-    [handleUnassign, canEditRequirement, tuning, tunableIds, accessibilityMode]
+    [
+      handleUnassign,
+      canEditRequirement,
+      requirement.file_metric_ids,
+      tuning,
+      tunableIds,
+      accessibilityMode,
+    ]
   );
 
   // Assign drawer columns (name + description + badges, no action)

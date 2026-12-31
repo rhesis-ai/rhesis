@@ -150,7 +150,8 @@ export default function RequirementCard({
 
   const canDeleteRequirement = useCan(Capability.Requirement.DELETE);
   const metricsCount = requirement.metrics?.length || 0;
-  const canDelete = canDeleteRequirement && metricsCount === 0;
+  const canDelete =
+    canDeleteRequirement && metricsCount === 0 && !requirement.kept_in_file;
 
   const slots = requirementCardSlots(requirement);
 

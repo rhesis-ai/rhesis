@@ -208,32 +208,34 @@ export default function RequirementMetricsViewer({
                           <OpenInNewIcon fontSize="inherit" />
                         </IconButton>
                       )}
-                      <IconButton
-                        aria-label={`Remove ${metric.name}`}
-                        size="small"
-                        onClick={() =>
-                          accessibilityMode
-                            ? setPendingRemove({
-                                id: metric.id,
-                                name: metric.name,
-                              })
-                            : handleRemoveMetric(metric.id)
-                        }
-                        disabled={isRemoving === metric.id}
-                        sx={{
-                          padding: theme.spacing(0.25),
-                          '& .MuiSvgIcon-root': {
-                            fontSize: theme.typography.caption.fontSize,
-                            color: 'currentColor',
-                          },
-                        }}
-                      >
-                        {isRemoving === metric.id ? (
-                          <CircularProgress size={12} />
-                        ) : (
-                          <CloseIcon fontSize="inherit" />
-                        )}
-                      </IconButton>
+                      {!requirement.file_metric_ids?.includes(metric.id) && (
+                        <IconButton
+                          aria-label={`Remove ${metric.name}`}
+                          size="small"
+                          onClick={() =>
+                            accessibilityMode
+                              ? setPendingRemove({
+                                  id: metric.id,
+                                  name: metric.name,
+                                })
+                              : handleRemoveMetric(metric.id)
+                          }
+                          disabled={isRemoving === metric.id}
+                          sx={{
+                            padding: theme.spacing(0.25),
+                            '& .MuiSvgIcon-root': {
+                              fontSize: theme.typography.caption.fontSize,
+                              color: 'currentColor',
+                            },
+                          }}
+                        >
+                          {isRemoving === metric.id ? (
+                            <CircularProgress size={12} />
+                          ) : (
+                            <CloseIcon fontSize="inherit" />
+                          )}
+                        </IconButton>
+                      )}
                     </Box>
                     <MetricCard
                       type={

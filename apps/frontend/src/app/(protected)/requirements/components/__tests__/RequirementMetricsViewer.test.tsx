@@ -65,4 +65,22 @@ describe('RequirementMetricsViewer', () => {
     expect(link.getAttribute('href')).toMatch(/^\/traces\?view=spans&target=/);
     expect(link.getAttribute('href')).toContain('from_metric=metric-1');
   });
+
+  it("offers no removal of a metric the requirement's file gives", () => {
+    const show = (requirement: RequirementListItem) => (
+      <RequirementMetricsViewer
+        open
+        onClose={jest.fn()}
+        requirement={requirement}
+        onRefresh={jest.fn()}
+      />
+    );
+    const { rerender } = render(show(REQUIREMENT));
+    const name = 'Remove Correct refund arguments';
+    expect(screen.getByRole('button', { name })).toBeInTheDocument();
+
+    const [metric] = REQUIREMENT.metrics;
+    rerender(show({ ...REQUIREMENT, file_metric_ids: [metric.id] }));
+    expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+  });
 });

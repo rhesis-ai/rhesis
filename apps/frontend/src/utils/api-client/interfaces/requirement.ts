@@ -1,3 +1,4 @@
+import type { KeptInFile } from '@/types/affordances';
 import { UUID } from 'crypto';
 import { TypeLookup } from './type-lookup';
 import { Status } from './status';
@@ -49,6 +50,9 @@ export interface RequirementWithMetrics extends RequirementBase {
   children_count?: number;
   examples_count?: number;
   review?: RequirementReview | null;
+  /** The repository file that defines it: its name, description and these metrics. */
+  kept_in_file?: KeptInFile | null;
+  file_metric_ids?: UUID[];
 }
 
 /** A linked metric as the requirements list embeds it: no prompt or steps. */

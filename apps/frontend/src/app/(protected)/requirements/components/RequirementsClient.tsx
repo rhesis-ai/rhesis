@@ -740,6 +740,7 @@ export default function RequirementsClient({
           initialImpactId={editingRow?.impact_id ?? null}
           initialParent={editingRow?.parent ?? null}
           hasChildren={(editingRow?.children_count ?? 0) > 0}
+          keptInFile={editingRow?.kept_in_file}
           open={drawerOpen}
           onClose={() => setDrawerOpen(false)}
           name={editingRequirement.name}
@@ -758,9 +759,7 @@ export default function RequirementsClient({
               : undefined
           }
           onDelete={
-            editingRequirementId &&
-            requirements.find(b => b.id === editingRequirementId)?.metrics
-              ?.length === 0
+            editingRow?.metrics?.length === 0 && !editingRow.kept_in_file
               ? accessibilityMode
                 ? () => setConfirmDeleteOpen(true)
                 : handleDeleteRequirement

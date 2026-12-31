@@ -18,6 +18,8 @@ import BaseDrawer from '@/components/common/BaseDrawer';
 import { drawerOutlinedFieldSx } from '@/components/common/drawerFormFieldSx';
 import { useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
+import KeptInFileNotice from '@/components/common/KeptInFileNotice';
+import type { KeptInFile } from '@/types/affordances';
 import RequirementOptionsDrawer from './RequirementOptionsDrawer';
 import { useFormChangeDetection } from '@/hooks/useFormChangeDetection';
 import RequirementAutocomplete from '@/components/requirements/RequirementAutocomplete';
@@ -49,6 +51,8 @@ interface RequirementDrawerProps {
   selfId?: string;
   /** A requirement with children stays top-level: requirements nest one level deep. */
   hasChildren?: boolean;
+  /** The repository file that holds its name and description, if one does. */
+  keptInFile?: KeptInFile | null;
   onSave: (
     name: string,
     description: string,
@@ -76,6 +80,7 @@ const RequirementDrawer = ({
   initialParent = null,
   selfId,
   hasChildren = false,
+  keptInFile,
   onSave,
   onDuplicate,
   onDelete,
@@ -198,6 +203,10 @@ const RequirementDrawer = ({
       >
         {/* Main Section */}
         <Stack spacing={2}>
+          <KeptInFileNotice
+            subject={{ kept_in_file: keptInFile }}
+            label="requirement's wording"
+          />
           <TextField
             label="Name"
             value={currentName}
@@ -208,7 +217,7 @@ const RequirementDrawer = ({
             fullWidth
             required
             variant="outlined"
-            disabled={loading}
+            disabled={loading || Boolean(keptInFile)}
             error={!!validationError}
             helperText={
               validationError ||
@@ -225,7 +234,7 @@ const RequirementDrawer = ({
             rows={4}
             fullWidth
             variant="outlined"
-            disabled={loading}
+            disabled={loading || Boolean(keptInFile)}
             helperText="Describe what this requirement measures and why it matters"
           />
 

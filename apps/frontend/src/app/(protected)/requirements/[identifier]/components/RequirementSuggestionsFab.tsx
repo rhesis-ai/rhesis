@@ -305,6 +305,8 @@ export default function RequirementSuggestionsFab({
 }: RequirementSuggestionsFabProps) {
   const notifications = useNotifications();
   const canEdit = useCan(Capability.Requirement.UPDATE);
+  // Every hint changes the wording, which a repository's file may hold.
+  const canEditWording = canEdit && !requirement.kept_in_file;
   const { refresh, update } = useRequirementActions(
     requirement.id as UUID,
     onUpdated
@@ -463,10 +465,12 @@ export default function RequirementSuggestionsFab({
               hint={hint}
               showQuote={!outdated}
               changes={
-                canEdit ? hintUpdate(hint, requirement.description) : null
+                canEditWording
+                  ? hintUpdate(hint, requirement.description)
+                  : null
               }
               description={requirement.description ?? ''}
-              canEdit={canEdit}
+              canEdit={canEditWording}
               busy={applying}
               onApply={changes => apply(hint, changes)}
               onDismiss={() => dismiss(`ai:${hintKey(hint)}`)}
