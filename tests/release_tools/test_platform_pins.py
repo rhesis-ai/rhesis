@@ -34,7 +34,9 @@ def test_pinning_rewrites_every_occurrence(repo_root, tmp_path):
     assert pin_platform_files("9.8.7", tmp_path)
 
     compose = (tmp_path / "docker-compose.ghcr.yml").read_text()
-    assert compose.count("${RHESIS_VERSION:-9.8.7}") == 4
+    images = re.findall(r"(?m)^\s*image: ghcr\.io/rhesis-ai/\S+$", compose)
+    assert images
+    assert all(image.endswith(":${RHESIS_VERSION:-9.8.7}") for image in images), images
 
     chart = (tmp_path / "charts/rhesis/Chart.yaml").read_text()
     assert re.search(r"(?m)^version: 9\.8\.7$", chart)
