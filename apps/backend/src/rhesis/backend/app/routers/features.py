@@ -29,7 +29,10 @@ from rhesis.backend.app.models.organization import Organization
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.quota import QuotaRegistry, limits_to_wire
 from rhesis.backend.app.services.invokers.common.timeouts import DEFAULT_CALL_TIMEOUTS
-from rhesis.backend.app.services.model_setup import readiness_for_request
+from rhesis.backend.app.services.model_setup import (
+    default_model_names,
+    readiness_for_request,
+)
 from rhesis.backend.app.services.plan import build_plan
 from rhesis.backend.app.utils.user_model_utils import ModelReadiness
 
@@ -105,6 +108,8 @@ class FeaturesResponse(BaseModel):
     models_ready: bool = False
     #: Same for embeddings; kept separate since without it only search quality suffers.
     embedding_model_ready: bool = False
+    #: What to call the generation, evaluation and execution model used when none is picked.
+    default_models: Dict[str, str] = Field(default_factory=dict)
     #: Whether embedding generation and its UI are on (EMBEDDINGS_ENABLED).
     embeddings_enabled: bool = False
     #: Longest timeout_seconds an endpoint may set (MAX_ENDPOINT_TIMEOUT).
@@ -121,10 +126,18 @@ def get_model_readiness(
     return readiness_for_request(db, current_user)
 
 
+def get_default_models(
+    current_user: User = Depends(require_current_user_or_token),
+    db: Session = Depends(get_db_session),
+) -> Dict[str, str]:
+    return default_model_names(db, current_user)
+
+
 @router.get("", response_model=FeaturesResponse)
 def list_features(
     org: Optional[Organization] = Depends(get_current_organization_optional),
     readiness: Optional[ModelReadiness] = Depends(get_model_readiness),
+    default_models: Dict[str, str] = Depends(get_default_models),
 ) -> FeaturesResponse:
     """Return license info and the set of features enabled for the current user's org.
 
@@ -152,6 +165,7 @@ def list_features(
         is_local=get_application_settings().is_local,
         rhesis_key_enabled=get_application_settings().enable_rhesis_key,
         models_ready=bool(readiness and readiness.ready),
+        default_models=default_models,
         embedding_model_ready=get_application_settings().embeddings_enabled
         and bool(readiness and readiness.embedding is None),
         embeddings_enabled=get_application_settings().embeddings_enabled,

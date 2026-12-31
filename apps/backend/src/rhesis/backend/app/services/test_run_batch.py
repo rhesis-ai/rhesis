@@ -691,7 +691,7 @@ def _default_model_names(db: Session, run: models.TestRun) -> Dict[str, str | No
     names = {}
     for purpose in ("execution", "evaluation"):
         try:
-            names[purpose] = user_model_utils.model_name_for(db, owner, purpose)
+            names[purpose] = user_model_utils.shown_model_name(db, owner, purpose)
         except Exception:  # noqa: BLE001 - a name is never worth failing the page for
             names[purpose] = None
     return names

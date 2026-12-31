@@ -189,17 +189,40 @@ def model_name_for(
     """The ``provider/model`` that :func:`resolve_model` would build for *user*, without
     building it: no credentials, quota or spend checks. For naming and pricing the model,
     such as in a cost estimate."""
+    return _own_model_name(db, user, purpose, override) or _default_model(purpose)
+
+
+#: What users of a hosted deployment see for the platform's own model.
+PLATFORM_MODEL_NAME = "Rhesis"
+
+
+def shown_model_name(db: Session, user: User, purpose: ModelPurpose) -> str:
+    """:func:`model_name_for` as *user* may see it. The platform's own model is named only
+    on a self-hosted deployment, where the user runs the platform."""
+    if name := _own_model_name(db, user, purpose):
+        return name
+    if get_application_settings().is_local:
+        return _default_model(purpose)
+    return PLATFORM_MODEL_NAME
+
+
+def _own_model_name(
+    db: Session, user: User, purpose: ModelPurpose, override: Optional[str] = None
+) -> Optional[str]:
+    """The ``provider/model`` the organization set up itself, or None when *user* gets this
+    deployment's default."""
     _check_purpose(purpose)
     model_id = override or getattr(user.settings.models, purpose).model_id
-    if model_id and user.organization_id:
-        row = _load_model_row(db, str(model_id), str(user.organization_id))
-        if row is not None:
-            provider = row.provider_type.type_value
-            # A Rhesis-hosted model runs on, and is billed as, this deployment's default.
-            if _is_rhesis_system_model(provider, (row.key or "").strip() or None):
-                return _default_model(purpose)
-            return f"{provider}/{row.model_name}"
-    return _default_model(purpose)
+    if not model_id or not user.organization_id:
+        return None
+    row = _load_model_row(db, str(model_id), str(user.organization_id))
+    if row is None:
+        return None
+    provider = row.provider_type.type_value
+    # A Rhesis-hosted model runs on, and is billed as, this deployment's default.
+    if _is_rhesis_system_model(provider, (row.key or "").strip() or None):
+        return None
+    return f"{provider}/{row.model_name}"
 
 
 def resolve_embedder(

@@ -1,4 +1,8 @@
+import type { ModelPurpose } from '@/constants/model-types';
 import { BaseApiClient } from './base-client';
+
+/** What to call the model used for each purpose when none is picked. */
+export type DefaultModels = Partial<Record<ModelPurpose, string>>;
 
 export interface LicenseInfo {
   edition: string;
@@ -84,6 +88,12 @@ export interface FeaturesResponse {
    * Also `false` before the org exists, so never gate on it during onboarding.
    */
   models_ready?: boolean;
+  /**
+   * What to call the model used for each purpose when none is picked:
+   * `provider/model`, or "Rhesis" for a hosted platform's own. A purpose the
+   * server can't tell is left out; missing on an older backend.
+   */
+  default_models?: DefaultModels;
   /**
    * Longest `timeout_seconds` an endpoint may set (the server's
    * MAX_ENDPOINT_TIMEOUT). Optional to tolerate an older backend.
