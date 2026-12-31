@@ -60,6 +60,25 @@ def refunds(ctx: ProbeContext) -> dict:
 - `current_test().tag` is the same string as `ctx.tag`. Write it next to whatever the agent
   changes, so the probe finds this test's writes and nothing else.
 
+When the agent keeps its data in a file, give each test its own copy instead of a tag column. In a
+test, connect to the copy; everywhere else, to the file as before:
+
+```python
+def database_path(tag: str | None = None) -> Path:
+    test = current_test()
+    tag = tag or (test.tag if test else None)
+    if tag is None:
+        return DATABASE
+    copy = Path(tempfile.gettempdir()) / "agent-tests" / f"{tag.replace(':', '_')}.db"
+    with _lock:  # a threading.Lock(): tools run in threads
+        if not copy.exists():
+            copy.parent.mkdir(exist_ok=True)
+            shutil.copy(DATABASE, copy)
+    return copy
+```
+
+The probe reads `database_path(ctx.tag)` and is `partitioned=True`.
+
 ## Steps inside the agent
 
 `@endpoint` and `@observe` spans carry their code location (`code.file.path`,

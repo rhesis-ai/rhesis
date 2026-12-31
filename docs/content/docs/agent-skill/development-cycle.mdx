@@ -23,7 +23,7 @@ The coding agent works out where Rhesis runs from what it has: an address you gi
 | Data | On Rhesis servers | Stays on your machine |
 | Models | Your account's default Rhesis model | Sign in to your cloud account from the Models page (or `rhesis link-cloud`), or add your own provider |
 
-The choice is kept in `.rhesis/settings.local.json` at the repo root, which is kept out of git. Run `rhesis init --cloud` or `rhesis init --local --url <API URL>` to switch. You sign in once in your browser, which `rhesis login` opens. An API key in `RHESIS_API_KEY` also works.
+The choice is kept in `.rhesis/settings.local.json` at the repo root, which is kept out of git. To switch later, run `rhesis init --cloud --switch` or `rhesis init --local --url <API URL> --switch`. You sign in once in your browser, which `rhesis login` opens. An API key in `RHESIS_API_KEY` also works.
 
 ## What the coding agent does
 
@@ -37,6 +37,10 @@ The choice is kept in `.rhesis/settings.local.json` at the repo root, which is k
 Rhesis groups everything by checkout and git branch on its own, so there is nothing to start, name or approve. Nothing refuses a run on cost; the coding agent reports what each run cost.
 
 Agents written in another language are called through a small Python bridge file that `rhesis connect --otlp` writes. They send their own spans over [OTLP](/docs/tracing/otlp), so checks see their model and tool calls.
+
+## Your data during tests
+
+A test runs your agent for real, with its tools: a refund in a test is a refund in the database the agent is connected to. The coding agent looks for these writes first and points them at a copy or a test service. It asks you when there is none, so tell it about anything the code doesn't show, such as a payment provider's test mode. In code, [`current_test()`](/sdk/connector/probes#current_test) says whether a call belongs to a test.
 
 ## Verdicts and noise
 

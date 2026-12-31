@@ -79,13 +79,17 @@ Before showing the menu, detect intent:
 | OpenAPI or a hosted endpoint only | Quick exploration of implied endpoint |
 | Otherwise | Menu below |
 
-On the development cycle, four rules hold even if nothing else is read:
+On the development cycle, five rules hold even if nothing else is read:
 - Pick cloud or local from what you're told (an address in the request, `RHESIS_BASE_URL`, the
   plugin's address) and say which; ask only when nothing tells you.
 - Run with `rhesis run --dev` while you are changing the agent or its tests, including the baseline
   before the change. Use plain `rhesis run` when you change nothing and the developer only wants the
   tests run, in CI, and after a merge.
-- Tell the developer the cost `rhesis run` prints as part of your report.
+- Tests run the agent's tools for real. Point its writes at a copy or a test service before the first
+  run, and never delete or change rows in the developer's own database.
+- End with an honest report: the last verdict of every test set you ran, with what still fails, the
+  link and the cost. Only `better` means the change helped. After any other verdict say "not shown
+  yet", never "fixed" or "verified".
 - Never print a `.env` file, the environment (`env`, `printenv`) or a key, never source a
   `.env` into your shell, and never pull a key out of a database.
 
