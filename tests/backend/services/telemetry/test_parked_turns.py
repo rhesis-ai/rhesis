@@ -12,6 +12,7 @@ import json
 import threading
 import time
 import uuid
+import zlib
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
@@ -21,6 +22,7 @@ from rhesis.telemetry.schemas import OTELSpan, SpanKind, StatusCode
 
 from rhesis.backend.app import models
 from rhesis.backend.app.config.settings import get_redis_settings
+from rhesis.backend.app.crud.telemetry import INGEST_LOCK_BUCKETS
 from rhesis.backend.app.database import get_db_with_tenant_variables
 from rhesis.backend.app.services.invokers.sdk_invoker import SdkEndpointInvoker
 from rhesis.backend.app.services.telemetry import conversation_linking, ingest
@@ -28,6 +30,7 @@ from rhesis.backend.app.services.telemetry.conversation_linking import (
     ConversationLinkingCache,
     ParkedTurn,
 )
+from rhesis.backend.app.services.telemetry.otlp import conversation_join
 from rhesis.backend.app.services.telemetry.otlp.conversation_join import SDK_PRE_STORE_HOOK
 from rhesis.backend.jobs.telemetry import ingest as ingest_job
 from tests.backend.fixtures.database import AdminSessionLocal
@@ -302,6 +305,41 @@ def test_two_first_turns_stored_at_once_share_a_trace(conversation, monkeypatch)
 
     conversation.trace_id = roots[0].trace_id
     assert [question for question, _ in conversation.replies()] == ["Hi", "Bye"]
+
+
+def test_a_trace_moved_while_a_worker_waits_for_it_does_not_deadlock(conversation, monkeypatch):
+    # Locks are taken in bucket order, so the target's comes before the moved trace's.
+    target, moved = sorted(
+        (uuid.uuid4().hex for _ in range(2)),
+        key=lambda trace_id: zlib.crc32(trace_id.encode()) % INGEST_LOCK_BUCKETS,
+    )
+    parent = conversation.span("Hi")
+    conversation.trace_id = target
+    in_target = conversation.span(parent=parent)
+    conversation.trace_id = moved
+    in_moved, late = conversation.span(parent=parent), conversation.span(parent=parent)
+
+    lock_traces = conversation_join.lock_traces_for_ingest
+    other = threading.Thread(target=conversation.ingest, args=[in_target, in_moved])
+
+    def lock_as_the_trace_moves(*args):
+        monkeypatch.setattr(conversation_join, "lock_traces_for_ingest", lock_traces)
+        lock_traces(*args)
+        conversation_join._aliases.set(
+            conversation.organization_id, conversation.project_id, moved, target
+        )
+        other.start()
+        other.join(timeout=0.5)  # It holds the target's lock and waits for the moved trace's.
+
+    monkeypatch.setattr(conversation_join, "lock_traces_for_ingest", lock_as_the_trace_moves)
+    conversation.ingest(late)
+    other.join(timeout=30)
+
+    with get_db_with_tenant_variables(
+        conversation.organization_id, "", conversation.project_id
+    ) as db:
+        stored = {span.span_id: span.trace_id for span in db.query(models.Trace)}
+    assert stored == {span.span_id: target for span in (in_target, in_moved, late)}
 
 
 def test_a_span_that_comes_again_does_not_get_the_next_reply(conversation):

@@ -18,7 +18,7 @@ retries, out-of-order batches) follow it.
 import logging
 from collections import defaultdict
 from datetime import datetime
-from typing import Dict, Iterable, List, Optional
+from typing import Collection, Dict, List, Optional
 
 from rhesis.telemetry.schemas import OTELSpan
 from sqlalchemy.orm import Session
@@ -165,27 +165,29 @@ def _join_turn(
     return target, (source, target)
 
 
-def _settle_aliases(
-    db: Session, organization_id: str, project_id: str, trace_ids: Iterable[str]
+def _lock_traces(
+    db: Session,
+    organization_id: str,
+    project_id: str,
+    trace_ids: Collection[str],
+    related: Collection[str],
 ) -> Dict[str, str]:
-    """Each trace's alias target, with that target locked.
+    """Lock the traces, the related ones and every alias target. Returns the aliases.
 
-    A job holding a trace's lock may move it, so an alias read before the lock
-    can be stale; read again until the targets stop changing.
+    A job holding a trace's lock may move it, so its alias is only final once it is
+    locked. If that shows a trace not locked yet, release these locks and take them
+    all again: locking it on top would break the sorted order, and jobs could deadlock.
     """
-    aliases: Dict[str, str] = {}
-    for _ in range(_MAX_ALIAS_HOPS):
-        current = {}
-        for trace_id in trace_ids:
-            target = _resolve(organization_id, project_id, trace_id)
-            if target:
-                current[trace_id] = target
-        new_targets = set(current.values()) - set(aliases.values())
-        aliases = current
-        if not new_targets:
-            break
-        lock_traces_for_ingest(db, organization_id, new_targets)
-    return aliases
+    wanted = {*trace_ids, *related}
+    while True:
+        savepoint = db.begin_nested()
+        lock_traces_for_ingest(db, organization_id, wanted)
+        aliases = {t: a for t in trace_ids if (a := _resolve(organization_id, project_id, t))}
+        if wanted.issuperset(aliases.values()):
+            savepoint.commit()  # Keeps the locks until the transaction ends.
+            return aliases
+        savepoint.rollback()
+        wanted.update(aliases.values())
 
 
 def _turns_in_order(
@@ -250,10 +252,8 @@ def join_conversation_turns(
         )
         for conversation_id in set(conversations.values())
     }
-    lock_traces_for_ingest(
-        db, organization_id, [*by_trace, *aliases.values(), *filter(None, anchors.values())]
-    )
-    aliases = _settle_aliases(db, organization_id, project_id, by_trace)
+    related = [*aliases.values(), *filter(None, anchors.values())]
+    aliases = _lock_traces(db, organization_id, project_id, by_trace, related)
     if app_only:
         # An app's process can reuse the id of a turn the platform ran. Those stay together.
         own_traces = [t for t, c in conversations.items() if anchors[c] != t]
