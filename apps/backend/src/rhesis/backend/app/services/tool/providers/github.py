@@ -15,6 +15,12 @@ from rhesis.backend.app.services.tool.providers.spec import (
 )
 from rhesis.backend.app.services.tool.rest.github import GitHubRestClient
 
+# GitHub's form for a fine-grained token, filled in with what Rhesis needs.
+_NEW_TOKEN_URL = (
+    "https://github.com/settings/personal-access-tokens/new"
+    "?name=Rhesis&expires_in=365&contents=read&issues=write"
+)
+
 MANIFEST = ProviderManifest(
     key="github",
     display_name="GitHub",
@@ -22,16 +28,27 @@ MANIFEST = ProviderManifest(
     auth_methods=(
         ApiTokenAuth(
             label="Personal access token",
-            help_url="https://github.com/settings/tokens",
+            help_url=_NEW_TOKEN_URL,
         ),
     ),
     fields=(
-        api_token_field("GITHUB_PERSONAL_ACCESS_TOKEN", label="Personal access token"),
+        api_token_field(
+            "GITHUB_PERSONAL_ACCESS_TOKEN",
+            label="Personal access token",
+            help_text=(
+                "On GitHub, choose who owns the repositories, then pick them under "
+                "Repository access. Otherwise the token only opens public ones."
+            ),
+            help_url=_NEW_TOKEN_URL,
+        ),
         ProviderField(
             key="repository.owner",
-            label="Repository owner",
+            # The form shows one box for both parts and splits what is pasted.
+            label="Repository",
             store=FieldStore.METADATA,
             required=False,
+            placeholder="https://github.com/owner/repo",
+            help_text="Limits the connection to one repository. Leave blank for all of them.",
         ),
         ProviderField(
             key="repository.repo",

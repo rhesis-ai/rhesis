@@ -41,11 +41,16 @@ A self-hosted Rhesis needs outgoing HTTPS access to `mcp.notion.com`, or to `api
 <ToolPurposeChip text="Export knowledge into Rhesis" />
 <ToolPurposeChip text="Create an issue from a Rhesis task" />
 
-1. On GitHub, go to Settings → Developer Settings → Personal Access Tokens → Tokens (classic).
-2. Generate a classic token with the `repo` scope (full repository access).
-3. In Rhesis, add the repository URL and paste the token (starts with `ghp...`).
+1. In Rhesis, choose GitHub and click **Create one on GitHub** under the token field. GitHub opens with the name, expiry and permissions filled in.
+2. Under **Resource owner**, choose the account or organization that owns the repositories. If you change it, check that the permissions are still **Contents: Read-only** and **Issues: Read and write**.
+3. Under **Repository access**, choose **Only select repositories** and pick the ones Rhesis may use. With **Public repositories**, Rhesis cannot open private ones or create issues.
+4. Generate the token, copy it and paste it into Rhesis. To limit the connection to one repository, add its URL too.
 
-The `repo` scope also lets Rhesis create issues from [tasks](/docs/tasks). A fine-grained token needs read and write access to Issues for that. When the connection has a repository, issues always go there.
+Rhesis uses the access to Issues to create issues from [tasks](/docs/tasks). When the connection has a repository, issues always go there.
+
+The token lasts up to a year. Afterwards, create a new one and update the connection. Some organizations have to approve the token before it works, or only allow shorter ones.
+
+A classic token with the `repo` scope also works, but it can reach all your repositories.
 </details>
 
 <details>
