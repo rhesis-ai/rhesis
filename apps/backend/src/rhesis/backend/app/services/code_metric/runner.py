@@ -42,6 +42,11 @@ _RETRY_PAUSE_SECONDS = (0.2, 1.0)
 WAIT_FOR_SLOT_SECONDS = 300.0
 #: Units one organization runs at once from one process, so a big run leaves room for others.
 MAX_UNITS_PER_ORG = 2
+#: A wait this long that ends without an answer means the runner is down, not busy.
+DOWN_AFTER_SECONDS = 10.0
+#: How long calls then fail at once, so a run doesn't wait on every unit. One call, the probe,
+#: still reaches the runner after that, and its answer says whether the runner is back.
+DOWN_SECONDS = 30.0
 
 NOT_CONFIGURED = "Code runner not configured on this install"
 NOT_RESPONDING = "The code runner isn't responding"
@@ -64,6 +69,49 @@ class UnitTooLarge(CodeRunnerError):
 
 class _Busy(Exception):
     """The runner has no free slot, or is restarting."""
+
+
+class _Down(CodeRunnerError):
+    """The runner gave no answer for a whole wait."""
+
+
+class _Health:
+    """Whether calls in this process should reach the runner now."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._down_until = 0.0
+        self._probing = False
+
+    def check(self) -> None:
+        """Raise at once while the runner is known to be down."""
+        with self._lock:
+            if self._down_until and (time.monotonic() < self._down_until or self._probing):
+                raise CodeRunnerError(NOT_RESPONDING)
+
+    def claim(self) -> bool:
+        """Like ``check``; True when this call is the probe after a down period."""
+        with self._lock:
+            if not self._down_until:
+                return False
+            if time.monotonic() < self._down_until or self._probing:
+                raise CodeRunnerError(NOT_RESPONDING)
+            self._probing = True
+            return True
+
+    def answered(self, probe: bool) -> None:
+        if probe:
+            with self._lock:
+                self._down_until, self._probing = 0.0, False
+
+    def down(self, probe: bool) -> None:
+        with self._lock:
+            self._down_until = time.monotonic() + DOWN_SECONDS
+            if probe:
+                self._probing = False
+
+
+_health = _Health()
 
 
 def attach_runner(metric: Any) -> Any:
@@ -95,15 +143,36 @@ def run_code(code: str, unit: Dict[str, Any], metric_id: Optional[str] = None) -
     budget = resolve_remaining_budget()
     if budget is not None and budget <= 0:
         raise CodeRunnerError(NO_TIME)
+    _health.check()
     if not slot.acquire(timeout=WAIT_FOR_SLOT_SECONDS if budget is None else budget):
         raise CodeRunnerError(NO_SLOT)
     try:
-        result = _checked(_post_until(url, body, time.monotonic() + _time_left()))
+        result = _checked(_post_watched(url, body))
     finally:
         slot.release()
     if result["status"] == "crashed":
         _report_crash(organization_id, metric_id)
     return result
+
+
+def _post_watched(url: str, body: bytes) -> Any:
+    """``_post_until``, noting in ``_health`` whether the runner answered."""
+    probe = _health.claim()
+    try:
+        answer = _post_until(url, body, time.monotonic() + _time_left())
+    except CodeRunnerError as e:
+        # A refusal is an answer. A probe that got none keeps the runner marked down.
+        if isinstance(e, _Down) or (probe and str(e) == NOT_RESPONDING):
+            _health.down(probe)
+        else:
+            _health.answered(probe)
+        raise
+    except BaseException:
+        if probe:
+            _health.down(probe)
+        raise
+    _health.answered(probe)
+    return answer
 
 
 def _time_left() -> float:
@@ -112,13 +181,17 @@ def _time_left() -> float:
 
 
 def _post_until(url: str, body: bytes, deadline: float) -> Any:
+    started = time.monotonic()
     while True:
         try:
             return _post(url, body)
         except _Busy:
             pause = random.uniform(*_RETRY_PAUSE_SECONDS)
             if time.monotonic() + pause >= deadline:
-                raise CodeRunnerError(NOT_RESPONDING) from None
+                # A short wait, such as a save's, says the runner is busy, not down.
+                waited = time.monotonic() - started
+                error = _Down if waited >= DOWN_AFTER_SECONDS else CodeRunnerError
+                raise error(NOT_RESPONDING) from None
             time.sleep(pause)
 
 
@@ -144,7 +217,8 @@ def _post(url: str, body: bytes) -> Any:
                 raise _Busy
             payload = _read(response)
     except httpx.TimeoutException as e:
-        raise CodeRunnerError(NOT_RESPONDING) from e
+        # Longer than any unit can take there, so the runner is stuck.
+        raise _Down(NOT_RESPONDING) from e
     except httpx.TransportError as e:
         raise _Busy from e
     if response.status_code != 200:

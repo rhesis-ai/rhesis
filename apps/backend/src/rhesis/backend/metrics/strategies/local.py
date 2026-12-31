@@ -230,6 +230,8 @@ class LocalStrategy:
                 key, result = await self._a_eval_one_with_retry(
                     unique_key, class_name, metric, metric_config, backend, inputs, deadline
                 )
+                # Kept as it finishes: when the run's time is out, the gather's are lost.
+                results[key] = result
                 if on_metric_complete:
                     try:
                         on_metric_complete(key, result)

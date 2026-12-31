@@ -33,6 +33,12 @@ OK_RESULT = {
 }
 
 
+@pytest.fixture(autouse=True)
+def runner_is_up(monkeypatch):
+    """Each test starts with a runner nobody has seen go down."""
+    monkeypatch.setattr(runner, "_health", runner._Health())
+
+
 @pytest.fixture
 def reviewer(monkeypatch, code_runner):
     """The model that reviews code; answers ok unless told otherwise."""
@@ -497,6 +503,53 @@ class TestRunnerClient:
             httpx.Response(200, json={"results": [OK_RESULT]}),
         ]
         assert runner.run_code(CODE, {})["score"] == 1.0
+
+    def test_a_runner_down_for_a_whole_wait_fails_the_next_calls_at_once(
+        self, answers, monkeypatch
+    ):
+        monkeypatch.setattr(runner, "DOWN_AFTER_SECONDS", 0.0)
+        monkeypatch.setattr(runner, "WAIT_FOR_RUNNER_SECONDS", 0.0)
+        answers += [httpx.ConnectError("no")]
+        with pytest.raises(runner.CodeRunnerError, match="responding"):
+            runner.run_code(CODE, {})
+        # Nothing is queued: a call that reached the runner would fail on an empty queue.
+        with pytest.raises(runner.CodeRunnerError, match="responding"):
+            runner.run_code(CODE, {})
+
+    def test_after_a_while_one_probe_finds_the_runner_back(self, answers, monkeypatch):
+        monkeypatch.setattr(runner, "DOWN_AFTER_SECONDS", 0.0)
+        monkeypatch.setattr(runner, "WAIT_FOR_RUNNER_SECONDS", 0.0)
+        monkeypatch.setattr(runner, "DOWN_SECONDS", 0.0)
+        answers += [httpx.ConnectError("no"), httpx.Response(200, json={"results": [OK_RESULT]})]
+        with pytest.raises(runner.CodeRunnerError):
+            runner.run_code(CODE, {})
+        assert runner.run_code(CODE, {})["score"] == 1.0
+        answers.append(httpx.Response(200, json={"results": [OK_RESULT]}))
+        assert runner.run_code(CODE, {})["score"] == 1.0  # up again, not probing
+
+    def test_only_one_call_probes_at_a_time(self, monkeypatch):
+        health = runner._Health()
+        monkeypatch.setattr(runner, "DOWN_SECONDS", 0.0)
+        health.down(probe=False)
+        assert health.claim() is True
+        with pytest.raises(runner.CodeRunnerError):
+            health.claim()
+        health.down(probe=True)
+        assert health.claim() is True
+
+    def test_a_short_wait_that_runs_out_is_busy_not_down(self, answers, monkeypatch):
+        monkeypatch.setattr(runner, "WAIT_FOR_RUNNER_SECONDS", 0.0)
+        answers += [httpx.Response(503), httpx.Response(200, json={"results": [OK_RESULT]})]
+        with pytest.raises(runner.CodeRunnerError, match="responding"):
+            runner.run_code(CODE, {})
+        assert runner.run_code(CODE, {})["score"] == 1.0
+
+    def test_a_stuck_runner_is_down(self, answers):
+        answers += [httpx.ReadTimeout("slow")]
+        with pytest.raises(runner.CodeRunnerError):
+            runner.run_code(CODE, {})
+        with pytest.raises(runner.CodeRunnerError, match="responding"):
+            runner.run_code(CODE, {})
 
     def test_it_gives_up_when_time_is_out(self, answers, monkeypatch):
         monkeypatch.setattr(runner, "WAIT_FOR_RUNNER_SECONDS", 0.0)
