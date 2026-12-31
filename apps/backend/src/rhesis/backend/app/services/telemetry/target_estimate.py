@@ -31,6 +31,7 @@ from rhesis.backend.app.schemas.metric import (
     TargetEstimate,
     accepted_params,
     default_judge_class,
+    named_expectations,
     supported_target_values,
 )
 from rhesis.backend.app.schemas.metric_types import ThresholdOperator
@@ -203,6 +204,7 @@ def check_subject_target(subject: EstimateSubject, target: Target) -> None:
     supported = supported_target_values(
         row.class_name,
         ground_truth_required=bool(row.ground_truth_required),
+        names=named_expectations(row),
         evaluation_examples=row.evaluation_examples,
         score_type=row.score_type,
     )

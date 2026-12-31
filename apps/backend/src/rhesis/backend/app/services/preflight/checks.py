@@ -26,7 +26,7 @@ from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.models.test_set import TestSet, test_test_set_association
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.schemas.endpoint_report import EndpointCapabilities
-from rhesis.backend.app.schemas.metric import supported_target_values
+from rhesis.backend.app.schemas.metric import named_expectations, supported_target_values
 from rhesis.backend.app.schemas.preflight import PreflightCheckResult, PreflightCheckStatus
 from rhesis.backend.app.services.connector.rpc_client import (
     METRIC_ROUTE_NOT_REGISTERED,
@@ -63,7 +63,7 @@ from rhesis.backend.app.services.run_metrics import (
     checked_run_targets,
 )
 from rhesis.backend.app.services.run_models import SDK_BACKEND
-from rhesis.backend.app.services.test_set import requirement_metric_ids
+from rhesis.backend.app.services.test_set import count_test_set_tests, requirement_metric_ids
 from rhesis.backend.app.utils.crud_utils import get_item_detail
 from rhesis.backend.app.utils.model_errors import (
     MODEL_NOT_CONFIGURED,
@@ -152,14 +152,6 @@ def _extract_response_preview(response: dict, max_length: int = 500) -> str:
 # Every function below takes the Session first and does the psycopg work for one
 # check. They run through ``PreflightDbGate.run``, which puts them in a worker thread and
 # lets only one in at a time -- see :class:`PreflightDbGate`.
-
-
-def _count_test_set_tests(db: Session, test_set_id: UUID) -> int:
-    return (
-        db.query(test_test_set_association.c.test_id)
-        .filter(test_test_set_association.c.test_set_id == test_set_id)
-        .count()
-    )
 
 
 def _resolve_purpose_model(db: Session, user: User, purpose: str, override: Optional[str]):
@@ -298,7 +290,7 @@ async def check_test_set_not_empty(
         )
 
     try:
-        count = await db.run(_count_test_set_tests, test_set_id)
+        count = await db.run(count_test_set_tests, test_set_id)
 
         if count == 0:
             result = _make_result(
@@ -859,6 +851,7 @@ def _metric_target_issues(db: Session, endpoint: Endpoint, metrics: List[Metric]
             supported = supported_target_values(
                 m.class_name,
                 ground_truth_required=bool(m.ground_truth_required),
+                names=named_expectations(m),
                 evaluation_examples=m.evaluation_examples,
                 score_type=m.score_type,
             )
@@ -934,11 +927,7 @@ def _metric_compatibility_result(
     # entirely when no metric needs it.
     needs_ground_truth = any("response" in required_expectations(m) for m in fitting)
     if needs_ground_truth and not is_multi_turn:
-        total_tests = (
-            db.query(test_test_set_association.c.test_id)
-            .filter(test_test_set_association.c.test_set_id == test_set_id)
-            .count()
-        )
+        total_tests = count_test_set_tests(db, test_set_id)
         missing_ground_truth = (
             db.query(Prompt.id)
             .join(Test, Test.prompt_id == Prompt.id)

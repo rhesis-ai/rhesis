@@ -23,10 +23,12 @@ from rhesis.backend.app.crud.saved_target import (
     set_metric_config,
 )
 from rhesis.backend.app.schemas.metric import (
+    JUDGE_TEXTS,
     MetricCreate,
     MetricUpdate,
     accepted_params,
     check_metric_config,
+    named_expectations,
     read_target,
 )
 from rhesis.backend.app.schemas.saved_target import PASS_RULE_KEYS
@@ -109,6 +111,7 @@ def _checked(metric: Any, config: Dict[str, Any]) -> Dict[str, Any]:
         getattr(metric, "class_name", None),
         config,
         ground_truth_required=bool(getattr(metric, "ground_truth_required", False)),
+        names=named_expectations(metric),
         accepted=accepted_params(getattr(metric, "evaluation_examples", None)),
         score_type=getattr(metric, "score_type", None),
     )
@@ -138,7 +141,12 @@ def check_same_project(metric_project_id: Any, saved_target: models.SavedTarget)
 
 
 # What a target is checked against on a metric (linked_config reads them).
-_CLASS_FIELDS = ("class_name", "ground_truth_required", "evaluation_examples", "score_type")
+_CLASS_FIELDS = (
+    "class_name",
+    "ground_truth_required",
+    *JUDGE_TEXTS,
+    "score_type",
+)
 
 
 def _class_of(metric: Union[MetricCreate, MetricUpdate], stored: Optional[models.Metric]) -> Any:

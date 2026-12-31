@@ -1,7 +1,7 @@
 """API shapes for metric tuning cases and the annotations of what a metric said.
 
 A tuning case is one situation a metric has to get right: an input, the answer
-being judged and -- where the metric needs one -- a reference answer. It records
+being judged and -- where the metric needs one -- an expected response. It records
 no expected verdict. Nobody can honestly say what number a numeric metric
 *should* have returned, while saying whether ``0.2`` is wrong is easy, so the
 judgement happens after a run instead: a reviewer accepts what the metric said or
@@ -70,9 +70,8 @@ class MetricTuningCaseBase(Base):
     # The answer the metric has to judge.
     output: str
     # What the system under test should have answered, for a metric that judges
-    # against a reference. Never an "expected" anything -- that word belonged to
-    # the retired expected verdict and the two were indistinguishable in the grid.
-    reference_answer: Optional[str] = None
+    # against one. The same name a test uses.
+    expected_response: Optional[str] = None
 
 
 class MetricTuningCaseCreate(MetricTuningCaseBase):
@@ -86,7 +85,7 @@ class MetricTuningCaseUpdate(Base):
 
     input: Optional[str] = None
     output: Optional[str] = None
-    reference_answer: Optional[str] = None
+    expected_response: Optional[str] = None
 
 
 class MetricTuningCaseResult(BaseModel):

@@ -4,7 +4,7 @@
 backwards produces numbers that look fine and mean nothing.**
 
 On the normal evaluation path a prompt's ``expected_response`` is handed to the
-metric as its reference answer. A tuning case leaves that column empty -- there is
+metric as its expected response. A tuning case leaves that column empty -- there is
 no expected verdict any more (ADR-0005) -- so the original leak, where the metric
 under test was told the verdict it was supposed to return, is gone. The
 structural mistake it came from is not: route the metric under test through the
@@ -13,7 +13,7 @@ produced that leak and will produce the next one.
 
 So a tuning run puts the metric in the system-under-test role: the case payload
 is unpacked into the same three arguments the metric receives in a real run --
-input, output, and the case's reference answer -- and nothing else. Nothing a
+input, output, and the case's expected response -- and nothing else. Nothing a
 human wrote reaches it, annotations and their comments included: a scorecard has to
 reflect the metric's judgement rather than its ability to read a hint.
 See domain.local/adr/0002, adr/0004 and adr/0005.
@@ -265,10 +265,10 @@ def invoke_metric_on_case(
         results = evaluator.evaluate(
             [metric],
             ResponseTrace(input=payload.input, output=payload.output),
-            # The case's own reference answer -- what the *system under test*
+            # The case's own expected response -- what the *system under test*
             # should have answered. Never prompt.expected_response, which this
             # feature does not write at all. See the module docstring.
-            Expectations(response=payload.reference_answer or ""),
+            Expectations(response=payload.expected_response or ""),
         )
     except Exception as e:  # noqa: BLE001 -- one case failing must not end the run
         logger.error("Tuning run: metric %s raised on a case: %s", metric.id, e, exc_info=True)
@@ -285,6 +285,9 @@ def invoke_metric_on_case(
     failure = _failure_from_result(metric, result)
     if failure:
         return _error_result(failure)
+    # The metric names a value the case doesn't hold, so it judged nothing.
+    if result.get("not_applicable"):
+        return _error_result(result.get("reason") or "The metric does not apply to this case.")
 
     return MetricTuningCaseResult(
         verdict=verdict_from_score(metric, result.get("score")),

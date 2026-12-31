@@ -214,17 +214,17 @@ class TestPreflightDbGate:
             await db.run(_boom)
 
 
+CHECKS = "rhesis.backend.app.services.preflight.checks"
+
+
 class TestCheckTestSetNotEmpty:
     @pytest.mark.asyncio
     async def test_empty_test_set(self):
         from rhesis.backend.app.services.preflight.checks import check_test_set_not_empty
 
         ts_id = uuid4()
-        db = MagicMock()
-        query = db.query.return_value.filter.return_value
-        query.count.return_value = 0
-
-        result = await check_test_set_not_empty(_off_loop(db), ts_id, publish=False)
+        with patch(f"{CHECKS}.count_test_set_tests", return_value=0):
+            result = await check_test_set_not_empty(_off_loop(MagicMock()), ts_id, publish=False)
         assert result.status == PreflightCheckStatus.FAILED
         assert "no tests" in result.message.lower()
 
@@ -233,11 +233,8 @@ class TestCheckTestSetNotEmpty:
         from rhesis.backend.app.services.preflight.checks import check_test_set_not_empty
 
         ts_id = uuid4()
-        db = MagicMock()
-        query = db.query.return_value.filter.return_value
-        query.count.return_value = 42
-
-        result = await check_test_set_not_empty(_off_loop(db), ts_id, publish=False)
+        with patch(f"{CHECKS}.count_test_set_tests", return_value=42):
+            result = await check_test_set_not_empty(_off_loop(MagicMock()), ts_id, publish=False)
         assert result.status == PreflightCheckStatus.PASSED
         assert "42" in result.message
 
@@ -1001,8 +998,6 @@ class TestCheckMetricCompatibility:
 
         db = MagicMock()
         db.query.return_value.filter.return_value.all.return_value = [metric]
-        # total_tests count (filter().count())
-        db.query.return_value.filter.return_value.count.return_value = 10
         # missing ground truth count (join().join().filter().filter().count())
         joined = db.query.return_value.join.return_value.join.return_value
         joined.filter.return_value.filter.return_value.count.return_value = 3
@@ -1011,14 +1006,15 @@ class TestCheckMetricCompatibility:
         endpoint.response_mapping = {}
         ts_id = uuid4()
 
-        result = await check_metric_compatibility(
-            _off_loop(db),
-            endpoint,
-            ts_id,
-            "define_custom",
-            selected_metrics=[metric],
-            publish=False,
-        )
+        with patch(f"{CHECKS}.count_test_set_tests", return_value=10):
+            result = await check_metric_compatibility(
+                _off_loop(db),
+                endpoint,
+                ts_id,
+                "define_custom",
+                selected_metrics=[metric],
+                publish=False,
+            )
 
         assert result.status == PreflightCheckStatus.WARNING
         assert "3" in result.message

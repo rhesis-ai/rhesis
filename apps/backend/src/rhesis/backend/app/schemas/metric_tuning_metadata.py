@@ -78,7 +78,7 @@ class MetricTuningCaseMetadata(BaseModel):
     """``Test.test_metadata`` for metric-tuning rows.
 
     Only the latest run's result lives here. The rest of a case is the payload
-    shown to the metric -- input, output and reference answer, travelling
+    shown to the metric -- input, output and expected response, travelling
     together in ``prompt.content`` (ADR-0003), and the judgements of it are
     ``annotation`` rows on the case. Nothing here is ever shown to the metric: a
     scorecard has to reflect the metric's judgement rather than its ability to

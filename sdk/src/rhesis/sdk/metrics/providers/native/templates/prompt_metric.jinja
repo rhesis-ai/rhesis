@@ -84,6 +84,12 @@ whether the correct tools were used with appropriate arguments.
 {% endif %}
 {% endif %}
 
+{% if expected_text %}
+<rhesis_expected>
+{{ expected_text }}
+</rhesis_expected>
+
+{% endif -%}
 {% if conversation_turns %}
 Full Conversation ({{ conversation_turns }} turns), everything between the tags:
 <rhesis_content>

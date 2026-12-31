@@ -13,7 +13,7 @@ export interface MetricTuningCaseDialogProps {
   onClose: () => void;
   /** Present when editing; absent when adding. */
   tuningCase?: MetricTuningCase | null;
-  /** Whether this metric judges against a reference answer, so one is asked for. */
+  /** Whether this metric judges against an expected response, so one is asked for. */
   groundTruthRequired?: boolean;
   onSubmit: (data: MetricTuningCaseCreate) => Promise<void>;
 }
@@ -34,7 +34,7 @@ export default function MetricTuningCaseDialog({
 }: MetricTuningCaseDialogProps) {
   const [input, setInput] = useState('');
   const [output, setOutput] = useState('');
-  const [referenceAnswer, setReferenceAnswer] = useState('');
+  const [expectedResponse, setExpectedResponse] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -44,7 +44,7 @@ export default function MetricTuningCaseDialog({
     if (!open) return;
     setInput(tuningCase?.input ?? '');
     setOutput(tuningCase?.output ?? '');
-    setReferenceAnswer(tuningCase?.reference_answer ?? '');
+    setExpectedResponse(tuningCase?.expected_response ?? '');
     setError('');
   }, [open, tuningCase]);
 
@@ -65,8 +65,8 @@ export default function MetricTuningCaseDialog({
         output: output.trim(),
         // Sent even when blank: on an update an omitted field means "leave the
         // stored one alone", and this form submits every field, so an emptied
-        // reference answer has to say so rather than say nothing.
-        reference_answer: referenceAnswer.trim(),
+        // expected response has to say so rather than say nothing.
+        expected_response: expectedResponse.trim(),
       });
       onClose();
     } catch (e) {
@@ -119,9 +119,9 @@ export default function MetricTuningCaseDialog({
 
         {groundTruthRequired && (
           <TextField
-            label="Reference answer"
-            value={referenceAnswer}
-            onChange={e => setReferenceAnswer(e.target.value)}
+            label="Expected response"
+            value={expectedResponse}
+            onChange={e => setExpectedResponse(e.target.value)}
             fullWidth
             multiline
             minRows={2}

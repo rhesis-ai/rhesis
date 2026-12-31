@@ -15,7 +15,11 @@ from rhesis.backend.app.utils.crud_utils import (
     get_item_detail,
     update_item,
 )
-from rhesis.backend.app.utils.hidden_rows import exclude_metric_owned, is_kept_in_file
+from rhesis.backend.app.utils.hidden_rows import (
+    exclude_metric_owned,
+    is_kept_in_file,
+    is_runnable_test,
+)
 
 if TYPE_CHECKING:
     from rhesis.backend.app.schemas.test_set import TagMatch
@@ -427,14 +431,18 @@ def count_set_tests(
     *,
     match: "TagMatch | None" = None,
     test_ids: Optional[Sequence[uuid.UUID | str]] = None,
+    runnable: bool = False,
 ) -> int:
     """Active tests in the set, only those carrying ``tests_tagged`` when given.
 
     ``match`` decides whether a test needs any of the tags or all of them.
     With ``without_output_in_run``, only the tests that run holds no stored output for.
     ``test_ids`` counts among those versions of a file's tests instead.
+    With ``runnable``, not the Explorer's topic markers, which ask nothing.
     """
     query = _active_set_tests(db, test_set_id, [func.count(models.Test.id)], test_ids)
+    if runnable:
+        query = query.filter(is_runnable_test())
     if tests_tagged:
         query = query.filter(_tagged(tests_tagged, match))
     if without_output_in_run is not None:

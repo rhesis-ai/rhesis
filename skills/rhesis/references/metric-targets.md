@@ -34,7 +34,8 @@ Each thing a target picks is judged as its own trace: the span and everything un
 - `conversation` runs only on **Multi-Turn** tests. It never runs on Single-Turn tests.
 - Every other target runs on Single-Turn and Multi-Turn tests alike.
 - On a Multi-Turn test, `turn` judges every turn on its own. The metric fails when a turn fails ("2 of 3 turns passed").
-- A metric with `ground_truth_required` (`requires_ground_truth` in a test set file) is left out of Multi-Turn tests, which have no reference answer, and can't take the `conversation` target. On a Single-Turn test without an expected response, and on live traces, its result is not applicable: give those tests an expected response.
+- A metric with `ground_truth_required` (`requires_ground_truth` in a test set file) is left out of Multi-Turn tests, which have no expected response, and can't take the `conversation` target. On a Single-Turn test without an expected response, and on live traces, its result is not applicable: give those tests an expected response.
+- A judge already gets a Single-Turn test's expected response and a Multi-Turn test's goal. To skip tests without a value, or give the judge more, name it in the evaluation prompt: `{{ expected.response }}` (Single-Turn tests), `{{ expected.tool_calls }}`, `{{ expected.goal }}` or `{{ expected.restrictions }}` (Multi-Turn tests). The judge gets the value, and a test without it is not applicable. Name one only when the metric makes no sense without it. No other `{{ name }}` is replaced.
 
 **Rule:** every requirement on a **Single-Turn** test set needs at least one linked metric whose target is not `conversation`. Otherwise nothing judges those tests.
 
@@ -68,7 +69,7 @@ A per-span target only matches what the endpoint reports, so pick it from the en
 
 | Kind | Targets | Reads | Expectations | Model calls per unit |
 |---|---|---|---|---|
-| Judge (numeric, categorical, OWASP) | Every target; with `ground_truth_required`, no per-span target and no `conversation` | Input and output, or the unit's trace with `judge_input: trace` | The expected response, when it needs one | 1 |
+| Judge (numeric, categorical, OWASP) | Every target. One that needs the expected response takes no per-span target and no `conversation`, and one that names the expected tool calls takes no per-span target | Input and output, or the unit's trace with `judge_input: trace` | The expected response when the test has one, and what its prompt names | 1 |
 | Conversational judge (Conversational Judge, Goal Achievement) | `conversation`, `run` | The conversation's turns | The test's goal, for Goal Achievement | 1 |
 | Trajectory Judge | `run`, `conversation`, `turn`, `agent` | The unit's trace, always | Expected tool calls when the unit has them, else its criteria | 1 |
 | Code metric (`CodeMetric`) | Every target | The arguments its function declares | What it reads from `expectations` | 0 |

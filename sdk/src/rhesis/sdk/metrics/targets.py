@@ -44,6 +44,7 @@ from rhesis.sdk.metrics.conditions import (
     CHOICE_OPS,
     Condition,
     ConditionOp,
+    SpanStatus,
     SpecialField,
     span_status,
 )
@@ -848,12 +849,14 @@ def _compares(metric: Any) -> List[str]:
     # An instance's setting, or a class that always compares with one (DeepEval's recall).
     if getattr(metric, "requires_ground_truth", False) is True:
         compares.append(ExpectationName.RESPONSE)
+    if not isinstance(metric, type) and getattr(metric, "TAKES_NAMES", False) is True:
+        compares += [name.field for name in metric.names]
     return compares
 
 
 def supported_targets(metric: Any, compares: Sequence[str] = ()) -> List[TargetKind]:
     """The targets a metric (class or instance) can take; see ``targets_for``. ``compares``
-    adds expectations its settings compare with, such as a required reference answer. A
+    adds expectations its settings compare with, such as a required expected response. A
     class setting ``SUPPORTED_TARGETS`` takes only those of them."""
     compared = [*_compares(metric), *compares]
     kinds = targets_for(_declared(metric), _conversational(metric), compared)
@@ -1363,16 +1366,55 @@ AJudgeUnit = Callable[[Unit], Awaitable[MetricResult]]
 Verdict = Callable[[MetricResult], Optional[bool]]
 
 
+def _failed(root: Span) -> bool:
+    return span_status(root.status_code) is SpanStatus.ERROR
+
+
+def _failure_reason(where: str, root: Span) -> str:
+    why = f": {root.status_message}" if root.status_message else "."
+    return f"The endpoint failed on {where}, so it can't pass{why}"
+
+
+def failed_ending(trace: Trace) -> Optional[str]:
+    """Why a whole trace can't pass: it ends on a turn the endpoint failed on. An earlier
+    failure the agent recovered from is the metric's to judge."""
+    turns = trace._turn_roots()
+    return _failure_reason("the last turn", turns[-1]) if turns and _failed(turns[-1]) else None
+
+
+def _cannot_pass(result: MetricResult, reason: str) -> MetricResult:
+    changed = {ResultKey.IS_SUCCESSFUL: False, ResultKey.REASON: reason}
+    return result.model_copy(update={"details": {**result.details, **changed}})
+
+
+def _whole(result: MetricResult, trace: Trace, target: Target, verdict: Verdict) -> MetricResult:
+    """The result of judging a whole trace, which can't pass after a ``failed_ending``."""
+    if verdict(result) is True and (reason := failed_ending(trace)):
+        result = _cannot_pass(result, reason)
+    return _stamped(result, target)
+
+
+def _held_to_turn(
+    result: MetricResult, unit: Unit, target: Target, verdict: Verdict
+) -> Tuple[MetricResult, Optional[bool]]:
+    """One unit's result and verdict. A turn the endpoint failed on never passes, whatever a
+    metric made of its reply."""
+    passed = verdict(result)
+    if passed is True and target.on is TargetKind.TURN and _failed(unit.span):
+        return _cannot_pass(result, _failure_reason("this turn", unit.span)), False
+    return result, passed
+
+
 def judge_units(trace: Trace, target: Target, judge: JudgeUnit, verdict: Verdict) -> MetricResult:
     """Judge each unit ``target`` matches in ``trace`` with ``judge``, and combine."""
     units = matching_units(trace, target)
     if not units:
         return not_applicable(target)
     if _single_turn(target, units):
-        return _labelled(judge(units[0]), target)
+        return _labelled(_held_to_turn(judge(units[0]), units[0], target, verdict)[0], target)
     judged = units[:MAX_JUDGED_SPANS]
-    results = [judge(unit) for unit in judged]
-    return combine(target, judged, results, [verdict(r) for r in results], len(units))
+    held = [_held_to_turn(judge(unit), unit, target, verdict) for unit in judged]
+    return combine(target, judged, [r for r, _ in held], [v for _, v in held], len(units))
 
 
 async def a_judge_units(
@@ -1384,16 +1426,17 @@ async def a_judge_units(
     if not units:
         return not_applicable(target)
     if _single_turn(target, units):
-        return _labelled(await judge(units[0]), target)
+        result = await judge(units[0])
+        return _labelled(_held_to_turn(result, units[0], target, verdict)[0], target)
     judged = units[:MAX_JUDGED_SPANS]
     limit = asyncio.Semaphore(MAX_CONCURRENT_SPANS)
 
-    async def bounded(unit: Unit) -> MetricResult:
+    async def bounded(unit: Unit) -> Tuple[MetricResult, Optional[bool]]:
         async with limit:
-            return await judge(unit)
+            return _held_to_turn(await judge(unit), unit, target, verdict)
 
-    results = list(await asyncio.gather(*(bounded(unit) for unit in judged)))
-    return combine(target, judged, results, [verdict(r) for r in results], len(units))
+    held = await asyncio.gather(*(bounded(unit) for unit in judged))
+    return combine(target, judged, [r for r, _ in held], [v for _, v in held], len(units))
 
 
 def unit_expectations(
@@ -1478,6 +1521,7 @@ def evaluate_target(
     target = check_target(metric, target)
     expectations = Expectations.coerce(expectations)
     declared = _declared(metric)
+    passed = verdict or (lambda result: _verdict(result, metric))
 
     def judge(unit: Unit) -> MetricResult:
         return metric.evaluate(**_unit_kwargs(declared, target, unit, expectations))
@@ -1486,10 +1530,8 @@ def evaluate_target(
     try:
         if target.on not in PER_UNIT:
             [unit] = matching_units(trace, target)
-            return _stamped(judge(unit), target)
-        return judge_units(
-            trace, target, judge, verdict or (lambda result: _verdict(result, metric))
-        )
+            return _whole(judge(unit), trace, target, passed)
+        return judge_units(trace, target, judge, passed)
     finally:
         judging_unit.reset(token)
 
@@ -1505,6 +1547,7 @@ async def a_evaluate_target(
     target = check_target(metric, target)
     expectations = Expectations.coerce(expectations)
     declared = _declared(metric, "a_evaluate")
+    passed = verdict or (lambda result: _verdict(result, metric))
 
     async def judge(unit: Unit) -> MetricResult:
         return await metric.a_evaluate(**_unit_kwargs(declared, target, unit, expectations))
@@ -1513,9 +1556,7 @@ async def a_evaluate_target(
     try:
         if target.on not in PER_UNIT:
             [unit] = matching_units(trace, target)
-            return _stamped(await judge(unit), target)
-        return await a_judge_units(
-            trace, target, judge, verdict or (lambda result: _verdict(result, metric))
-        )
+            return _whole(await judge(unit), trace, target, passed)
+        return await a_judge_units(trace, target, judge, passed)
     finally:
         judging_unit.reset(token)

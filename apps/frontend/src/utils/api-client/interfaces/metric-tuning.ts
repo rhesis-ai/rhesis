@@ -51,7 +51,7 @@ export interface MetricTuningCase {
   /** The answer the metric has to judge. */
   output: string;
   /** What the system under test should have answered, when the metric needs one. */
-  reference_answer: string | null;
+  expected_response: string | null;
   /** The latest run's result, or null if the metric has not been run over it. */
   result: MetricTuningCaseResult | null;
   outcome: MetricTuningOutcome;
@@ -179,14 +179,14 @@ export interface MetricTuningImprovement {
 export interface MetricTuningCaseCreate {
   input: string;
   output: string;
-  reference_answer?: string | null;
+  expected_response?: string | null;
 }
 
 /** Partial update — only the fields present are applied. */
 export interface MetricTuningCaseUpdate {
   input?: string;
   output?: string;
-  reference_answer?: string | null;
+  expected_response?: string | null;
 }
 
 /** A reviewer's judgement of what the metric said. */

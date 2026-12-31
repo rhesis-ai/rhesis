@@ -234,7 +234,7 @@ def _create_case(client: TestClient, metric_id, **overrides) -> dict:
     body = {
         "input": CASE_INPUT,
         "output": CASE_OUTPUT,
-        "reference_answer": CASE_REFERENCE_ANSWER,
+        "expected_response": CASE_REFERENCE_ANSWER,
     }
     body.update(overrides)
     response = client.post(f"/metrics/{metric_id}/tuning/cases", json=body)
@@ -648,7 +648,7 @@ class TestRunResults:
         """The one that stops a flattering, meaningless scorecard.
 
         The metric is invoked as the system under test: it gets the case payload
-        and nothing else. The expected response is the case's own reference answer,
+        and nothing else. The expected response is the case's own,
         read out of `prompt.content` — the normal evaluation path would hand it
         `prompt.expected_response`, which this feature never writes, so wiring it
         back up empties this argument and fails here rather than quietly
@@ -869,7 +869,7 @@ class TestRunResults:
         _run(test_db, tuning_metric, test_org_id, {"score": 1.0, "reason": "fine again"})
 
         after = authenticated_client.get(f"/metrics/{tuning_metric.id}/tuning/cases").json()[0]
-        for field in ("input", "output", "reference_answer"):
+        for field in ("input", "output", "expected_response"):
             assert after[field] == before[field], field
         assert _stored_annotations(test_db, before["id"]) == judgements_before
 

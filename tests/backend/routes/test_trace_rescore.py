@@ -364,7 +364,7 @@ class TestAnyMetric:
         db_project,
         project_metrics,
     ):
-        """A trace carries no reference answer, so such a metric would judge against an
+        """A trace carries no expected response, so such a metric would judge against an
         empty one. The dry run says so; it does not refuse the choice."""
         strict = _metric(
             test_db, test_org_id, authenticated_user_id, "Exactness", ground_truth_required=True
@@ -377,7 +377,7 @@ class TestAnyMetric:
 
         assert response.status_code == status.HTTP_200_OK, response.text
         assert [m["name"] for m in response.json()["metrics"]] == ["Exactness"]
-        assert "Exactness needs a reference answer" in " ".join(response.json()["warnings"])
+        assert "Exactness needs an expected response" in " ".join(response.json()["warnings"])
 
     def test_the_ordinary_metrics_carry_no_warning(
         self, authenticated_client, db_project, project_metrics

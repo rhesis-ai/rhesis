@@ -1,9 +1,9 @@
 """Which metrics apply to a test, by their target and the expectations the test carries.
 
 A metric that can't judge a test is not applicable to it, rather than scored or failed. A
-metric judging the conversation on a single-turn test, or comparing with a reference answer
+metric judging the conversation on a single-turn test, or comparing with an expected response
 on a conversation (which has none), is left out. A metric comparing with an expectation the
-test doesn't have (a judge needing a reference answer, a trajectory metric without expected
+test doesn't have (a judge needing an expected response, a trajectory metric without expected
 tool calls) gets a not-applicable result saying so, as it does on a live trace, which has none.
 """
 
@@ -124,9 +124,17 @@ def _builtin_class(metric: Any) -> Any:
         return None
 
 
+def _named(metric: Any) -> tuple[str, ...]:
+    try:
+        from rhesis.backend.app.schemas.metric import named_expectations
+    except ImportError:  # a core install, which runs no metric
+        return ()
+    return named_expectations(metric)
+
+
 def _compares_with_response(metric: Any) -> bool:
     cls = _builtin_class(metric)
-    if "response" in getattr(cls, "REQUIRED_EXPECTATIONS", ()):
+    if "response" in _named(metric) or "response" in getattr(cls, "REQUIRED_EXPECTATIONS", ()):
         return True
     # A class can compare with one whatever its row says (DeepEval's contextual recall).
     if getattr(cls, "requires_ground_truth", False) is True:
@@ -157,9 +165,9 @@ def fits(metric: Any, conversation: bool) -> bool:
 
 
 def required_expectations(metric: Any) -> tuple[str, ...]:
-    """The expectations the metric can't judge without: its class's, and a reference answer
-    when its settings need one."""
-    required = tuple(getattr(metric_class(metric), "REQUIRED_EXPECTATIONS", ()))
+    """The expectations the metric can't judge without: its class's, those its texts name, and
+    an expected response when its settings need one."""
+    required = (*getattr(metric_class(metric), "REQUIRED_EXPECTATIONS", ()), *_named(metric))
     if "response" in required or _is_code_metric(metric) or not _compares_with_response(metric):
         return required
     return (*required, "response")
@@ -243,7 +251,7 @@ def _unreported_target(metric: Any, unreported: Mapping[str, str]) -> Optional[s
     from rhesis.sdk.metrics.targets import ExpectationName, TargetKind
 
     by_expectation = {ExpectationName.TOOL_CALLS.value: TargetKind.TOOL_CALL.value}
-    required = getattr(metric_class(metric), "REQUIRED_EXPECTATIONS", ())
+    required = required_expectations(metric)
     return next((by_expectation[f] for f in required if by_expectation.get(f) in unreported), None)
 
 

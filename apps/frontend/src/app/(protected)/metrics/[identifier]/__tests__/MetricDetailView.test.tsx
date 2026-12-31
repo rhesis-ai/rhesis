@@ -8,6 +8,7 @@ import {
   act,
 } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import userEvent from '@testing-library/user-event';
 import { MetricDetailView } from '../MetricDetailView';
 import type { MetricDetail } from '@/utils/api-client/interfaces/metric';
 
@@ -402,6 +403,45 @@ describe('MetricDetailView — evaluation step formats (issue #3011)', () => {
     await waitFor(() => expect(mockUpdateMetric).toHaveBeenCalled());
     expect(mockUpdateMetric.mock.calls[0][1]).toMatchObject({
       evaluation_steps: 'Step 1:\nFirst step\n---\nStep 2:\nEdited second step',
+    });
+  });
+
+  it('edits a prompt that names a value, and drops the edit on cancel', async () => {
+    const user = userEvent.setup();
+    mockGetMetric.mockResolvedValue({
+      ...mockMetric,
+      evaluation_prompt: 'Same as {{ expected.response }}?',
+    });
+    await renderAndViewMetric();
+    expect(screen.getByText('@Expected response')).toBeInTheDocument();
+    const edit = async () => {
+      await act(async () => {
+        fireEvent.click(findEvaluationEditButton());
+      });
+      return screen.getByRole('textbox', { name: 'Evaluation Prompt' });
+    };
+    const press = async (name: RegExp) => {
+      const card = screen
+        .getByText('Evaluation Process')
+        .closest('.MuiPaper-root') as HTMLElement;
+      await act(async () => {
+        fireEvent.click(within(card).getByRole('button', { name }));
+      });
+    };
+
+    let prompt = await edit();
+    expect(prompt).toHaveValue('Same as @Expected response?');
+    await user.type(prompt, ' Thrown away');
+    await press(/^cancel$/i);
+
+    prompt = await edit();
+    expect(prompt).toHaveValue('Same as @Expected response?');
+    await user.type(prompt, ' Be strict.');
+    await press(/^save$/i);
+
+    await waitFor(() => expect(mockUpdateMetric).toHaveBeenCalled());
+    expect(mockUpdateMetric.mock.calls[0][1]).toMatchObject({
+      evaluation_prompt: 'Same as {{ expected.response }}? Be strict.',
     });
   });
 

@@ -6,7 +6,13 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from rhesis.backend.jobs.execution.evaluation import conversation_trace
-from rhesis.backend.metrics.applicability import applicable, applies, fits, metric_target
+from rhesis.backend.metrics.applicability import (
+    applicable,
+    applies,
+    fits,
+    metric_target,
+    without_unreported,
+)
 from rhesis.backend.metrics.evaluator import MetricEvaluator
 from rhesis.backend.metrics.inputs import ResponseTrace
 from rhesis.backend.metrics.strategies.local import LocalStrategy
@@ -162,7 +168,7 @@ class TestTheEvaluatorLeavesOut:
 
 @pytest.mark.unit
 class TestAMissingReferenceAnswer:
-    """A judge that needs a reference answer gives no verdict without one."""
+    """A judge that needs an expected response gives no verdict without one."""
 
     JUDGE = dict(
         id="m-1",
@@ -204,3 +210,51 @@ class TestAMissingReferenceAnswer:
         )
         assert applies(metric, Expectations(tool_calls=CALLS))
         assert applies(metric, None)
+
+
+@pytest.mark.unit
+class TestANamedValue:
+    """A judge naming ``{{ expected.x }}`` is applicable where the test has it."""
+
+    @pytest.mark.parametrize(
+        "name, expectations, conversation",
+        [
+            ("response", Expectations(response="Paris"), False),
+            ("tool_calls", Expectations(tool_calls=CALLS), False),
+            ("tool_calls", Expectations(tool_calls_per_turn=[CALLS, None]), True),
+            ("goal", Expectations(goal="A refund"), True),
+            ("restrictions", Expectations(restrictions="No advice"), True),
+        ],
+    )
+    def test_applies_where_the_test_has_it(self, name, expectations, conversation):
+        metric = config(evaluation_prompt=f"Compare with {{{{ expected.{name} }}}}")
+
+        assert applies(metric, expectations, conversation)
+        assert not applies(metric, Expectations(), conversation)
+
+    def test_any_text_of_the_judge_can_name_it(self):
+        metric = config(evaluation_prompt="Judge it", evaluation_steps="{{ expected.goal }}")
+        assert not applies(metric, Expectations(), conversation=True)
+
+    def test_a_conversation_has_no_expected_response(self):
+        metric = config(evaluation_prompt="{{ expected.response }}")
+        assert not fits(metric, conversation=True)
+
+    def test_other_classes_keep_their_braces_as_text(self):
+        metric = config("ToolCallTrajectory", evaluation_prompt="{{ expected.response }}")
+        assert applies(metric, Expectations(tool_calls=CALLS))
+
+    def test_the_result_says_what_is_missing(self):
+        metric = config(name="Goal met", evaluation_prompt="{{ expected.goal }}")
+        results = MetricEvaluator(model=MagicMock()).evaluate(
+            [metric], ResponseTrace(input="Hi", output="Hello"), Expectations(response="Hello")
+        )
+        assert results["Goal met"]["not_applicable"] is True
+        assert "no expected goal" in results["Goal met"]["reason"]
+
+    def test_calls_the_endpoint_cannot_report_are_not_compared(self):
+        metric = config(evaluation_prompt="{{ expected.tool_calls }}")
+        kept, skipped = without_unreported([metric], {"tool_call": "Map tool_calls."})
+
+        assert kept == []
+        assert "can't report" in next(iter(skipped.values()))["reason"]

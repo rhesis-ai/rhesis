@@ -4,6 +4,14 @@ from typing import Any, ClassVar, Dict, List, Optional, TypeVar, Union
 
 from rhesis.sdk.entities.trace import Trace
 from rhesis.sdk.metrics.base import BaseMetric, MetricResult
+from rhesis.sdk.metrics.expectations import Expectations
+from rhesis.sdk.metrics.mentions import (
+    MENTIONING_TEXT,
+    Mention,
+    expected_text,
+    fill,
+    mentions,
+)
 from rhesis.sdk.metrics.providers.native.configs import (
     BaseJudgeConfig,
     JudgeInput,
@@ -36,6 +44,8 @@ class JudgeBase(BaseMetric, SerializationMixin, BackendSyncMixin):
     """
 
     MODEL_CALLS_PER_UNIT: ClassVar[Optional[int]] = 1
+    TAKES_NAMES: ClassVar[bool] = False
+    """Whether its text can name expected values (``rhesis.sdk.metrics.mentions``)."""
 
     def __init__(self, config: BaseJudgeConfig, model: Optional[Union[BaseLLM, str]] = None):
         self.config = config
@@ -46,6 +56,30 @@ class JudgeBase(BaseMetric, SerializationMixin, BackendSyncMixin):
         self.evaluation_examples = self.config.evaluation_examples
         self.judge_input = JudgeInput(self.config.judge_input)
         self.trace_text_max_chars = self.config.trace_text_max_chars
+
+    @property
+    def names(self) -> List[Mention]:
+        """The expected values its text names."""
+        if not self.TAKES_NAMES:
+            return []
+        return mentions(getattr(self, key) for key in MENTIONING_TEXT)
+
+    def _filled(self, goal: Optional[str] = None) -> Dict[str, Optional[str]]:
+        """Its texts as the model reads them; ``goal`` is where the prompt shows the goal."""
+        texts = {key: getattr(self, key) for key in MENTIONING_TEXT}
+        if not self.TAKES_NAMES:
+            return texts
+        return {key: fill(text, goal) for key, text in texts.items()}
+
+    def _goal_place(self, trace: Trace) -> Optional[str]:
+        """Where the prompt already has the goal: a conversation's input is its goal."""
+        return 'the "Input Query" below, which is the goal' if trace.is_conversation else None
+
+    def _expected_text(self, trace: Trace, expectations: Optional[Expectations]) -> Optional[str]:
+        if not expectations:
+            return None
+        goal_shown = trace.is_conversation
+        return expected_text(self.names, expectations, goal_shown) or None
 
     def evaluate(self, *args, **kwargs) -> MetricResult:
         raise NotImplementedError("Subclasses should override this method")
@@ -251,10 +285,7 @@ class JudgeBase(BaseMetric, SerializationMixin, BackendSyncMixin):
 
         # Prepare base template variables
         template_vars = {
-            "evaluation_prompt": self.evaluation_prompt,
-            "evaluation_steps": self.evaluation_steps,
-            "reasoning": self.reasoning,
-            "evaluation_examples": self.evaluation_examples,
+            **self._filled(additional_template_vars.pop("goal_place", None)),
             "input": input,
             "context_text": context_text,
             "expected_output": expected_output,

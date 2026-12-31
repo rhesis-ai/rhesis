@@ -16,7 +16,6 @@ const FORM: EstimateFormFields = {
   threshold_operator: '>=',
   model_id: '',
   judge_input: 'trace',
-  ground_truth_required: true,
 };
 
 describe('estimateSubjectForForm', () => {
@@ -32,7 +31,6 @@ describe('estimateSubjectForForm', () => {
       threshold: 0,
       threshold_operator: '>=',
       config: { judge_input: 'trace' },
-      ground_truth_required: true,
     });
     expect(metric?.model_id).toBeUndefined();
     expect(metric?.categories).toBeUndefined();

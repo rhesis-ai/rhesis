@@ -362,30 +362,24 @@ describe('NewMetricForm judge input', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('needs a reference answer only when asked, on a target that has one', async () => {
+  it('drops the targets with no expected response when the prompt names it', () => {
     render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
     const targets = screen.getByRole('group', {
       name: 'What should this metric judge?',
     });
-    const reference = screen.getByRole('switch', {
-      name: 'Needs a reference answer',
-    });
-    expect(reference).not.toBeChecked();
+    const conversation = { name: 'The whole conversation' };
+    expect(within(targets).getByRole('button', conversation)).toBeVisible();
 
-    fireEvent.click(
-      within(targets).getByRole('button', { name: 'A step inside your agent' })
-    );
-    expect(reference).toBeDisabled();
-    fireEvent.click(within(targets).getByRole('button', { name: 'Each turn' }));
-    fireEvent.click(reference);
+    fireEvent.change(screen.getByLabelText(/Evaluation Prompt/), {
+      target: { value: 'Same as {{ expected.response }}?' },
+    });
 
     expect(
-      within(targets).queryByRole('button', {
-        name: 'A step inside your agent',
-      })
+      within(targets).queryByRole('button', conversation)
     ).not.toBeInTheDocument();
-    fillRequiredFields();
-    expect((await submit()).ground_truth_required).toBe(true);
+    expect(
+      within(targets).getByRole('button', { name: 'Each turn' })
+    ).toBeVisible();
   });
 
   it('offers no choice for a rule', () => {

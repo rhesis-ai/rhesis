@@ -83,6 +83,9 @@ class TrajectoryJudge(NumericJudge):
         TargetKind.AGENT,
     )
 
+    # Its prompt holds the expected tool calls already.
+    TAKES_NAMES = False
+
     def __init__(
         self,
         evaluation_prompt: Optional[str] = None,

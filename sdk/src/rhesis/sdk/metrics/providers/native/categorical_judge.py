@@ -6,9 +6,11 @@ from rhesis.sdk.entities.trace import Trace
 from rhesis.sdk.metrics.arguments import evaluation_arguments
 from rhesis.sdk.metrics.base import MetricResult, MetricType, ScoreType
 from rhesis.sdk.metrics.expectations import ExpectationsLike
+from rhesis.sdk.metrics.mentions import missing
 from rhesis.sdk.metrics.providers.native.base import JudgeBase
 from rhesis.sdk.metrics.providers.native.categorical_scorers import Evidence, scorer_for
 from rhesis.sdk.metrics.providers.native.configs import CategoricalJudgeConfig, JudgeInput
+from rhesis.sdk.metrics.providers.native.rules import rule_not_applicable
 from rhesis.sdk.metrics.providers.native.span_references import with_citations
 from rhesis.sdk.models.base import BaseDecisionModel, BaseLLM
 
@@ -24,6 +26,7 @@ class CategoricalJudge(JudgeBase):
     """
 
     SUPPORTED_MODEL_TYPES = (BaseLLM, BaseDecisionModel)
+    TAKES_NAMES = True
 
     def __init__(
         self,
@@ -60,7 +63,7 @@ class CategoricalJudge(JudgeBase):
                 Defaults to empty string.
             model (Optional[str], optional): The language model to use for evaluation.
                 If None, uses the default model. Defaults to None.
-            requires_ground_truth (bool, optional): Whether a test needs a reference answer for
+            requires_ground_truth (bool, optional): Whether a test needs an expected response for
                 this metric to judge it. Defaults to False.
             requires_context (bool, optional): Whether this metric requires context chunks
                 for evaluation. Defaults to False.
@@ -174,8 +177,8 @@ class CategoricalJudge(JudgeBase):
             trace: What happened. The judge shows its context, tool calls and metadata. Built
                 from ``input`` and ``output`` when not passed, and from ``context=``,
                 ``tool_calls=``, ``metadata=`` or ``conversation=`` when those are passed.
-            expectations: What should have happened; ``response`` is the reference answer.
-                A string is read as the reference answer.
+            expectations: What should have happened; ``response`` is the answer the test wants.
+                A string is read as the expected response.
 
         On a conversation a text judge also returns ``relevant_turns``. A text judge reading
         the trace returns ``relevant_spans`` instead.
@@ -198,7 +201,7 @@ class CategoricalJudge(JudgeBase):
         Raises:
             ValueError: If input is empty or not a string
             ValueError: If output is not a string
-            ValueError: If the metric requires a reference answer and none was provided
+            ValueError: If the metric requires an expected response and none was provided
             ValueError: If template rendering fails
             ValueError: If LLM response validation fails
 
@@ -207,6 +210,8 @@ class CategoricalJudge(JudgeBase):
             with detailed information rather than raising exceptions for LLM-related issues.
             Only input validation errors are raised as exceptions.
         """
+        if reason := missing(self.names, expectations):
+            return rule_not_applicable(reason)
         expected = expectations.response if expectations else None
         input, output, template_vars, rendered = self._judge_vars(trace, input, output)
         context = template_vars["context"]
@@ -224,6 +229,8 @@ class CategoricalJudge(JudgeBase):
                 cite_turns=trace.is_conversation and rendered is None,
                 trace_text=template_vars.get("trace_text"),
                 span=template_vars.get("span"),
+                expected_text=self._expected_text(trace, expectations),
+                goal_place=self._goal_place(trace),
             )
         )
 

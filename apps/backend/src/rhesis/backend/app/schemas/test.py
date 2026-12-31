@@ -345,10 +345,15 @@ class ConversationToTestRequest(BaseModel):
         return format_test_type(v)
 
 
+class RequirementPick(BaseModel):
+    """The existing requirement a conversation tests, or None."""
+
+    requirement: Optional[str] = None
+
+
 class SingleTurnTestExtraction(BaseModel):
     """LLM-extracted metadata for a single-turn test."""
 
-    requirement: str
     category: str
     topic: str
 

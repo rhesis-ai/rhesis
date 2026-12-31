@@ -88,7 +88,14 @@ def _problems(settings: Dict[str, Any]) -> List[str]:
         *_text_problems(settings),
         *_answer_problems(settings),
         *_reading_problems(settings),
+        *_name_problems(settings),
     ]
+
+
+def _name_problems(settings: Dict[str, Any]) -> Iterator[str]:
+    from rhesis.sdk.metrics.mentions import MENTIONING_TEXT, mention_problems
+
+    yield from mention_problems(settings.get(key) for key in MENTIONING_TEXT)
 
 
 def _text_problems(settings: Dict[str, Any]) -> Iterator[str]:
@@ -218,7 +225,7 @@ def _reading_problems(settings: Dict[str, Any]) -> Iterator[str]:
     if (target := settings.get("target")) is not None and (problem := _target_problem(target)):
         yield problem
     else:
-        yield from _reference_answer_problems(settings)
+        yield from _expected_value_problems(settings)
     model = settings.get("model")
     if model is not None and not (
         isinstance(model, (str, SdkModel, Model)) or callable(getattr(model, "generate", None))
@@ -231,7 +238,8 @@ def _reading_problems(settings: Dict[str, Any]) -> Iterator[str]:
         yield "model can't be empty. Leave it out for the default model"
 
 
-def _reference_answer_problems(settings: Dict[str, Any]) -> Iterator[str]:
+def _expected_value_problems(settings: Dict[str, Any]) -> Iterator[str]:
+    from rhesis.sdk.metrics.mentions import MENTIONING_TEXT, mentions
     from rhesis.sdk.metrics.providers.native.numeric_judge import NumericJudge
     from rhesis.sdk.metrics.saved_targets import split_metric_target
     from rhesis.sdk.metrics.targets import ExpectationName, supported_targets
@@ -239,15 +247,22 @@ def _reference_answer_problems(settings: Dict[str, Any]) -> Iterator[str]:
     required = settings.get("requires_ground_truth")
     if required is not None and not isinstance(required, bool):
         yield f"requires_ground_truth must be True or False, not {required!r}"
+    compared = [
+        (f"{{{{ {name} }}}} compares with what the test expects", name.field)
+        for name in mentions(settings.get(key) for key in MENTIONING_TEXT)
+    ]
+    if required is True:
+        why = "requires_ground_truth=True judges against a test's expected response"
+        compared.insert(0, (why, ExpectationName.RESPONSE))
     target, _ = split_metric_target(settings.get("target"))
-    if required is not True or target is None:
+    if target is None:
         return
-    kinds = [kind.value for kind in supported_targets(NumericJudge, (ExpectationName.RESPONSE,))]
-    if target["on"] not in kinds:
-        yield (
-            "requires_ground_truth=True judges against a test's reference answer, so target "
-            f"must be {' or '.join(map(repr, kinds))}, not {target['on']!r}"
-        )
+    for why, expectation in compared:
+        kinds = [kind.value for kind in supported_targets(NumericJudge, (expectation,))]
+        if target["on"] not in kinds:
+            choices = " or ".join(map(repr, kinds))
+            yield f"{why}, so target must be {choices}, not {target['on']!r}"
+            return
 
 
 def _target_problem(target: Any) -> Optional[str]:

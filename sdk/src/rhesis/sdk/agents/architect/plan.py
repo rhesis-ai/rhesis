@@ -154,7 +154,8 @@ class MetricSpec(BaseModel):
             "The criteria the judge applies, as they will be sent to "
             "create_metric: something a reader could point at in the "
             "output, one bullet per testable clause, and score bands tied "
-            "to conditions rather than adverbs. No template placeholders."
+            "to conditions rather than adverbs. No placeholders, except what the "
+            "test expects, such as {{ expected.response }}."
         ),
     )
     evaluation_steps: str = Field(

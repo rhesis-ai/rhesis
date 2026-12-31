@@ -7,7 +7,7 @@ API field                     Storage
 ============================  =============================================
 ``input``                     ``prompt.content`` (case payload)
 ``output``                    ``prompt.content`` (case payload)
-``reference_answer``          ``prompt.content`` (case payload)
+``expected_response``          ``prompt.content`` (case payload)
 ``result``                    ``test.test_metadata["result"]``
 ``outcome`` / ``annotation``  derived from the case's ``annotation`` rows
 (ownership)                   ``test.metric_id`` / ``test_set.metric_id``
@@ -105,7 +105,7 @@ def to_api(
         id=db_test.id,
         input=payload.input,
         output=payload.output,
-        reference_answer=payload.reference_answer,
+        expected_response=payload.expected_response,
         result=result,
         outcome=outcome,
         annotation=_annotation_to_api(annotation),
@@ -173,7 +173,7 @@ def create_tuning_case(
         output=body.output,
         # Blank means the metric judges this case without a reference, which is
         # an absent field rather than an empty one.
-        reference_answer=(body.reference_answer or "").strip() or None,
+        expected_response=(body.expected_response or "").strip() or None,
     )
 
     db_test = crud_metric_tuning.create_tuning_case(
@@ -229,16 +229,16 @@ def update_tuning_case(
     # Touching any payload field means re-serializing the whole payload, so the
     # parts the caller left alone have to be read back out first.
     content = None
-    if body.input is not None or body.output is not None or body.reference_answer is not None:
+    if body.input is not None or body.output is not None or body.expected_response is not None:
         case_payload = parse_payload(db_test.prompt.content if db_test.prompt else None)
         if body.input is not None:
             case_payload.input = body.input
         if body.output is not None:
             case_payload.output = body.output
-        if body.reference_answer is not None:
-            # Blank is how the form says the reference answer was taken back.
+        if body.expected_response is not None:
+            # Blank is how the form says the expected response was taken back.
             # Omitting the field is what leaves the stored one alone.
-            case_payload.reference_answer = body.reference_answer.strip() or None
+            case_payload.expected_response = body.expected_response.strip() or None
         content = serialize_payload(case_payload)
 
     db_test = crud_metric_tuning.update_tuning_case(db, db_test, content=content)

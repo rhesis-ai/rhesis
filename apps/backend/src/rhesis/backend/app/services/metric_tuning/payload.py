@@ -2,7 +2,7 @@
 
 A tuning case puts the metric in the system-under-test role, so ``prompt.content``
 holds what that system receives -- the whole case being judged, not just the
-question. Input, output and the case's reference answer travel together,
+question. Input, output and the case's expected response travel together,
 serialized as JSON. See domain.local/adr/0003.
 
 Nothing a human wrote about the case is in here. There is no expected verdict any
@@ -37,19 +37,17 @@ class CasePayload(BaseModel):
     # What the system under test should have answered. Optional: plenty of
     # metrics judge an answer without a reference to compare it to.
     #
-    # Read under its old name too. Cases written before ADR-0005 retired the word
-    # "expected" from this field still have `expected_output` in their stored
-    # payload, and a rename that dropped their reference answer would be a silent
+    # Read under its old names too: saved cases have them, and losing one would be a silent
     # edit to the thing being scored.
-    reference_answer: Optional[str] = Field(
+    expected_response: Optional[str] = Field(
         default=None,
-        validation_alias=AliasChoices("reference_answer", "expected_output"),
+        validation_alias=AliasChoices("expected_response", "reference_answer", "expected_output"),
     )
 
 
 def serialize_payload(payload: CasePayload) -> str:
     """Render a payload for storage in ``prompt.content``."""
-    return json.dumps(payload.model_dump(mode="json", exclude_none=True, by_alias=False))
+    return json.dumps(payload.model_dump(mode="json", exclude_none=True))
 
 
 def parse_payload(content: Optional[str]) -> CasePayload:

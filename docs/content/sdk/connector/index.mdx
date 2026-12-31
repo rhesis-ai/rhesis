@@ -177,7 +177,7 @@ if __name__ == "__main__":
 | `input` | Input prompt or user message |
 | `output` | Model output to evaluate |
 | `trace` | The endpoint's trace, as a `Trace` with its spans ([Code Metrics](/docs/metrics/code-metrics#checking-what-the-endpoint-did)) |
-| `expectations` | What the test expects, as `Expectations`; `expectations.response` is the reference answer |
+| `expectations` | What the test expects, as `Expectations`; `expectations.response` is the answer the test wants |
 
 <Callout type="info">
   The metric function must return a dict containing at least a `score` key (or a `MetricResult` instance).

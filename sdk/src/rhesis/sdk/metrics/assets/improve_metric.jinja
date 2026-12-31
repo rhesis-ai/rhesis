@@ -57,8 +57,16 @@ For **categorical** metrics:
 
 The evaluation_prompt field contains only the evaluation criteria: a
 criterion naming something a reader could point at in the output, one
-bullet per testable clause, and score bands tied to conditions. Do NOT
-include template placeholders — nothing substitutes them, and the
+bullet per testable clause, and score bands tied to conditions.
+
+Keep any of these the criteria hold, written exactly as here, unless the
+request is to stop comparing with them. Each gives the judge a value from
+the test, and a test without it is not judged:
+{% raw %}
+`{{ expected.response }}`, `{{ expected.tool_calls }}`, `{{ expected.goal }}`,
+`{{ expected.restrictions }}`
+{% endraw %}
+Do NOT include any other placeholder. Nothing substitutes them, and the
 evaluation engine already injects the runtime context.
 
 For metrics that judge each turn, focus on response-level criteria

@@ -133,7 +133,7 @@ Your function declares any of four parameters, and receives only those:
 | `input` | `str` | The prompt or user message sent to the LLM. |
 | `output` | `str` | The LLM response being evaluated. |
 | `trace` | `Trace` | Everything the endpoint did to produce the output, as a `rhesis.sdk.entities.Trace` with its spans loaded. Retrieved documents are `trace.context`. |
-| `expectations` | `Expectations` | What the test expects. `expectations.response` is the reference answer from the test set; `None` on production traces. |
+| `expectations` | `Expectations` | What the test expects. `expectations.response` is the answer the test wants from the test set; `None` on production traces. |
 
 No other parameter names are accepted. The decorator raises a `TypeError` that names the replacement for a parameter metrics used to take, such as `trace.context` for `context` or `expectations.response` for `expected_output`.
 

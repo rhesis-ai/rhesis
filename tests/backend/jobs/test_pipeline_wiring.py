@@ -219,6 +219,27 @@ class TestOrchestrationPassthrough:
         assert call_kwargs["reference_test_run_id"] == "ref-run-1"
         assert call_kwargs["trace_id"] == "trace-1"
 
+    def test_explorer_topic_markers_are_not_run(self):
+        """The Explorer's topic markers hold its tree; only real tests are sent."""
+        marker = MagicMock(test_metadata={"label": "topic_marker"})
+        real = MagicMock(test_metadata={"label": "pass"})
+        orchestration = "rhesis.backend.jobs.execution.orchestration"
+
+        with (
+            patch(f"{orchestration}.get_test_set", return_value=MagicMock(tests=[marker, real])),
+            patch(f"{orchestration}.get_execution_mode") as mock_mode,
+            patch(f"{orchestration}.execute_tests_as_batch", return_value={}) as mock_batch,
+        ):
+            from rhesis.backend.jobs.enums import ExecutionMode
+            from rhesis.backend.jobs.execution.orchestration import execute_test_cases
+
+            mock_mode.return_value = ExecutionMode.PARALLEL
+            execute_test_cases(
+                session=MagicMock(), test_config=MagicMock(attributes={}), test_run=MagicMock()
+            )
+
+        assert mock_batch.call_args.args[3] == [real]
+
     def test_sequential_receives_params(self):
         """execute_test_cases passes reference_test_run_id to sequential strategy."""
         mock_test_set = MagicMock()

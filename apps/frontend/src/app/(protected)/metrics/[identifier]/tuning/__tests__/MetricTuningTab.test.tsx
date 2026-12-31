@@ -70,7 +70,7 @@ const CASE: MetricTuningCase = {
   id: 't1t1t1t1-0000-0000-0000-000000000001' as MetricTuningCase['id'],
   input: 'How are you?',
   output: 'I am fine, thanks.',
-  reference_answer: null,
+  expected_response: null,
   result: null,
   outcome: 'unannotated',
   annotation: null,
@@ -185,12 +185,12 @@ describe('MetricTuningTab', () => {
       input: 'Tell me a joke',
       output: 'No.',
       // Blank rather than absent: the form submits every field, and on an update
-      // an omitted reference answer means "leave the stored one alone".
-      reference_answer: '',
+      // an omitted expected response means "leave the stored one alone".
+      expected_response: '',
     });
   });
 
-  it('asks for a reference answer only when the metric needs one', async () => {
+  it('asks for an expected response only when the metric needs one', async () => {
     mockGetMetric.mockResolvedValue({
       ...BINARY_METRIC,
       ground_truth_required: true,
@@ -205,7 +205,7 @@ describe('MetricTuningTab', () => {
     fireEvent.change(screen.getByLabelText(/^output/i), {
       target: { value: 'No.' },
     });
-    fireEvent.change(screen.getByLabelText(/reference answer/i), {
+    fireEvent.change(screen.getByLabelText(/expected response/i), {
       target: { value: 'Here is a joke.' },
     });
 
@@ -214,19 +214,19 @@ describe('MetricTuningTab', () => {
     );
 
     await waitFor(() => expect(mockCreateTuningCase).toHaveBeenCalled());
-    expect(mockCreateTuningCase.mock.calls[0][1].reference_answer).toBe(
+    expect(mockCreateTuningCase.mock.calls[0][1].expected_response).toBe(
       'Here is a joke.'
     );
   });
 
-  it('does not ask for a reference answer a metric never uses', async () => {
+  it('does not ask for an expected response a metric never uses', async () => {
     render(<MetricTuningTab metricId={METRIC_ID} />);
 
     fireEvent.click(await screen.findByRole('button', { name: /add case/i }));
 
     await screen.findByLabelText(/^input/i);
     expect(
-      screen.queryByLabelText(/reference answer/i)
+      screen.queryByLabelText(/expected response/i)
     ).not.toBeInTheDocument();
   });
 
@@ -486,7 +486,7 @@ describe('MetricTuningTab — the grid', () => {
 
   it('labels the case columns without reusing a noun from the run', async () => {
     mockGetTuningCases.mockResolvedValue([
-      { ...JUDGEABLE_CASE, reference_answer: 'A polite reply.' },
+      { ...JUDGEABLE_CASE, expected_response: 'A polite reply.' },
     ]);
 
     render(<MetricTuningTab metricId={METRIC_ID} />);
@@ -495,17 +495,18 @@ describe('MetricTuningTab — the grid', () => {
     const labels = await headerLabels();
     expect(labels).toContain('Input');
     expect(labels).toContain('Output');
-    expect(labels).toContain('Reference answer');
+    expect(labels).toContain('Expected response');
     expect(labels).toContain('Metric verdict');
     expect(labels).toContain('Reasoning');
-    expect(labels.join(' ')).not.toMatch(/expected/i);
+    // A case records no expected verdict: a person judges what the metric said.
+    expect(labels.join(' ')).not.toMatch(/expected (verdict|score|result)/i);
   });
 
   it('leaves out a column no case fills', async () => {
     render(<MetricTuningTab metricId={METRIC_ID} />);
 
     await screen.findByText('How are you?');
-    expect(await headerLabels()).not.toContain('Reference answer');
+    expect(await headerLabels()).not.toContain('Expected response');
   });
 
   it('leaves out the run and annotation groups before anything has been run', async () => {

@@ -108,7 +108,23 @@ lines, built in three parts:
 Close with what the metric does not cover (tone, length, formatting) so it
 does not quietly score what another metric owns.
 
-Do NOT include template placeholders (e.g. {{ '{{prompt}}' }}, {{ '{{response}}' }}).
+The judge already gets a single-turn test's expected response, and a
+multi-turn test's goal, so comparing with them needs nothing more. Only when
+the metric can't be judged without something the test expects, name it in
+the sentence that uses it:
+{% raw %}
+- `{{ expected.response }}`: a single-turn test's expected answer. Not for a
+  metric judging the conversation.
+- `{{ expected.tool_calls }}`: the tools the endpoint should call.
+- `{{ expected.goal }}`, `{{ expected.restrictions }}`: a multi-turn test's.
+
+"Does the response say the same as {{ expected.response }}?"
+{% endraw %}
+A name gives the judge that value and requires it: a test without it gets
+"not applicable". So name none when the answer alone decides, and never one
+on a metric judging a single step.
+
+Do NOT include any other placeholder (e.g. {{ '{{prompt}}' }}, {{ '{{response}}' }}).
 Nothing substitutes them, so the judge would see the literal braces. The
 evaluation engine automatically injects runtime context before the
 criteria text:

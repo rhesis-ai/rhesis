@@ -43,7 +43,6 @@ import { DEFAULT_MODEL_HINT } from '@/constants/model-types';
 import { useDefaultModelLabel } from '@/contexts/FeaturesContext';
 import { useMetricTargetOptions, useTypeLookups } from '@/hooks/useLookups';
 import {
-  fitsReferenceAnswer,
   formatMetricTarget,
   METRIC_TARGET,
   offeredTargetsWithCustom,
@@ -68,9 +67,14 @@ import MetricTargetBuilder, {
 } from '@/app/(protected)/metrics/components/MetricTargetBuilder';
 import TargetSummaryText from '@/app/(protected)/metrics/components/TargetSummaryText';
 import JudgeInputField from '@/app/(protected)/metrics/components/JudgeInputField';
-import ReferenceAnswerField, {
-  REFERENCE_ANSWER_LABEL,
-} from '@/app/(protected)/metrics/components/ReferenceAnswerField';
+import QuestionField, {
+  QuestionText,
+} from '@/app/(protected)/metrics/components/QuestionField';
+import {
+  namesIn,
+  QUESTION_NAME,
+  questionProblem,
+} from '@/constants/question-names';
 import {
   JUDGE_INPUT,
   JUDGE_INPUT_LABELS,
@@ -133,7 +137,6 @@ interface MetricFormData {
   model_id: string;
   target: TargetDraft;
   judge_input: JudgeInputValue;
-  ground_truth_required: boolean;
   rule: RuleDraft;
   code: string;
 }
@@ -156,7 +159,6 @@ const initialFormData: MetricFormData = {
   model_id: '',
   target: draftFromTarget(null, METRIC_TARGET.TURN),
   judge_input: JUDGE_INPUT.INPUT_OUTPUT,
-  ground_truth_required: false,
   rule: initialRuleDraft,
   code: STARTER_CODE,
 };
@@ -231,13 +233,17 @@ export default function NewMetricForm({
   const [codeWriting, setCodeWriting] = React.useState(false);
   const [saveTargetError, setSaveTargetError] =
     React.useState<TargetApiError | null>(null);
+  // A judge naming the expected response only takes targets that have one.
+  const namesResponse = namesIn(formData.evaluation_prompt).includes(
+    QUESTION_NAME.RESPONSE
+  );
   const targetChoices = React.useMemo(
     () =>
       offeredTargetsWithCustom(
         ruleOrAllTargets(isRule, formData.rule, allTargets),
-        { groundTruthRequired: formData.ground_truth_required }
+        { groundTruthRequired: !isRule && namesResponse }
       ),
-    [allTargets, isRule, formData.rule, formData.ground_truth_required]
+    [allTargets, isRule, formData.rule, namesResponse]
   );
   const spanKinds = React.useMemo(
     () => allTargets.filter(choice => choice.per_span),
@@ -388,6 +394,9 @@ export default function NewMetricForm({
     if (isRule) return ruleDraftError(formData.rule) === null;
     if (isCode) return codeError(formData.code) === null;
     if (!formData.evaluation_prompt.trim()) return false;
+    if (questionProblem(formData.evaluation_prompt, formData.target.on)) {
+      return false;
+    }
 
     // Score type conditional validation
     if (formData.score_type === SCORE_TYPES.NUMERIC) {
@@ -515,7 +524,6 @@ export default function NewMetricForm({
                   ? formData.threshold_operator
                   : undefined,
               explanation: formData.explanation || '',
-              ground_truth_required: formData.ground_truth_required,
               metric_type_id: typeLookups[0].id as UUID,
               backend_type_id: backendTypes[0].id as UUID,
               model_id: formData.model_id
@@ -699,15 +707,6 @@ export default function NewMetricForm({
           setFormData(prev => ({ ...prev, judge_input }))
         }
       />
-      <Box sx={{ mt: 3 }}>
-        <ReferenceAnswerField
-          value={formData.ground_truth_required}
-          targetFits={fitsReferenceAnswer(formData.target.on)}
-          onChange={ground_truth_required =>
-            setFormData(prev => ({ ...prev, ground_truth_required }))
-          }
-        />
-      </Box>
       <Typography
         id={`${a11yId}-explanation`}
         variant="body1"
@@ -843,22 +842,23 @@ export default function NewMetricForm({
           </Select>
         </FormControl>
 
-        <TextField
-          fullWidth
-          required
-          multiline
-          rows={3}
-          label="Evaluation Prompt"
-          value={formData.evaluation_prompt}
-          onChange={handleChange('evaluation_prompt')}
-          error={showErrors && !formData.evaluation_prompt.trim()}
-          helperText={
-            showErrors && !formData.evaluation_prompt.trim()
-              ? 'Evaluation prompt is required'
-              : 'The main prompt that will guide the evaluation process. This should clearly state what needs to be evaluated.'
-          }
-          sx={{ mb: 3 }}
-        />
+        <Box sx={{ mb: 3 }}>
+          <QuestionField
+            required
+            minRows={3}
+            label="Evaluation Prompt"
+            value={formData.evaluation_prompt}
+            onChange={evaluation_prompt =>
+              setFormData(prev => ({ ...prev, evaluation_prompt }))
+            }
+            target={formData.target.on}
+            error={
+              showErrors && !formData.evaluation_prompt.trim()
+                ? 'Evaluation prompt is required'
+                : null
+            }
+          />
+        </Box>
 
         <Typography variant="subtitle2" sx={{ mb: 1 }}>
           Evaluation Steps
@@ -1353,7 +1353,7 @@ export default function NewMetricForm({
                 color: 'text.primary',
               }}
             >
-              {formData.evaluation_prompt}
+              <QuestionText text={formData.evaluation_prompt} />
             </Typography>
           </Box>
         </Box>
@@ -1400,7 +1400,7 @@ export default function NewMetricForm({
                       color: 'text.primary',
                     }}
                   >
-                    {step}
+                    <QuestionText text={step} />
                   </Typography>
                 </Box>
               ))}
@@ -1432,7 +1432,7 @@ export default function NewMetricForm({
                 color: 'text.primary',
               }}
             >
-              {formData.reasoning}
+              <QuestionText text={formData.reasoning} />
             </Typography>
           </Box>
         </Box>
@@ -1600,18 +1600,6 @@ export default function NewMetricForm({
             The judge reads
           </Typography>
           <Typography>{JUDGE_INPUT_LABELS[formData.judge_input]}</Typography>
-        </Box>
-        <Box sx={{ mb: 3 }}>
-          <Typography
-            variant="subtitle2"
-            color="text.secondary"
-            sx={{ fontWeight: 'medium', mb: 1 }}
-          >
-            {REFERENCE_ANSWER_LABEL}
-          </Typography>
-          <Typography>
-            {formData.ground_truth_required ? 'Yes' : 'No'}
-          </Typography>
         </Box>
         <Box>
           <Typography

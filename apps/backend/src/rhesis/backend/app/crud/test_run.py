@@ -798,11 +798,12 @@ def get_ordered_tests_for_test_set(
     from rhesis.backend.app.constants import TestType
     from rhesis.backend.app.models.test import Test, test_test_set_association
     from rhesis.backend.app.models.type_lookup import TypeLookup
+    from rhesis.backend.app.utils.hidden_rows import is_runnable_test
 
     query = (
         db.query(Test.id, Test.requirement_id, TypeLookup.type_value)
         .outerjoin(TypeLookup, Test.test_type_id == TypeLookup.id)
-        .filter(Test.deleted_at.is_(None))
+        .filter(Test.deleted_at.is_(None), is_runnable_test())
     )
     if test_ids is None:
         query = query.join(

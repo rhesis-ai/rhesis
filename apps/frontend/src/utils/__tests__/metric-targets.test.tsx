@@ -1,6 +1,5 @@
 import { render } from '@testing-library/react';
 import {
-  fitsReferenceAnswer,
   formatMetricTarget,
   getMetricTargetIcon,
   isTargetOnValue,
@@ -48,9 +47,18 @@ describe('metricRunsOnTestType', () => {
     expect(metricRunsOnTestType(conversation, undefined)).toBe(true);
   });
 
-  it('leaves metrics needing a reference answer out of multi-turn tests', () => {
+  it('leaves metrics needing an expected response out of multi-turn tests', () => {
     const reference = { ...turn, ground_truth_required: true };
     expect(metricRunsOnTestType(reference, 'Multi-Turn')).toBe(false);
+    const named = {
+      ...turn,
+      class_name: 'NumericJudge',
+      reasoning: 'Quote {{ expected.response }}',
+    };
+    expect(metricRunsOnTestType(named, 'Multi-Turn')).toBe(false);
+    expect(
+      metricRunsOnTestType({ ...named, class_name: 'FieldRule' }, 'Multi-Turn')
+    ).toBe(true);
     expect(metricRunsOnTestType(reference, 'Single-Turn')).toBe(true);
   });
 });
@@ -85,7 +93,7 @@ describe('offeredTargets', () => {
     expect(offeredTargets(CHOICES, { supported: null })).toHaveLength(3);
   });
 
-  it('drops per-span and conversation targets when a reference answer is required', () => {
+  it('drops per-span and conversation targets when an expected response is required', () => {
     expect(
       offeredTargets(CHOICES, { groundTruthRequired: true }).map(c => c.on)
     ).toEqual(['turn']);
@@ -262,26 +270,5 @@ describe('getMetricTargetIcon', () => {
 
   it('falls back to one icon for spans when the kinds are not loaded', () => {
     expect(iconId('tool_call')).toBe('AccountTreeOutlinedIcon');
-  });
-});
-
-describe('fitsReferenceAnswer', () => {
-  it.each([
-    ['turn', true],
-    ['run', true],
-    ['conversation', false],
-    ['span', false],
-    ['tool_call', false],
-  ])('%s: %s', (on, fits) => {
-    expect(fitsReferenceAnswer(on)).toBe(fits);
-  });
-
-  it('agrees with the targets an editor offers', () => {
-    const choices = ['turn', 'run', 'conversation'].map(
-      on => ({ on, label: on, description: '', per_span: false }) as never
-    );
-    expect(
-      offeredTargets(choices, { groundTruthRequired: true }).map(c => c.on)
-    ).toEqual(['turn', 'run']);
   });
 });

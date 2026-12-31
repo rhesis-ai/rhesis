@@ -56,6 +56,8 @@ import {
 import { useMetricTargets } from '@/hooks/useLookups';
 import MetricTargetSection from '../components/MetricTargetSection';
 import { JudgeInputSection } from '../components/JudgeInputField';
+import QuestionField, { QuestionText } from '../components/QuestionField';
+import { METRIC_TARGET, getMetricTarget } from '@/utils/metric-targets';
 import KeptInFileNotice from '@/components/common/KeptInFileNotice';
 import { Can, can, useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
@@ -258,7 +260,6 @@ export function MetricDetailView({
   // Refs for uncontrolled text fields
   const nameRef = useRef<HTMLInputElement>(null);
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
-  const evaluationPromptRef = useRef<HTMLTextAreaElement>(null);
   const reasoningRef = useRef<HTMLTextAreaElement>(null);
   const explanationRef = useRef<HTMLTextAreaElement>(null);
   const stepRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map());
@@ -329,8 +330,9 @@ export function MetricDetailView({
     if (nameRef.current) values.name = nameRef.current.value;
     if (descriptionRef.current)
       values.description = descriptionRef.current.value;
-    if (evaluationPromptRef.current)
-      values.evaluation_prompt = evaluationPromptRef.current.value;
+    if (isEditing === 'evaluation')
+      values.evaluation_prompt =
+        editData.evaluation_prompt ?? metric?.evaluation_prompt ?? '';
     if (reasoningRef.current) values.reasoning = reasoningRef.current.value;
     if (explanationRef.current)
       values.explanation = explanationRef.current.value;
@@ -347,7 +349,7 @@ export function MetricDetailView({
     }
 
     return values;
-  }, [stepsWithIds]);
+  }, [stepsWithIds, isEditing, editData.evaluation_prompt, metric]);
 
   const checkForChanges = React.useCallback((): boolean => {
     if (!metric || !isEditing) return false;
@@ -492,9 +494,6 @@ export function MetricDetailView({
         if (descriptionRef.current)
           descriptionRef.current.value = currentMetric.description || '';
       } else if (section === 'evaluation') {
-        if (evaluationPromptRef.current)
-          evaluationPromptRef.current.value =
-            currentMetric.evaluation_prompt || '';
         if (reasoningRef.current)
           reasoningRef.current.value = currentMetric.reasoning || '';
 
@@ -1067,16 +1066,19 @@ export function MetricDetailView({
 
               <InfoRow label="Evaluation Prompt">
                 {isEditing === 'evaluation' ? (
-                  <TextField
-                    key={`evaluation-prompt-field-${metric.id}`}
-                    fullWidth
-                    multiline
-                    rows={4}
-                    inputRef={evaluationPromptRef}
-                    defaultValue={metric.evaluation_prompt || ''}
-                    placeholder="Enter evaluation prompt"
-                    onChange={markTextFieldDirty}
-                    onBlur={handleTextFieldBlur}
+                  <QuestionField
+                    hideLabel
+                    label="Evaluation Prompt"
+                    value={
+                      editData.evaluation_prompt ??
+                      metric.evaluation_prompt ??
+                      ''
+                    }
+                    onChange={evaluation_prompt => {
+                      markTextFieldDirty();
+                      setEditData(prev => ({ ...prev, evaluation_prompt }));
+                    }}
+                    target={getMetricTarget(metric)?.on ?? METRIC_TARGET.TURN}
                   />
                 ) : (
                   <Typography
@@ -1092,7 +1094,7 @@ export function MetricDetailView({
                       wordBreak: 'break-word',
                     }}
                   >
-                    {metric.evaluation_prompt || '-'}
+                    <QuestionText text={metric.evaluation_prompt || '-'} />
                   </Typography>
                 )}
               </InfoRow>
@@ -1164,7 +1166,7 @@ export function MetricDetailView({
                                 {index + 1}
                               </Typography>
                               <Typography sx={{ whiteSpace: 'pre-wrap' }}>
-                                {step}
+                                <QuestionText text={step} />
                               </Typography>
                             </Paper>
                           );
@@ -1204,7 +1206,7 @@ export function MetricDetailView({
                       wordBreak: 'break-word',
                     }}
                   >
-                    {metric.reasoning || '-'}
+                    <QuestionText text={metric.reasoning || '-'} />
                   </Typography>
                 )}
               </InfoRow>

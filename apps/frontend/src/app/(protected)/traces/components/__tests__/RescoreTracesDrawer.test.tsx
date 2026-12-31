@@ -153,7 +153,7 @@ describe('RescoreTracesDrawer', () => {
           ? {
               ...COUNTS,
               warnings: [
-                'Groundedness needs a reference answer to compare against.',
+                'Groundedness needs an expected response to compare against.',
               ],
             }
           : COUNTS
@@ -162,26 +162,26 @@ describe('RescoreTracesDrawer', () => {
 
     expect(await screen.findByText('Tone')).toBeInTheDocument();
     expect(
-      screen.queryByText(/needs a reference answer/i)
+      screen.queryByText(/needs an expected response/i)
     ).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Add metric' }));
     fireEvent.click(screen.getByRole('button', { name: 'Pick Groundedness' }));
 
     expect(
-      await screen.findByText(/Groundedness needs a reference answer/i)
+      await screen.findByText(/Groundedness needs an expected response/i)
     ).toBeInTheDocument();
   });
 
   it('warns when a metric cannot be fed by a stored trace, without refusing it', async () => {
     mockRescore.mockResolvedValue({
       ...COUNTS,
-      warnings: ['Exactness needs a reference answer to compare against.'],
+      warnings: ['Exactness needs an expected response to compare against.'],
     });
     render();
 
     expect(
-      await screen.findByText(/Exactness needs a reference answer/i)
+      await screen.findByText(/Exactness needs an expected response/i)
     ).toBeInTheDocument();
     // A warning, not a refusal.
     expect(screen.getByRole('button', { name: 'Re-score' })).toBeEnabled();

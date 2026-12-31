@@ -113,7 +113,7 @@ class Rejection(BaseModel):
 
     input: str
     output: str
-    reference_answer: Optional[str] = None
+    expected_response: Optional[str] = None
     verdict: Optional[str] = None
     reasoning: Optional[str] = None
     comment: str
@@ -176,7 +176,7 @@ def standing_rejections(
             Rejection(
                 input=_clip(payload.input) or "",
                 output=_clip(payload.output) or "",
-                reference_answer=_clip(payload.reference_answer),
+                expected_response=_clip(payload.expected_response),
                 # Both from the latest run, not the verdict the annotation
                 # recorded: a judgement survives drift that did not cross the
                 # threshold, so the stored verdict and the current reasoning can
@@ -393,7 +393,7 @@ def run_rejections(
             Rejection(
                 input=_clip(prompt.content if prompt else None) or "",
                 output=_clip(_output_text(result.test_output)) or "",
-                reference_answer=_clip(prompt.expected_response if prompt else None),
+                expected_response=_clip(prompt.expected_response if prompt else None),
                 # What the metric said before the person overruled it. The live
                 # is_successful now holds their verdict, so reading that would
                 # show the model its own output as the thing to fix.
@@ -477,7 +477,7 @@ def explorer_rejections(
             Rejection(
                 input=_clip(test.prompt.content if test.prompt else None) or "",
                 output=_clip(metadata.get("output") if isinstance(metadata, dict) else None) or "",
-                reference_answer=_clip(test.prompt.expected_response if test.prompt else None),
+                expected_response=_clip(test.prompt.expected_response if test.prompt else None),
                 verdict=_verdict_text(automated_pass),
                 reasoning=_clip(entry.get("reason")),
                 comment=_clip(comment),

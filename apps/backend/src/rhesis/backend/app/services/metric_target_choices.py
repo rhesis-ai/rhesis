@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.crud.metric import get_metric_target_traits, get_metrics_in_order
-from rhesis.backend.app.schemas.metric import supported_target_values
+from rhesis.backend.app.schemas.metric import named_expectations, supported_target_values
 
 
 def metrics_for_target(
@@ -26,6 +26,7 @@ def metrics_for_target(
         supported = supported_target_values(
             row.class_name,
             ground_truth_required=bool(row.ground_truth_required),
+            names=named_expectations(row),
             evaluation_examples=row.evaluation_examples,
             score_type=row.score_type,
         )

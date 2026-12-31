@@ -22,6 +22,7 @@ import type {
   ImprovedMetricFields,
   MetricTuningImprovement,
 } from '@/utils/api-client/interfaces/metric-tuning';
+import { QuestionText } from '@/app/(protected)/metrics/components/QuestionField';
 
 /** The fields a reviewer reads, in the order they read them. */
 const FIELD_ORDER: (keyof ImprovedMetricFields)[] = [
@@ -283,7 +284,7 @@ function FieldDiff({
             Current
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={currentSx}>
-            {asText(current)}
+            <QuestionText text={asText(current)} />
           </Typography>
         </Box>
         <Box>

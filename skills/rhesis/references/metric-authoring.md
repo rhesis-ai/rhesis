@@ -95,6 +95,10 @@ Do **not** put `{{prompt}}`, `{{response}}`, or `{{expected_response}}` placehol
 `evaluation_prompt`. The evaluation engine injects the input, response, context, metadata, and tool
 calls (Single-Turn) or the full transcript and conversation goal (Multi-Turn) before your criteria.
 
+The exception is a value the test expects, such as `{{ expected.response }}`. Name one when the metric
+makes no sense without it: a test that doesn't have it is then not applicable. See
+`metric-targets.md` for the names.
+
 ---
 
 ## Choosing the scale
@@ -295,7 +299,7 @@ the context sent on each turn.
 | Steps that repeat the criterion instead of acting on it | Adds tokens, not repeatability |
 | `reasoning` = "Explain your score" | The default behavior already does that; say what evidence to cite |
 | One metric covering several independent clauses | Hides which clause failed; split into one metric per pass condition |
-| Placeholders (`{{response}}`) inside `evaluation_prompt` | The engine already injects the response, so the judge sees a literal placeholder |
+| Placeholders other than `{{ expected... }}` (such as `{{response}}`) inside `evaluation_prompt` | The engine already injects the response, so the judge sees a literal placeholder |
 
 ---
 

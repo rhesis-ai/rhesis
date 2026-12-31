@@ -14,7 +14,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from rhesis.backend.app.schemas.metric import accepted_params
 from rhesis.backend.app.usage_attribution import with_usage_attribution
-from rhesis.backend.metrics.inputs import EvaluationInputs
+from rhesis.backend.metrics.inputs import EvaluationInputs, ResponseTrace
 from rhesis.backend.metrics.result_builder import MetricResultBuilder
 from rhesis.backend.metrics.score_evaluator import ScoreEvaluator
 from rhesis.backend.metrics.strategies.base import OnMetricComplete
@@ -26,6 +26,7 @@ from rhesis.sdk.metrics.targets import (
     Unit,
     a_judge_units,
     check_target,
+    failed_ending,
     judge_units,
     targets_for,
     unit_expectations,
@@ -140,6 +141,7 @@ class ConnectorStrategy:
                         threshold,
                         self._score_evaluator,
                     )
+                    result = await asyncio.to_thread(_held_to_ending, result, inputs)
             except Exception as e:
                 logger.error(
                     f"Async connector metric '{class_name}' error: {e}",
@@ -294,6 +296,16 @@ def _sync_judge(
     return judge
 
 
+def _held_to_ending(result: Dict[str, Any], inputs: EvaluationInputs) -> Dict[str, Any]:
+    """``result`` on a whole conversation, which can't pass when its last turn failed. One
+    response is an Error before any metric runs, so its trace isn't read to find out."""
+    if isinstance(inputs.trace, ResponseTrace):
+        return result
+    if result.get("is_successful") is True and (reason := failed_ending(inputs.load_trace())):
+        return {**result, "is_successful": False, "reason": reason}
+    return result
+
+
 def _own_verdict(result: MetricResult) -> Optional[bool]:
     return result.details.get("is_successful")
 
@@ -359,6 +371,7 @@ def _evaluate_connector_metrics(
                     threshold,
                     score_evaluator,
                 )
+                result = _held_to_ending(result, inputs)
             results[metric_name or class_name] = result
         except Exception as e:
             logger.error(

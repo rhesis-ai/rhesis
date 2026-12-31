@@ -42,6 +42,10 @@ class Evidence:
     # The unit's trace as numbered spans, for a judge reading the trace; it cites spans.
     trace_text: Optional[str] = None
     span: Optional[Dict[str, Any]] = None
+    # The expected values the judge names, besides the expected response.
+    expected_text: Optional[str] = None
+    # Where the prompt already has the goal, when ``input`` is one.
+    goal_place: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -85,6 +89,8 @@ class TextCategoricalScorer(CategoricalScorer):
             tool_calls_text=evidence.tool_calls_text,
             trace_text=evidence.trace_text,
             span=evidence.span,
+            expected_text=evidence.expected_text,
+            goal_place=evidence.goal_place,
         )
         cite_spans = evidence.trace_text is not None
         if cite_spans:
@@ -127,6 +133,7 @@ class DecisionCategoricalScorer(CategoricalScorer):
             "tool_calls": evidence.tool_calls_text,
             "trace": evidence.trace_text,
             "expected_output": evidence.expected_output,
+            "expected": evidence.expected_text,
         }
         # Input and output are always sent: an empty reply is evidence, not a missing field.
         state = {
@@ -135,16 +142,8 @@ class DecisionCategoricalScorer(CategoricalScorer):
             "output_to_evaluate": evidence.output,
         }
         judge = self.judge
-        instructions = "\n\n".join(
-            part
-            for part in (
-                judge.evaluation_prompt,
-                judge.evaluation_steps,
-                judge.reasoning,
-                judge.evaluation_examples,
-            )
-            if part
-        )
+        goal = 'the "input", which is the goal' if evidence.goal_place else None
+        instructions = "\n\n".join(part for part in judge._filled(goal).values() if part)
         # Categories have no descriptions of their own, so the name stands in for one.
         question = {
             "type": "choice",
