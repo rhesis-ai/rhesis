@@ -63,6 +63,8 @@ x-rhesis-config: &rhesis-config
   RHESIS_API_KEY: ${RHESIS_API_KEY:-}
   ENABLE_RHESIS_KEY: ${ENABLE_RHESIS_KEY:-true}  # Self-hosted: opt-out via env var
   EMBEDDINGS_ENABLED: ${EMBEDDINGS_ENABLED:-false}
+  # ./rh start sets it when the code runner starts.
+  CODE_RUNNER_URL: ${CODE_RUNNER_URL:-}
   RHESIS_CONNECTOR_DISABLED: true
   FRONTEND_URL: *frontend_url
   BACKEND_URL: http://backend:8080
@@ -177,6 +179,7 @@ services:
       DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-20}
     volumes:
       - rhesis-storage:/app/storage
+      - code-runner-socket:/run/code-runner:ro,nocopy
     ports:
       - target: 8080
         published: *backend_port
@@ -232,6 +235,7 @@ services:
       ENABLE_FLOWER: no
     volumes:
       - rhesis-storage:/app/storage
+      - code-runner-socket:/run/code-runner:ro,nocopy
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -253,7 +257,8 @@ services:
       retries: 3
       start_period: 60s
 
-  # Runs the Python metrics users write. Nothing calls it yet, so it needs --profile code-runner.
+  # Runs the Python metrics users write. ./rh start turns it on. Without rh, set
+  # COMPOSE_PROFILES=code-runner and CODE_RUNNER_URL, see .env.example.
   # It has no network and no env_file on purpose: it refuses to start with either.
   code-runner:
     profiles: [code-runner]

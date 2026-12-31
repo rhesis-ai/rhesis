@@ -68,6 +68,9 @@ data:
   QUICK_START: {{ .Values.config.quickStart | quote }}
   USAGE_QUOTAS_ENABLED: {{ .Values.config.usageQuotasEnabled | quote }}
   EMBEDDINGS_ENABLED: {{ .Values.config.embeddingsEnabled | quote }}
+  {{- if .Values.codeRunner.enabled }}
+  CODE_RUNNER_URL: http://code-runner:8080
+  {{- end }}
   {{- with .Values.config.licensePublicKey }}
   RHESIS_LICENSE_PUBLIC_KEY: {{ . | quote }}
   {{- end }}

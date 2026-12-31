@@ -12,8 +12,8 @@ CHART = Path(__file__).resolve().parents[2] / "charts" / "rhesis"
 pytestmark = pytest.mark.skipif(not shutil.which("helm"), reason="helm is not installed")
 
 
-def render(tmp_path, *options: str) -> dict[str, dict]:
-    """The runner's objects by kind. Its templates only, so subcharts aren't needed."""
+def render_text(tmp_path, *options: str) -> str:
+    """The chart as YAML. Its own templates only, so subcharts aren't needed."""
     chart = tmp_path / "rhesis"
     shutil.copytree(CHART, chart, ignore=shutil.ignore_patterns("charts", "Chart.lock"))
     meta = yaml.safe_load((chart / "Chart.yaml").read_text())
@@ -33,7 +33,12 @@ def render(tmp_path, *options: str) -> dict[str, dict]:
         text=True,
     )
     assert done.returncode == 0, done.stderr
-    objects = [o for o in yaml.safe_load_all(done.stdout) if o]
+    return done.stdout
+
+
+def render(tmp_path, *options: str) -> dict[str, dict]:
+    """The runner's objects by kind."""
+    objects = [o for o in yaml.safe_load_all(render_text(tmp_path, *options)) if o]
     return {o["kind"]: o for o in objects if o["metadata"]["name"] == "code-runner"}
 
 
@@ -81,3 +86,9 @@ def test_production_uses_its_own_nodes(tmp_path):
     assert pod["nodeSelector"] == {"rhesis.ai/code-runner": "true"}
     assert pod["tolerations"][0]["key"] == "rhesis.ai/code-runner"
     assert pod["containers"][0]["image"].endswith("/rhesis-code-runner:abc")
+
+
+def test_the_app_is_told_where_the_runner_is_only_when_it_is_on(tmp_path):
+    url = "CODE_RUNNER_URL"
+    assert url not in render_text(tmp_path / "off")
+    assert f"{url}: http://code-runner:8080" in render_text(tmp_path / "on", *ON)
