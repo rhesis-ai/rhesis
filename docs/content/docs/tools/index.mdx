@@ -44,9 +44,9 @@ A self-hosted Rhesis needs outgoing HTTPS access to `mcp.notion.com`, or to `api
 1. In Rhesis, choose GitHub and click **Create one on GitHub** under the token field. GitHub opens with the name, expiry and permissions filled in.
 2. Under **Resource owner**, choose the account or organization that owns the repositories. If you change it, check that the permissions are still **Contents: Read-only** and **Issues: Read and write**.
 3. Under **Repository access**, choose **Only select repositories** and pick the ones Rhesis may use. With **Public repositories**, Rhesis cannot open private ones or create issues.
-4. Generate the token, copy it and paste it into Rhesis. To limit the connection to one repository, add its URL too.
+4. Generate the token, copy it and paste it into Rhesis. If issues should always go to the same repository, add its URL too.
 
-Rhesis uses the access to Issues to create issues from [tasks](/docs/tasks). When the connection has a repository, issues always go there.
+Rhesis uses the access to Issues to create issues from [tasks](/docs/tasks).
 
 The token lasts up to a year. Afterwards, create a new one and update the connection. Some organizations have to approve the token before it works, or only allow shorter ones.
 
@@ -131,9 +131,14 @@ For self-managed GitLab, or if you prefer a token, click **Paste a key or token 
 
 <ToolPurposeChip text="Export knowledge into Rhesis" />
 
-1. Go to profile photo → My Settings → Apps → "Manage Developer Apps".
-2. Under "Personal access tokens", create a new token and copy it (shown only once).
-3. In Rhesis, paste the token. Optionally add a workspace GID to scope search and import.
+1. In Rhesis, choose Asana and click **Create one on Asana** under the token field.
+2. On Asana's page, create a personal access token and copy it. Asana shows it only once.
+3. Paste it into Rhesis. To import from one workspace only, add its ID too. It is the first long number in a project's link, after `/1/`.
+
+Rhesis only reads from Asana. The token can open everything you can open there.
+
+Paste the link of a task or a project to import it. A task comes with its fields, description and comments, and links to its subtasks. A project comes with the fields and descriptions of its tasks, up to 500 of them. Pictures are left out.
+
 </details>
 
 <details>
