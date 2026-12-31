@@ -166,6 +166,17 @@ export async function editExpectedResponse(sc: Scenario, id: string, text: strin
   await saveTest(sc.page);
 }
 
+/** Write the reply of turn 1 in the test, so the endpoint gets that turn as earlier conversation. */
+export async function writeReply(sc: Scenario, id: string, reply: string) {
+  const panel = await editTest(sc.page, id, 'Conversation');
+  const choice = panel.getByRole('group', { name: 'Reply' }).first();
+  await choice.getByRole('button', { name: 'You write it', exact: true }).click();
+  await panel.getByRole('textbox', { name: 'Reply', exact: true }).fill(reply);
+  await sc.checkpoint('reply written');
+  await saveTest(sc.page);
+  return clean(await (await configTab(sc.page, 'Conversation')).innerText());
+}
+
 /** Replace a list of expected tool calls on the Evaluation tab: the whole test's, or a turn's. */
 export async function editExpectedToolCalls(sc: Scenario, id: string, names: string[], list = 'Tool calls for the whole test') {
   const panel = await editTest(sc.page, id, 'Evaluation');
@@ -213,9 +224,9 @@ export async function attachMetricToTest(sc: Scenario, id: string, metricName: s
   return clean(await (await configTab(page, 'Evaluation')).innerText());
 }
 
-/** The caption on a history message when the picked endpoint can't take message history. */
+/** The caption on a turn of earlier conversation when the picked endpoint can't take it. */
 export const HISTORY_REFUSED =
-  "This endpoint can't take message history, so this test will end in an error. Add {{ messages }} to its request mapping, or pick another endpoint.";
+  "This endpoint can't take earlier conversation, so this test will end in an error. Add {{ messages }} to its request mapping, or pick another endpoint.";
 
 /** Open the test page's Run Test drawer and pick each endpoint in turn: per endpoint, whether
  *  Run Test is enabled, how many history messages show the no-history caption, and the button's
@@ -578,6 +589,9 @@ export async function runTopicInExplorer(sc: Scenario, sessionId: string, leaf: 
 export async function acceptSuggestionInExplorer(sc: Scenario, sessionId: string, leaf: string) {
   const page = sc.page;
   await pickExplorerTopic(sc, sessionId, leaf);
+  // Suggestions are tried on the session endpoint, shown once the settings load.
+  await expect(page.getByText('Endpoint:')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('not set')).toHaveCount(0);
   await page.getByRole('button', { name: 'Suggest tests', exact: true }).first().click({ timeout: 60_000 });
   await page.getByRole('dialog', { name: 'Suggest tests' }).getByRole('button', { name: 'Generate', exact: true }).click();
   const dialog = page.getByRole('dialog').filter({ hasText: 'Suggested Tests' });

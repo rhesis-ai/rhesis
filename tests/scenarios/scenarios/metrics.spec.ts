@@ -1,4 +1,4 @@
-/* Metrics: X1-X4. */
+/* Metrics: X1-X6. */
 import { test, core, full, expect, seed, named, clean, rows, sleep } from '../fixture';
 import * as h from '../helpers';
 
@@ -106,4 +106,75 @@ test('X4 generate a metric from a prompt', full, async ({ sc }) => {
     has_target_summary: !!m.target_summary, saved: !!m.id,
   })).toEqual({ has_name: true, has_evaluation_prompt: true, score_type_known: true, has_target_summary: true, saved: true });
   if (m.id) await sc.api('DELETE', `/metrics/${m.id}`);
+});
+
+/** What each test of a run got from the one metric that judged it. */
+async function verdicts(sc: any, run: string) {
+  const out: Record<string, string> = {};
+  for (const r of await h.allResults(sc, run)) {
+    const [m] = Object.values<any>(r.test_metrics?.metrics ?? {});
+    out[h.resultKey(r)] = !m ? 'none' : m.not_applicable ? 'not applicable' : typeof m.is_successful === 'boolean' ? 'judged' : 'no verdict';
+  }
+  return out;
+}
+
+test('X5 a judge that compares with @Expected response runs only where the test has one', core, async ({ sc }) => {
+  const name = named('X5 Says what is expected');
+  const made = sc.fact('ui', await sc.step('Write the judge, picking the value with @', () => h.createJudgeMetricInUI(sc, {
+    name, prompt: 'Does the answer say the same as', compareWith: 'Expected response', min: '0', max: '1', threshold: '0.5', target: 'Each turn',
+  })));
+  expect.soft(made.toast).toBe('Metric created successfully');
+  await sc.check('the new metric comes first on the metrics page', async () => {
+    await sc.page.waitForURL(/\/metrics\?.*sort=newest/, { timeout: 30_000 });
+    await expect(sc.page.getByTestId('entity-card').first()).toContainText(name, { timeout: 30_000 });
+  });
+  const metric = await h.findMetric(sc, name);
+  expect.soft(sc.fact('stored_prompt', clean(metric?.evaluation_prompt))).toBe('Does the answer say the same as {{ expected.response }}');
+
+  const withOne = named('X5 what is your refund policy?');
+  const without = named('X5 how long does delivery take?');
+  const sid = await h.createSet(sc, named('X5 set'), [h.question(withOne, { expected: 'Refunds within 30 days.' }), h.question(without)]);
+  const run = await h.runSetByApi(sc, sid, seed.endpoints.E1, { metrics: [{ id: metric.id, name }] });
+  expect.soft(sc.fact('run.status', await sc.waitForRun(run))).toBe('Completed');
+  expect.soft(sc.fact('verdicts', await verdicts(sc, run))).toEqual({ [clean(withOne).slice(0, 80)]: 'judged', [clean(without).slice(0, 80)]: 'not applicable' });
+
+  await sc.check('a name that does not exist is refused, with a suggestion', async () => {
+    const r = await sc.api('POST', '/metrics/', {
+      name: named('X5 Wrong name'), class_name: 'NumericJudge', metric_type: 'custom-prompt', backend_type: 'custom', score_type: 'numeric',
+      min_score: 0, max_score: 1, threshold: 0.5, evaluation_prompt: 'Is it like {{ expected.respons }}?', project_id: sc.project,
+    });
+    expect.soft(sc.fact('unknown.status', r.status)).toBe(422);
+    expect.soft(JSON.stringify(r.body)).toContain('expected.response');
+  });
+  await sc.api('DELETE', `/metrics/${metric.id}`);
+});
+
+test('X6 a metric that needs expected context: warned about, then marked as checking nothing', core, async ({ sc }) => {
+  const name = named('X6 Finds the right document');
+  const metric = await sc.must('POST', '/metrics/', {
+    name, class_name: 'NumericJudge', metric_type: 'custom-prompt', backend_type: 'custom', score_type: 'numeric', min_score: 0, max_score: 1, threshold: 0.5,
+    evaluation_prompt: 'Did the search find what is in {{ expected.context }}?', project_id: sc.project,
+  });
+  const picked = { metrics: [{ id: metric.id, name }] };
+  const input = named('X6 what is your refund policy?');
+  const bare = await h.createSet(sc, named('X6 without context'), [h.question(input)]);
+  const warned = sc.fact('preflight', await h.preflight(sc, { test_set_id: bare, endpoint_id: seed.endpoints.E1, metric_mode: 'define_custom', selected_metrics: picked.metrics }));
+  expect.soft(warned.checks.metric_compatibility?.status).toBe('warning');
+  expect.soft(`${warned.checks.metric_compatibility?.message} ${warned.checks.metric_compatibility?.detail ?? ''}`).toContain('expected context');
+  const nothing = await h.runSetByApi(sc, bare, seed.endpoints.E1, picked);
+  expect.soft(sc.fact('nothing.status', await sc.waitForRun(nothing))).toBe('Completed');
+  await sc.check('the run page says the metric checked nothing', async () => {
+    await sc.page.goto(`/test-runs/${nothing}`);
+    await expect(sc.page.getByText('Checked nothing').first()).toBeVisible({ timeout: 60_000 });
+    await sc.checkpoint('checked nothing');
+  });
+
+  const test_ = h.question(input);
+  const given = await h.createSet(sc, named('X6 with context'), [{ ...test_, expect: { replies: [{ context: ['30 days'] }] } }]);
+  const [stored] = await h.testsInSet(sc, given);
+  expect.soft(sc.fact('stored_context', (await sc.api('GET', `/tests/${stored.id}`)).body?.expect?.replies?.[0]?.context)).toEqual(['30 days']);
+  const run = await h.runSetByApi(sc, given, seed.endpoints.E1, picked);
+  expect.soft(sc.fact('given.status', await sc.waitForRun(run))).toBe('Completed');
+  expect.soft(sc.fact('given.verdicts', Object.values(await verdicts(sc, run)))).toEqual(['judged']);
+  await sc.api('DELETE', `/metrics/${metric.id}`);
 });

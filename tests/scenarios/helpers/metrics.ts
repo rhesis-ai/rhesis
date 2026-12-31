@@ -4,7 +4,7 @@ import { Scenario, clean, rows } from '../fixture';
 import { choose, nameBox, previewText, startFrom, toast } from './ui';
 
 export type RuleMetricSpec = { name: string; field: string; operator: string; value: string; target: string };
-export type JudgeMetricSpec = { name: string; prompt: string; min: string; max: string; threshold: string; target: string };
+export type JudgeMetricSpec = { name: string; prompt: string; compareWith?: string; min: string; max: string; threshold: string; target: string };
 
 export async function findMetric(sc: Scenario, name: string) {
   const m = rows((await sc.api('GET', `/metrics/?$filter=name eq '${name.replace(/'/g, "''")}'&limit=5`)).body)[0];
@@ -57,7 +57,15 @@ export async function createJudgeMetricInUI(sc: Scenario, spec: JudgeMetricSpec)
   await page.goto('/metrics/new?type=custom-prompt');
   await expect(page.getByRole('textbox', { name: 'Evaluation Prompt' })).toBeVisible({ timeout: 60_000 });
   await nameBox(page).fill(spec.name);
-  await page.getByRole('textbox', { name: 'Evaluation Prompt' }).fill(spec.prompt);
+  const prompt = page.getByRole('textbox', { name: 'Evaluation Prompt' });
+  await prompt.fill(spec.prompt);
+  if (spec.compareWith) {
+    // Typed, not filled: the list of values opens on the key press.
+    await prompt.press('End');
+    await prompt.pressSequentially(` @${spec.compareWith}`, { delay: 30 });
+    await page.getByRole('option', { name: spec.compareWith }).first().click();
+    await expect(prompt).toHaveValue(new RegExp(`@${spec.compareWith}`));
+  }
   await page.getByRole('button', { name: 'Numeric', exact: true }).click();
   await page.getByRole('spinbutton', { name: 'Minimum Score' }).fill(spec.min);
   await page.getByRole('spinbutton', { name: 'Maximum Score' }).fill(spec.max);
