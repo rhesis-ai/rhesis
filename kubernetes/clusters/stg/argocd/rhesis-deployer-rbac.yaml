@@ -6,7 +6,8 @@
 # the API server, so concurrent per-service deploys can't lose each other's tag.
 #
 # get + patch on this one Application only: no other Application, no create or
-# delete, nothing outside the argocd namespace.
+# delete. Outside the argocd namespace it may only read the backend-migrate Job, so
+# argocd-sync.sh can tell when ArgoCD waits for one that no longer exists.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -23,6 +24,31 @@ kind: RoleBinding
 metadata:
   name: rhesis-deployer
   namespace: argocd
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: rhesis-deployer
+subjects:
+  - kind: User
+    name: deploy-ci-stg@rhesis-stg-494712.iam.gserviceaccount.com
+    apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: rhesis-deployer
+  namespace: rhesis
+rules:
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    resourceNames: ["backend-migrate"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rhesis-deployer
+  namespace: rhesis
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role

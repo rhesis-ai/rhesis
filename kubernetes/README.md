@@ -64,7 +64,8 @@ than `gatewayReader`. It can also push to the `rhesis` Artifact Registry
 repository. On prd a release uses that to copy the images stg tested instead of
 rebuilding them. Inside the cluster,
 `kubernetes/clusters/<env>/argocd/rhesis-deployer-rbac.yaml` lets it get and
-patch the `rhesis` Application and nothing else.
+patch the `rhesis` Application, and read the `backend-migrate` Job, and nothing
+else.
 `.github/scripts/argocd-set-image-tags.sh` sends that patch. The workflow
 reads `WIF_PROVIDER`, `DEPLOY_CI_SA_<ENV>` and `DEPLOY_CI_GATEWAY_<ENV>` for
 this step. The build workflow reads the first two.
