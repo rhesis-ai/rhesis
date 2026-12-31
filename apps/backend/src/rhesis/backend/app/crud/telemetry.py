@@ -22,6 +22,7 @@ from typing import (
     List,
     NamedTuple,
     Optional,
+    Set,
     Tuple,
     Union,
 )
@@ -56,6 +57,7 @@ from sqlalchemy.orm import Session, aliased, make_transient_to_detached, undefer
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import (
     ENDPOINT_ID_SPAN_ATTRIBUTE,
+    PLATFORM_TURN_ATTRIBUTES,
     REPORTED_SPAN_SOURCE,
     AISpanAttributes,
     EnrichedDataKeys,
@@ -839,6 +841,35 @@ def get_trace_by_id(
     return builder.with_sorting(sort_by="start_time", secondary_sort_by="id").all()
 
 
+def _names_the_platform() -> Any:
+    """Whether a root span names an endpoint or a test run."""
+    return or_(*(models.Trace.attributes.has_key(key) for key in PLATFORM_TURN_ATTRIBUTES))
+
+
+def _trace_of_app(conversation_spans: Any) -> Any:
+    """The conversation's earliest trace without a turn of an endpoint or a test run."""
+    return (
+        conversation_spans.filter(models.Trace.parent_span_id.is_(None))
+        .group_by(models.Trace.trace_id)
+        .having(~func.bool_or(_names_the_platform()))
+        .order_by(func.min(models.Trace.created_at))
+        .limit(1)
+    )
+
+
+def with_platform_turns(db: Session, trace_ids: Iterable[str]) -> Set[str]:
+    """Those of *trace_ids* that hold a stored turn of an endpoint or a test run."""
+    trace_ids = list(trace_ids)
+    if not trace_ids:
+        return set()
+    rows = db.query(models.Trace.trace_id).filter(
+        models.Trace.trace_id.in_(trace_ids),
+        models.Trace.parent_span_id.is_(None),
+        _names_the_platform(),
+    )
+    return {trace_id for (trace_id,) in rows.distinct()}
+
+
 def _trace_of_endpoint(conversation_spans: Any, project_id: str, endpoint_id: Any) -> Any:
     """The conversation's earliest trace with a root span naming this endpoint.
 
@@ -917,6 +948,7 @@ def get_trace_id_for_conversation(
     project_id: str,
     organization_id: str,
     endpoint_id: Optional[Any] = None,
+    app_only: bool = False,
 ) -> Optional[str]:
     """
     Get the trace_id associated with a conversation.
@@ -931,6 +963,8 @@ def get_trace_id_for_conversation(
         organization_id: Organization ID for multi-tenant security
         endpoint_id: When given, only a trace whose root span names this endpoint counts,
             so two endpoints that return the same conversation id keep their own traces
+        app_only: Only a trace whose root span names the conversation counts, and none with
+            a turn of an endpoint or a test run
 
     Returns:
         The trace_id string, or None if no trace exists for this conversation
@@ -944,6 +978,8 @@ def get_trace_id_for_conversation(
     )
     if endpoint_id is not None:
         return db.execute(_trace_of_endpoint(spans, project_id, endpoint_id)).scalar()
+    if app_only:
+        return _trace_of_app(spans).scalar()
     result = spans.order_by(models.Trace.created_at).limit(1).first()
 
     return result[0] if result else None
@@ -2241,14 +2277,15 @@ def root_span_rows(db: Session, project_id: Any, trace_id: str) -> List[models.T
 def recent_root_spans(
     db: Session, project_id: Any, trace_id: str, seconds: float
 ) -> List[models.Trace]:
-    """The trace's root spans in one project stored in the last ``seconds``."""
+    """The root spans in one project that arrived under a trace id and were stored in the
+    last ``seconds``."""
     # Both times are the database's, so a caller whose clock is off still gets the right spans.
     stored_since = func.now() - timedelta(seconds=seconds)
     return (
         db.query(models.Trace)
         .filter(
             models.Trace.project_id == project_id,
-            models.Trace.trace_id == trace_id,
+            or_(models.Trace.trace_id == trace_id, models.Trace.source_trace_id == trace_id),
             models.Trace.parent_span_id.is_(None),
             models.Trace.created_at >= stored_since,
         )

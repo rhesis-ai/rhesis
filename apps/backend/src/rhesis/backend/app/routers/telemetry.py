@@ -74,6 +74,7 @@ from rhesis.backend.app.services.telemetry.ingest import (
     TooManySpans,
     apply_span_limits,
 )
+from rhesis.backend.app.services.telemetry.otlp.conversation_join import SDK_PRE_STORE_HOOK
 from rhesis.backend.app.services.telemetry.rescore import (
     InvalidRescore,
     RescoreRunning,
@@ -168,6 +169,7 @@ async def ingest_trace(
             tenant_context,
             trace_batch.spans,
             scope_project_id,
+            [SDK_PRE_STORE_HOOK],
         )
         for job in jobs:
             await intake.enqueue(job, limits)

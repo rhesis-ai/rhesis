@@ -10,7 +10,7 @@ Conversation tracing groups the traces from a multi-turn session into a single t
 
 When your application runs a multi-turn test or a live chat session, Rhesis links all spans from that session using a shared `conversation_id`. The trace viewer then surfaces a dedicated **Conversation** tab that lets you navigate the full interaction thread — turn by turn, with the underlying span hierarchy always one click away.
 
-When Rhesis calls an endpoint, it continues the conversation's trace only if that trace's root span names the same endpoint (`endpoint.id`). Two endpoints in a project that return the same conversation id get one trace each. Traces your application sends over [OTLP](/docs/tracing/otlp) join their conversation by conversation id alone.
+When Rhesis calls an endpoint, it continues the conversation's trace only if that trace's root span names the same endpoint (`endpoint.id`). Two endpoints in a project that return the same conversation id get one trace each. Turns your application traces on its own, with the SDK or over [OTLP](/docs/tracing/otlp), join their conversation by conversation id alone, whichever process or server sent them. With the SDK, this leaves out turns whose root span names an endpoint or a test run. SDKs before 0.24.0 don't name the endpoint, so chats that Rhesis sends to an application on such a version join as well.
 
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-tracing-conversation.webp"
@@ -49,7 +49,7 @@ Use the Graph View when debugging complex agent interactions — it makes routin
 
 ## Enabling Conversation Grouping
 
-To group traces into a conversation thread, pass a consistent `conversation_id` across all turns of the session. The Rhesis SDK handles this automatically when running tests. For direct invocations, set it via the endpoint context:
+To group traces into a conversation thread, pass a consistent `conversation_id` across all turns of the session, and use a new one for each conversation. Turns join however long ago the conversation began, so with a user's id, all chats of that user would end up on one trace. The Rhesis SDK handles this automatically when running tests. For direct invocations, set it via the endpoint context:
 
 <CodeBlock filename="app.py" language="python">
 {`from rhesis.sdk import endpoint
@@ -71,7 +71,7 @@ A LangGraph app that already checkpoints its turns under a `thread_id` needs not
 
 auto_instrument("langgraph")
 
-graph.invoke(state, config={"configurable": {"thread_id": "user-42"}})`}
+graph.invoke(state, config={"configurable": {"thread_id": "chat-42"}})`}
 </CodeBlock>
 
 An id bound explicitly — by a test run, by `@endpoint`, or by `conversation_turn` below — takes precedence over `thread_id`.

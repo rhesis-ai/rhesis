@@ -2,10 +2,10 @@
 
 Rhesis files a conversation as one trace id with one root span per turn; the
 trace list, conversation view and evaluator all find a conversation's turns by
-that id. The SDK makes this true on the client. An agent exporting the OTel GenAI
-conventions starts a new trace per turn and links turns only through
-``gen_ai.conversation.id``, so ingest re-files turns 2+ under the first turn's
-trace id here, keeping the id they arrived with in
+that id. An agent exporting the OTel GenAI conventions starts a new trace per
+turn and links turns only through ``gen_ai.conversation.id``. The SDK keeps one
+trace id per conversation, but only within a process. So ingest re-files turns 2+
+under the first turn's trace id here, keeping the id they arrived with in
 :data:`SOURCE_TRACE_ID_ATTRIBUTE`.
 
 A turn's spans arrive over many requests, usually root last, and often only the
@@ -23,7 +23,7 @@ from typing import Dict, Iterable, List, Optional
 from rhesis.telemetry.schemas import OTELSpan
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app.constants import AISpanAttributes
+from rhesis.backend.app.constants import PLATFORM_TURN_ATTRIBUTES, AISpanAttributes
 from rhesis.backend.app.crud.telemetry import (
     first_root_start_time,
     get_trace_id_for_conversation,
@@ -31,6 +31,7 @@ from rhesis.backend.app.crud.telemetry import (
     lock_traces_for_ingest,
     move_spans_to_trace,
     update_conversation_id_for_trace,
+    with_platform_turns,
 )
 from rhesis.backend.app.services.cache import RedisBackedCache
 from rhesis.backend.app.services.redis_constants import RedisDatabase
@@ -39,8 +40,9 @@ logger = logging.getLogger(__name__)
 
 SOURCE_TRACE_ID_ATTRIBUTE = AISpanAttributes.SOURCE_TRACE_ID
 
-# The name OTLP ingest jobs use to ask the worker for this step.
+# The names ingest jobs use to ask the worker for this step, for OTLP and for SDK spans.
 PRE_STORE_HOOK = "otlp_conversation_join"
+SDK_PRE_STORE_HOOK = "sdk_conversation_join"
 
 # Long enough to cover a turn's late spans: runs last up to an hour, and
 # exporters retry for minutes after that.
@@ -201,17 +203,29 @@ def _turns_in_order(
     return {conversation_id: sorted(ids, key=order) for conversation_id, ids in turns.items()}
 
 
+def _is_app_turn(spans: List[OTELSpan]) -> bool:
+    """Whether the turn's root is here and names no endpoint and no test run."""
+    roots = [span for span in spans if span.parent_span_id is None]
+    return any(root.conversation_id for root in roots) and not any(
+        key in root.attributes for root in roots for key in PLATFORM_TURN_ATTRIBUTES
+    )
+
+
 def join_conversation_turns(
     db: Session,
     spans: List[OTELSpan],
     organization_id: str,
     project_id: str,
+    app_only: bool = False,
 ) -> int:
     """Re-file this batch's turns onto their conversation's trace. Returns turns joined.
 
     ``db`` must be bound to the project. Mutates ``spans`` in place and moves
     spans of those turns already stored. Takes every lock it needs in a fixed
     order (conversations, then traces in one sorted pass), so jobs do not deadlock.
+
+    With ``app_only``, turns of an endpoint or a test run are left alone and never
+    joined onto: the platform chooses the trace of the turns it runs, per endpoint.
     """
     by_trace: Dict[str, List[OTELSpan]] = defaultdict(list)
     for span in spans:
@@ -221,7 +235,9 @@ def join_conversation_turns(
     conversations = {
         trace_id: conversation_id
         for trace_id, trace_spans in by_trace.items()
-        if trace_id not in aliases and (conversation_id := _conversation_of(trace_spans))
+        if trace_id not in aliases
+        and (not app_only or _is_app_turn(trace_spans))
+        and (conversation_id := _conversation_of(trace_spans))
     }
     # Serializes joins per conversation, so two turns stored at once cannot both
     # find no anchor and split the conversation.
@@ -230,7 +246,7 @@ def join_conversation_turns(
     )
     anchors = {
         conversation_id: get_trace_id_for_conversation(
-            db, conversation_id, project_id, organization_id
+            db, conversation_id, project_id, organization_id, app_only=app_only
         )
         for conversation_id in set(conversations.values())
     }
@@ -238,6 +254,11 @@ def join_conversation_turns(
         db, organization_id, [*by_trace, *aliases.values(), *filter(None, anchors.values())]
     )
     aliases = _settle_aliases(db, organization_id, project_id, by_trace)
+    if app_only:
+        # An app's process can reuse the id of a turn the platform ran. Those stay together.
+        own_traces = [t for t, c in conversations.items() if anchors[c] != t]
+        for trace_id in with_platform_turns(db, own_traces):
+            del conversations[trace_id]
 
     moves: Dict[str, str] = dict(aliases)
     joined = 0

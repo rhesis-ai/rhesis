@@ -688,3 +688,10 @@ class TestExecutionContext:
         TEST_RESULT_ID = "rhesis.test.result_id"
         TEST_CONFIGURATION_ID = "rhesis.test.configuration_id"
         REPEAT_INDEX = "rhesis.test.repeat"
+
+
+# A root span with one of these is a turn of a platform endpoint or of a test run.
+PLATFORM_TURN_ATTRIBUTES = (
+    ENDPOINT_ID_SPAN_ATTRIBUTE,
+    TestExecutionContext.SpanAttributes.TEST_RUN_ID,
+)

@@ -380,7 +380,7 @@ class ConversationLinkingCache(RedisBackedCache):
         that reply is parked. A root span that still waits for its turn leaves the note
         that ``park_turn`` looks for.
         """
-        keys = [(organization_id, project_id, root.trace_id) for root in roots]
+        keys = [(organization_id, project_id, _arrived_under(root)) for root in roots]
         if self._using_redis:
             try:
                 turns = self._load_turns(set(keys))
@@ -602,6 +602,12 @@ def _optional_str(value: Any) -> Optional[str]:
     return str(value) if value else None
 
 
+def _arrived_under(span: Any) -> str:
+    """The trace id that whoever made the call knows the span by. Ingest may have moved the
+    span's turn onto its conversation's trace since."""
+    return getattr(span, "source_trace_id", None) or span.trace_id
+
+
 def _trace_ids_by_scope(stored_spans: List[models.Trace]) -> Dict[Tuple[str, str], List[str]]:
     """Group trace_ids by the (organization_id, project_id) on the stored rows."""
     grouped: Dict[Tuple[str, str], set] = {}
@@ -609,7 +615,7 @@ def _trace_ids_by_scope(stored_spans: List[models.Trace]) -> Dict[Tuple[str, str
         if span.organization_id is None or span.project_id is None:
             continue
         scope = (str(span.organization_id), str(span.project_id))
-        grouped.setdefault(scope, set()).add(span.trace_id)
+        grouped.setdefault(scope, set()).add(_arrived_under(span))
     return {scope: list(trace_ids) for scope, trace_ids in grouped.items()}
 
 
@@ -851,7 +857,7 @@ def apply_pending_files(
             continue
 
         organization_id = str(span.organization_id)
-        files_json = matched.get((organization_id, str(span.project_id), span.trace_id))
+        files_json = matched.get((organization_id, str(span.project_id), _arrived_under(span)))
         if files_json is None:
             continue
 

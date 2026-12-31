@@ -10,6 +10,7 @@ class (Redis mode with mocks, in-memory mode, fallback behaviour).
 
 import json
 import time
+import uuid
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
@@ -25,9 +26,11 @@ from rhesis.backend.app.services.telemetry.conversation_linking import (
     _cache,
     _evict_stale,
     apply_pending_conversation_links,
+    apply_pending_files,
     get_trace_id_from_pending_links,
     inject_pending_output,
     register_pending_conversation_link,
+    register_pending_files,
     register_pending_output,
 )
 
@@ -102,7 +105,7 @@ class TestApplyPendingConversationLinks:
     def test_applies_matching_link(self):
         register_pending_conversation_link("trace-1", "conv-1", ORG, PROJ)
 
-        mock_span = Mock(parent_span_id=None)
+        mock_span = Mock(parent_span_id=None, source_trace_id=None)
         mock_span.trace_id = "trace-1"
         mock_span.project_id = "proj-1"
         mock_span.organization_id = ORG
@@ -128,7 +131,7 @@ class TestApplyPendingConversationLinks:
     def test_removes_entry_after_application(self):
         register_pending_conversation_link("trace-1", "conv-1", ORG, PROJ)
 
-        mock_span = Mock(parent_span_id=None)
+        mock_span = Mock(parent_span_id=None, source_trace_id=None)
         mock_span.trace_id = "trace-1"
         mock_span.project_id = "proj-1"
         mock_span.organization_id = ORG
@@ -173,11 +176,11 @@ class TestApplyPendingConversationLinks:
         """Multiple spans with the same trace_id should only trigger one UPDATE."""
         register_pending_conversation_link("trace-1", "conv-1", ORG, PROJ)
 
-        span_a = Mock(parent_span_id=None)
+        span_a = Mock(parent_span_id=None, source_trace_id=None)
         span_a.trace_id = "trace-1"
         span_a.project_id = "proj-1"
         span_a.organization_id = ORG
-        span_b = Mock(parent_span_id=None)
+        span_b = Mock(parent_span_id=None, source_trace_id=None)
         span_b.trace_id = "trace-1"
         span_b.project_id = "proj-1"
         span_b.organization_id = ORG
@@ -408,6 +411,24 @@ class TestInjectPendingOutput:
 # ---------------------------------------------------------------
 # TTL eviction
 # ---------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_files_reach_a_turn_that_joined_its_conversations_trace():
+    register_pending_files("own-trace", [{"id": str(uuid.uuid4())}], ORG, PROJ)
+    root = SimpleNamespace(
+        id=uuid.uuid4(),
+        trace_id="conversations-trace",
+        source_trace_id="own-trace",
+        parent_span_id=None,
+        organization_id=ORG,
+        project_id=PROJ,
+    )
+
+    with patch("rhesis.backend.app.crud.file.link_file_to_entity") as link:
+        assert apply_pending_files(Mock(), [root]) == 1
+
+    assert link.call_args.kwargs["entity_id"] == root.id
 
 
 @pytest.mark.unit
