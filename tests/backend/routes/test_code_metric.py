@@ -580,9 +580,31 @@ class TestRunnerClient:
     def test_a_short_wait_that_runs_out_is_busy_not_down(self, answers, monkeypatch):
         monkeypatch.setattr(runner, "WAIT_FOR_RUNNER_SECONDS", 0.0)
         answers += [httpx.Response(503), httpx.Response(200, json={"results": [OK_RESULT]})]
-        with pytest.raises(runner.CodeRunnerError, match="responding"):
+        with pytest.raises(runner.CodeRunnerError, match="busy"):
             runner.run_code(CODE, {})
         assert runner.run_code(CODE, {})["score"] == 1.0
+
+    def test_a_runner_busy_for_a_whole_wait_is_not_down(self, answers, monkeypatch):
+        """One organization keeping it busy must not fail everyone else's calls."""
+        monkeypatch.setattr(runner, "DOWN_AFTER_SECONDS", 0.0)
+        monkeypatch.setattr(runner, "WAIT_FOR_RUNNER_SECONDS", 0.0)
+        answers += [httpx.Response(503), httpx.Response(200, json={"results": [OK_RESULT]})]
+        with pytest.raises(runner.CodeRunnerError, match="busy"):
+            runner.run_code(CODE, {})
+        assert runner.run_code(CODE, {})["score"] == 1.0
+
+    def test_the_runner_is_told_whose_code_it_is(self, monkeypatch):
+        monkeypatch.setattr(get_application_settings(), "code_runner_url", "http://runner")
+        seen = []
+
+        def handle(request):
+            seen.append(request.headers[runner.OWNER_HEADER])
+            return httpx.Response(200, json={"results": [OK_RESULT]})
+
+        monkeypatch.setattr(runner.httpx, "HTTPTransport", lambda **k: httpx.MockTransport(handle))
+        monkeypatch.setattr(runner, "current_usage_org", lambda: "org-1")
+        runner.run_code(CODE, {})
+        assert seen == ["org-1"]
 
     def test_a_stuck_runner_is_down(self, answers):
         answers += [httpx.ReadTimeout("slow")]
@@ -594,7 +616,7 @@ class TestRunnerClient:
     def test_it_gives_up_when_time_is_out(self, answers, monkeypatch):
         monkeypatch.setattr(runner, "WAIT_FOR_RUNNER_SECONDS", 0.0)
         answers += [httpx.Response(503)]
-        with pytest.raises(runner.CodeRunnerError, match="responding"):
+        with pytest.raises(runner.CodeRunnerError, match="busy"):
             runner.run_code(CODE, {})
 
     @pytest.mark.parametrize(

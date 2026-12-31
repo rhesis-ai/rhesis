@@ -33,8 +33,8 @@ MAX_REASON_CHARS = 4_000
 MAX_DETAILS_CHARS = 16_000
 #: Far below what JSON encoding can take, or a stored result could not be read back.
 MAX_DETAILS_DEPTH = 20
-#: Longer than one unit can take in the runner: 2 s queued, 5 s running, and its overhead.
-REQUEST_TIMEOUT_SECONDS = 15.0
+#: Longer than one unit can take in the runner: 7 s queued, 5 s running, 2 s to stop it.
+REQUEST_TIMEOUT_SECONDS = 20.0
 #: How long to keep asking a busy or restarting runner.
 WAIT_FOR_RUNNER_SECONDS = 60.0
 _RETRY_PAUSE_SECONDS = (0.2, 1.0)
@@ -50,6 +50,9 @@ DOWN_SECONDS = 30.0
 
 NOT_CONFIGURED = "Code runner not configured on this install"
 NOT_RESPONDING = "The code runner isn't responding"
+BUSY = "The code runner is busy"
+#: The runner shares its slots fairly between the organizations named here.
+OWNER_HEADER = "X-Rhesis-Organization"
 NO_SLOT = "Too much of your organization's metric code is running at once"
 NO_TIME = "There was no time left to run the code"
 
@@ -69,6 +72,11 @@ class UnitTooLarge(CodeRunnerError):
 
 class _Busy(Exception):
     """The runner has no free slot, or is restarting."""
+
+    def __init__(self, answered: bool = False) -> None:
+        super().__init__()
+        #: Said so itself: it is up.
+        self.answered = answered
 
 
 class _Down(CodeRunnerError):
@@ -181,14 +189,18 @@ def _time_left() -> float:
 
 
 def _post_until(url: str, body: bytes, deadline: float) -> Any:
-    started = time.monotonic()
+    started, answered = time.monotonic(), False
     while True:
         try:
             return _post(url, body)
-        except _Busy:
+        except _Busy as busy:
+            answered = answered or busy.answered
             pause = random.uniform(*_RETRY_PAUSE_SECONDS)
             if time.monotonic() + pause >= deadline:
-                # A short wait, such as a save's, says the runner is busy, not down.
+                # Busy is an answer: other organizations' calls keep going to it.
+                if answered:
+                    raise CodeRunnerError(BUSY) from None
+                # A short wait, such as a save's, says the runner is restarting, not down.
                 waited = time.monotonic() - started
                 error = _Down if waited >= DOWN_AFTER_SECONDS else CodeRunnerError
                 raise error(NOT_RESPONDING) from None
@@ -210,11 +222,14 @@ def _post(url: str, body: bytes) -> Any:
                 "POST",
                 f"{base_url}/run",
                 content=body,
-                headers={"Content-Type": "application/json"},
+                headers={
+                    "Content-Type": "application/json",
+                    OWNER_HEADER: str(current_usage_org() or ""),
+                },
             ) as response,
         ):
             if response.status_code == 503:
-                raise _Busy
+                raise _Busy(answered=True)
             payload = _read(response)
     except httpx.TimeoutException as e:
         # Longer than any unit can take there, so the runner is stuck.
