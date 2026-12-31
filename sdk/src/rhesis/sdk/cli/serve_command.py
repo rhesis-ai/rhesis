@@ -209,24 +209,27 @@ def stop(root: Path) -> bool:
         os.killpg(pid, signal.SIGTERM)
     except (ProcessLookupError, PermissionError):
         return False
-    _wait_until_gone(pid)
+    if not _gone_within(pid, STOP_SECONDS + 2 * POLL_SECONDS):
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(pid, signal.SIGKILL)
+        _gone_within(pid, STOP_SECONDS)
     return True
 
 
-def _wait_until_gone(pid: int) -> None:
-    """Until the supervisor and its agent have ended, so the next one never meets the old
+def _gone_within(pid: int, seconds: float) -> bool:
+    """Wait until the supervisor and its agent have ended, so the next one never meets the old
     agent, still connected."""
-    deadline = time.monotonic() + STOP_SECONDS + 2 * POLL_SECONDS
-    while time.monotonic() < deadline:
+    deadline = time.monotonic() + seconds
+    while True:
         with contextlib.suppress(ChildProcessError):
             os.waitpid(pid, os.WNOHANG)  # `rhesis run` started it itself
         try:
             os.killpg(pid, 0)
         except (ProcessLookupError, PermissionError):
-            return
+            return True
+        if time.monotonic() >= deadline:
+            return False
         time.sleep(0.05)
-    with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.killpg(pid, signal.SIGKILL)
 
 
 def _connect_if_needed(root: Path, requested: str) -> Path:

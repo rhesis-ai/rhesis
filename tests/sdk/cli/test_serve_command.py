@@ -443,14 +443,13 @@ def test_an_agent_that_ignores_the_stop_is_killed(real_agent, monkeypatch):
         "import signal, time\n"
         "signal.signal(signal.SIGTERM, signal.SIG_IGN)\nprint('agent up')\ntime.sleep(60)\n"
     )
-    monkeypatch.setattr(serve_command, "STOP_SECONDS", 0)
+    monkeypatch.setattr(serve_command, "STOP_SECONDS", 1)
     monkeypatch.setattr(serve_command, "POLL_SECONDS", 0.1)
     assert main(["serve", "bot:ask"]) == 0
     folder = real_agent / ".rhesis"
     pid = int((folder / "serve.pid").read_text())
     _wait_for_agent(folder)
     serve_command.stop(real_agent)
-    time.sleep(0.2)
     assert not _alive(pid)
 
 
