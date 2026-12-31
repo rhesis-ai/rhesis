@@ -15,7 +15,6 @@ from rhesis.backend.app.auth.capabilities import Permission, capability
 from rhesis.backend.app.auth.user_utils import require_current_user_or_token
 from rhesis.backend.app.database import temporary_project_scope
 from rhesis.backend.app.dependencies import (
-    assert_project_access,
     get_tenant_context,
     get_tenant_db_session,
     per_user_rate_limit,
@@ -24,7 +23,11 @@ from rhesis.backend.app.error_handlers import PublicHTTPException, internal_erro
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.quota.enforcement import QuotaExceededError
 from rhesis.backend.app.routers.base import RhesisRouter
-from rhesis.backend.app.routers.metric import metric_generation_model, require_metric_write
+from rhesis.backend.app.routers.metric import (
+    metric_generation_model,
+    project_with_traces,
+    require_metric_write,
+)
 from rhesis.backend.app.schemas.code_metric import (
     CodeGenerated,
     CodeGenerateRequest,
@@ -76,7 +79,7 @@ def try_metric_code(
         from rhesis.backend.app.services.code_metric.runner import CodeRunnerError
 
     organization_id, user_id = tenant_context
-    project_id = assert_project_access(request, current_user, str(body.project_id), db=db)
+    project_id = project_with_traces(request, current_user, body.project_id, db)
     require_metric_write(request, current_user, project_id, db)
     try:
         read_target(body.target)
@@ -118,7 +121,7 @@ def generate_metric_code(
         from rhesis.backend.app.services.code_metric.generate import generate_code
 
     organization_id, user_id = tenant_context
-    project_id = assert_project_access(request, current_user, str(body.project_id), db=db)
+    project_id = project_with_traces(request, current_user, body.project_id, db)
     require_metric_write(request, current_user, project_id, db)
     try:
         read_target(body.target)

@@ -31,6 +31,8 @@ MAX_BODY_BYTES = 4 * 1024 * 1024
 MAX_RESPONSE_BYTES = 1024 * 1024
 MAX_REASON_CHARS = 4_000
 MAX_DETAILS_CHARS = 16_000
+#: Far below what JSON encoding can take, or a stored result could not be read back.
+MAX_DETAILS_DEPTH = 20
 #: Longer than one unit can take in the runner: 2 s queued, 5 s running, and its overhead.
 REQUEST_TIMEOUT_SECONDS = 15.0
 #: How long to keep asking a busy or restarting runner.
@@ -191,14 +193,22 @@ def _checked(answer: Any) -> Dict[str, Any]:
 
 
 def _details(value: Any) -> Optional[Dict[str, Any]]:
-    """``value`` if it can be stored, else None: a dict, not too long, with no NaN or infinity."""
-    if not isinstance(value, dict):
+    """``value`` if it can be stored, else None: a dict, not too long or too deep, with no NaN or
+    infinity."""
+    if not isinstance(value, dict) or _deeper_than(value, MAX_DETAILS_DEPTH):
         return None
     details = clean_strings_recursive(value)
     try:
         return details if len(json.dumps(details, allow_nan=False)) <= MAX_DETAILS_CHARS else None
     except ValueError:
         return None
+
+
+def _deeper_than(value: Any, levels: int) -> bool:
+    if not isinstance(value, (dict, list)):
+        return False
+    inside = value.values() if isinstance(value, dict) else value
+    return levels == 0 or any(_deeper_than(item, levels - 1) for item in inside)
 
 
 def _text(value: Any) -> Optional[str]:

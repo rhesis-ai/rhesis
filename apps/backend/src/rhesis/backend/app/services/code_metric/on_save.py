@@ -26,7 +26,11 @@ class CodeCheck:
 
 
 def check_code_on_save(
-    db: Session, metric: Any, organization_id: str, stored: Optional[Any] = None
+    db: Session,
+    metric: Any,
+    organization_id: str,
+    user_id: str,
+    stored: Optional[Any] = None,
 ) -> CodeCheck:
     """Review the code ``metric`` is about to be saved with, and run it once if it is new.
 
@@ -43,10 +47,23 @@ def check_code_on_save(
     code = (metric.config or {}).get(CODE_METRIC_CODE)
     if not code:
         return CodeCheck()
+    _refuse_unreadable(code)
     before = (stored.config or {}) if was_code else {}
-    review = review_code(db, code, organization_id, metric, stored, before.get(REVIEW_KEY))
+    review = review_code(db, code, organization_id, user_id, metric, stored, before.get(REVIEW_KEY))
     is_new = code != before.get(CODE_METRIC_CODE)
     return CodeCheck(review, _first_run_warnings(code) if is_new else [])
+
+
+def _refuse_unreadable(code: Any) -> None:
+    """A judge's config may hold anything as ``code``, so check it before a model reads it."""
+    try:
+        from rhesis.sdk.metrics.providers.native.code_metric import check_code
+    except ImportError:  # a core install, which runs no metric
+        return
+    try:
+        check_code(code)
+    except ValueError as e:
+        raise CodeRefused(f"Invalid config: {e}") from e
 
 
 def _first_run_warnings(code: str) -> List[str]:

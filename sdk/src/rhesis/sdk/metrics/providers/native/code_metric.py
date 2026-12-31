@@ -166,7 +166,8 @@ def check_code(code: Any) -> None:
     try:
         module = ast.parse(code)
     except SyntaxError as e:
-        raise ValueError(f"line {e.lineno}: {e.msg}") from None
+        where = f"line {e.lineno}: " if e.lineno else ""  # none for a null byte
+        raise ValueError(f"{where}{e.msg}") from None
     except (ValueError, RecursionError, MemoryError) as e:
         raise ValueError(f"code can't be read: {e or type(e).__name__}") from None
 

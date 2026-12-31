@@ -566,11 +566,8 @@ class TestEstimateRefusals:
         from rhesis.backend.app.auth.capabilities import Permission
         from rhesis.backend.app.routers import metric as metric_routes
 
-        asked = []
-
         def authorize(_principal, permission, **_kwargs):
-            asked.append(permission)
-            return False
+            return permission != Permission.Metric.READ
 
         monkeypatch.setattr(metric_routes, "authorize", authorize)
         metric = _create_metric(authenticated_client, {"on": TargetKind.TURN})
@@ -578,7 +575,7 @@ class TestEstimateRefusals:
         response = _preview(authenticated_client, str(db_project.id), metric_id=metric["id"])
 
         assert response.status_code == status.HTTP_403_FORBIDDEN
-        assert asked == [Permission.Metric.READ]
+        assert str(Permission.Metric.READ) in response.text
 
     def test_project_access_is_checked_before_the_metric(
         self, test_db, client, test_org_id, db_project, db_draft_project

@@ -6,6 +6,7 @@ model to ask, the metric is saved and marked as not reviewed.
 
 import hashlib
 import logging
+import time
 from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
@@ -24,12 +25,14 @@ from rhesis.backend.app.services.audit_events import (
 )
 from rhesis.backend.app.services.code_metric.answers import ask
 from rhesis.backend.app.utils.prompt_fence import fence_untrusted
+from rhesis.backend.app.utils.rate_limit import GENERATION_RATE_LIMIT, hit_post_parse_limit
 from rhesis.backend.app.utils.user_model_utils import resolve_default_hosted_model
 from rhesis.sdk.models.request_timeout import scoped_request_timeout
 
 logger = logging.getLogger(__name__)
 
 REVIEW_KEY = MetricConfigKey.CODE_REVIEW.value
+#: For the whole review, with its retries.
 REVIEW_TIMEOUT_SECONDS = 30.0
 _MAX_FINDINGS = 10
 
@@ -80,13 +83,15 @@ def review_code(
     db: Session,
     code: str,
     organization_id: str,
+    user_id: str,
     metric: Any,
     stored: Optional[Any] = None,
     before: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """The review of ``code``, which ``metric`` is about to be saved with; ``before`` is the
     stored one, kept for the same code. Raises ``CodeRefused`` for code that looks like an
-    attack, and for new code on an install that can't run it."""
+    attack, and for new code on an install that can't run it, and a 429 for ``user_id``'s
+    reviews over the limit."""
     code_hash = hashlib.sha256(code.encode("utf-8", "replace")).hexdigest()
     same = bool(before) and before.get("code_hash") == code_hash
     if not same and not get_application_settings().code_runner_url:
@@ -94,6 +99,7 @@ def review_code(
     # Code nobody reviewed is tried again on the next save.
     if same and before.get("verdict") != CodeVerdict.NOT_REVIEWED.value:
         return before
+    hit_post_parse_limit(GENERATION_RATE_LIMIT, namespace="metric-code-review", key=user_id)
     review = {**_review(db, code, organization_id), "code_hash": code_hash}
     _record(db, review, organization_id, metric, stored)
     return review
@@ -106,7 +112,14 @@ def _review(db: Session, code: str, organization_id: str) -> Dict[str, Any]:
         )
         numbered = "\n".join(f"{n}: {line}" for n, line in enumerate(code.splitlines(), 1))
         prompt = _PROMPT.format(code=fence_untrusted(numbered, "code"))
-        with scoped_request_timeout(lambda: REVIEW_TIMEOUT_SECONDS):
+        deadline = time.monotonic() + REVIEW_TIMEOUT_SECONDS
+
+        def remaining() -> float:
+            return max(deadline - time.monotonic(), 1.0)
+
+        with scoped_request_timeout(
+            remaining, remaining_budget=lambda: deadline - time.monotonic()
+        ):
             answer = ask(model, prompt, CodeReview, _check_verdict)
     except QuotaExceededError:
         return _not_reviewed("Your organization has used up its model tokens")
@@ -123,7 +136,8 @@ def _review(db: Session, code: str, organization_id: str) -> Dict[str, Any]:
 def _check_verdict(answer: CodeReview) -> None:
     if answer.verdict is CodeVerdict.NOT_REVIEWED:
         raise ValueError("verdict must be ok, suspicious or malicious")
-    if answer.verdict is not CodeVerdict.OK and not answer.findings:
+    # Malicious code is refused either way, so it never needs a second answer.
+    if answer.verdict is CodeVerdict.SUSPICIOUS and not answer.findings:
         raise ValueError("give at least one finding, or the verdict ok")
 
 
@@ -142,7 +156,9 @@ def _record(
     if verdict == CodeVerdict.MALICIOUS.value:
         # On its own session: refusing the save rolls this one back.
         record_audit_event(METRIC_CODE_FLAGGED, organization_id, outcome="denied", **about)
-        raise CodeRefused(f"The code was not saved, because it looks unsafe. {_said(review)}")
+        raise CodeRefused(
+            f"The code was not saved, because it looks unsafe. {_said(review)}".strip()
+        )
     if verdict == CodeVerdict.SUSPICIOUS.value:
         record_audit_event(METRIC_CODE_FLAGGED, organization_id, db=db, **about)
     elif verdict == CodeVerdict.NOT_REVIEWED.value:

@@ -11,6 +11,7 @@ from rhesis.backend.app import models
 from rhesis.backend.app.auth.capabilities import Permission
 from rhesis.backend.app.config.settings import get_application_settings
 from rhesis.backend.app.crud.test_set import get_linked_metric_ids
+from rhesis.backend.app.services import test_set_sync
 from rhesis.backend.app.services.code_metric import on_save, review
 from tests.backend.dev_work.conftest import make_project, scoped
 from tests.backend.fixtures.rls import scope_to_org, scope_to_project
@@ -369,6 +370,17 @@ def test_a_new_code_metric_is_reviewed_and_run_once(sync, monkeypatch):
     model.generate.return_value = {"verdict": "malicious", "findings": [{"reason": "Bad"}]}
     changed = {**metric, "config": {"code": code + "# more\n"}}
     assert "metric 'Code'" in sync([a_test("a")], metrics=[changed], status=400)["detail"]
+
+
+def test_only_so_many_new_code_metrics_at_once(sync, monkeypatch):
+    monkeypatch.setattr(test_set_sync, "MAX_NEW_CODE_METRICS", 1)
+    code = "def evaluate(output):\n    return True\n"
+    metrics = [
+        {**METRIC, "name": name, "class_name": "CodeMetric", "config": {"code": code}}
+        for name in ("One", "Two")
+    ]
+    refused = sync([a_test("a")], metrics=metrics, status=400)
+    assert "at most 1 new code metrics" in refused["detail"]
 
 
 # --- Runs ---------------------------------------------------------------------------------

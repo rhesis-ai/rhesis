@@ -39,6 +39,7 @@ def _trace():
         ("def nope(): pass", "evaluate"),
         ("async def evaluate(output): return 1", "evaluate"),
         ("def evaluate(:", "line 1"),
+        (CODE + "\0", "^(?!line None)"),
         ("def evaluate(answer): return 1", "answer"),
         (CODE + "#" * MAX_CODE_BYTES, "20"),
     ],

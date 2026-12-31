@@ -10,6 +10,7 @@ from unittest.mock import MagicMock
 
 import httpx
 import pytest
+from sqlalchemy import text
 
 from rhesis.backend.app.auth.capabilities import Permission
 from rhesis.backend.app.config.settings import get_application_settings
@@ -17,7 +18,8 @@ from rhesis.backend.app.quota.enforcement import QuotaExceededError
 from rhesis.backend.app.routers import metric as metric_routes
 from rhesis.backend.app.routers.metric import metric_generation_model
 from rhesis.backend.app.services.code_metric import on_save, preview, review, runner
-from rhesis.sdk.models.request_timeout import scoped_request_timeout
+from rhesis.backend.app.utils.rate_limit import limiter
+from rhesis.sdk.models.request_timeout import resolve_remaining_budget, scoped_request_timeout
 
 CODE = "def evaluate(output):\n    return True\n"
 OK_RESULT = {
@@ -67,6 +69,13 @@ def _body(code=CODE, **config):
         "backend_type": "rhesis",
         "config": {"code": code, "target": {"on": "turn"}, **config},
     }
+
+
+def _nested(levels):
+    value = []
+    for _ in range(levels):
+        value = [value]
+    return value
 
 
 def _create(client, *args, **config):
@@ -175,6 +184,73 @@ class TestSave:
         assert turned.json()["config"]["code_review"]["verdict"] == "ok"
         assert len(code_runner.requests) == 1
 
+    @pytest.mark.parametrize("code", [{"a": 1}, 7, "x" * 300_000, "def nope(): pass"])
+    def test_a_judge_turned_into_code_is_read_before_it_is_reviewed(
+        self, authenticated_client, reviewer, code
+    ):
+        saved = self._judge(authenticated_client, code)
+        refused = authenticated_client.put(
+            f"/metrics/{saved['id']}", json={"class_name": "CodeMetric"}
+        )
+        assert refused.status_code == 422, refused.text
+        reviewer.generate.assert_not_called()
+
+    def test_code_that_changed_during_the_check_is_not_written_over(
+        self, authenticated_client, reviewer, monkeypatch
+    ):
+        saved = self._judge(authenticated_client, CODE)
+
+        def check(db, metric, organization_id, user_id, stored):
+            # Another update turns the judge into code meanwhile.
+            db.execute(
+                text("UPDATE metric SET class_name = 'CodeMetric' WHERE id = :id"),
+                {"id": saved["id"]},
+            )
+            return on_save.CodeCheck()
+
+        monkeypatch.setattr(metric_routes, "check_code_on_save", check)
+        config = {**saved["config"], "code": "def evaluate(output):\n    return False\n"}
+        refused = authenticated_client.put(f"/metrics/{saved['id']}", json={"config": config})
+        assert refused.status_code == 409, refused.text
+
+    def _judge(self, client, code):
+        judge = {
+            **_body(),
+            "class_name": "NumericJudge",
+            "metric_type": "custom-prompt",
+            "evaluation_prompt": "Is it good?",
+            "config": {"code": code, "target": {"on": "turn"}},
+        }
+        saved = client.post("/metrics/", json=judge)
+        assert saved.status_code == 200, saved.text
+        return saved.json()
+
+    def test_malicious_code_needs_no_reason_to_be_refused(self, authenticated_client, reviewer):
+        reviewer.generate.return_value = {"verdict": "malicious", "findings": []}
+        refused = _create(authenticated_client)
+        assert refused.status_code == 422
+        assert "looks unsafe" in refused.json()["detail"]
+        assert reviewer.generate.call_count == 1
+
+    def test_reviews_are_limited_per_user_and_other_saves_are_not(
+        self, authenticated_client, reviewer, monkeypatch
+    ):
+        monkeypatch.setattr(limiter, "enabled", True)
+        monkeypatch.setattr(review, "GENERATION_RATE_LIMIT", "1/minute")
+        real = review.hit_post_parse_limit
+        key = uuid.uuid4().hex  # no counter left from an earlier run
+        monkeypatch.setattr(
+            review, "hit_post_parse_limit", lambda rate, **kw: real(rate, **{**kw, "key": key})
+        )
+        saved = _create(authenticated_client)
+        assert saved.status_code == 200, saved.text
+        assert _create(authenticated_client).status_code == 429
+        assert reviewer.generate.call_count == 1
+        renamed = authenticated_client.put(
+            f"/metrics/{saved.json()['id']}", json={"config": saved.json()["config"]}
+        )
+        assert renamed.status_code == 200, renamed.text
+
     def test_malicious_code_is_refused_with_the_reason(self, authenticated_client, reviewer):
         reviewer.generate.return_value = {
             "verdict": "malicious",
@@ -199,6 +275,17 @@ class TestSave:
         assert found["verdict"] == "not_reviewed"
         assert reason in found["reason"]
 
+    def test_the_retries_of_a_review_share_one_time_limit(self, authenticated_client, reviewer):
+        left = []
+
+        def generate(*args, **kwargs):
+            left.append(resolve_remaining_budget())
+            return {"verdict": "ok", "findings": []}
+
+        reviewer.generate.side_effect = generate
+        assert _create(authenticated_client).status_code == 200
+        assert 0 < left[0] <= review.REVIEW_TIMEOUT_SECONDS
+
     def test_only_changed_code_is_reviewed_again(self, authenticated_client, reviewer):
         saved = _create(authenticated_client).json()
         url = f"/metrics/{saved['id']}"
@@ -222,7 +309,7 @@ class TestSave:
 
     def test_an_answer_that_does_not_fit_is_asked_again_once(self, authenticated_client, reviewer):
         reviewer.generate.side_effect = [
-            {"verdict": "malicious", "findings": []},
+            {"verdict": "suspicious", "findings": []},
             {"verdict": "ok", "findings": []},
         ]
         assert _create(authenticated_client).json()["config"]["code_review"]["verdict"] == "ok"
@@ -284,6 +371,33 @@ class TestTry:
         body = {"project_id": str(db_project.id), "code": CODE, "description": "Is it JSON?"}
         answer = authenticated_client.post(f"/metrics/code/{route}", json=body)
         assert answer.status_code == 403
+        assert code_runner.requests == []
+
+    @pytest.mark.parametrize(
+        "route", ["code/try", "code/generate", "targets/preview", "targets/describe"]
+    )
+    def test_it_takes_a_right_to_read_the_traces_of_the_project_it_names(
+        self, authenticated_client, db_project, code_runner, monkeypatch, route
+    ):
+        def authorize(_principal, permission, *, project_id, **_kwargs):
+            return not (permission == Permission.Telemetry.READ and project_id == db_project.id)
+
+        monkeypatch.setattr(metric_routes, "authorize", authorize)
+        body = {
+            "project_id": str(db_project.id),
+            "code": CODE,
+            "description": "Is it JSON?",
+            "target": "turn",
+        }
+        if route.startswith("targets"):
+            del body["code"]
+        if route == "targets/preview":
+            del body["description"]
+        if route == "targets/describe":
+            del body["target"]
+        answer = authenticated_client.post(f"/metrics/{route}", json=body)
+        assert answer.status_code == 403, answer.text
+        assert "telemetry:read" in answer.text
         assert code_runner.requests == []
 
     def test_what_ran_before_time_was_out_is_shown(
@@ -405,7 +519,9 @@ class TestRunnerClient:
         with pytest.raises(runner.CodeRunnerError):
             runner.run_code(CODE, {})
 
-    @pytest.mark.parametrize("details", [{"n": float("nan")}, {"n": float("inf")}])
+    @pytest.mark.parametrize(
+        "details", [{"n": float("nan")}, {"n": float("inf")}, {"n": _nested(300)}]
+    )
     def test_details_that_can_not_be_stored_are_left_out(self, details):
         result = runner._checked({"results": [{**OK_RESULT, "details": details}]})
         assert (result["score"], result["details"]) == (1.0, None)
