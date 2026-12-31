@@ -35,6 +35,7 @@ from rhesis.backend.app.utils.user_model_utils import resolve_model, text_model_
 from rhesis.backend.metrics.metric_config import metric_model_to_config
 from rhesis.backend.metrics.strategies.local import create_metric
 from rhesis.sdk.metrics import MetricConfig
+from rhesis.sdk.metrics.targets import reported_error
 
 logger = logging.getLogger(__name__)
 
@@ -218,7 +219,7 @@ async def run_metrics_on_text(
     """
     from rhesis.backend.metrics.applicability import applies
     from rhesis.backend.metrics.inputs import EvaluationInputs, ResponseTrace
-    from rhesis.backend.metrics.metric_config import build_metric_evaluate_params
+    from rhesis.backend.metrics.metric_config import a_evaluate_metric
     from rhesis.backend.metrics.score_evaluator import ScoreEvaluator
 
     score_evaluator = ScoreEvaluator()
@@ -228,26 +229,33 @@ async def run_metrics_on_text(
     # Explorer rows carry no expectations, so metrics that compare with them don't apply.
     sdk_metrics = [(m, c) for m, c in sdk_metrics if applies(c, inputs.expectations)]
 
-    async def _eval_single(metric, config) -> Tuple[str, Dict[str, Any]]:
-        result = await metric.a_evaluate(**build_metric_evaluate_params(metric, inputs))
-
+    def _verdict(result, config) -> Optional[bool]:
         if result.details and "is_successful" in result.details:
-            is_successful = result.details["is_successful"]
-        else:
-            is_successful = score_evaluator.evaluate_score(
-                score=result.score,
-                threshold=config.threshold,
-                threshold_operator=config.threshold_operator,
-                reference_score=config.reference_score,
-                categories=config.categories,
-                passing_categories=config.passing_categories,
-            )
+            return result.details["is_successful"]
+        return score_evaluator.evaluate_score(
+            score=result.score,
+            threshold=config.threshold,
+            threshold_operator=config.threshold_operator,
+            reference_score=config.reference_score,
+            categories=config.categories,
+            passing_categories=config.passing_categories,
+        )
+
+    async def _eval_single(metric, config) -> Tuple[str, Dict[str, Any]]:
+        # As a test run does: on what the metric's target picks, when it has one.
+        result = await a_evaluate_metric(
+            metric, inputs, config.target, lambda r: _verdict(r, config)
+        )
+        details = result.details or {}
+        error = reported_error(result)
+        if error:
+            return metric.name, _error_entry(error, details.get("reason"))
+        is_successful = _verdict(result, config)
 
         score = result.score
         if score is None or not isinstance(score, (int, float)):
             score = 0.0 if is_successful else 1.0
 
-        details = result.details or {}
         reason = details.get("reason")
         serialized_details = _serialize_details_for_api(details)
 
@@ -272,11 +280,17 @@ async def run_metrics_on_text(
         if isinstance(res, BaseException):
             metric_name = sdk_metrics[i][0].name
             logger.warning("Metric %s failed: %s", metric_name, res, exc_info=res)
+            # An error, not a missing result: the verdict must not come from the others alone.
+            metric_results[metric_name] = _error_entry(str(res) or type(res).__name__)
             continue
         name, entry = res  # type: ignore[misc]
         metric_results[name] = entry
 
     return metric_results
+
+
+def _error_entry(error: str, reason: Optional[str] = None) -> Dict[str, Any]:
+    return {"score": 0.0, "is_successful": None, "reason": reason or error, "error": error}
 
 
 @dataclass(frozen=True)

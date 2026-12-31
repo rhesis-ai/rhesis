@@ -13,7 +13,10 @@ from rhesis.backend.app.services.explorer import (
 from rhesis.backend.app.services.explorer.evaluation import (
     MetricVerdict,
     aggregate_metric_verdict,
+    run_metrics_on_text,
 )
+from rhesis.sdk.metrics import MetricConfig
+from rhesis.sdk.metrics.providers.native.code_metric import CodeMetric
 
 _FACTORY_PATCH = "rhesis.sdk.metrics.factory.MetricFactory.create"
 _RUN_METRICS_PATCH = "rhesis.backend.app.services.explorer.evaluation.run_metrics_on_text"
@@ -462,3 +465,48 @@ class TestEvaluateTestsForExplorerSet:
 
         assert result.evaluated == 3
         assert result.skipped == 0
+
+
+def _code_metric(result):
+    # Built as resolve_sdk_metrics builds it: the target is on the metric too.
+    metric = CodeMetric(code="def evaluate(output):\n    return True\n", name="Code", target="turn")
+    metric.run_code = lambda code, unit: result
+    config = MetricConfig(
+        class_name="CodeMetric", threshold=1.0, threshold_operator=">=", target={"on": "turn"}
+    )
+    return metric, config
+
+
+_RAN = {
+    "status": "ok",
+    "score": 1.0,
+    "reason": "Fine",
+    "details": None,
+    "stdout": "",
+    "error": None,
+}
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+class TestRunMetricsOnText:
+    async def test_a_metric_with_a_target_is_judged_on_it(self):
+        results = await run_metrics_on_text([_code_metric(_RAN)], "Hi", "Hello")
+        assert results["Code"]["is_successful"] is True
+        assert "error" not in results["Code"]
+
+    async def test_an_error_in_the_code_is_an_error(self):
+        failed = {**_RAN, "status": "error", "score": None, "error": {"message": "boom"}}
+        results = await run_metrics_on_text([_code_metric(failed)], "Hi", "Hello")
+        assert results["Code"]["error"] and results["Code"]["is_successful"] is None
+
+    async def test_a_metric_that_raises_is_an_error_not_left_out(self):
+        broken = MagicMock(name="Broken")
+        broken.name = "Broken"
+        broken.a_evaluate = AsyncMock(side_effect=RuntimeError("down"))
+        passing = _code_metric(_RAN)
+        results = await run_metrics_on_text(
+            [passing, (broken, MetricConfig(class_name="X"))], "Hi", "Hello"
+        )
+        assert results["Broken"]["error"] == "down"
+        assert aggregate_metric_verdict(results, ["Code", "Broken"]).label == "error"
