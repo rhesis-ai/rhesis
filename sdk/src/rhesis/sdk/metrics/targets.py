@@ -109,6 +109,8 @@ class ResultKey(StrEnum):
     TURN = "turn"
     MEASURED = "measured"
     EXPECTED = "expected"
+    DETAILS = "details"
+    """What a code metric returned beside its score and reason."""
     RELEVANT_SPANS = "relevant_spans"
     """The spans a judge reading the trace based its score on, by number, kind and name."""
 
@@ -1197,9 +1199,14 @@ def reported_error(result: MetricResult) -> Optional[str]:
 
 #: Facts about a unit written on its row when known, so storage never looks the span up.
 _UNIT_FACTS = (ResultKey.TRACE_ID, ResultKey.AGENT, ResultKey.TURN)
-#: Copied from the unit's result when present: what a rule read and compared it with, and
-#: the spans a judge cited.
-_RESULT_FACTS = (ResultKey.MEASURED, ResultKey.EXPECTED, ResultKey.RELEVANT_SPANS)
+#: Copied from the unit's result when present: what a rule read and compared it with, the
+#: spans a judge cited, and what a code metric returned beside its score.
+_RESULT_FACTS = (
+    ResultKey.MEASURED,
+    ResultKey.EXPECTED,
+    ResultKey.RELEVANT_SPANS,
+    ResultKey.DETAILS,
+)
 
 
 def _unit_row(unit: Unit, result: MetricResult, verdict: Optional[bool]) -> Dict[str, Any]:

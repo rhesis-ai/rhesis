@@ -25,7 +25,7 @@ class TestFactoryListMetrics:
         """Test that factory lists all supported metrics."""
         metrics = factory.list_supported_metrics()
         assert isinstance(metrics, list)
-        assert len(metrics) == 8
+        assert len(metrics) == 9
         assert "TrajectoryJudge" in metrics
         assert "NumericJudge" in metrics
         assert "CategoricalJudge" in metrics
@@ -34,6 +34,7 @@ class TestFactoryListMetrics:
         assert "ToolCallTrajectory" in metrics
         assert "FieldRule" in metrics
         assert "ResponseRule" in metrics
+        assert "CodeMetric" in metrics
 
 
 class TestFactoryCreateNumericJudge:

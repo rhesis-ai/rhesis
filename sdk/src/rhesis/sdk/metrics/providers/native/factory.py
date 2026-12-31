@@ -2,6 +2,7 @@ from typing import ClassVar, List
 
 from rhesis.sdk.metrics.base import BaseMetric, BaseMetricFactory
 from rhesis.sdk.metrics.providers.native.categorical_judge import CategoricalJudge
+from rhesis.sdk.metrics.providers.native.code_metric import CodeMetric
 from rhesis.sdk.metrics.providers.native.configs import (
     JUDGE_INPUT_KEY,
     TRACE_TEXT_MAX_CHARS_KEY,
@@ -26,6 +27,7 @@ class RhesisMetricFactory(BaseMetricFactory):
         "FieldRule": FieldRule,
         "ResponseRule": ResponseRule,
         "TrajectoryJudge": TrajectoryJudge,
+        "CodeMetric": CodeMetric,
     }
 
     # Common parameters supported by all metrics
@@ -98,6 +100,7 @@ class RhesisMetricFactory(BaseMetricFactory):
         "ResponseRule": {"name", "description", "target", "match", "similarity", "min_similarity"},
         # Its scores run from 0 to 1, and it always reads the trace.
         "TrajectoryJudge": {"name", "description", "target", "threshold"} | _base_judge_params,
+        "CodeMetric": {"id", "name", "description", "target", "code"},
     }
 
     # Define required parameters for each metric class
@@ -110,6 +113,7 @@ class RhesisMetricFactory(BaseMetricFactory):
         "FieldRule": {"field", "op"},
         "ResponseRule": set(),
         "TrajectoryJudge": set(),
+        "CodeMetric": {"code"},
     }
 
     def metric_class(self, class_name: str) -> type[BaseMetric]:
