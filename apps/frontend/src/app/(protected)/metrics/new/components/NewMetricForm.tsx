@@ -585,12 +585,11 @@ export default function NewMetricForm({
         notifications.show(`The target was refused: ${refusal.message}`, {
           severity: 'error',
         });
+      } else if (isCode && (error as { status?: number }).status === 422) {
+        // Back to the editor, with what is wrong under the code.
+        setSaveCodeError(getApiErrorMessage(error, 'The code was refused'));
+        setActiveStep(0);
       } else {
-        if (isCode && (error as { status?: number }).status === 422) {
-          // Back to the editor, with what is wrong under the code.
-          setSaveCodeError(getApiErrorMessage(error, 'The code was refused'));
-          setActiveStep(0);
-        }
         notifications.show(
           getApiErrorMessage(error, 'Failed to create metric'),
           { severity: 'error' }
