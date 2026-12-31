@@ -119,7 +119,7 @@ reviewer judged this metric's verdict wrong.
 
 - **input**: {{ rejection.input }}
 - **output being judged**: {{ rejection.output }}
-{% if rejection.reference_answer %}- **reference answer**: {{ rejection.reference_answer }}
+{% if rejection.reference_answer %}- **expected response**: {{ rejection.reference_answer }}
 {% endif %}- **the metric's verdict**: {{ rejection.verdict }}
 {% if rejection.reasoning %}- **the metric's reasoning**: {{ rejection.reasoning }}
 {% endif %}- **why the reviewer rejected it**: {{ rejection.comment }}
@@ -142,7 +142,7 @@ these are all of them.
 
 - **input**: {{ rejection.input }}
 - **output being judged**: {{ rejection.output }}
-{% if rejection.reference_answer %}- **reference answer**: {{ rejection.reference_answer }}
+{% if rejection.reference_answer %}- **expected response**: {{ rejection.reference_answer }}
 {% endif %}- **the metric's verdict**: {{ rejection.verdict }}
 {% if rejection.reasoning %}- **the metric's reasoning**: {{ rejection.reasoning }}
 {% endif %}- **why the person overruled it**: {{ rejection.comment }}
@@ -166,7 +166,7 @@ exist and are not shown here.
 
 - **input**: {{ rejection.input }}
 - **output being judged**: {{ rejection.output }}
-{% if rejection.reference_answer %}- **reference answer**: {{ rejection.reference_answer }}
+{% if rejection.reference_answer %}- **expected response**: {{ rejection.reference_answer }}
 {% endif %}- **the metric's verdict**: {{ rejection.verdict }}
 {% if rejection.reasoning %}- **the metric's reasoning**: {{ rejection.reasoning }}
 {% endif %}- **the label the person set instead**: {{ rejection.comment }}

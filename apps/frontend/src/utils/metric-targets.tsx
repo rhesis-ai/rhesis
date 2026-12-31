@@ -139,7 +139,7 @@ export function metricRunsOnTestType(
 /**
  * The targets an editor offers, in registry order. `supported` narrows to a
  * metric's `supported_targets` (null means unknown, so everything). A metric
- * that needs a reference answer can't judge single spans or a conversation.
+ * that needs an expected response can't judge single spans or a conversation.
  */
 export function offeredTargets(
   choices: MetricTargetChoice[],

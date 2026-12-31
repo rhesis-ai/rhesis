@@ -13,7 +13,7 @@ export interface MetricTuningCaseDialogProps {
   onClose: () => void;
   /** Present when editing; absent when adding. */
   tuningCase?: MetricTuningCase | null;
-  /** Whether this metric judges against a reference answer, so one is asked for. */
+  /** Whether this metric judges against an expected response, so one is asked for. */
   groundTruthRequired?: boolean;
   onSubmit: (data: MetricTuningCaseCreate) => Promise<void>;
 }
@@ -65,7 +65,7 @@ export default function MetricTuningCaseDialog({
         output: output.trim(),
         // Sent even when blank: on an update an omitted field means "leave the
         // stored one alone", and this form submits every field, so an emptied
-        // reference answer has to say so rather than say nothing.
+        // expected response has to say so rather than say nothing.
         reference_answer: referenceAnswer.trim(),
       });
       onClose();
@@ -119,7 +119,7 @@ export default function MetricTuningCaseDialog({
 
         {groundTruthRequired && (
           <TextField
-            label="Reference answer"
+            label="Expected response"
             value={referenceAnswer}
             onChange={e => setReferenceAnswer(e.target.value)}
             fullWidth

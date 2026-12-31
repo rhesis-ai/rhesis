@@ -2,7 +2,7 @@
 
 A tuning case puts the metric in the system-under-test role, so ``prompt.content``
 holds what that system receives -- the whole case being judged, not just the
-question. Input, output and the case's reference answer travel together,
+question. Input, output and the case's expected response travel together,
 serialized as JSON. See domain.local/adr/0003.
 
 Nothing a human wrote about the case is in here. There is no expected verdict any
@@ -39,7 +39,7 @@ class CasePayload(BaseModel):
     #
     # Read under its old name too. Cases written before ADR-0005 retired the word
     # "expected" from this field still have `expected_output` in their stored
-    # payload, and a rename that dropped their reference answer would be a silent
+    # payload, and a rename that dropped their expected response would be a silent
     # edit to the thing being scored.
     reference_answer: Optional[str] = Field(
         default=None,

@@ -47,7 +47,7 @@ describe('metricRunsOnTestType', () => {
     expect(metricRunsOnTestType(conversation, undefined)).toBe(true);
   });
 
-  it('leaves metrics needing a reference answer out of multi-turn tests', () => {
+  it('leaves metrics needing an expected response out of multi-turn tests', () => {
     const reference = { ...turn, ground_truth_required: true };
     expect(metricRunsOnTestType(reference, 'Multi-Turn')).toBe(false);
     const named = {
@@ -93,7 +93,7 @@ describe('offeredTargets', () => {
     expect(offeredTargets(CHOICES, { supported: null })).toHaveLength(3);
   });
 
-  it('drops per-span and conversation targets when a reference answer is required', () => {
+  it('drops per-span and conversation targets when an expected response is required', () => {
     expect(
       offeredTargets(CHOICES, { groundTruthRequired: true }).map(c => c.on)
     ).toEqual(['turn']);

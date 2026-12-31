@@ -63,7 +63,7 @@ class CategoricalJudge(JudgeBase):
                 Defaults to empty string.
             model (Optional[str], optional): The language model to use for evaluation.
                 If None, uses the default model. Defaults to None.
-            requires_ground_truth (bool, optional): Whether a test needs a reference answer for
+            requires_ground_truth (bool, optional): Whether a test needs an expected response for
                 this metric to judge it. Defaults to False.
             requires_context (bool, optional): Whether this metric requires context chunks
                 for evaluation. Defaults to False.
@@ -177,8 +177,8 @@ class CategoricalJudge(JudgeBase):
             trace: What happened. The judge shows its context, tool calls and metadata. Built
                 from ``input`` and ``output`` when not passed, and from ``context=``,
                 ``tool_calls=``, ``metadata=`` or ``conversation=`` when those are passed.
-            expectations: What should have happened; ``response`` is the reference answer.
-                A string is read as the reference answer.
+            expectations: What should have happened; ``response`` is the answer the test wants.
+                A string is read as the expected response.
 
         On a conversation a text judge also returns ``relevant_turns``. A text judge reading
         the trace returns ``relevant_spans`` instead.
@@ -201,7 +201,7 @@ class CategoricalJudge(JudgeBase):
         Raises:
             ValueError: If input is empty or not a string
             ValueError: If output is not a string
-            ValueError: If the metric requires a reference answer and none was provided
+            ValueError: If the metric requires an expected response and none was provided
             ValueError: If template rendering fails
             ValueError: If LLM response validation fails
 

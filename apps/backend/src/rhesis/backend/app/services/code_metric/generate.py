@@ -43,7 +43,7 @@ It checks {scored}. It takes any of these parameters, by these exact names:
   span_id, parent_id, name, kind, tool_name, model_name, input, output, start_time, end_time,
   duration_ms, cost_usd, status, status_message, attributes, events). A span's kind is such as
   "llm.invoke", "tool.invoke" or "retrieval", its input and output are text, its times ISO text.
-- expectations: what the test expects. Fields: response (the reference answer), goal,
+- expectations: what the test expects. Fields: response (the answer the test wants), goal,
   instructions, restrictions, contract, tool_calls (list of name, arguments),
   tool_calls_per_turn. Every field is null outside a test, so handle null.
 

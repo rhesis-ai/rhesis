@@ -100,7 +100,7 @@ class NumericJudge(JudgeBase, NumericEvaluationMixin):
                 citing the spans its score rests on. Defaults to "input_output".
             trace_text_max_chars (Optional[int], optional): The most characters of trace
                 text, from 1,000 to 200,000. Defaults to 40,000.
-            requires_ground_truth (bool, optional): Whether a test needs a reference answer for
+            requires_ground_truth (bool, optional): Whether a test needs an expected response for
                 this metric to judge it. Defaults to False.
             **kwargs: Additional keyword arguments passed to the base class
 
@@ -206,8 +206,8 @@ class NumericJudge(JudgeBase, NumericEvaluationMixin):
             trace: What happened. The judge shows its context, tool calls and metadata. Built
                 from ``input`` and ``output`` when not passed, and from ``context=``,
                 ``tool_calls=``, ``metadata=`` or ``conversation=`` when those are passed.
-            expectations: What should have happened; ``response`` is the reference answer.
-                A string is read as the reference answer.
+            expectations: What should have happened; ``response`` is the answer the test wants.
+                A string is read as the expected response.
 
         On a conversation the judge also returns ``relevant_turns``. A judge reading the trace
         returns ``relevant_spans`` instead, and on a conversation the turns those spans sit in.
@@ -231,7 +231,7 @@ class NumericJudge(JudgeBase, NumericEvaluationMixin):
                     - exception_details: Detailed exception information if evaluation failed
 
         Raises:
-            ValueError: If the metric requires a reference answer and none was provided
+            ValueError: If the metric requires an expected response and none was provided
 
         Note:
             The method handles various error conditions gracefully, returning error scores

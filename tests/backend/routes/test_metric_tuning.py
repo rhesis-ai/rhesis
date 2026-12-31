@@ -8,7 +8,7 @@ Tests the HTTP endpoints:
 - DELETE /metrics/{metric_id}/tuning/cases/{case_id}
 
 A case is a situation the metric has to get right -- an input, the answer being
-judged and, where the metric needs one, a reference answer. It records no
+judged and, where the metric needs one, an expected response. It records no
 expected verdict; the judgement happens after a run, through the annotation
 routes (domain.local/adr/0005).
 

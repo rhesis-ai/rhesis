@@ -74,7 +74,7 @@ def metric(
       ``rhesis.sdk.entities.Trace`` with its spans loaded. ``trace.context``,
       ``trace.tool_calls`` and ``trace.metadata`` read the whole trace at once.
     - expectations (Expectations): what should have happened, from the test.
-      ``expectations.response`` is the reference answer. None for production traces.
+      ``expectations.response`` is the answer the test wants. None for production traces.
 
     The function must return a dict with at least a "score" key,
     or a MetricResult instance.

@@ -1,9 +1,9 @@
 """Which metrics apply to a test, by their target and the expectations the test carries.
 
 A metric that can't judge a test is not applicable to it, rather than scored or failed. A
-metric judging the conversation on a single-turn test, or comparing with a reference answer
+metric judging the conversation on a single-turn test, or comparing with an expected response
 on a conversation (which has none), is left out. A metric comparing with an expectation the
-test doesn't have (a judge needing a reference answer, a trajectory metric without expected
+test doesn't have (a judge needing an expected response, a trajectory metric without expected
 tool calls) gets a not-applicable result saying so, as it does on a live trace, which has none.
 """
 
@@ -166,7 +166,7 @@ def fits(metric: Any, conversation: bool) -> bool:
 
 def required_expectations(metric: Any) -> tuple[str, ...]:
     """The expectations the metric can't judge without: its class's, those its texts name, and
-    a reference answer when its settings need one."""
+    an expected response when its settings need one."""
     required = (*getattr(metric_class(metric), "REQUIRED_EXPECTATIONS", ()), *_named(metric))
     if "response" in required or _is_code_metric(metric) or not _compares_with_response(metric):
         return required

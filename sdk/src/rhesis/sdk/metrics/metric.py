@@ -148,7 +148,7 @@ class Metric(metaclass=_MetricMeta):
             target: What it judges, such as ``"turn"`` (the default) or ``"conversation"``.
             judge_input: What it reads: ``"input_output"`` (the default) or ``"trace"``.
             trace_text_max_chars: The most characters of trace text it reads.
-            requires_ground_truth: True when it judges only tests with a reference answer. Naming
+            requires_ground_truth: True when it judges only tests with an expected response. Naming
                 ``{{ expected.response }}`` in ``evaluation_prompt`` says the same.
             model: The model that judges. One saved on the platform, from
                 ``Models.pull(name=...)``, is saved with the metric and judges in runs too. A

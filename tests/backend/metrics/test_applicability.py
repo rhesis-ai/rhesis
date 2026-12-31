@@ -168,7 +168,7 @@ class TestTheEvaluatorLeavesOut:
 
 @pytest.mark.unit
 class TestAMissingReferenceAnswer:
-    """A judge that needs a reference answer gives no verdict without one."""
+    """A judge that needs an expected response gives no verdict without one."""
 
     JUDGE = dict(
         id="m-1",

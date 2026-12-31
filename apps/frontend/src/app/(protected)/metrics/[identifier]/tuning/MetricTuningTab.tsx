@@ -897,7 +897,7 @@ export default function MetricTuningTab({
     if (hasReferenceAnswer) {
       caseColumns.push({
         field: 'reference_answer',
-        headerName: 'Reference answer',
+        headerName: 'Expected response',
         flex: 1,
         minWidth: 160,
         disableColumnMenu: true,

@@ -1,7 +1,7 @@
 """API shapes for metric tuning cases and the annotations of what a metric said.
 
 A tuning case is one situation a metric has to get right: an input, the answer
-being judged and -- where the metric needs one -- a reference answer. It records
+being judged and -- where the metric needs one -- an expected response. It records
 no expected verdict. Nobody can honestly say what number a numeric metric
 *should* have returned, while saying whether ``0.2`` is wrong is easy, so the
 judgement happens after a run instead: a reviewer accepts what the metric said or

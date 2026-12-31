@@ -648,7 +648,7 @@ class TestRunResults:
         """The one that stops a flattering, meaningless scorecard.
 
         The metric is invoked as the system under test: it gets the case payload
-        and nothing else. The expected response is the case's own reference answer,
+        and nothing else. The expected response is the case's own,
         read out of `prompt.content` — the normal evaluation path would hand it
         `prompt.expected_response`, which this feature never writes, so wiring it
         back up empties this argument and fails here rather than quietly

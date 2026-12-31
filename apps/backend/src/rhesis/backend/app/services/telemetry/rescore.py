@@ -115,7 +115,7 @@ def _rescored_metric_rows(
 
 def _needed(required: Sequence[str]) -> str:
     if "response" in required:
-        return "a reference answer"
+        return "an expected response"
     return f"the test's {required[0].replace('_', ' ')}"
 
 

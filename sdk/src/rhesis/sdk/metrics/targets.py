@@ -856,7 +856,7 @@ def _compares(metric: Any) -> List[str]:
 
 def supported_targets(metric: Any, compares: Sequence[str] = ()) -> List[TargetKind]:
     """The targets a metric (class or instance) can take; see ``targets_for``. ``compares``
-    adds expectations its settings compare with, such as a required reference answer. A
+    adds expectations its settings compare with, such as a required expected response. A
     class setting ``SUPPORTED_TARGETS`` takes only those of them."""
     compared = [*_compares(metric), *compares]
     kinds = targets_for(_declared(metric), _conversational(metric), compared)

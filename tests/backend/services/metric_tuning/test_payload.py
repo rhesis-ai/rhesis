@@ -1,7 +1,7 @@
 """Unit tests for the tuning case payload.
 
 The payload is what a tuning case shows its metric — input, output and the
-case's reference answer, stored together in ``prompt.content``.
+case's expected response, stored together in ``prompt.content``.
 
 Parsing has to be total: content that will not parse still has to render as
 something a human can repair, because the alternative is a case that vanishes

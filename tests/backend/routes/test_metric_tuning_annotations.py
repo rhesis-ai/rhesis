@@ -873,7 +873,7 @@ class TestJudgementsAreInvisibleToTheMetric:
         assert prompt.content == content_before
         assert ANNOTATION_COMMENT not in prompt.content
         # The column the normal evaluation path would hand the metric as a
-        # reference answer stays empty for a tuning case.
+        # expected response stays empty for a tuning case.
         assert prompt.expected_response is None
 
     def test_a_run_does_not_clear_the_judgements_before_it(

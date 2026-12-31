@@ -89,12 +89,12 @@ Every metric judges what happened against what should have happened. Its `evalua
 | `input` | What the endpoint was sent |
 | `output` | What it answered |
 | `trace` | Everything the endpoint did to answer, as a `rhesis.sdk.entities.Trace`: `trace.context`, `trace.tool_calls`, `trace.metadata`, and `trace.messages()` for a conversation |
-| `expectations` | What should have happened: `response` (the reference answer), `goal`, `instructions`, `restrictions`, `contract`. A string is read as the reference answer |
+| `expectations` | What should have happened: `response` (the answer the test wants), `goal`, `instructions`, `restrictions`, `contract`. A string is read as the expected response |
 
 Locally you rarely build a trace yourself. Pass the parts you have, and the SDK builds the trace from them:
 
 <CodeBlock filename="evaluate.py" language="python">
-{`# A judge with a reference answer
+{`# A judge with an expected response
 judge.evaluate(input="What is the capital of France?", output="Paris.", expectations="Paris")
 
 # A RAG check: the documents the answer should rest on

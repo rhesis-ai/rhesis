@@ -69,7 +69,7 @@ describe('JudgeInputSection', () => {
     });
   });
 
-  it('offers the reference answer setting only where it is on', async () => {
+  it('offers the expected response setting only where it is on', async () => {
     const { unmount } = render(
       <JudgeInputSection metric={metric({})} editable onSaved={jest.fn()} />
     );
@@ -86,7 +86,7 @@ describe('JudgeInputSection', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: /edit/i }));
     const field = screen.getByRole('switch', {
-      name: 'Needs a reference answer',
+      name: 'Needs an expected response',
     });
     expect(field).toHaveAccessibleDescription(/"not applicable"/);
     fireEvent.click(field);
@@ -111,7 +111,7 @@ describe('JudgeInputSection', () => {
       />
     );
 
-    expect(screen.getByText('Needs a reference answer')).toBeVisible();
+    expect(screen.getByText('Needs an expected response')).toBeVisible();
   });
 
   it('switching back sends the input and output', async () => {

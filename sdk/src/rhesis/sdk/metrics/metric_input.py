@@ -252,7 +252,7 @@ def _reference_answer_problems(settings: Dict[str, Any]) -> Iterator[str]:
         for name in mentions(settings.get(key) for key in MENTIONING_TEXT)
     ]
     if required is True:
-        why = "requires_ground_truth=True judges against a test's reference answer"
+        why = "requires_ground_truth=True judges against a test's expected response"
         compared.insert(0, (why, ExpectationName.RESPONSE))
     target, _ = split_metric_target(settings.get("target"))
     if target is None:

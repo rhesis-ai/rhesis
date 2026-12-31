@@ -236,7 +236,7 @@ def update_tuning_case(
         if body.output is not None:
             case_payload.output = body.output
         if body.reference_answer is not None:
-            # Blank is how the form says the reference answer was taken back.
+            # Blank is how the form says the expected response was taken back.
             # Omitting the field is what leaves the stored one alone.
             case_payload.reference_answer = body.reference_answer.strip() or None
         content = serialize_payload(case_payload)

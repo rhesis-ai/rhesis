@@ -1175,7 +1175,7 @@ class Traces(BaseCollection):
         in the project, each a ``Metric``, its name or its id, and judging one here does not
         add it to its trace metrics, which are used when ``metrics`` is left out.
         ``dry_run`` only counts, and ``warnings`` names any chosen metric a stored trace
-        cannot feed, such as one needing a reference answer. A project runs one re-score at
+        cannot feed, such as one needing an expected response. A project runs one re-score at
         a time.
 
             Traces.rescore(project_id=p, since="2026-11-01", dry_run=True)

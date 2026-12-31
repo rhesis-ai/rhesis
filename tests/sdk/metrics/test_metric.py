@@ -652,7 +652,7 @@ class TestSameName:
 
 
 class TestReferenceAnswer:
-    """``requires_ground_truth``: whether it judges only tests with a reference answer."""
+    """``requires_ground_truth``: whether it judges only tests with an expected response."""
 
     @pytest.mark.parametrize("settings", [CLARITY, SCORED])
     def test_it_is_saved_read_and_changed(self, api, settings):

@@ -173,7 +173,7 @@ Add evaluation steps to guide the LLM's assessment:
     model="openai/gpt-6-luna"  # Specify evaluation model
 )
 
-# Evaluate against a reference answer
+# Evaluate against an expected response
 result = metric.evaluate(
     input="Explain neural networks",
     output="Neural networks are computational models inspired by the human brain...",
