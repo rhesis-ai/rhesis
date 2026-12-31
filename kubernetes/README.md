@@ -85,7 +85,7 @@ consumer (`rhesis-ee`'s `license-issue.yml`).
 
 ```bash
 kubectl create ns argocd
-kubectl apply -n argocd -k ./kubernetes/bootstrap/argocd/
+kubectl apply -n argocd --server-side --force-conflicts -k ./kubernetes/bootstrap/argocd/
 kubectl wait --for=condition=available deployment/argocd-server -n argocd --timeout=300s
 ```
 
