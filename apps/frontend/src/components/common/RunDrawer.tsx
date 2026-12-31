@@ -114,7 +114,10 @@ import type {
   TestRunScheduleDetail,
   TestRunScheduleUpdate,
 } from '@/utils/api-client/interfaces/test-run-schedule';
-import type { ExecutionMetric } from '@/utils/api-client/interfaces/test-configuration';
+import {
+  MetricsSource,
+  type ExecutionMetric,
+} from '@/utils/api-client/interfaces/test-configuration';
 import type { MetricTarget } from '@/utils/api-client/interfaces/metric';
 import type { SelectedMetricChoice } from '@/components/common/SelectMetricsDialog';
 import { useQueryClient } from '@tanstack/react-query';
@@ -687,7 +690,7 @@ export default function RunDrawer(props: RunDrawerProps) {
     setSelectedExecutionModelId(settings.execution_model_id ?? '');
     setSelectedEvaluationModelId(settings.evaluation_model_id ?? '');
     if (
-      settings.metrics_source === 'execution_time' &&
+      settings.metrics_source === MetricsSource.EXECUTION_TIME &&
       settings.metrics.length > 0
     ) {
       setMetricMode(METRIC_MODE.CUSTOM);
@@ -696,7 +699,8 @@ export default function RunDrawer(props: RunDrawerProps) {
       );
     } else {
       setMetricMode(
-        settings.metrics_source === 'test_set'
+        settings.metrics_source === MetricsSource.TEST_SET ||
+          settings.metrics_source === MetricsSource.TEST_SET_AND_REQUIREMENT
           ? METRIC_MODE.TEST_SET
           : METRIC_MODE.REQUIREMENT
       );

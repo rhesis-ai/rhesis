@@ -249,14 +249,18 @@ function MetricLinkedRequirements({
         ),
       },
       createRowActionsColumn({
-        canDelete: () => canEditMetric,
+        canDelete: row =>
+          canEditMetric &&
+          !(row as unknown as LinkedRequirementRow).file_metric_ids?.includes(
+            metricId
+          ),
         onDelete: id =>
           accessibilityMode ? setPendingUnassign(id) : handleUnassign(id),
         deleteTooltip: 'Unassign',
         deleteIcon: LinkOffIcon,
       }),
     ],
-    [handleUnassign, canEditMetric, accessibilityMode]
+    [handleUnassign, canEditMetric, accessibilityMode, metricId]
   );
 
   // Assign drawer columns (no actions)

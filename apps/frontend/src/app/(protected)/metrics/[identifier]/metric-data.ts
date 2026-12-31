@@ -11,6 +11,8 @@ import type { Status } from '@/utils/api-client/interfaces/status';
 /** Linked requirements come back with the status relationship at runtime. */
 export type LinkedRequirementRow = RequirementReference & {
   status?: Status | null;
+  /** The metrics a repository's file gives it, which only the file can take away. */
+  file_metric_ids?: string[];
 };
 
 export interface MetricTuningData {
