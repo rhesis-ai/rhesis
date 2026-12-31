@@ -5,14 +5,14 @@ keywords: [coding agent, Claude Code, Codex, Cursor, branch, compare runs, noise
 
 # Development cycle
 
-The development cycle is how a coding agent (Claude Code, Codex, Cursor, Gemini CLI and others) uses Rhesis while it builds or changes an agent in your repo. The coding agent reads the code, edits it and runs it with the `rhesis` command line. Rhesis plays the users, judges the answers, records what the agent changed in the world, and says whether a change helped or could be noise. The coding agent tells you its plan and starts; you read the result.
+The development cycle is how a coding agent (Claude Code, Codex, Cursor, Gemini CLI and others) uses Rhesis while it builds or changes an agent in your repo. The coding agent reads the code, edits it and runs it with the `rhesis` command line. Rhesis plays the users, judges the answers, records what the agent changed in the world, and says whether a change helped or could be noise. The coding agent tells you its plan and starts; you read the result. For a worked example, see [Debug and improve an agent](/guides/improve-an-agent-with-the-skill).
 
 ## Start
 
 Install the skill as described in [Platform workflow](/docs/agent-skill/platform), then ask in your own words:
 
 ```text
-The refund flow sometimes refunds twice. Fix it, and prove it.
+The refund flow sometimes refunds twice. Fix it, and show me the evidence.
 ```
 
 The coding agent works out where Rhesis runs from what it has: an address you give ("Rhesis runs at http://localhost:8080"), `RHESIS_BASE_URL`, or the Rhesis address set in the Claude Code plugin. It tells you which one it uses, and asks only when nothing says.
@@ -43,12 +43,14 @@ Agents written in another language are called through a small Python bridge file
 
 Each test plays several times (repeats). The comparison pairs the two runs by test and asks how far the pass rate would move if the change did nothing. That distance is the noise band.
 
-| Verdict | Meaning |
-| --- | --- |
-| Better | The pass rate rose by more than the noise band. |
-| Worse | The pass rate fell by more than the noise band. |
-| Not distinguishable | The difference could be noise. The answer says how many more repeats or tests would settle it. |
-| Too few tests | Fewer than 6 tests matched, so no change could show. Add tests. |
+| Verdict | On the command line | Meaning |
+| --- | --- | --- |
+| Better | `better` | The pass rate rose by more than the noise band. |
+| Worse | `worse` | The pass rate fell by more than the noise band. |
+| No clear change | `not_distinguishable` | The difference could be noise. The answer says what would settle it, such as more repeats or tests. |
+| Too few tests to tell | `too_few_tests` | Fewer than 6 tests matched, so no change could show. Add tests. |
+
+With several metrics, the verdict is Worse as soon as one metric is clearly worse. One of several can also move by chance, so each has to move further to count.
 
 The baseline is the newest earlier run of the same tests on the same git branch and other code. A branch's first run is compared with the newest run on `main`. A run on any other branch is never the baseline, since its code differs for other reasons too.
 

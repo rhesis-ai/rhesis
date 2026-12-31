@@ -165,7 +165,7 @@ against the last run), changes the code and runs again. There is nothing to appr
 tells you what each run costs as it goes.
 
 ```
-"The refund flow sometimes refunds twice. Fix it, and prove it."
+"The refund flow sometimes refunds twice. Fix it, and show me the evidence."
 ```
 
 You can also use it for direct operations without the full workflow:

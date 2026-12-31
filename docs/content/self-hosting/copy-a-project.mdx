@@ -1,0 +1,62 @@
+---
+description: Copy a project from one Rhesis instance to another with rhesis migrate, such as from Rhesis Cloud to your own deployment.
+keywords: [rhesis migrate, copy project, move project, cloud to self-hosted, snapshot]
+---
+
+# Copy a Project
+
+`rhesis migrate` copies a project from one Rhesis instance to another, such as from Rhesis Cloud to your own deployment. It only reads from the source. The command comes with `rhesis-sdk` (`uv tool install rhesis-sdk`) and `apply` needs macOS, Linux or WSL.
+
+## What is copied
+
+| Copied | Not copied |
+| --- | --- |
+| Requirements, custom metrics and sources, with their links | Built-in metrics. Links go to the ones the target has. |
+| Tests and test sets | Test sets kept as [files in your repository](/docs/test-sets/test-set-files). In that repository, run `rhesis init --local --url <target API URL>`, `rhesis login` and `rhesis sync`. |
+| Endpoints with their URL, headers and mappings | Endpoint auth tokens and client secrets, and [SDK endpoints](/docs/endpoints/sdk-endpoints), which register when your code connects to the target |
+| Experiments, environments and the parameter schema | Other users' private experiments |
+| The extracted text of each source | The sources' original files |
+| | Test runs, results, traces, annotations, tags, members and assignees |
+
+Everything copied belongs to the user whose key you use on the target. Copied metrics are judged by the target's default model.
+
+## Copy it
+
+Create an empty project on the target, and an [API token](/docs/api-tokens) in each of the two projects. A project's ID is at the end of its page's address.
+
+```bash
+export RHESIS_SRC_API_KEY=...
+export RHESIS_DST_API_KEY=...
+```
+
+1. Read the source project into a file. The command prints the file's path.
+
+   ```bash
+   rhesis migrate snapshot --src-url https://api.rhesis.ai --src-project <source id>
+   ```
+
+2. See what would be created. This writes nothing to the target.
+
+   ```bash
+   rhesis migrate plan --snapshot <file> --dst-url <target API URL> --dst-project <target id>
+   ```
+
+3. Copy it. Add `--limit 5` first to try it with five tests.
+
+   ```bash
+   rhesis migrate apply --snapshot <file> --dst-url <target API URL> --dst-project <target id>
+   ```
+
+4. Check the result. It ends with `VERIFY OK` when nothing is left to copy and the target holds the same number of items.
+
+   ```bash
+   rhesis migrate verify --snapshot <file> --dst-url <target API URL> --dst-project <target id>
+   ```
+
+5. Enter the endpoint secrets on the target. `apply` lists the endpoints that need one.
+
+If `apply` stops halfway, run it again: it continues where it stopped and creates nothing twice. To bring over later changes, take a new snapshot and apply it. Anything deleted on the source stays on the target, and `verify` reports different counts until you delete it there too; `--prune` also removes links, parameter fields and environments the source doesn't have, and `plan --prune` lists them first.
+
+`apply` makes 2 writes per second, so 500 tests take several minutes. `--write-rps`, before the step's name, changes that: `rhesis migrate --write-rps 5 apply ...`.
+
+Warning: a snapshot holds your test data, and any key written directly into an endpoint's headers. Those headers are copied to the target too, and `apply` lists them. Snapshots are saved in `~/.config/rhesis/migrate/`, so delete them when you're done and keep them out of git.

@@ -26,7 +26,7 @@ Details: `phases/creation.md`, `entity-model.md`, `metric-targets.md`, `metric-a
 | Named endpoint + explore/test | `phases/discovery.md` | `exploration-strategies.md` → `phases/planning.md` | Spec workflow |
 | Pasted PRD / spec / FRs | `spec-workflow.md` | `use-case-bracketfeld.md` (target shape) → `metric-targets.md` | `explore_endpoint` unless user asks |
 | "Run tests" / "analyze" / "compare runs" / Insights summarize | `phases/execution.md` → `phases/analysis.md` | `result-analysis.md`, `insights-summary.md` (Insights handoff) | New plan |
-| Agent code in the repo + "test my agent" / "fix it and prove it" | `dev-cycle.md` | `dev-instrument.md`, `dev-other-languages.md`, `metric-targets.md` | Four-path menu, exploration |
+| Agent code in the repo + "test my agent" / "fix it and show me the evidence" / "prove it" | `dev-cycle.md` | `dev-instrument.md`, `dev-other-languages.md`, `metric-targets.md` | Four-path menu, exploration |
 | Single action ("list test sets", "fix metric X") | `phases/direct-requests.md` | `tool-catalog.md` if needed | Full phases |
 | "Who changed X?" / "what changed since …" / audit log | `audit-log.md` | `odata-patterns.md` | Full phases, menu |
 | Entity / OData / tool questions | `entity-model.md` | `odata-patterns.md`, `tool-catalog.md` | — |
@@ -42,7 +42,7 @@ Details: `phases/creation.md`, `entity-model.md`, `metric-targets.md`, `metric-a
 | Endpoint name + "test" / "explore" | Exploration (Quick unless they said comprehensive) |
 | Test run id, "compare runs", "last run", "summarize insights" | Run / analyze |
 | "Audit log", "who changed", "who deleted", "what changed since" | Audit log review (`audit-log.md`) |
-| Agent code in the repo, "test my agent", "fix it and prove it" | Build or change an agent (`dev-cycle.md`) |
+| Agent code in the repo, "test my agent", "fix it and show me the evidence", "prove it" | Build or change an agent (`dev-cycle.md`) |
 | OpenAPI or a hosted endpoint only | Quick exploration of implied endpoint |
 | None of the above | Four-path menu below |
 

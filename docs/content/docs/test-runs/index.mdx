@@ -166,8 +166,10 @@ Compare test runs to identify regressions and improvements between executions.
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-test-run-compare.webp"
   darkSrc="/screenshots/rhesis-ai-test-run-compare-dark.webp"
-  alt="Test run comparison — baseline and current run side by side with pass rate, cost, tokens and model, the cost and token differences, and a test-by-test comparison below"
+  alt="Test run comparison — the verdict with the pass rate before and after, the baseline and current run side by side, and a test-by-test comparison below"
 />
+
+The verdict at the top says whether the change is bigger than what chance alone would give: **Better**, **Worse**, **No clear change** or **Too few tests to tell**. Below it are the pass rate before and after and the noise band, for the metric with the clearest change. When neither run is clearly better, it also says what would settle it. [Verdicts and noise](/docs/agent-skill/development-cycle#verdicts-and-noise) explains each one. A test set with a [holdout](/docs/test-sets/test-set-files#holdout) gets a separate verdict for its held-out tests. The pass rates on the run cards include the held-out tests; the verdict's first line doesn't. The verdict needs two finished runs of the same test set.
 
 Above the test-by-test comparison, each run shows its **Cost**, **Tokens** and **Model**. The
 current run shows its difference from the baseline beside cost and tokens, green when it used less.
@@ -184,7 +186,7 @@ Use filters to focus on specific changes:
 
 ## Test Run Metrics
 
-Each test result records the metrics it was evaluated against. Which metrics run is resolved from a priority hierarchy (execution-time → test set → requirement) configured when you start the run. See [Test Execution](/docs/test-runs/execution#test-run-metrics) for how to set metrics at each level.
+Each test result records the metrics it was evaluated against. Which metrics run is resolved from a priority hierarchy (execution-time → test set → requirement) configured when you start the run. See [Test Execution](/docs/test-runs/execution#metrics-source) for how to set metrics at each level.
 
 The **Metrics** tab of a result lists every metric with its verdict and the reason the judge gave. Filter to **Passed** or **Failed** to narrow a long list.
 
