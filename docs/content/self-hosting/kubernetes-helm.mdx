@@ -387,7 +387,7 @@ kubectl rollout restart deployment frontend -n rhesis
 
 ## Images
 
-Each release publishes `ghcr.io/rhesis-ai/{backend,worker,frontend,chatbot}:<version>`. The chart's
+Each release publishes `ghcr.io/rhesis-ai/{backend,worker,frontend,chatbot,code-runner}:<version>`. The chart's
 image tags default to its `appVersion`, which is the release it shipped with, so a `deploy` branch
 on a release tag pulls that release's images with no tag to set. Point the chart at GHCR in
 `rhesis-application.yaml`. These are `helm.parameters` rather than values because `workers` is a
@@ -407,6 +407,8 @@ list, and a values file would have to repeat its whole first entry:
           value: frontend
         - name: chatbot.image.repository
           value: chatbot
+        - name: codeRunner.image.repository
+          value: code-runner
         - name: workers[0].image.repository
           value: worker`}
 </CodeBlock>
@@ -766,6 +768,17 @@ also fill in that issuer's email and Cloudflare token secret:
 from the one ExternalDNS uses above; Rhesis's own environments give cert-manager and ExternalDNS
 their own token/secret pair, even though both call the same Cloudflare API.
 
+## Optional: code metrics
+
+[Code metrics](/docs/metrics/code-metrics) run in a pod of their own, which is off by default. The
+cluster has to enforce `NetworkPolicy`: the runner checks that it has no network access and does not
+start otherwise. Turn it on in your values:
+
+<CodeBlock filename="charts/rhesis/values-customer.yaml" language="yaml">
+{`codeRunner:
+  enabled: true`}
+</CodeBlock>
+
 ## Optional: scale workers and pool database connections
 
 Two more pieces Rhesis's own environments use, each independent of the other.
@@ -869,6 +882,7 @@ The chart takes one registry for every image, so running `docs`, `polyphemus`, `
 
 1. Build every image you run from your `deploy` branch and push it to your registry under the
    chart's names (`rhesis-backend`, `rhesis-worker`, `rhesis-frontend`, `rhesis-chatbot`,
+   `rhesis-code-runner`,
    `rhesis-docs`, `rhesis-polyphemus`, `rhesis-otel-collector`, `rhesis-telemetry-processor`),
    tagged with the release version. The Dockerfiles are under `apps/` and `docs/src`.
 2. Remove the GHCR `helm.parameters` from `rhesis-application.yaml`, set `global.registry` in

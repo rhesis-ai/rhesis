@@ -28,7 +28,7 @@ Each thing a target picks is judged as a trace of its own: the span and everythi
 
 A span or a turn is held to the test's goal, instructions and restrictions. A span is not held to the test's expected response or expected tool calls, which describe the whole response. A turn is held to its own expected tool calls: its entry in `expected_tool_calls_per_turn` on a multi-turn test, or the test's `expected_tool_calls` on a single-turn test. So a metric that needs a reference answer can't take a per-span target, and the [Tool Call Trajectory](/docs/metrics/tool-calls) metric takes `turn`, `conversation` or `run`.
 
-Otherwise a metric can take the targets that fit what it reads. A judge reads input and output, so it can judge turns and any kind of span. A [code metric](/docs/metrics/code-metrics) that declares `trace` can take every target. A conversational metric judges the conversation. A target the metric can't take is refused when it is saved, with the choices it can take. Each metric the API returns lists its `supported_targets`. `GET /metrics/targets` returns `targets`, every choice with its label, `span_kind`, and `noun` and `noun_plural` ("tool call", "tool calls"; null for a target judged once). It also returns what a span target is built from: `operators` and `special_fields` for its conditions, and `readers` and `event_prefix` for its `read` (see [Span targets](#span-targets)). A core install, which runs no metrics, gets empty lists and a `null` `event_prefix`.
+Otherwise a metric can take the targets that fit what it reads. A judge reads input and output, so it can judge turns and any kind of span. A [code metric](/docs/metrics/code-metrics) written in the platform can take every target, and an SDK `@metric` function can when it declares `trace`. A conversational metric judges the conversation. A target the metric can't take is refused when it is saved, with the choices it can take. Each metric the API returns lists its `supported_targets`. `GET /metrics/targets` returns `targets`, every choice with its label, `span_kind`, and `noun` and `noun_plural` ("tool call", "tool calls"; null for a target judged once). It also returns what a span target is built from: `operators` and `special_fields` for its conditions, and `readers` and `event_prefix` for its `read` (see [Span targets](#span-targets)). A core install, which runs no metrics, gets empty lists and a `null` `event_prefix`.
 
 The per-span presets take two refinements. `name` keeps only spans with this tool, agent or model name, such as `"issue_refund"`. `within` keeps only spans inside the agent with this name, at any depth.
 
@@ -228,19 +228,19 @@ The target is optional. A metric created without one gets its default, which is 
 
 | Metric | Default |
 | --- | --- |
-| Judges, and other metrics that read input and output | `turn` |
+| Judges, code metrics written in the platform, and other metrics that read input and output | `turn` |
 | Goal Achievement, and the DeepEval conversational metrics | `conversation` |
-| Tool Call Trajectory, and code metrics that read only `trace` | `run` |
+| Tool Call Trajectory, and `@metric` functions that read only `trace` | `run` |
 
 ## What each kind of metric takes
 
 | | Judge | Goal Achievement | Trajectory Judge | Code metric | Rule | Framework metric |
 | --- | --- | --- | --- | --- | --- | --- |
-| Examples | Numeric and categorical judges, the OWASP judges | Goal Achievement | Trajectory Judge | A function decorated with `@metric` | Field rules, `ResponseRule`, Tool Call Trajectory | DeepEval, Ragas, Garak |
-| Targets | Every target. One that needs a reference answer takes neither the per-span targets nor `conversation` | `conversation`, `run` | `run`, `conversation`, `turn`, `agent` | What its parameters allow: `input` or `output` give `turn` and every per-span target, `trace` gives every target | A field rule takes every target. `ResponseRule` takes `turn`, and Tool Call Trajectory `turn`, `conversation` and `run` | `turn` and every per-span target for one that reads input and output, `conversation` and `run` for a conversational one |
+| Examples | Numeric and categorical judges, the OWASP judges | Goal Achievement | Trajectory Judge | Code written in the platform, or a function decorated with `@metric` | Field rules, `ResponseRule`, Tool Call Trajectory | DeepEval, Ragas, Garak |
+| Targets | Every target. One that needs a reference answer takes neither the per-span targets nor `conversation` | `conversation`, `run` | `run`, `conversation`, `turn`, `agent` | Every target in the platform. For `@metric`, what its parameters allow: `input` or `output` give `turn` and every per-span target, `trace` gives every target | A field rule takes every target. `ResponseRule` takes `turn`, and Tool Call Trajectory `turn`, `conversation` and `run` | `turn` and every per-span target for one that reads input and output, `conversation` and `run` for a conversational one |
 | Reads | The unit's input and output, or with [`judge_input: trace`](/docs/metrics/trace-judges) the unit's trace as numbered spans | The conversation's turns | The unit's trace, always | The arguments its function declares | One field of the unit, such as its duration, status, tokens or an attribute, or its tool calls | The unit's input, output and context, or the conversation |
 | Expectations | The expected response, when it needs a reference answer | The test's goal, for Goal Achievement | The expected tool calls when the unit has them, else its criteria | What it reads from `expectations` | `ResponseRule` the expected response, Tool Call Trajectory the expected tool calls, a field rule none | The expected response, for one that compares with it |
-| Model calls per unit | 1 | 1 | 1 | Not known ahead | 0 | Not known ahead |
+| Model calls per unit | 1 | 1 | 1 | 0 in the platform, not known ahead for `@metric` | 0 | Not known ahead |
 
 Every family is held to the expectations a unit answers for, as described under [Choices](#choices). The model calls per unit are what the [cost estimate](#estimating-the-cost) multiplies by; a metric whose calls aren't known ahead gets no estimate.
 

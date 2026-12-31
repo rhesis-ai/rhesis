@@ -53,6 +53,8 @@ requests, and can't resume after a failure.
   name and `class_name`.
 - **History and ownership.** Test runs, results, traces, annotations, tags, files, project
   members, owners and assignees. Every record ends up owned by the target key's user.
+- **Code metrics, when the target has no code runner.** It refuses them, so turn the runner on
+  first (`CODE_RUNNER_URL`).
 - **A metric's judge model** (`model_id`). Copied metrics use the target org's default model.
 
 ## Runbook

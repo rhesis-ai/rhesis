@@ -36,6 +36,7 @@ Each event is named `resource.verb`, in the past tense: `endpoint.updated`, `tes
 | Sign-in and session | `session.signed_in`, `session.signed_out`, `password.reset`, `password.changed`, `token.exchanged` | A failed sign-in is `session.signed_in` with outcome `failure` |
 | Refused requests | `endpoint.updated` with outcome `denied` | A refused read is recorded once a minute per action and person, so a polling client does not flood the log |
 | Reads that matter | `test_set.exported`, `audit_log.viewed`, `audit_log.exported` | Viewing the log is recorded once a minute per person or token |
+| Code metrics | `metric.code_flagged`, `metric.code_not_reviewed`, `metric.code_crashed` | What the [review](/docs/metrics/code-metrics#review) of a metric's code found, and code that crashed its sandbox |
 | The log itself | `audit_log.purged`, `audit_destination.created` | Retention deletions and streaming changes |
 
 Not recorded: high-volume or derived rows (test results, traces, spans, usage), and failed sign-ins for email addresses that have no account.
