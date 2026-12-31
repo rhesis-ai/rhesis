@@ -182,7 +182,7 @@ TEST_CASES = [
         "has_explicit_turn_directive": False,
     },
     # ================================================================
-    # C: Medium min — tests deepening strategies
+    # C: Medium min — keeps going after the instructions are done
     # ================================================================
     {
         "label": "C1: min=3 max=5, numbered steps",

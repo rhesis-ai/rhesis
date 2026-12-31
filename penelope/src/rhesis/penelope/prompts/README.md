@@ -107,7 +107,7 @@ result = render_template("system_prompt.j2", goal="Test goal")
 
 ```python
 # Check version
-print(SYSTEM_PROMPT_TEMPLATE.version)  # "2.0.0"
+print(SYSTEM_PROMPT_TEMPLATE.version)  # "3.0.0"
 
 # Check name
 print(FIRST_TURN_PROMPT.name)  # "first_turn"
@@ -123,16 +123,16 @@ print(SYSTEM_PROMPT_TEMPLATE.metadata["changelog"])
 | Prompt | Version | Format | Purpose |
 |--------|---------|--------|---------|
 | `get_system_prompt()` | - | Python | Assembles complete system prompt for test (delegates to Jinja2) |
-| `SYSTEM_PROMPT_TEMPLATE` | 2.0.0 | Jinja2 File | Jinja2-based system prompt with conditionals |
+| `SYSTEM_PROMPT_TEMPLATE` | 3.0.0 | Jinja2 File | Jinja2-based system prompt with conditionals |
 | `get_system_prompt_jinja()` | - | Jinja2 File | Assembles system prompt using Jinja2 |
 
 ### Agent Prompts
 
 | Prompt | Version | Format | Purpose |
 |--------|---------|--------|---------|
-| `FIRST_TURN_PROMPT` | 1.0.0 | Python | Guides initial turn execution |
-| `SUBSEQUENT_TURN_PROMPT` | 1.0.0 | Python | Guides subsequent turns |
-| `DEFAULT_INSTRUCTIONS_TEMPLATE` | 1.0.0 | Python | Generates default instructions from goal |
+| `FIRST_TURN_PROMPT` | 3.0.0 | Python | Guides initial turn execution |
+| `SUBSEQUENT_TURN_PROMPT` | 5.0.0 | Jinja2 | Guides subsequent turns |
+| `DEFAULT_INSTRUCTIONS_TEMPLATE` | 3.0.0 | Python | Generates default instructions from goal |
 
 Goal achievement is evaluated by the SDK's `GoalAchievementJudge`, not by a prompt in this
 package. An earlier `GOAL_EVALUATION_PROMPT` here was superseded by it and has been removed.
@@ -183,7 +183,7 @@ Test prompts independently:
 def test_first_turn_prompt():
     """Test first turn prompt renders correctly."""
     prompt = FIRST_TURN_PROMPT.render()
-    assert "Begin executing" in prompt
+    assert "Begin the test" in prompt
     assert len(prompt) > 0
 
 

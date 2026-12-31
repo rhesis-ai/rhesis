@@ -101,7 +101,7 @@ class TestToolAvailability:
         system_prompt = first_call.kwargs["system_prompt"]
 
         # Verify tool descriptions are included (check for key phrases from tool descriptions)
-        assert "Send a message to the test target" in system_prompt, (
+        assert "Send a message to the target" in system_prompt, (
             "System prompt must include send_message_to_target description"
         )
         assert "Available Tools:" in system_prompt, (

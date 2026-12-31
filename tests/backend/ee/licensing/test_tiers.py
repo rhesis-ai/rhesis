@@ -7,6 +7,8 @@ verifies to entitlements that grant exactly those features.
 
 from __future__ import annotations
 
+import json
+
 import pytest
 import yaml
 
@@ -414,6 +416,23 @@ class TestLoadTierConfig:
                 monkeypatch,
                 f"community:\n  limits:\n    seats: 3\n  trace_retention_days: {value}\n",
             )
+
+    @pytest.mark.parametrize("value", [0, -1, 1.5, "3", True, None])
+    def test_invalid_hosted_model_limit_factor_is_rejected(self, tmp_path, monkeypatch, value):
+        with pytest.raises(ValueError, match="Invalid hosted_model_limit_factor"):
+            self._load_from(
+                tmp_path,
+                monkeypatch,
+                f"team:\n  limits: {{}}\n  hosted_model_limit_factor: {json.dumps(value)}\n",
+            )
+
+    def test_only_enterprise_gets_higher_hosted_model_limits(self, bundled_catalog):
+        factors = {
+            edition: tier.to_policy().hosted_model_limit_factor
+            for edition, tier in bundled_catalog.items()
+        }
+        assert factors[LicenseEdition.COMMUNITY] == factors[LicenseEdition.TEAM] == 1
+        assert factors[LicenseEdition.ENTERPRISE] > 1
 
     def test_null_retention_days_means_unlimited(self, tmp_path, monkeypatch):
         """Matches the config's own `null = unlimited` convention; the sweep

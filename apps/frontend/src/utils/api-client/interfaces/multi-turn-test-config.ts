@@ -27,7 +27,7 @@ export interface MultiTurnTestConfig {
   scenario?: string;
 
   /**
-   * Minimum turns before early stopping is allowed (default: 80% of max_turns when omitted, range: 1-50)
+   * Turns to complete before the conversation may end. When omitted, it can end as soon as the instructions are carried out (range: 1-50)
    */
   min_turns?: number;
 

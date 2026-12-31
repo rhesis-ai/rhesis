@@ -40,6 +40,9 @@ with ``apps/chatbot/spend_cap.py``, which can't import this package:
 - ``hosted_spend:v1:prices``: litellm price entries for our default models,
   refreshed daily by the ``refresh_model_prices`` job.
 
+An org's plan multiplies the cap for all orgs (``hosted_model_limit_factor`` in the tier
+config). A cap set for that org is used as is.
+
 If Redis is unreachable the caps fail open; the monthly quota still applies.
 """
 
@@ -54,7 +57,8 @@ from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional, Set
 
 from rhesis.backend.app.config.settings import get_application_settings
-from rhesis.backend.app.quota import hosted_pricing
+from rhesis.backend.app.models.organization import Organization
+from rhesis.backend.app.quota import QuotaRegistry, hosted_pricing
 from rhesis.backend.app.quota.hosted_refusals import (  # noqa: F401  (re-exported)
     CAP_REACHED_MESSAGE,
     KEY_PREFIX,
@@ -151,7 +155,10 @@ class HostedSpend(RedisBackedCache):
         self._monitor_pid: Optional[int] = None
         self._monitor_lock = threading.Lock()
         self._prices_loaded_at: Optional[float] = None
-        self._throughput = ThroughputWindow()
+        # How many times the per-org limits each org's plan grants. The call path only has the
+        # org id, so apply_plan() fills this where the org is loaded; until then it's 1.
+        self._plan_factors: Dict[str, int] = {}
+        self._throughput = ThroughputWindow(self._plan_factors)
         if hasattr(os, "register_at_fork"):
             os.register_at_fork(after_in_child=self._after_fork)
 
@@ -179,6 +186,23 @@ class HostedSpend(RedisBackedCache):
             or ThroughputWindow.enabled()
         )
 
+    def apply_plan(self, organization: Optional[Organization]) -> None:
+        """Give *organization* the limits of its plan, in this process."""
+        if organization is None or not self.enabled():
+            return
+        org_id = str(organization.id)
+        factor = QuotaRegistry.get_policy(organization).hosted_model_limit_factor
+        if self._plan_factors.get(org_id, 1) == factor:
+            return
+        self._plan_factors[org_id] = factor
+        # Worked out with the old factor; the default applies until the next tick.
+        self._org_caps.pop(org_id, None)
+        self._capped_orgs.discard(org_id)
+        self._throughput.forget_limit(org_id)
+
+    def _org_default_cap(self, org_id: str, cap: Optional[float]) -> Optional[float]:
+        return None if cap is None else cap * self._plan_factors.get(org_id, 1)
+
     def check_capacity(self, org_id: Optional[str]) -> None:
         """Refuse when the platform's or *org_id*'s day is used up."""
         if not self.enabled():
@@ -194,7 +218,7 @@ class HostedSpend(RedisBackedCache):
             with self._lock:
                 self._active_orgs.add(org_id)
         org_total = self._org_totals.get(org_id, 0) + self._pending_org.get(org_id, 0)
-        org_cap = self._org_caps.get(org_id, self._org_cap_default)
+        org_cap = self._org_caps.get(org_id, self._org_default_cap(org_id, self._org_cap_default))
         if org_id in self._capped_orgs or _over(org_total, org_cap):
             raise HostedModelOrgCapReached()
 
@@ -371,9 +395,8 @@ class HostedSpend(RedisBackedCache):
             logger.warning(f"hosted_spend: Redis unavailable, caps not enforced: {exc}")
         self._redis_ok = exc is None and self._redis_ok
 
-    @staticmethod
     def _exchange(
-        client: Any, today: date, pending: int, pending_org: Dict[str, int], orgs: List[str]
+        self, client: Any, today: date, pending: int, pending_org: Dict[str, int], orgs: List[str]
     ) -> _Reading:
         """One round trip: add what this process spent, read what everyone spent."""
         pipe = client.pipeline(transaction=False)
@@ -403,7 +426,9 @@ class HostedSpend(RedisBackedCache):
         for org_id, total, override in zip(orgs, totals, overrides, strict=True):
             own = parse_override(override, f"{ORG_CAP_OVERRIDE_KEY}:{org_id}")
             reading.org_micro[org_id] = int(total or 0)
-            reading.org_cap_usd[org_id] = own if own is not None else org_cap_all
+            reading.org_cap_usd[org_id] = (
+                own if own is not None else self._org_default_cap(org_id, org_cap_all)
+            )
         return reading
 
     def _apply(self, client: Any, today: date, reading: _Reading) -> None:

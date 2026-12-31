@@ -74,6 +74,7 @@ enterprise: &unlimited_tier
   audit_log_retention_days: 365
   overage: soft
   overage_tolerance_percent: 25
+  hosted_model_limit_factor: 10
 
 master:
   <<: *unlimited_tier

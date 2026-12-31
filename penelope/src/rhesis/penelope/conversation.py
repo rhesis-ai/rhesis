@@ -81,33 +81,3 @@ def get_conversation_field_name(data: Dict[str, Any]) -> Optional[str]:
             return field_name
 
     return None
-
-
-def normalize_conversation_params(**kwargs: Any) -> Dict[str, Any]:
-    """
-    Normalize conversation parameters by extracting conversation ID from any field.
-
-    Takes kwargs that may contain any conversation tracking field and returns
-    a normalized dict with the conversation_id extracted.
-
-    Args:
-        **kwargs: Parameters that may include conversation tracking fields
-
-    Returns:
-        Dict with 'conversation_id' key if any conversation field was found,
-        plus all original kwargs
-
-    Examples:
-        >>> normalize_conversation_params(message="hi", session_id="abc")
-        {'message': 'hi', 'session_id': 'abc', 'conversation_id': 'abc'}
-        >>> normalize_conversation_params(message="hi", thread_id="xyz")
-        {'message': 'hi', 'thread_id': 'xyz', 'conversation_id': 'xyz'}
-    """
-    result = kwargs.copy()
-
-    # Extract conversation ID from any field
-    conv_id = extract_conversation_id(kwargs)
-    if conv_id:
-        result["conversation_id"] = conv_id
-
-    return result

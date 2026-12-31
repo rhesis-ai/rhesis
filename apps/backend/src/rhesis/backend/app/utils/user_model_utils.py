@@ -25,6 +25,7 @@ from rhesis.backend.app.models.organization import Organization
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.quota.enforcement import QuotaExceededError, enforce_quota
+from rhesis.backend.app.quota.hosted_spend import hosted_spend
 from rhesis.backend.app.services.platform_key import get_platform_api_key
 from rhesis.backend.app.utils.model_credentials import (
     credential_requirement,
@@ -665,7 +666,7 @@ def _ensure_embedder(
 
 def _enforce_model_token_quota(db: Session, organization_id: Optional[str]) -> None:
     """Enforce the MODEL_TOKENS quota for *organization_id* before a hosted
-    model is constructed.
+    model is constructed, and give the org its plan's limits on hosted models.
 
     Fails closed: a missing ``organization_id`` raises ``ValueError``
     rather than silently skipping enforcement. Every real call site
@@ -684,6 +685,7 @@ def _enforce_model_token_quota(db: Session, organization_id: Optional[str]) -> N
         )
     organization = db.query(Organization).filter(Organization.id == organization_id).first()
     enforce_quota(db, str(organization_id), organization, QuotaResource.MODEL_TOKENS)
+    hosted_spend.apply_plan(organization)
 
 
 def resolve_default_hosted_model(

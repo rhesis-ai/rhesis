@@ -57,7 +57,7 @@ const OPTIONAL_TEXT_FIELDS: OptionalFieldConfig[] = [
 ];
 
 const TURN_CONFIG_HELPER =
-  'Set the minimum and maximum number of conversation turns';
+  'The conversation ends once the instructions are carried out: not before the minimum, and never after the maximum';
 
 interface EditableTextFieldProps {
   label: string;
@@ -302,7 +302,7 @@ function TurnConfigEditor({
   disabled = false,
 }: TurnConfigEditorProps) {
   const max = draft.max_turns ?? 10;
-  const min = draft.min_turns ?? Math.ceil(max * 0.8);
+  const min = draft.min_turns ?? 1;
 
   return (
     <Box sx={{ width: '100%' }}>
@@ -347,7 +347,8 @@ function TurnConfigEditor({
               const [newMin, newMax] = newValue as number[];
               setDraft(prev => ({
                 ...prev,
-                min_turns: newMin,
+                // Moving only the maximum leaves an unset minimum unset.
+                min_turns: newMin === min ? prev.min_turns : newMin,
                 max_turns: newMax,
               }));
             }}

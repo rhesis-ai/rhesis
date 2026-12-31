@@ -323,8 +323,9 @@ class TestPenelopeAgentHelperMethods:
         conditions = agent._create_stopping_conditions()
 
         # Verify all conditions are created
-        assert len(conditions) == 4  # MaxToolExecutions, MaxIterations, GoalAchieved, Timeout
         condition_types = [type(c).__name__ for c in conditions]
+        assert len(conditions) == 5
+        assert "ConversationEndedCondition" in condition_types
         assert "MaxToolExecutionsCondition" in condition_types
         assert "MaxTurnsCondition" in condition_types
         assert "GoalAchievedCondition" in condition_types
@@ -336,8 +337,7 @@ class TestPenelopeAgentHelperMethods:
 
         conditions = agent._create_stopping_conditions()
 
-        # Verify 3 conditions (no timeout)
-        assert len(conditions) == 3  # MaxToolExecutions, MaxIterations, GoalAchieved
+        assert len(conditions) == 4
         condition_types = [type(c).__name__ for c in conditions]
         assert "TimeoutCondition" not in condition_types
         assert "MaxToolExecutionsCondition" in condition_types
@@ -453,9 +453,11 @@ class TestGoalMetricCall:
             patch.object(goal_metric, "evaluate", return_value=result) as evaluate,
             patch.object(goal_metric, "a_evaluate", side_effect=a_evaluate) as a_eval,
         ):
-            agent._evaluate_metrics_sync(sample_test_state, "greet", "be brief", [], 0)
+            agent._evaluate_metrics_sync(sample_test_state, "greet", "be brief", [], [goal_metric])
             asyncio.run(
-                agent._evaluate_metrics_async(sample_test_state, "greet", "be brief", [], 0)
+                agent._evaluate_metrics_async(
+                    sample_test_state, "greet", "be brief", [], [goal_metric]
+                )
             )
 
         for call in (evaluate.call_args, a_eval.call_args):

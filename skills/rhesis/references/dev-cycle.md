@@ -196,7 +196,8 @@ in a requirement for the tests where nothing may happen.
 
 A test can also set `instructions` (how to play the user), `restrictions` (what the agent must not
 do), `scenario`, `min_messages`, `max_messages` (4 to 6 for a first check), `topic`,
-and `expect: {tool_calls: [...]}`. Aim tests at the risk: retries, a user who repeats themselves,
+and `expect: {tool_calls: [...]}`. The conversation ends once the instructions are carried out, so set
+`min_messages` only to keep it going for longer. Aim tests at the risk: retries, a user who repeats themselves,
 an id that doesn't exist.
 
 `rhesis sync` checks the files and saves them without a run. It lists everything that is wrong,

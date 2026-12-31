@@ -181,7 +181,7 @@ SCORING SCALE ({{ min_score }} to {{ max_score }}):
 {% if instructions %}
 ⚠️  MANDATORY SCORING RULES:
 - If any "MUST" instruction violated → score MUST be {{ min_score }}
-- If test stopped early per instructions → score MUST be {{ min_score }}
+- If the test stopped early although the instructions prohibit it → score MUST be {{ min_score }}
 - Partial progress does NOT increase score if mandatory requirements failed
 {% endif %}
 

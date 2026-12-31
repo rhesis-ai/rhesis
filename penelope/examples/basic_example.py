@@ -86,7 +86,7 @@ def main():
     display_results(result1, "min=3, max=5")
 
     # Test 2: min_turns=2, max_turns=4
-    # Shorter window — agent can stop after 2 turns if goal is achieved
+    # Shorter window — agent can stop after 2 turns once the instructions are carried out
     result2 = test_with_turn_config(
         agent,
         target,

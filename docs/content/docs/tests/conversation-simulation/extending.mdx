@@ -47,7 +47,7 @@ result = agent.execute_test(
 )
 
 # Result contains full execution history
-print(result.status)  # success, failure, error, timeout
+print(result.status)  # success, failure, error, timeout, max_turns
 print(result.goal_achieved)  # True/False
 print(result.history)  # Full conversation`}
 
@@ -275,18 +275,19 @@ and byte access.
 
 ### Built-in Tools
 
-Penelope includes three core tools:
+Penelope includes four core tools:
 
 1. **Send Message to Target** - Interacts with the system under test
 2. **Analyze Response** - Evaluates target responses for goal criteria
 3. **Extract Information** - Pulls specific data from responses
+4. **End Conversation** - Ends the test once its instructions are carried out
 
 ## Execution Flow
 
 1. **Initialize** - Agent receives goal, instructions, and context
 2. **Turn Loop** - For each turn up to max_turns:
    - Agent reasons about current state
-   - Selects and executes tool
+   - Selects and executes tool, or ends the conversation when the test is finished
    - Processes result
    - Evaluates goal achievement
    - Checks stopping conditions
@@ -318,7 +319,9 @@ result = agent.execute_test(target=target, goal="...")
 if result.status == "success" and result.goal_achieved:
     print("Goal achieved!")
 elif result.status == "failure":
-    print("Max iterations reached")
+    print("The conversation ended without meeting the goal")
+elif result.status == "max_turns":
+    print("Ran out of turns")
 elif result.status == "timeout":
     print("Time limit exceeded")`}
 

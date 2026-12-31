@@ -129,6 +129,8 @@ class TierSpec:
     :param overage_tolerance_percent: for :attr:`OveragePolicy.SOFT`, how
         far past a limit this tier may run before it hard-blocks. Ignored
         (equivalent to ``0``) for :attr:`OveragePolicy.HARD`.
+    :param hosted_model_limit_factor: how many times the deployment's per-org
+        limits on the default models this tier gets.
     """
 
     edition: LicenseEdition
@@ -139,6 +141,7 @@ class TierSpec:
     audit_log_retention_days: Optional[int] = None
     overage: OveragePolicy = OveragePolicy.HARD
     overage_tolerance_percent: int = 0
+    hosted_model_limit_factor: int = 1
 
     def to_policy(self) -> QuotaPolicy:
         """Return the :class:`QuotaPolicy` this tier grants."""
@@ -148,6 +151,7 @@ class TierSpec:
             overage_tolerance_percent=self.overage_tolerance_percent,
             trace_retention_days=self.trace_retention_days,
             audit_log_retention_days=self.audit_log_retention_days,
+            hosted_model_limit_factor=self.hosted_model_limit_factor,
         )
 
     def feature_values(self) -> list[str]:
@@ -296,6 +300,19 @@ def _parse_overage_tolerance(raw: object) -> int:
     if raw < 0:
         raise ValueError(
             f"Invalid overage_tolerance_percent in tier config: {raw!r}. Must be non-negative."
+        )
+    return raw
+
+
+def _parse_limit_factor(raw: object) -> int:
+    """Validate a raw YAML ``hosted_model_limit_factor``: a whole number, at least 1.
+
+    :raises ValueError: otherwise. Zero would refuse every call of the tier.
+    """
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 1:
+        raise ValueError(
+            f"Invalid hosted_model_limit_factor in tier config: {raw!r}. "
+            f"Expected a whole number of at least 1."
         )
     return raw
 
@@ -470,6 +487,10 @@ def _load_tier_config() -> dict[LicenseEdition, TierSpec]:
         if "overage_tolerance_percent" in spec_raw:
             overrides["overage_tolerance_percent"] = _parse_overage_tolerance(
                 spec_raw["overage_tolerance_percent"]
+            )
+        if "hosted_model_limit_factor" in spec_raw:
+            overrides["hosted_model_limit_factor"] = _parse_limit_factor(
+                spec_raw["hosted_model_limit_factor"]
             )
 
         catalog[edition] = TierSpec(

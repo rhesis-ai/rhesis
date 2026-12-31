@@ -19,6 +19,8 @@ network. Keys (DB ``RedisDatabase.HOSTED_SPEND``):
 - ``hosted_spend:v1:tpm_limit``, ``hosted_spend:v1:org_tpm_limit`` and
   ``hosted_spend:v1:org_tpm_limit:{org_id}``: live overrides of
   ``HOSTED_MODEL_TOKENS_PER_MINUTE`` / ``HOSTED_MODEL_ORG_TOKENS_PER_MINUTE``.
+
+An org's plan multiplies the limit for all orgs. A limit set for that org is used as is.
 """
 
 from __future__ import annotations
@@ -81,8 +83,17 @@ class ThroughputWindow:
     minute, which would refuse everyone at once when Redis returns.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, plan_factors: Dict[str, int]) -> None:
+        # Shared with HostedSpend, which fills it.
+        self._plan_factors = plan_factors
         self.reset()
+
+    def _org_default(self, org_id: str, default: Optional[float]) -> Optional[float]:
+        return None if default is None else default * self._plan_factors.get(org_id, 1)
+
+    def forget_limit(self, org_id: str) -> None:
+        """Drop the org's limit, worked out before its plan was known, until the next sync."""
+        self._org_limits.pop(org_id, None)
 
     def reset(self) -> None:
         """Clear all state (startup, and in a forked child)."""
@@ -129,7 +140,7 @@ class ThroughputWindow:
         org_total = (self._org_totals.get(org_id, 0.0) if read_now else 0.0) + (
             self._pending_org.get(org_id, 0.0) if pending_now else 0.0
         )
-        org_limit = self._org_limits.get(org_id, self._org_limit_default)
+        org_limit = self._org_limits.get(org_id, self._org_default(org_id, self._org_limit_default))
         if _over(org_total, incoming, org_limit):
             raise HostedThroughputExceeded(org_level=True)
 
@@ -206,7 +217,7 @@ class ThroughputWindow:
         for org_id, total, override in zip(orgs, totals, overrides, strict=True):
             own = parse_override(override, f"{ORG_LIMIT_OVERRIDE_KEY}:{org_id}")
             org_totals[org_id] = float(total or 0)
-            org_limits[org_id] = own if own is not None else org_default
+            org_limits[org_id] = own if own is not None else self._org_default(org_id, org_default)
 
         self._minute, self._total = minute, float(values[0] or 0)
         self._org_totals, self._org_limits = org_totals, org_limits

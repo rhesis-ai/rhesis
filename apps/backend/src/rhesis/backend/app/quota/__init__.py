@@ -156,6 +156,9 @@ class QuotaPolicy:
         ``None`` means no retention enforcement (data kept indefinitely).
     :param audit_log_retention_days: the longest audit log retention an org
         may choose. ``None`` means no cap, so the org may keep it forever.
+    :param hosted_model_limit_factor: how many times this deployment's per-org daily
+        budget and per-minute limit on the default models the org gets
+        (see :mod:`~rhesis.backend.app.quota.hosted_spend`).
 
     A percent rather than a float multiplier so the tier YAML reads as
     ``overage_tolerance_percent: 25`` instead of ``1.25``, and so
@@ -170,6 +173,7 @@ class QuotaPolicy:
     overage_tolerance_percent: int = 0
     trace_retention_days: int | None = None
     audit_log_retention_days: int | None = None
+    hosted_model_limit_factor: int = 1
 
     def ceiling_for(self, limit: Optional[int]) -> Optional[int]:
         """Return the value of ``used`` at which *limit* actually blocks.

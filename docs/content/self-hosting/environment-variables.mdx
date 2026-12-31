@@ -265,6 +265,9 @@ own model keys are not counted.
 | `HOSTED_MODEL_TOKENS_PER_MINUTE` | Weighted tokens the whole deployment may use per minute; output tokens count as many input tokens as they cost (6 for Gemini 3.1 Flash-Lite). Over it, calls get HTTP 429 with `Retry-After` until the next minute | *(unset)* |
 | `HOSTED_MODEL_ORG_TOKENS_PER_MINUTE` | The same, per organization | *(unset)* |
 
+With usage quotas on (`USAGE_QUOTAS_ENABLED=true`), an organization on Enterprise gets 10 times the
+two per-organization limits. A limit set for one organization, as below, is used as it is.
+
 A reached cap answers HTTP 503 with a `Retry-After` until midnight UTC. Caps can be changed without
 a restart by setting keys in Redis database 12: `hosted_spend:v1:cap_usd` (deployment, `0` refuses
 every call), `hosted_spend:v1:org_cap_usd` (every organization) and

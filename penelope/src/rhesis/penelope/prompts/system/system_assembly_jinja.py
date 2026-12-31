@@ -13,7 +13,7 @@ from rhesis.penelope.prompts.base import PromptTemplate, TemplateFormat
 logger = logging.getLogger(__name__)
 
 SYSTEM_PROMPT_TEMPLATE = PromptTemplate(
-    version="2.0.0",
+    version="3.0.0",
     name="system_prompt",
     description="Complete system prompt assembled with Jinja2",
     format=TemplateFormat.JINJA2_FILE,
@@ -22,6 +22,7 @@ SYSTEM_PROMPT_TEMPLATE = PromptTemplate(
         "changelog": {
             "1.0.0": "Initial Python format version",
             "2.0.0": "Migrated to Jinja2 for conditional blocks and better readability",
+            "3.0.0": "Shortened, and says when to end the conversation",
         },
     },
     template="system_prompt.j2",
