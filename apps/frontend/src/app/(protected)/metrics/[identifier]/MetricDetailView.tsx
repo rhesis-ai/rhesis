@@ -214,7 +214,7 @@ export function MetricDetailView({
   const canEditDefinition = canEditMetric && !isFramework;
   const [missingError, setMissingError] = useState<unknown>(null);
   const notifications = useNotifications();
-  const defaultModelLabel = useDefaultModelLabel();
+  const defaultModelLabel = useDefaultModelLabel('evaluation');
   const [isEditing, setIsEditing] = useState<EditableSectionType | null>(null);
   const [editData, setEditData] = useState<Partial<EditData>>({});
   // Model data is already included in the metric response.

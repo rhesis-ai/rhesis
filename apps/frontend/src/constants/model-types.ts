@@ -15,5 +15,12 @@ export type ModelType = (typeof MODEL_TYPES)[keyof typeof MODEL_TYPES];
 
 /** The choice that leaves a judge on the default evaluation model. */
 export const DEFAULT_MODEL_LABEL = 'Default model';
+
+/** What a model is picked for. */
+export type ModelPurpose =
+  | 'generation'
+  | 'evaluation'
+  | 'execution'
+  | 'embedding';
 export const DEFAULT_MODEL_HINT =
   'The evaluation model in your settings, else the platform default.';

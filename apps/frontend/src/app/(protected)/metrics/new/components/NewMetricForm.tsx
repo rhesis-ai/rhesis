@@ -92,7 +92,7 @@ export default function NewMetricForm({
 }: NewMetricFormProps) {
   const router = useRouter();
   const notifications = useNotifications();
-  const defaultModelLabel = useDefaultModelLabel();
+  const defaultModelLabel = useDefaultModelLabel('evaluation');
   const { data: session, status } = useSession();
   const theme = useTheme();
   const isRule = type === METRIC_TYPES.RULE;

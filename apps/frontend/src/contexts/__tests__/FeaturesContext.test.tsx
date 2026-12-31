@@ -528,7 +528,7 @@ describe('usePlan', () => {
 
 describe('default model label', () => {
   function LabelProbe() {
-    return <div data-testid="label">{useDefaultModelLabel()}</div>;
+    return <div data-testid="label">{useDefaultModelLabel('evaluation')}</div>;
   }
 
   it.each([
@@ -540,7 +540,7 @@ describe('default model label', () => {
         initialFeatures={{
           license: LICENSE,
           enabled: [],
-          default_evaluation_model: name,
+          default_models: { generation: 'openai/gpt-writer', evaluation: name },
         }}
       >
         <LabelProbe />

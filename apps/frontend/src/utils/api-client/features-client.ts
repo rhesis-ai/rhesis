@@ -1,4 +1,8 @@
+import type { ModelPurpose } from '@/constants/model-types';
 import { BaseApiClient } from './base-client';
+
+/** The `provider/model` used for each purpose when none is picked. */
+export type DefaultModels = Partial<Record<ModelPurpose, string>>;
 
 export interface LicenseInfo {
   edition: string;
@@ -85,10 +89,10 @@ export interface FeaturesResponse {
    */
   models_ready?: boolean;
   /**
-   * The `provider/model` that judges the user's metrics when a metric picks none.
-   * `null` when the server can't tell; missing on an older backend.
+   * The `provider/model` used for each purpose when none is picked. A purpose the
+   * server can't tell is left out; missing on an older backend.
    */
-  default_evaluation_model?: string | null;
+  default_models?: DefaultModels;
   /**
    * Longest `timeout_seconds` an endpoint may set (the server's
    * MAX_ENDPOINT_TIMEOUT). Optional to tolerate an older backend.

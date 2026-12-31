@@ -49,7 +49,7 @@ export default function JudgeModelSelect({
   scoreType,
 }: JudgeModelSelectProps) {
   const labelId = React.useId();
-  const defaultLabel = useDefaultModelLabel();
+  const defaultLabel = useDefaultModelLabel('evaluation');
   const judgeModels = React.useMemo(
     () => models.filter(model => !isEmbeddingModel(model)),
     [models]

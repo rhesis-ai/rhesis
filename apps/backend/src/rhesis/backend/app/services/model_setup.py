@@ -50,18 +50,21 @@ def readiness_for_request(db: Session, user: User) -> Optional[ModelReadiness]:
         return ModelReadiness()
 
 
-def default_evaluation_model_name(db: Session, user: User) -> Optional[str]:
-    """The ``provider/model`` that judges *user*'s metrics when a metric picks none, or
-    ``None`` when it can't be told. *db* is as for :func:`readiness_for_request`."""
+def default_model_names(db: Session, user: User) -> Dict[str, str]:
+    """The ``provider/model`` *user* gets for each purpose when none is picked, empty when
+    it can't be told. *db* is as for :func:`readiness_for_request`."""
     if not user.organization_id:
-        return None
+        return {}
     try:
         set_session_variables(db, str(user.organization_id), str(user.id))
-        return model_name_for(db, user, "evaluation")
+        return {
+            purpose: model_name_for(db, user, purpose)
+            for purpose in _PURPOSES_BY_MODEL_TYPE["language"]
+        }
     except Exception:
         # Only a label, so never a reason to fail GET /features.
-        logger.exception("Could not name the evaluation model for user_id=%s", user.id)
-        return None
+        logger.exception("Could not name the default models for user_id=%s", user.id)
+        return {}
 
 
 def onboarding_default_model_ids(
