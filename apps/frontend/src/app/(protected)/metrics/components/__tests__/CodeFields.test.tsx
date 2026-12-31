@@ -233,8 +233,11 @@ describe('CodeFields', () => {
   });
 
   it('shows why the code was refused', async () => {
+    const scrollIntoView = jest.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
     const { container } = show({ saveError: 'Line 2: Opens a socket' });
     expect(screen.getByRole('alert')).toHaveTextContent('Opens a socket');
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
     expect(await axe(container)).toHaveNoViolations();
   });
 });

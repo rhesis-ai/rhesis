@@ -38,11 +38,34 @@ jest.mock('@/components/common/NotificationContext', () => ({
   useNotifications: () => ({ show: jest.fn() }),
 }));
 
+jest.mock('@/contexts/ActiveProjectContext', () => ({
+  useActiveProject: () => ({ activeProject: { id: 'project-1' } }),
+}));
+
+// Monaco doesn't run in jsdom.
+jest.mock('../../../components/PythonEditor', () => ({
+  __esModule: true,
+  default: ({
+    value,
+    onChange,
+  }: {
+    value: string;
+    onChange?: (v: string) => void;
+  }) => (
+    <textarea
+      aria-label="Python code"
+      value={value}
+      onChange={e => onChange?.(e.target.value)}
+    />
+  ),
+}));
+
 jest.mock('@/hooks/useLookups', () => ({
   useTypeLookups: () => ({
     data: [
       { id: 'mt-1', type_name: 'MetricType', type_value: 'custom-prompt' },
       { id: 'mt-rule', type_name: 'MetricType', type_value: 'rule' },
+      { id: 'mt-code', type_name: 'MetricType', type_value: 'custom-code' },
       { id: 'bt-1', type_name: 'BackendType', type_value: 'custom' },
       { id: 'bt-rhesis', type_name: 'BackendType', type_value: 'rhesis' },
     ],
@@ -295,6 +318,29 @@ describe('NewMetricForm target', () => {
       'The target was refused: Write [0-9] instead',
       { severity: 'error' }
     );
+  });
+
+  it('shows refused code once, under the editor', async () => {
+    const show = jest.fn();
+    jest
+      .spyOn(
+        jest.requireMock('@/components/common/NotificationContext'),
+        'useNotifications'
+      )
+      .mockReturnValue({ show });
+    mockCreateMetric.mockRejectedValue(
+      Object.assign(new Error('Line 2: Opens a socket'), { status: 422 })
+    );
+    render(<NewMetricForm type="custom-code" initialModels={[]} />);
+    fireEvent.change(screen.getByRole('textbox', { name: /^Name/ }), {
+      target: { value: 'Order number check' },
+    });
+    await submit();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Opens a socket'
+    );
+    expect(show).not.toHaveBeenCalled();
   });
 
   it('shows the create warnings', async () => {

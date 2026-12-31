@@ -115,6 +115,11 @@ export default function CodeFields({
   }, [attempt.data, outdated]);
 
   const codeProblem = saveError ?? (showErrors ? codeError(code) : null);
+  const errorRef = React.useRef<HTMLElement>(null);
+  // A refused save returns here from the confirmation step; bring the reason into view.
+  React.useEffect(() => {
+    if (saveError) errorRef.current?.scrollIntoView?.({ block: 'center' });
+  }, [saveError]);
   const blocked = !projectId
     ? 'Select a project to try the code on its traces.'
     : targetIncomplete
@@ -171,6 +176,7 @@ export default function CodeFields({
       />
       {codeProblem && (
         <Typography
+          ref={errorRef}
           id={errorId}
           variant="body2"
           color="error.main"
