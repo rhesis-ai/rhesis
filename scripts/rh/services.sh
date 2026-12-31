@@ -51,6 +51,7 @@ start_backend() {
     ( seed_dev_resources ) &
 
     trust_dev_license_key
+    use_dev_code_runner
     [ -f "start.sh" ] || die "Error: Backend start.sh not found"
     ./start.sh
 }
@@ -146,6 +147,11 @@ start_polyphemus() {
 # ============================================================================
 # Code runner
 # ============================================================================
+
+# Where the backend and the worker find the one ./rh dev code-runner starts.
+use_dev_code_runner() {
+    export CODE_RUNNER_URL="${CODE_RUNNER_URL:-http://localhost:${DEV_CODE_RUNNER_PORT}}"
+}
 
 # Always in Docker: it needs Linux. It keeps a network so the port can be published.
 start_code_runner() {
@@ -248,6 +254,7 @@ start_worker() {
     # the Docker worker likewise reuses the backend image.
     export PYTHONPATH="${SCRIPT_DIR}/apps/backend/src${PYTHONPATH:+:$PYTHONPATH}"
     trust_dev_license_key
+    use_dev_code_runner
 
     trap 'cleanup_worker_stack; exit 130' INT
     trap 'cleanup_worker_stack; exit 143' TERM

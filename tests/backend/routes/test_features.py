@@ -184,6 +184,7 @@ class TestFeaturesEndpoint:
             "embeddings_enabled",
             "max_endpoint_timeout_seconds",
             "default_endpoint_timeout_seconds",
+            "code_runner_enabled",
         }
         assert body["max_endpoint_timeout_seconds"] == 7200
         assert body["default_endpoint_timeout_seconds"] == {"REST": 30, "WebSocket": 30, "SDK": 120}

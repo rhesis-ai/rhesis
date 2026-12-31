@@ -22,7 +22,7 @@ class StoredMetrics:
     def __init__(self):
         self.stored: List[Dict[str, Any]] = []
 
-    def send_request(self, endpoint, method, data=None, params=None, url_params=None):
+    def send_request(self, endpoint, method, data=None, params=None, url_params=None, **_):
         if method.value == "GET":
             name = params["$filter"].split("eq '")[1].rstrip("'")
             return [m for m in self.stored if m["name"] == name]

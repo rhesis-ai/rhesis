@@ -23,25 +23,21 @@ test.describe('Metrics — CRUD @crud', () => {
 
     const menu = page.getByRole('menu');
     await expect(
-      menu.getByRole('menuitem', { name: /^llm judge$/i })
+      menu.getByRole('menuitem', { name: /^judge$/i })
     ).toBeVisible();
-    await expect(
-      menu.getByRole('menuitem', { name: /^code evaluation$/i })
-    ).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: /^code$/i })).toBeVisible();
 
     await page.keyboard.press('Escape');
     await expect(menu).toBeHidden();
   });
 
-  test('choosing LLM judge opens the metric creation form', async ({
-    page,
-  }) => {
+  test('choosing Judge opens the metric creation form', async ({ page }) => {
     const metricsPage = new MetricsPage(page);
     await metricsPage.goto();
     await metricsPage.expectLoaded();
 
     await page.getByRole('button', { name: /^create metric$/i }).click();
-    await page.getByRole('menuitem', { name: /^llm judge$/i }).click();
+    await page.getByRole('menuitem', { name: /^judge$/i }).click();
 
     await page.waitForURL(/\/metrics\/new\?type=custom-prompt/, {
       timeout: 15_000,
@@ -102,6 +98,36 @@ test.describe('Metrics — CRUD @crud', () => {
     });
     await expect(page.locator('body')).not.toContainText(
       'Internal Server Error'
+    );
+  });
+
+  test('can create a code metric and see its code', async ({ page }) => {
+    test.slow();
+    await page.goto('/metrics');
+    await page.getByRole('button', { name: /^create metric$/i }).click();
+    await page.getByRole('menuitem', { name: /^code$/i }).click();
+    await page.waitForURL(/type=custom-code/, { timeout: 15_000 });
+    const editor = page.getByTestId('code-fields').locator('.monaco-editor');
+    await expect(editor.first()).toBeVisible({ timeout: 30_000 });
+    await expect(editor.first()).toContainText('evaluate');
+
+    const name = `e2e-code-${Date.now()}`;
+    await page
+      .getByRole('textbox', { name: /^name$/i })
+      .first()
+      .fill(name);
+    await page.getByRole('button', { name: /^next$/i }).click();
+    const create = page.getByRole('button', { name: /^create metric$/i });
+    await expect(create).toBeVisible({ timeout: 10_000 });
+    await create.click();
+
+    // No model answers here, so the save waits until the review gives up.
+    await page.waitForURL(/\/metrics(?!\/new)/, { timeout: 60_000 });
+    await page.getByText(name).first().click();
+    await page.waitForURL(/\/metrics\/[^/?]+$/, { timeout: 15_000 });
+    await expect(page.locator('main .monaco-editor').first()).toContainText(
+      'There is an answer',
+      { timeout: 30_000 }
     );
   });
 

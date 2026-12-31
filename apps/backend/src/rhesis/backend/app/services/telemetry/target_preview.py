@@ -49,7 +49,7 @@ def _cut(value: Any) -> Optional[str]:
     return shown[: PREVIEW_TEXT_LIMIT - len(_CUT_MARK)] + _CUT_MARK
 
 
-def _sample(trace: Trace, unit: Unit) -> TargetPreviewSample:
+def unit_sample(trace: Trace, unit: Unit) -> TargetPreviewSample:
     """A unit as an example. A unit of the whole trace (the conversation, the run) has no span
     of its own: it shows the trace's first root, and the input and output a metric would read."""
     span: Optional[Span] = unit.span
@@ -71,7 +71,7 @@ def _sample(trace: Trace, unit: Unit) -> TargetPreviewSample:
     )
 
 
-def _units(target: Target, trace: Optional[Trace]) -> List[Unit]:
+def matching_units_of(target: Target, trace: Optional[Trace]) -> List[Unit]:
     """What evaluation judges in ``trace``: a conversation target runs only on a trace that
     is a conversation (the evaluator checks before it runs the metric), else it's not
     applicable."""
@@ -153,7 +153,7 @@ def preview_on(
         if read and time.monotonic() > deadline:
             break
         read += 1
-        picked = _units(target, trace)
+        picked = matching_units_of(target, trace)
         if metric is not None:
             kept, capped = judged_units(trace, target, picked)
             judged.append(kept)
@@ -162,7 +162,7 @@ def preview_on(
             continue
         matching_traces += 1
         units += len(picked)
-        samples += [_sample(trace, unit) for unit in picked[: PREVIEW_SAMPLES - len(samples)]]
+        samples += [unit_sample(trace, unit) for unit in picked[: PREVIEW_SAMPLES - len(samples)]]
     return TargetPreview(
         traces=read,
         partial=read < len(traces),

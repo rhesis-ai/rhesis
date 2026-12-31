@@ -1,6 +1,10 @@
 import { BaseApiClient } from './base-client';
 import { API_ENDPOINTS } from './config';
 import {
+  CodeGenerated,
+  CodeGenerateRequest,
+  CodeTryRequest,
+  CodeTryResult,
   MetricCreate,
   MetricUpdate,
   MetricDetail,
@@ -136,6 +140,24 @@ export class MetricsClient extends BaseApiClient {
     return this.fetch<MetricDetail[]>(
       `${API_ENDPOINTS.metrics}/for-target?${query.toString()}`
     );
+  }
+
+  /** Run a metric's code on a few units of the project's latest traces. Saves nothing. */
+  async tryMetricCode(request: CodeTryRequest): Promise<CodeTryResult> {
+    return this.fetch<CodeTryResult>(`${API_ENDPOINTS.metrics}/code/try`, {
+      method: 'POST',
+      body: JSON.stringify(request),
+    });
+  }
+
+  /** A metric's code, written by a model from a description. */
+  async generateMetricCode(
+    request: CodeGenerateRequest
+  ): Promise<CodeGenerated> {
+    return this.fetch<CodeGenerated>(`${API_ENDPOINTS.metrics}/code/generate`, {
+      method: 'POST',
+      body: JSON.stringify(request),
+    });
   }
 
   /** With *targetWarnings*, also the target keys no recent span carries. */

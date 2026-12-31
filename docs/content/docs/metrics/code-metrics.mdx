@@ -2,33 +2,89 @@ import { CodeBlock } from "@/components/CodeBlock";
 
 # Code Metrics
 
-Code Metrics let you write evaluation logic directly in Python — on your own machine or infrastructure — and have the Rhesis backend invoke it automatically during test execution. Instead of relying on an LLM-as-a-judge, you implement the scoring logic yourself: call a local model, apply business rules, query an internal service, or use any library available in your environment.
+A code metric scores a result with Python you write, without a model. There are two kinds:
 
-## When to Use Code Metrics
+| | In the platform | With the SDK |
+| --- | --- | --- |
+| Where you write it | In the metric form in Rhesis | In your own code, with `@metric` |
+| Where it runs | In a sandbox on Rhesis | In your own process, while it is connected |
+| What it can use | The Python standard library and [a few packages](#what-the-code-can-use) | Anything on your machine: local models, internal services, databases |
 
-Code metrics are a good fit when:
+Both get the same four inputs. For a check on one field, such as a time limit, a [rule](/docs/metrics/rules) needs no code. For quality, such as helpfulness, use a [judge](/docs/metrics).
 
-- You have deterministic rules or heuristics that don't need an LLM to evaluate (e.g. checking for required keywords, format validation, regex patterns).
-- You want to use a locally hosted model (e.g. a fine-tuned classifier or embedding model) without routing traffic through the Rhesis API.
-- You need to call internal services or databases that are only accessible from your network.
-- You want full control over scoring logic and don't want to rely on prompt engineering for evaluation.
+## Writing Code in the Platform
 
-For general-purpose quality evaluation — coherence, relevance, helpfulness — [LLM-based metrics](/sdk/metrics) are often faster to set up. Code metrics complement them for domain-specific or deterministic checks.
+1. Open **Metrics**, click **Create metric** and choose **Code**.
+2. Write a function called `evaluate`, or describe the check and click **Write with AI**.
+3. Choose the [target](/docs/metrics/targets), the part of the trace the code scores.
+4. Click **Try it** to run the code on up to five recent results. Without recent traces it runs on a built-in example.
+5. Create the metric.
 
-## How It Works
+<CodeBlock filename="evaluate" language="python">
+{`import json
 
-Code metrics run inside your process. The Rhesis backend connects to your running script via the connector (`client.connect()`), sends it the test inputs, and collects the scores your function returns. No metric code leaves your machine.
 
-```
-Test Run (Backend)  ──► Connector (your machine)  ──► @metric function
-                    ◄──                            ◄──  { "score": ... }
-```
+def evaluate(output, trace):
+    try:
+        answer = json.loads(output)
+    except ValueError:
+        return {"score": False, "reason": "The answer is not JSON."}
+    return {
+        "score": "order_id" in answer,
+        "reason": f"The answer has {len(answer)} fields.",
+        "details": {"tool_calls": len(trace.tool_calls)},
+    }`}
+</CodeBlock>
 
-## Defining a Code Metric
+`evaluate` takes any of `input`, `output`, `trace` and `expectations`, described in [Function Signature](#function-signature). Here they are plain data: read `trace.context` or `trace["context"]`, but there are no methods to call. Any value can be `None`.
+
+| Parameter | What it holds |
+| --- | --- |
+| `input`, `output` | What the application was asked and what it answered, as text |
+| `trace` | `trace_id`, `input`, `output`, `context` (the retrieved texts), `tool_calls` (each with `name`, `arguments` and `output`), `metadata`, `messages` (each with `role` and `content`) and `spans` |
+| `trace.spans` | A flat list. Each span has `span_id`, `parent_id`, `name`, `kind`, `tool_name`, `model_name`, `input`, `output`, `start_time`, `end_time`, `duration_ms`, `cost_usd`, `status`, `status_message`, `attributes` and `events` |
+| `expectations` | What the test expects: `response`, `goal`, `instructions`, `restrictions`, `contract`, `tool_calls` and `tool_calls_per_turn`. All are `None` on production traces |
+
+It returns one of:
+
+- `True` when the result passes and `False` when it fails
+- a `dict` with that as its `score`, and optionally a `reason` (text), shown with the result, and `details` (a `dict`), shown by **Try it** and returned by the API
+
+If your check works out a number or a category, decide in the code what passes, such as `return similarity >= 0.8` or `return tone in ("polite", "neutral")`. Put the number or category in the `reason` to see it with the result.
+
+An exception, or any other value, is recorded as an error, not as a failed test.
+
+### What the code can use
+
+The Python standard library, and `bs4`, `dateutil`, `deepdiff`, `fastjsonschema`, `jmespath`, `jsonpath_ng`, `markdown_it` and `sqlglot`. Other packages can't be installed.
+
+| Limit | Value |
+| --- | --- |
+| Time for each result | 5 seconds |
+| Size of the code | 20 KB |
+| Size of one trace | 4 MB |
+| Size of `details` | 16,000 characters, and 20 levels deep |
+| Network, files, environment variables, threads, other processes | None |
+
+To call a service or load a model, use the SDK's `@metric` below.
+
+### Review
+
+When you save new code, a model checks that it doesn't try to break out of the sandbox. Code that does is refused, with the lines and the reason. Code that looks unusual is saved with a warning on the metric's page. When no model is available the metric is saved as **Not reviewed**, and still runs.
+
+Each person can have new code reviewed 20 times a minute and 300 times an hour. A test set saved from the SDK can add up to 10 new code metrics at once. Test set files can't define code metrics, but they can name one saved on Rhesis.
+
+On a self-hosted install, code metrics need the [code runner](/self-hosting/docker-compose#code-metrics).
+
+## Running Code on Your Machine
+
+A function decorated with `@metric` runs inside your process. Rhesis connects to your running script through the connector (`client.connect()`), sends it the test inputs and collects the scores your function returns. The code never leaves your machine.
+
+### Defining a Code Metric
 
 Use the `@metric` decorator from the SDK. The decorator registers the function with the connector so the backend can call it by name.
 
-### Basic Example
+#### Basic Example
 
 <CodeBlock filename="metrics.py" language="python">
 {`from dotenv import load_dotenv
@@ -60,7 +116,7 @@ Run the script, and when a test that uses `citation_check` executes, the backend
 python metrics.py
 ```
 
-### Decorator Parameters
+#### Decorator Parameters
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |

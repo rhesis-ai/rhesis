@@ -394,8 +394,8 @@ Prefer `generate_metric` when you know what to measure but don't want to fill ev
 
 **Key parameters:**
 - `name` (required) — Title Case, unique within the organization
-- `metric_type` (required) — must be `"custom-prompt"` for user-defined metrics
-- `backend_type` (required) — must be `"custom"`
+- `metric_type` (required) — `"custom-prompt"` for a judge, `"rule"` for a rule, `"custom-code"` for code
+- `backend_type` (required) — `"custom"` for a judge, `"rhesis"` for a rule or code
 - `score_type` (required) — must be exactly `"numeric"` or `"categorical"`
 - `evaluation_prompt` (required) — the evaluation criteria the judge applies. Criteria text only: placeholders like `{{response}}` are **not** substituted, and the engine already injects the input, response, context, and transcript
 - `config` (optional) — what the metric judges, as `{"target": {"on": ...}}`. Omit it for the default, `"turn"`, which is stored and returned in the response's `config`. Send `{"target": {"on": "conversation"}}` for a metric that judges a whole conversation; it never runs on Single-Turn tests. See `metric-targets.md` for every choice

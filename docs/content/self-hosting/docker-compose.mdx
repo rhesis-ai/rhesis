@@ -202,6 +202,16 @@ OTEL_RHESIS_TELEMETRY_ENABLED=false`}
 </CodeBlock>
 
 Details of exactly what is and isn't collected, and how the data is used, are in the [Telemetry System Documentation](/contribute/telemetry).
+
+## Code Metrics
+
+[Code metrics](/docs/metrics/code-metrics) run in the `code-runner` container, which has no network and no access to your data beyond what it is sent. `./rh start` starts it. With `docker compose`, add to `.env.docker`:
+
+<CodeBlock filename=".env.docker" language="bash">
+{`COMPOSE_PROFILES=code-runner
+CODE_RUNNER_URL=unix:///run/code-runner/runner.sock`}
+</CodeBlock>
+
 ## Management Commands
 
 ### Service Management

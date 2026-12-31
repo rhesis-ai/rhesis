@@ -56,6 +56,19 @@ QUICKSTART_SERVICES="postgres redis backend worker beat frontend"
 # postgres and redis are always pulled, never built.
 QUICKSTART_BUILD_SERVICES="backend worker beat frontend"
 
+# Adds the code runner, which runs Python metrics. Releases before it have no image, and
+# the rest of Rhesis works without it, so with none to pull or on this machine it is left out.
+quickstart_add_code_runner() {
+    if [ "$1" != "build" ] && ! qs_compose pull -q code-runner > /dev/null 2>&1 &&
+        ! docker image inspect "$(qs_compose config --images code-runner 2>/dev/null)" > /dev/null 2>&1; then
+        note "   The code runner has no image for this version, so code metrics are off."
+        return
+    fi
+    QUICKSTART_SERVICES="$QUICKSTART_SERVICES code-runner"
+    QUICKSTART_BUILD_SERVICES="$QUICKSTART_BUILD_SERVICES code-runner"
+    export CODE_RUNNER_URL="${CODE_RUNNER_URL:-unix:///run/code-runner/runner.sock}"
+}
+
 # Kept separate from `up` instead of using `up --build`, which can deadlock:
 # Compose finishes the BuildKit build, then waits forever on the build result
 # stream without creating containers. BUILDX_NO_DEFAULT_ATTESTATIONS disables
@@ -353,6 +366,7 @@ start_all() {
 
     echo ""
     step "Starting services ..."
+    quickstart_add_code_runner "$quickstart_mode"
 
     local compose_rc=0
     if [ "$use_build" -eq 1 ]; then
@@ -401,7 +415,7 @@ stop_all() {
 
     cd_or_die "$SCRIPT_DIR" "Script"
 
-    if qs_compose down; then
+    if qs_compose --profile code-runner down; then
         ok "All services stopped"
     else
         die "Error: Failed to stop services"
@@ -425,6 +439,7 @@ restart_all() {
         quickstart_mode=$(quickstart_compose_mode_from_file)
     fi
     COMPOSE_FLAGS=$(quickstart_compose_flags_for_mode "$quickstart_mode")
+    quickstart_add_code_runner "$quickstart_mode"
 
     local compose_rc=0
     if [ "$use_build" -eq 1 ]; then
@@ -487,12 +502,12 @@ delete_all() {
     cd_or_die "$SCRIPT_DIR" "Script"
 
     local compose_rc=0
-    qs_compose down -v --rmi all 2>/dev/null || {
+    qs_compose --profile code-runner down -v --rmi all 2>/dev/null || {
         # Fall back to no -p in case the project name does not match.
         warn "Project-specific deletion failed, trying default method..."
         # shellcheck disable=SC2086
         docker compose ${COMPOSE_FLAGS:-$(quickstart_compose_flags_from_file)} \
-            --env-file "$QUICKSTART_ENV_FILE" down -v --rmi all
+            --env-file "$QUICKSTART_ENV_FILE" --profile code-runner down -v --rmi all
         compose_rc=$?
     }
 

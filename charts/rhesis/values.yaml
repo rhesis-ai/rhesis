@@ -576,7 +576,7 @@ telemetryProcessor:
   disableSecurityContext: true
 
 # ---------------------------------------------------------------------------
-# Code runner: runs the Python metrics users write. Nothing calls it yet, so it is off.
+# Code runner: runs the Python metrics users write. Without it, code metrics can't be used.
 # Needs a cluster that enforces NetworkPolicy.
 # ---------------------------------------------------------------------------
 codeRunner:

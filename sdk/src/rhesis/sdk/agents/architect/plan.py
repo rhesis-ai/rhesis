@@ -237,6 +237,14 @@ class MetricSpec(BaseModel):
             "create_metric's description for every field and operator. Empty for a judge."
         ),
     )
+    code: bool = Field(
+        default=False,
+        description=(
+            "True for a code metric: Python you write when you create it, for a check with one "
+            "right answer that no rule covers. Leave rule empty, and say in description exactly "
+            "what passes."
+        ),
+    )
     judge_input: JudgeInput = Field(
         default=JudgeInput.INPUT_OUTPUT,
         description=(

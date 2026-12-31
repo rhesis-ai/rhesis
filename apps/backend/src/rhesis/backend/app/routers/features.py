@@ -112,6 +112,8 @@ class FeaturesResponse(BaseModel):
     default_models: Dict[str, str] = Field(default_factory=dict)
     #: Whether embedding generation and its UI are on (EMBEDDINGS_ENABLED).
     embeddings_enabled: bool = False
+    #: Whether this install has a code runner (CODE_RUNNER_URL), which code metrics need.
+    code_runner_enabled: bool = False
     #: Longest timeout_seconds an endpoint may set (MAX_ENDPOINT_TIMEOUT).
     max_endpoint_timeout_seconds: int
     #: Timeout per connection type when an endpoint sets none.
@@ -169,6 +171,7 @@ def list_features(
         embedding_model_ready=get_application_settings().embeddings_enabled
         and bool(readiness and readiness.embedding is None),
         embeddings_enabled=get_application_settings().embeddings_enabled,
+        code_runner_enabled=bool(get_application_settings().code_runner_url),
         max_endpoint_timeout_seconds=get_job_limit_settings().max_endpoint_timeout,
         default_endpoint_timeout_seconds={
             kind: int(seconds) for kind, seconds in DEFAULT_CALL_TIMEOUTS.items()

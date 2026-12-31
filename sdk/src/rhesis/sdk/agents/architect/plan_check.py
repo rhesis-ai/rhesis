@@ -322,6 +322,15 @@ def _check_rule(spec: MetricSpec, arguments: Dict[str, Any]) -> Optional[str]:
     )
 
 
+def _check_code(spec: MetricSpec, arguments: Dict[str, Any]) -> Optional[str]:
+    if not spec.code or arguments.get("class_name") == "CodeMetric":
+        return None
+    return (
+        f"Metric '{spec.name}' is planned as code but this call doesn't send class_name "
+        f'"CodeMetric". Send it, with the Python in config.code, or call save_plan.'
+    )
+
+
 def _check_threshold(spec: MetricSpec, arguments: Dict[str, Any]) -> Optional[str]:
     if "threshold" not in arguments:
         return None
@@ -364,6 +373,7 @@ def check_metric_shape(plan: ArchitectPlan, arguments: Dict[str, Any]) -> Option
 
     for problem in (
         _check_rule(spec, arguments),
+        _check_code(spec, arguments),
         _check_saved_target(spec, arguments),
         _check_threshold(spec, arguments),
         _check_threshold_operator(spec, arguments),

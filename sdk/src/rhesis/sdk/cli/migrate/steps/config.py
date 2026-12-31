@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from rhesis.sdk.cli.migrate.api import PAGE, Abort
 from rhesis.sdk.cli.migrate.compare import clean, lookup_value
 from rhesis.sdk.cli.migrate.engine import Migration, index_by_name
@@ -103,11 +105,22 @@ def requirements(m: Migration) -> None:
             pending_ids.discard(r["id"])
 
 
+#: Written by each instance when it reviews a code metric's code, so never copied or compared.
+_CODE_REVIEW = "code_review"
+
+
+def _without_review(config: Any) -> Any:
+    if not isinstance(config, dict) or _CODE_REVIEW not in config:
+        return config
+    return {k: v for k, v in config.items() if k != _CODE_REVIEW}
+
+
 def _metric_normalize(t: dict) -> dict:
     return {
         **t,
         "metric_type": lookup_value(t.get("metric_type")),
         "backend_type": lookup_value(t.get("backend_type")),
+        "config": _without_review(t.get("config")),
     }
 
 
@@ -134,6 +147,8 @@ def _upsert_metric(m: Migration, src: dict, allowed: set[str], mine: dict) -> No
         {"metric_type_id", "backend_type_id", "model_id", "metric_type", "backend_type"}
     )
     payload = clean(src, allowed, drop)
+    if "config" in payload:
+        payload["config"] = _without_review(payload["config"])
     # Sent as names; the backend creates the lookup if the target lacks it.
     for k in ("metric_type", "backend_type"):
         if lookup_value(src.get(k)):

@@ -12,9 +12,9 @@ export type MetricTypeValue = (typeof METRIC_TYPES)[keyof typeof METRIC_TYPES];
 
 /** How the metrics list and its filters name each metric type. */
 export const METRIC_TYPE_LABELS: Record<MetricTypeValue, string> = {
-  [METRIC_TYPES.CUSTOM_PROMPT]: 'LLM Judge',
+  [METRIC_TYPES.CUSTOM_PROMPT]: 'Judge',
   [METRIC_TYPES.API_CALL]: 'External API',
-  [METRIC_TYPES.CUSTOM_CODE]: 'Script',
+  [METRIC_TYPES.CUSTOM_CODE]: 'Code',
   [METRIC_TYPES.GRADING]: 'Grades',
   [METRIC_TYPES.FRAMEWORK]: 'Framework',
   [METRIC_TYPES.RULE]: 'Rule',

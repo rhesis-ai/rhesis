@@ -53,6 +53,10 @@ AUDIT_ONLY_ACTIONS: frozenset[str] = frozenset(
         # Branch work opens on its own and ends with its user; only discarding has a capability.
         "dev_work.created",
         "dev_work.deleted",
+        # The review of a code metric on save, and code that broke its sandbox.
+        "metric.code_crashed",
+        "metric.code_flagged",
+        "metric.code_not_reviewed",
         # Superuser only; no capability grants it.
         "organization.deleted",
         "password.changed",

@@ -43,6 +43,10 @@ PASSWORD_RESET = "password.reset"
 PASSWORD_CHANGED = "password.changed"
 TOKEN_EXCHANGED = "token.exchanged"
 
+METRIC_CODE_FLAGGED = "metric.code_flagged"
+METRIC_CODE_NOT_REVIEWED = "metric.code_not_reviewed"
+METRIC_CODE_CRASHED = "metric.code_crashed"
+
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 REPEAT_WINDOW_SECONDS = 60
 
@@ -145,6 +149,14 @@ def record_audit_event(
         changes=tuple(changes),
     )
     emit(event, db=db)
+
+
+def record_code_crash(organization_id, metric_id) -> None:
+    """A metric's code broke its sandbox. A run repeats it for every test, so once a minute."""
+    if _first_in_window(METRIC_CODE_CRASHED, organization_id, metric_id):
+        record_audit_event(
+            METRIC_CODE_CRASHED, organization_id, outcome="failure", resource_id=metric_id
+        )
 
 
 def record_user_event(

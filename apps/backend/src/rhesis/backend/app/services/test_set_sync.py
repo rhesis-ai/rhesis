@@ -20,7 +20,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
-from rhesis.backend.app.constants import EntityType, TestSetType
+from rhesis.backend.app.constants import CODE_METRIC_CLASS, EntityType, TestSetType
 from rhesis.backend.app.crud import metric as metric_crud
 from rhesis.backend.app.crud import requirement as requirement_crud
 from rhesis.backend.app.crud import test as test_crud
@@ -37,6 +37,8 @@ from rhesis.backend.app.schemas.test_set import (
     SyncedTest,
     SyncedTestVersion,
 )
+from rhesis.backend.app.services.code_metric.on_save import CodeCheck, check_code_on_save
+from rhesis.backend.app.services.code_metric.review import CodeRefused
 from rhesis.backend.app.services.content_hash import hash_metric, hash_stored_test, hash_test
 from rhesis.backend.app.services.saved_target import SavedTargetNotFound, follow_saved_target
 from rhesis.backend.app.services.set_judges import attach_judges, resolve_judges
@@ -57,6 +59,10 @@ from rhesis.backend.app.services.test_set import (
 from rhesis.backend.app.utils.crud_utils import revive_item
 from rhesis.backend.app.utils.user_model_utils import check_metric_model_fits
 from rhesis.dev_cycle import normalise_remote
+
+#: They are reviewed one after another while the request waits.
+MAX_NEW_CODE_METRICS = 10
+
 
 #: What a file says its requirements mean, by requirement id, in its ``file_source``.
 DESCRIPTIONS_KEY = "requirement_descriptions"
@@ -615,19 +621,42 @@ def _defined_metrics(
         for row in metric_crud.get_metric_versions(db, project_id, list(defined))
     }
     new_ids, warnings = set(), []
+    new = {key: metric for key, metric in defined.items() if key not in rows}
+    if sum(m.class_name == CODE_METRIC_CLASS for m in new.values()) > MAX_NEW_CODE_METRICS:
+        raise ValueError(
+            f"a sync can add at most {MAX_NEW_CODE_METRICS} new code metrics, because each one "
+            "is reviewed. Sync some of them first, then add the rest"
+        )
+    # Before any row is locked: a review can take a while.
+    code = {
+        content_hash: _checked_code(db, metric, organization_id, user_id)
+        for content_hash, metric in new.items()
+    }
     for content_hash, metric in defined.items():
         row = rows.get(content_hash)
         if row is None:
-            row = _create_metric(db, metric, content_hash, project_id, organization_id, user_id)
+            row = _create_metric(
+                db, metric, content_hash, project_id, organization_id, user_id, code[content_hash]
+            )
             rows[content_hash] = row
             new_ids.add(row.id)
             found = target_key_warnings(db, organization_id, str(project_id), row.config)
+            found = [*found, *code[content_hash].warnings]
             warnings += [f"metric {metric.name!r}: {warning}" for warning in found]
         elif row.deleted_at is not None:
             revive_item(db, row, organization_id)
         if shown:  # not part of the version
             row.description, row.explanation = metric.description, metric.explanation
     return rows, new_ids, warnings
+
+
+def _checked_code(
+    db: Session, metric: schemas.MetricCreate, organization_id: str, user_id: str
+) -> CodeCheck:
+    try:
+        return check_code_on_save(db, metric, organization_id, user_id)
+    except CodeRefused as error:
+        raise ValueError(f"metric {metric.name!r}: {error}") from error
 
 
 def _create_metric(
@@ -637,6 +666,7 @@ def _create_metric(
     project_id: UUID,
     organization_id: str,
     user_id: str,
+    code: CodeCheck,
 ) -> models.Metric:
     model_id = str(metric.model_id) if metric.model_id else None
     try:
@@ -644,6 +674,7 @@ def _create_metric(
         follow_saved_target(db, organization_id, metric, project_id)
     except (SavedTargetNotFound, ValueError) as error:
         raise ValueError(f"metric {metric.name!r}: {error}") from error
+    code.keep_on(metric)
     metric.owner_id = metric.owner_id or UUID(user_id)
     return metric_crud.create_metric(
         db, metric, organization_id, user_id, content_hash=content_hash

@@ -61,6 +61,7 @@ _STORED_PLAN_DATA = {
             "saved_target": None,
             "rule": None,
             "rule_settings": {},
+            "code": False,
             "judge_input": "input_output",
             "completed": False,
         }

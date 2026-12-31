@@ -14,6 +14,7 @@ from dataclasses import asdict
 from typing import Any, Callable, Dict, List, Optional, TypeVar
 
 from rhesis.sdk.clients import APIClient, Endpoints, Methods
+from rhesis.sdk.config import METRIC_SAVE_TIMEOUT
 from rhesis.sdk.entities.base_entity import handle_http_errors, odata_text
 from rhesis.sdk.metrics.base import MetricConfig
 from rhesis.sdk.metrics.metric_input import SDK_FILES
@@ -106,9 +107,17 @@ def send_metric(body: Dict[str, Any], metric_id: Optional[str]) -> Dict[str, Any
     """Create the metric, or update the one with ``metric_id``."""
     client = APIClient()
     if metric_id is not None:
-        saved = client.send_request(Endpoints.METRICS, Methods.PUT, body, url_params=metric_id)
+        saved = client.send_request(
+            Endpoints.METRICS,
+            Methods.PUT,
+            body,
+            url_params=metric_id,
+            timeout=METRIC_SAVE_TIMEOUT,
+        )
     else:
-        saved = client.send_request(Endpoints.METRICS, Methods.POST, body)
+        saved = client.send_request(
+            Endpoints.METRICS, Methods.POST, body, timeout=METRIC_SAVE_TIMEOUT
+        )
     # What the platform noticed but didn't refuse, such as a target no recent trace matches.
     for warning in saved.get("warnings") or [] if isinstance(saved, dict) else []:
         warnings.warn(

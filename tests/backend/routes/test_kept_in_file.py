@@ -186,15 +186,15 @@ def test_old_versions_count_only_where_they_are_used(sync, call, test_db):
 
 
 def test_improving_a_files_metric_is_refused(sync, call, authenticated_client):
-    from rhesis.backend.app.routers.metric import _generation_model
+    from rhesis.backend.app.routers.metric import metric_generation_model
 
     metric = ids(sync([a_test("a")], metrics=[METRIC]), "metrics")["Polite"]
     overrides = authenticated_client.app.dependency_overrides
-    overrides[_generation_model] = lambda: None
+    overrides[metric_generation_model] = lambda: None
     try:
         message = refused(call("POST", f"/metrics/{metric}/improve", {"prompt": "Stricter"}))
     finally:
-        overrides.pop(_generation_model)
+        overrides.pop(metric_generation_model)
     assert "Metric 'Polite'" in message
 
 

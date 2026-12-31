@@ -14,6 +14,7 @@ import type { MetricDetail } from '@/utils/api-client/interfaces/metric';
 const mockGetMetric = jest.fn();
 const mockUpdateMetric = jest.fn();
 const mockCreateMetric = jest.fn();
+const mockNotify = jest.fn();
 const mockGetModels = jest.fn();
 
 jest.mock('next-auth/react', () => ({
@@ -44,7 +45,7 @@ jest.mock('@/utils/api-client/tags-client', () => ({
 }));
 
 jest.mock('@/components/common/NotificationContext', () => ({
-  useNotifications: () => ({ show: jest.fn() }),
+  useNotifications: () => ({ show: mockNotify }),
 }));
 
 // Always allow editing — capability checks are not the focus of this test.
@@ -856,5 +857,23 @@ describe('MetricDetailView — rule', () => {
         target: { on: 'tool_call', name: 'search' },
       },
     });
+  });
+
+  it('says why a copy could not be made', async () => {
+    mockCreateMetric.mockRejectedValue(new Error('The code looks unsafe'));
+    await renderAndViewMetric();
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole('button', { name: /duplicate metric/i })
+      );
+    });
+
+    await waitFor(() =>
+      expect(mockNotify).toHaveBeenCalledWith(
+        expect.stringContaining('The code looks unsafe'),
+        expect.objectContaining({ severity: 'error' })
+      )
+    );
   });
 });

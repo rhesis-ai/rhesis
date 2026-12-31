@@ -36,6 +36,7 @@ from rhesis.sdk.metrics.metric import Metric
 
 if TYPE_CHECKING:
     from rhesis.sdk.metrics.providers.native.categorical_judge import CategoricalJudge
+    from rhesis.sdk.metrics.providers.native.code_metric import CodeMetric
     from rhesis.sdk.metrics.providers.native.configs import JudgeInput
     from rhesis.sdk.metrics.providers.native.conversational_judge import ConversationalJudge
     from rhesis.sdk.metrics.providers.native.factory import RhesisMetricFactory
@@ -87,6 +88,7 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
         "rhesis.sdk.metrics.providers.native.goal_achievement_judge",
         "GoalAchievementScoreResponse",
     ),
+    "CodeMetric": ("rhesis.sdk.metrics.providers.native.code_metric", "CodeMetric"),
     "TraceRule": ("rhesis.sdk.metrics.providers.native.rules", "TraceRule"),
     "FieldRule": ("rhesis.sdk.metrics.providers.native.rules", "FieldRule"),
     "ResponseRule": ("rhesis.sdk.metrics.providers.native.rules", "ResponseRule"),
@@ -227,6 +229,7 @@ __all__ = [
     "GoalAchievementJudge",
     "CriterionEvaluation",
     "GoalAchievementScoreResponse",
+    "CodeMetric",
     "TraceRule",
     "FieldRule",
     "ResponseRule",

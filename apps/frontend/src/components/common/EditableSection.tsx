@@ -22,6 +22,8 @@ interface EditableSectionProps<T> {
   isDirty?: (draft: T, initial: T) => boolean;
   /** Told when the section enters or leaves edit mode, e.g. to warn about unsaved edits. */
   onEditingChange?: (isEditing: boolean) => void;
+  /** Keeps Save off while the draft is still being changed, e.g. by an AI writing it. */
+  saveDisabled?: boolean;
   children: (ctx: {
     draft: T;
     setDraft: (next: T | ((p: T) => T)) => void;
@@ -42,6 +44,7 @@ export function EditableSection<T>({
   onSave,
   isDirty = defaultIsDirty,
   onEditingChange,
+  saveDisabled = false,
   children,
 }: EditableSectionProps<T>) {
   const [isEditing, setIsEditing] = useState(false);
@@ -95,7 +98,7 @@ export function EditableSection<T>({
   }, [isEditing, onEditingChange]);
 
   const handleSave = useCallback(async () => {
-    if (!dirty || isSaving) return;
+    if (!dirty || isSaving || saveDisabled) return;
     setIsSaving(true);
     try {
       const ok = await onSave(draft);
@@ -109,14 +112,14 @@ export function EditableSection<T>({
     } finally {
       setIsSaving(false);
     }
-  }, [dirty, isSaving, onSave, draft, initialValue]);
+  }, [dirty, isSaving, saveDisabled, onSave, draft, initialValue]);
 
   const actionButtons = isEditing ? (
     <SectionSaveCancelActions
       onSave={handleSave}
       onCancel={handleCancel}
       isSaving={isSaving}
-      saveDisabled={!dirty}
+      saveDisabled={!dirty || saveDisabled}
     />
   ) : editable ? (
     <SectionEditButton onClick={handleEdit} />

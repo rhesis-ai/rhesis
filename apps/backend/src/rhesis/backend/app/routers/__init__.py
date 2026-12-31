@@ -13,6 +13,7 @@ from .architect import router as architect_router
 from .auth import router as auth_router
 from .capabilities import router as capabilities_router
 from .category import router as category_router
+from .code_metric import router as code_metric_router
 from .comment import router as comment_router
 from .connector import router as connector_router
 from .endpoint import router as endpoint_router
@@ -104,6 +105,7 @@ __all__ = [
     "project",
     "type_lookup",
     "test",
+    "code_metric",
     "metric",
     "metric_tuning",
     "saved_target",
@@ -160,6 +162,7 @@ routers = sorted(
         project_router,
         test_router,
         type_lookup_router,
+        code_metric_router,
         metric_router,
         metric_tuning_router,
         saved_target_router,

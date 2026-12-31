@@ -29,6 +29,25 @@ describe('resolveTimeoutMs', () => {
     expect(resolveTimeoutMs('/metrics/abc/tuning/improve')).toBe(LONG_MS);
   });
 
+  it.each([
+    ['POST', '/metrics'],
+    ['POST', '/metrics/'],
+    ['PUT', '/metrics/abc'],
+    ['POST', '/metrics/code/try'],
+    ['POST', '/metrics/code/generate'],
+  ])('gives %s %s the long budget', (method, pathname) => {
+    // Code is reviewed by a model and run before the response is sent.
+    expect(resolveTimeoutMs(pathname, method)).toBe(LONG_MS);
+  });
+
+  it.each([
+    ['GET', '/metrics/abc'],
+    ['DELETE', '/metrics/abc'],
+    ['POST', '/metrics/abc/requirements/def'],
+  ])('keeps the short budget for %s %s', (method, pathname) => {
+    expect(resolveTimeoutMs(pathname, method)).toBe(CRUD_MS);
+  });
+
   it('gives a tuning run the short budget', () => {
     // Starting a run returns 202 straight away — the work is a background task.
     expect(resolveTimeoutMs('/metrics/abc/tuning/run')).toBe(CRUD_MS);

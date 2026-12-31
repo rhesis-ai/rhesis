@@ -1,6 +1,6 @@
 import json
 import logging
-from typing import Any, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Query, Request, Response
@@ -14,7 +14,13 @@ from rhesis.backend.app.auth.principal import resolve_principal_from_request
 from rhesis.backend.app.auth.rbac import authorize, denial, project_id_from_scope
 from rhesis.backend.app.auth.user_utils import require_current_user_or_token
 from rhesis.backend.app.config.settings import get_model_settings
-from rhesis.backend.app.constants import MetricBackendType, MetricConfigKey
+from rhesis.backend.app.constants import (
+    CODE_METRIC_CLASS,
+    CODE_METRIC_CODE,
+    MetricBackendType,
+    MetricConfigKey,
+    MetricType,
+)
 from rhesis.backend.app.crud import metric as metric_crud
 from rhesis.backend.app.database import temporary_project_scope
 from rhesis.backend.app.dependencies import (
@@ -34,6 +40,9 @@ from rhesis.backend.app.schemas.metric import (
     read_target,
     supported_target_values,
 )
+from rhesis.backend.app.schemas.metric_types import ScoreType, ThresholdOperator
+from rhesis.backend.app.services.code_metric.on_save import CodeCheck, check_code_on_save
+from rhesis.backend.app.services.code_metric.review import CodeRefused
 from rhesis.backend.app.services.endpoint_report import (
     DEFAULT_REPORT_DAYS,
     MAX_REPORT_DAYS,
@@ -123,6 +132,59 @@ def _follow_saved_target(
         raise HTTPException(status_code=422, detail=str(e)) from e
 
 
+def _check_code(
+    db: Session,
+    metric: Union[schemas.MetricCreate, schemas.MetricUpdate],
+    organization_id: str,
+    user_id: str,
+    stored: Optional[models.Metric] = None,
+) -> CodeCheck:
+    """``check_code_on_save``, with a 422 for code that looks like an attack or can never run."""
+    try:
+        return check_code_on_save(db, metric, organization_id, user_id, stored)
+    except CodeRefused as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+def _checked_config(
+    metric: schemas.MetricUpdate, stored: models.Metric
+) -> Optional[Dict[str, Any]]:
+    try:
+        return check_updated_config(metric, stored)
+    except (ValueError, TypeError, OverflowError) as e:
+        raise HTTPException(status_code=422, detail=f"Invalid config: {e}") from e
+
+
+_CHANGED_MEANWHILE = "Someone else changed this metric while it was being saved. Try again."
+
+
+def _code_of(metric: models.Metric) -> Tuple[Optional[str], Any]:
+    """What decides whether a metric runs code, and which."""
+    return metric.class_name, (metric.config or {}).get(CODE_METRIC_CODE)
+
+
+def _relabel_on_class_change(update: schemas.MetricUpdate, stored: models.Metric) -> None:
+    """Make an update that turns a metric into code, or code into something else, carry what
+    the new class needs, as a create would."""
+    to_code = update.class_name == CODE_METRIC_CLASS
+    if update.class_name is None or to_code == (stored.class_name == CODE_METRIC_CLASS):
+        return
+    if to_code:
+        update.metric_type = MetricType.CUSTOM_CODE
+        update.backend_type = update.backend_type or MetricBackendType.RHESIS
+        # What CodeMetric always has: its code says pass or fail.
+        update.score_type = ScoreType.NUMERIC
+        update.min_score, update.max_score, update.threshold = 0.0, 1.0, 1.0
+        update.threshold_operator = ThresholdOperator.GREATER_THAN_OR_EQUAL
+        update.categories = update.passing_categories = None
+        return
+    if update.metric_type in (None, MetricType.CUSTOM_CODE):
+        update.metric_type = MetricType.CUSTOM_PROMPT
+    code_keys = (CODE_METRIC_CODE, MetricConfigKey.CODE_REVIEW.value)
+    config = update.config if update.config is not None else stored.config or {}
+    update.config = {key: value for key, value in config.items() if key not in code_keys}
+
+
 def _lock_saved_target(db: Session, organization_id: str, saved_target_id: Any) -> None:
     try:
         resolve_saved_target(db, organization_id, saved_target_id, lock=True)
@@ -182,6 +244,7 @@ def create_metric(
     organization_id, user_id = tenant_context
 
     _refuse_decision_model_on_metric(db, metric.model_id, organization_id, metric.score_type)
+    code = _check_code(db, metric, organization_id, user_id)
     _follow_saved_target(db, organization_id, metric)
     # Checked before the write, which stamps the metric with the request's project.
     warnings = [
@@ -190,6 +253,8 @@ def create_metric(
             db, endpoint_id, tenant_context, metric.config, _supported(metric), _criteria(metric)
         ),
     ]
+    warnings += code.warnings
+    code.keep_on(metric)
 
     try:
         # Set the current user as the owner if not specified
@@ -206,7 +271,7 @@ def create_metric(
         raise
 
 
-def _generation_model(
+def metric_generation_model(
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
 ) -> BaseLLM:
@@ -247,7 +312,7 @@ def generate_metric(
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
-    generation_model: BaseLLM = Depends(_generation_model),
+    generation_model: BaseLLM = Depends(metric_generation_model),
 ):
     """Generate a metric from a natural-language prompt.
 
@@ -257,7 +322,6 @@ def generate_metric(
     endpoint reports; for one its settings rule out, no metric is created and the 422 says
     what to map.
     """
-    from rhesis.backend.app.constants import MetricType
     from rhesis.sdk.metrics.synthesizer import GeneratedMetricRejected, MetricSynthesizer
 
     organization_id, user_id = tenant_context
@@ -371,7 +435,7 @@ def improve_metric(
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
-    generation_model: BaseLLM = Depends(_generation_model),
+    generation_model: BaseLLM = Depends(metric_generation_model),
 ):
     """Improve an existing metric using natural-language instructions.
 
@@ -387,6 +451,11 @@ def improve_metric(
         raise HTTPException(status_code=404, detail="Metric not found")
     if _is_framework_metric(db_metric):
         raise HTTPException(status_code=403, detail=_FRAMEWORK_READ_ONLY)
+    if db_metric.class_name == CODE_METRIC_CLASS:
+        raise HTTPException(
+            status_code=422,
+            detail="This metric is Python code. Change its code instead of its criteria.",
+        )
     refuse_metric_edit(db, db_metric, organization_id)
 
     try:
@@ -531,7 +600,7 @@ def preview_metric_target(
 
     organization_id, user_id = tenant_context
     # Access first, so a project the caller can't see says nothing about a metric id.
-    project_id = assert_project_access(request, current_user, str(body.project_id), db=db)
+    project_id = project_with_traces(request, current_user, body.project_id, db)
     try:
         with preview_slot(str(current_user.id)):
             return _preview(body, request, current_user, db, organization_id, user_id, project_id)
@@ -613,9 +682,9 @@ def describe_metric_target(
         raise HTTPException(status_code=501, detail="Targets need the metrics SDK") from e
 
     organization_id, user_id = tenant_context
-    project_id = assert_project_access(request, current_user, str(body.project_id), db=db)
+    project_id = project_with_traces(request, current_user, body.project_id, db)
     # It spends the org's model tokens, so it takes someone who may write metrics.
-    _require_metric_write(request, current_user, project_id, db)
+    require_metric_write(request, current_user, project_id, db)
     try:
         model = resolve_model(db, current_user, "generation")
         return describe_target(db, model, organization_id, user_id, project_id, body)
@@ -698,7 +767,25 @@ def _preview_subject(
     return subject, target
 
 
-def _require_metric_write(request: Request, current_user: User, project_id: str, db: Session):
+def project_with_traces(request: Request, current_user: User, project_id: Any, db: Session) -> str:
+    """The project a body names, once the caller may read its traces: the route's own check is
+    on the project of the request, which can be another one."""
+    project = assert_project_access(request, current_user, str(project_id), db=db)
+    permission = Permission.Telemetry.READ
+    principal = resolve_principal_from_request(current_user, request)
+    if not authorize(principal, permission, project_id=UUID(project), db=db):
+        raise denial(
+            permission,
+            request,
+            current_user,
+            f"Missing permission {permission}",
+            project_id=UUID(project),
+            headers={"X-Accepted-Permissions": str(permission)},
+        )
+    return project
+
+
+def require_metric_write(request: Request, current_user: User, project_id: str, db: Session):
     """403, audited, unless the caller may create or update metrics."""
     principal = resolve_principal_from_request(current_user, request)
     allowed = (Permission.Metric.CREATE, Permission.Metric.UPDATE)
@@ -933,11 +1020,21 @@ def update_metric(
     refuse_metric_edit(db, db_metric, organization_id)
     if _is_framework_metric(db_metric) and not _changes_only_target(metric, db_metric):
         raise HTTPException(status_code=403, detail=_FRAMEWORK_TARGET_ONLY)
+    if metric.config is not None:
+        # Again below, once the target is locked. Now, so that code that can't run isn't reviewed.
+        _checked_config(metric, db_metric)
+    checked = _code_of(db_metric)
+    code = _check_code(db, metric, organization_id, user_id, db_metric)
     if db_metric.saved_target_id is not None:
         # Locked before anything reads the metric's copy, and that copy read again, so
         # an edit to the saved target can't slip in between.
         _lock_saved_target(db, organization_id, db_metric.saved_target_id)
         db.refresh(db_metric)
+    if metric.class_name is not None or metric.config is not None:
+        # Two updates that are each harmless could together store code nobody checked.
+        db.refresh(db_metric, with_for_update={"of": models.Metric})
+        if _code_of(db_metric) != checked:
+            raise HTTPException(status_code=409, detail=_CHANGED_MEANWHILE)
 
     # An explicit null model_id puts the metric back on the default model.
     _refuse_decision_model_on_metric(
@@ -947,10 +1044,8 @@ def update_metric(
         metric.score_type or db_metric.score_type,
     )
     if metric.config is not None:
-        try:
-            metric.config = check_updated_config(metric, db_metric)
-        except (ValueError, TypeError, OverflowError) as e:
-            raise HTTPException(status_code=422, detail=f"Invalid config: {e}") from e
+        metric.config = _checked_config(metric, db_metric)
+    _relabel_on_class_change(metric, db_metric)
     try:
         check_updated_score_fields(metric, db_metric)
     except ValueError as e:
@@ -987,6 +1082,8 @@ def update_metric(
             else [],
         ),
     ]
+    warnings += code.warnings
+    code.keep_on(metric)
 
     result = metric_crud.update_metric(
         db=db, metric_id=metric_id, metric=metric, organization_id=organization_id, user_id=user_id

@@ -13,6 +13,7 @@ from jinja2 import Template
 from pydantic import BaseModel, Field, PrivateAttr, field_validator
 
 from rhesis.sdk.clients import APIClient, Endpoints, Methods
+from rhesis.sdk.config import TEST_SET_SYNC_TIMEOUT
 from rhesis.sdk.entities import BaseEntity, Endpoint
 from rhesis.sdk.entities.base_collection import BaseCollection
 from rhesis.sdk.entities.base_entity import handle_http_errors
@@ -1134,7 +1135,11 @@ class TestSet(BaseEntity):
         data = self._sync_body()
         try:
             response = APIClient().send_request(
-                endpoint=self.endpoint, method=Methods.POST, url_params="sync", data=data
+                endpoint=self.endpoint,
+                method=Methods.POST,
+                url_params="sync",
+                data=data,
+                timeout=TEST_SET_SYNC_TIMEOUT,
             )
         except requests.exceptions.HTTPError as error:
             if error.response.status_code != HTTPStatus.METHOD_NOT_ALLOWED:

@@ -83,6 +83,11 @@ ALLOWED_SITES: frozenset[tuple[str, str]] = frozenset(
             "apps/backend/src/rhesis/backend/app/services/experiment.py",
             "versions[-1].content_hash == new_content_hash",
         ),
+        # code_hash is a fingerprint of a metric's code, to see whether it changed
+        (
+            "apps/backend/src/rhesis/backend/app/services/code_metric/review.py",
+            "before.get('code_hash') == code_hash",
+        ),
     }
 )
 

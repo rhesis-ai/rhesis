@@ -58,6 +58,7 @@ interface FeaturesState {
   isLocalMode: boolean;
   rhesisKeyEnabled: boolean;
   embeddingsEnabled: boolean;
+  codeRunnerEnabled: boolean;
   /** `null` means unknown (loading, fetch error, or an older backend). */
   modelsReady: boolean | null;
   /** Empty means unknown. */
@@ -79,6 +80,7 @@ const DEFAULT_STATE: FeaturesState = {
   isLocalMode: false,
   rhesisKeyEnabled: false,
   embeddingsEnabled: false,
+  codeRunnerEnabled: false,
   modelsReady: null,
   defaultModels: {},
   maxEndpointTimeoutSeconds: null,
@@ -137,6 +139,7 @@ export function FeaturesProvider({
         isLocalMode: false,
         rhesisKeyEnabled: false,
         embeddingsEnabled: false,
+        codeRunnerEnabled: false,
         modelsReady: null,
         defaultModels: {},
         maxEndpointTimeoutSeconds: null,
@@ -157,6 +160,7 @@ export function FeaturesProvider({
       isLocalMode: data.is_local ?? false,
       rhesisKeyEnabled: data.rhesis_key_enabled ?? false,
       embeddingsEnabled: data.embeddings_enabled ?? false,
+      codeRunnerEnabled: data.code_runner_enabled ?? false,
       modelsReady: data.models_ready ?? null,
       defaultModels: data.default_models ?? {},
       maxEndpointTimeoutSeconds: data.max_endpoint_timeout_seconds ?? null,
@@ -251,6 +255,14 @@ export function useRhesisKeyEnabled(): boolean {
  */
 export function useEmbeddingsEnabled(): boolean {
   return useContext(FeaturesContext).embeddingsEnabled;
+}
+
+/**
+ * Whether this install can run metrics written as code (CODE_RUNNER_URL).
+ * Fail-closed: `false` while loading or on error.
+ */
+export function useCodeRunnerEnabled(): boolean {
+  return useContext(FeaturesContext).codeRunnerEnabled;
 }
 
 /**

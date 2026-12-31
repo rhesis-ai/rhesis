@@ -72,8 +72,10 @@ import { SCORE_TYPES } from '@/constants/score-types';
 import { PAGE_HEADERS, directoryCrumb } from '@/constants/page-headers';
 import InfoRow from './MetricInfoRow';
 import FrameworkEvaluation from './FrameworkEvaluation';
+import CodeEvaluation from './CodeEvaluation';
 import RuleEvaluation from './RuleEvaluation';
 import { isRuleMetric } from '@/constants/metric-types';
+import { isCodeMetric } from '@/utils/code-metric';
 import {
   isFrameworkMetric,
   isFrameworkPlaceholder,
@@ -212,6 +214,7 @@ export function MetricDetailView({
   // A framework metric's definition is the framework's: shown, never edited.
   const isFramework = metric ? isFrameworkMetric(metric) : false;
   const isRule = metric ? isRuleMetric(metric) : false;
+  const isCode = metric ? isCodeMetric(metric) : false;
   const canEditMetric = can(metric, Capability.Metric.UPDATE);
   const canEditDefinition = canEditMetric && !isFramework;
   const [missingError, setMissingError] = useState<unknown>(null);
@@ -782,11 +785,12 @@ export function MetricDetailView({
       });
 
       router.push(`/metrics/${created.id}`);
-    } catch (_error) {
-      notifications.show('Failed to duplicate metric', {
-        severity: 'error',
-        autoHideDuration: 4000,
-      });
+    } catch (error) {
+      // Says why, e.g. the code review refused the copy's code.
+      notifications.show(
+        getApiErrorMessage(error, 'Failed to duplicate metric'),
+        { severity: 'error', autoHideDuration: 8000 }
+      );
     } finally {
       setIsDuplicating(false);
     }
@@ -947,6 +951,15 @@ export function MetricDetailView({
                 onSaved?.();
               }}
             />
+          ) : isCode ? (
+            <CodeEvaluation
+              metric={metric}
+              editable={canEditMetric}
+              onSaved={updated => {
+                keepTargetWarnings(updated);
+                onSaved?.();
+              }}
+            />
           ) : isFramework ? (
             <FrameworkEvaluation metric={metric} />
           ) : (
@@ -961,7 +974,7 @@ export function MetricDetailView({
               isSaving={isSaving}
               checkChanges={checkForChanges}
             >
-              <InfoRow label="LLM Judge Model">
+              <InfoRow label="Judge Model">
                 {isEditing === 'evaluation' ? (
                   <FormControl fullWidth>
                     <InputLabel id={`${a11yId}-model`} shrink>
@@ -1198,8 +1211,8 @@ export function MetricDetailView({
             </EditableSection>
           )}
 
-          {/* Result Configuration Section: a rule's score is fixed at 1 or 0 */}
-          {!isRule && (
+          {/* Result Configuration Section: a rule's or code's score is fixed */}
+          {!isRule && !isCode && (
             <EditableSection
               editable={canEditDefinition}
               title="Result Configuration"

@@ -218,8 +218,6 @@ jobs:
 
   code-runner:
     name: Build code-runner (${{ matrix.platform.arch }})
-    # Off by default, so a failure must not hold back the other images.
-    continue-on-error: true
     runs-on: ${{ matrix.platform.runner }}
     timeout-minutes: 20
 

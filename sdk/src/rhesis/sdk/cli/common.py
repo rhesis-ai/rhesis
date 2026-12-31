@@ -170,10 +170,11 @@ class Api:
         path: str,
         json_body: Any = None,
         headers: Mapping[str, str] | None = None,
+        timeout: float = HTTP_TIMEOUT_S,
     ) -> Any:
         url = self.settings.api_url + path
         all_headers = {"Accept": "application/json", **self.work_headers, **(headers or {})}
-        response = self._send(method, url, json_body, all_headers)
+        response = self._send(method, url, json_body, all_headers, timeout)
         if (
             response.status_code == 401
             and self.auth
@@ -184,7 +185,7 @@ class Api:
             except (credentials.NotSignedInError, credentials.AuthServerError) as exc:
                 raise CliError("Your sign-in has expired.", FIX_LOGIN) from exc
             self.auth = credentials.Auth(credentials.AuthKind.SESSION, token)
-            response = self._send(method, url, json_body, all_headers)
+            response = self._send(method, url, json_body, all_headers, timeout)
         if response.status_code >= 400:
             raise error_from_response(response)
         if not response.content:
@@ -195,14 +196,17 @@ class Api:
             raise CliError(f"Rhesis answered {path} with something that is not JSON.") from exc
 
     def _send(
-        self, method: str, url: str, json_body: Any, headers: dict[str, str]
+        self,
+        method: str,
+        url: str,
+        json_body: Any,
+        headers: dict[str, str],
+        timeout: float = HTTP_TIMEOUT_S,
     ) -> requests.Response:
         identity = backend_headers(self.auth.token) if self.auth else {"User-Agent": USER_AGENT}
         headers = {**headers, **identity}
         try:
-            return requests.request(
-                method, url, json=json_body, headers=headers, timeout=HTTP_TIMEOUT_S
-            )
+            return requests.request(method, url, json=json_body, headers=headers, timeout=timeout)
         except requests.RequestException as exc:
             raise CliError(
                 f"Could not reach Rhesis at {self.settings.api_url}.",

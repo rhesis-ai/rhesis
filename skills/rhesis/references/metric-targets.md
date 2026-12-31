@@ -71,7 +71,8 @@ A per-span target only matches what the endpoint reports, so pick it from the en
 | Judge (numeric, categorical, OWASP) | Every target; with `ground_truth_required`, no per-span target and no `conversation` | Input and output, or the unit's trace with `judge_input: trace` | The expected response, when it needs one | 1 |
 | Conversational judge (Conversational Judge, Goal Achievement) | `conversation`, `run` | The conversation's turns | The test's goal, for Goal Achievement | 1 |
 | Trajectory Judge | `run`, `conversation`, `turn`, `agent` | The unit's trace, always | Expected tool calls when the unit has them, else its criteria | 1 |
-| Code metric | What its parameters allow: `input`/`output` give `turn` and per-span, `trace` gives every target | The arguments its function declares | What it reads from `expectations` | Not known ahead |
+| Code metric (`CodeMetric`) | Every target | The arguments its function declares | What it reads from `expectations` | 0 |
+| SDK function (`@metric`) | What its parameters allow: `input`/`output` give `turn` and per-span, `trace` gives every target | The arguments its function declares | What it reads from `expectations` | Not known ahead |
 | Rule | Field rule: every target. `ResponseRule`: `turn`. Tool Call Trajectory: `turn`, `conversation`, `run` | One field of the unit, or its tool calls | Expected response or expected tool calls, for the expectation rules | 0 |
 | Framework (DeepEval, Ragas, Garak) | `turn` and per-span when it reads input and output; `conversation` and `run` when conversational | Input, output and context, or the conversation | The expected response, when it compares with one | Not known ahead |
 
@@ -82,8 +83,8 @@ A per-span target only matches what the endpoint reports, so pick it from the en
 A per-span target judges every matching span, up to 25 in each turn, so a judge's model calls grow with it. Before saving a per-span target on a judge, call **`preview_target`** with `metric_id` (an existing metric; leave `target` out to preview its saved target, or send the new one). Its `estimate` gives `model_calls_per_trace`, `cost_usd_per_trace` and `cost_usd_per_1000_traces`, worked out from the metric's own prompt on the project's recent traces and priced with the model production judges with (the metric's own, else the project owner's). Units the metric judges without a prompt count no call. Tell the user the calls per trace and the cost per 1,000 traces, and call it an estimate. A target the metric can't take is refused.
 
 - `cost_usd_*` is 0 when nothing needs a model call. It is null when the model has no listed price, or when no prompt could be rendered (`failed_units`, with `input_tokens_per_call` null). Say which, and report the calls.
-- The calls are null for a framework or code metric: say the cost can't be estimated, don't guess.
-- A rule makes no model calls; prefer one when the check is a field comparison (see [When a rule fits](#when-a-rule-fits)).
+- The calls are null for a framework metric or an SDK `@metric` function: say the cost can't be estimated, don't guess.
+- A rule or a `CodeMetric` makes no model calls; prefer one when the check is a field comparison (see [When a rule fits](#when-a-rule-fits)).
 - `capped_traces` counts traces where a turn had more than 25 matches, of which only the first 25 are judged. If it is high, narrow the target with `name`, `within` or `where`.
 
 ---
@@ -219,6 +220,15 @@ the target. `create_metric`'s description lists every field and operator. When t
 reads is missing (a span with no timing, no token counts, no expected response), its result is not
 applicable, never a pass: check what the endpoint reports before promising a rule will judge it.
 Keep judges for questions of meaning, such as whether an answer is grounded or helpful.
+
+## When code fits
+
+A check with one right answer that no rule covers is code: the SQL parses and only reads data, every
+number appears in the retrieved context, no sentence repeats. It runs in a sandbox with no model, and
+gives the same verdict every time. Send `class_name: "CodeMetric"`, `metric_type: "custom-code"`,
+`backend_type: "rhesis"` and the Python in `config.code`. `create_metric`'s description, under CODE,
+says what the function receives, returns and may import. An install without a code runner refuses it:
+say so, and offer a rule or a judge.
 
 ---
 

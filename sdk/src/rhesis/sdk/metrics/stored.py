@@ -36,11 +36,12 @@ def _class_name(record: Dict[str, Any]) -> str:
 
 
 def _load_native(record: Dict[str, Any]) -> Metric:
+    from rhesis.sdk.metrics.providers.native.code_metric import CodeMetric
     from rhesis.sdk.metrics.providers.native.factory import RhesisMetricFactory
     from rhesis.sdk.metrics.providers.native.rules import FieldRule, TraceRule
 
     cls = RhesisMetricFactory().metric_class(_class_name(record))
-    if issubclass(cls, FieldRule):
+    if issubclass(cls, (FieldRule, CodeMetric)):
         return cls.from_stored(record)
     config = backend_config_to_sdk_config(copy.deepcopy(record))
     if not issubclass(cls, TraceRule):

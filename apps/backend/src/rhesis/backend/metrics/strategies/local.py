@@ -88,6 +88,8 @@ _EXTRA_DETAIL_KEYS = (
     ResultKey.EXPECTED,
     # The spans a judge reading the trace cited.
     ResultKey.RELEVANT_SPANS,
+    # What a code metric returned beside its score; the runner caps its size.
+    ResultKey.DETAILS,
 )
 
 
@@ -228,6 +230,8 @@ class LocalStrategy:
                 key, result = await self._a_eval_one_with_retry(
                     unique_key, class_name, metric, metric_config, backend, inputs, deadline
                 )
+                # Kept as it finishes: when the run's time is out, the gather's are lost.
+                results[key] = result
                 if on_metric_complete:
                     try:
                         on_metric_complete(key, result)
@@ -900,10 +904,11 @@ def create_metric(
     backend: str, class_name: str, factory_params: Dict[str, Any], text_model: Optional[Any]
 ) -> BaseMetric:
     """Create a metric, retrying with *text_model* if it can't judge with the model it got."""
+    from rhesis.backend.app.services.code_metric.runner import attach_runner
     from rhesis.sdk.metrics import MetricFactory
 
     try:
-        return MetricFactory.create(backend, class_name, **factory_params)
+        return attach_runner(MetricFactory.create(backend, class_name, **factory_params))
     except UnsupportedModelType:
         if text_model is None:
             raise

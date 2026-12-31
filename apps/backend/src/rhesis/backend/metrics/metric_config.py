@@ -3,7 +3,7 @@ import inspect
 import logging
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
-from rhesis.backend.app.constants import MetricConfigKey
+from rhesis.backend.app.constants import NOT_SETTINGS, MetricConfigKey
 from rhesis.backend.app.models.metric import Metric as MetricModel
 from rhesis.backend.app.schemas.metric_types import ScoreType
 from rhesis.backend.metrics.inputs import EvaluationInputs
@@ -15,8 +15,6 @@ from rhesis.sdk.metrics.utils import backend_config_to_sdk_config
 
 #: Where ``metric.config`` keeps the metric's target, beside the metric's own settings.
 TARGET_KEY = MetricConfigKey.TARGET.value
-#: Keys of ``metric.config`` that are no setting of the metric: the target and its note.
-NOT_SETTINGS = (TARGET_KEY, MetricConfigKey.TARGET_NOTE.value)
 
 logger = logging.getLogger(__name__)
 
