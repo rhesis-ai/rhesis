@@ -4,7 +4,11 @@ The platform runs the code in a sandbox. The SDK never does: stored code may be 
 """
 
 import ast
+import asyncio
+import contextvars
 import json
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from typing import Any, Callable, Dict, List, Optional
 
 from rhesis.sdk.entities.base_entity import handle_http_errors
@@ -33,6 +37,10 @@ CODE_KEY = "code"
 #: What the runner accepts (``apps/code-runner/.../limits.py``).
 MAX_CODE_BYTES = 20_000
 ENTRY_POINT = "evaluate"
+
+#: Each call waits on the runner; its own threads keep that wait off the shared pool, which
+#: also reads traces and runs other metrics.
+_CODE_THREADS = ThreadPoolExecutor(max_workers=16, thread_name_prefix="code-metric")
 
 #: Runs code on one unit and returns the runner's result for it.
 RunCode = Callable[[str, Dict[str, Any]], Dict[str, Any]]
@@ -138,6 +146,12 @@ class CodeMetric(BaseMetric):
         )
         set_explanation(found, metric.get("explanation"))
         return found
+
+    async def a_evaluate(self, *args: Any, **kwargs: Any) -> MetricResult:
+        # Context copied, as asyncio.to_thread does: the call reads the run's time budget.
+        context = contextvars.copy_context()
+        call = partial(context.run, self.evaluate, *args, **kwargs)
+        return await asyncio.get_running_loop().run_in_executor(_CODE_THREADS, call)
 
     @evaluation_arguments
     def evaluate(

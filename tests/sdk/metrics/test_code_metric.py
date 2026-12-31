@@ -1,7 +1,9 @@
 """CodeMetric: what is checked before code is stored, what the code gets, and what a runner's
 result becomes. The code itself only ever runs in the platform's code runner."""
 
+import asyncio
 import json
+import threading
 from unittest.mock import patch
 
 import pytest
@@ -10,6 +12,7 @@ from rhesis.sdk.entities.trace import Trace
 from rhesis.sdk.metrics import CodeMetric
 from rhesis.sdk.metrics.providers.native.code_metric import MAX_CODE_BYTES, check_code
 from rhesis.sdk.metrics.targets import evaluate_target
+from rhesis.sdk.models.request_timeout import resolve_remaining_budget, scoped_request_timeout
 
 CODE = "def evaluate(output):\n    return True\n"
 
@@ -118,3 +121,23 @@ def test_it_round_trips():
         CodeMetric(code=CODE, name="Code").push()
         pulled = CodeMetric.pull(name="Code")
     assert (pulled.code, pulled.name) == (CODE, "Code")
+
+
+def test_async_calls_wait_on_their_own_threads_with_the_callers_budget():
+    seen = {}
+
+    def run(code, unit):
+        seen["thread"] = threading.current_thread().name
+        seen["budget"] = resolve_remaining_budget()
+        return {"status": "ok", "score": 1.0, "reason": None, "details": None}
+
+    metric = CodeMetric(code=CODE, name="Code")
+    metric.run_code = run
+
+    async def call():
+        with scoped_request_timeout(lambda: 5.0, remaining_budget=lambda: 7.0):
+            return await metric.a_evaluate(output="Hi")
+
+    assert asyncio.run(call()).score == 1.0
+    assert seen == {"thread": seen["thread"], "budget": 7.0}
+    assert seen["thread"].startswith("code-metric")
