@@ -7,6 +7,8 @@ verifies to entitlements that grant exactly those features.
 
 from __future__ import annotations
 
+import json
+
 import pytest
 import yaml
 
@@ -122,10 +124,10 @@ class TestCatalogShape:
         or not at all.
         """
         assert bundled_catalog[LicenseEdition.COMMUNITY].limits == {
-            QuotaResource.TEST_EXECUTIONS: 500,
+            QuotaResource.TEST_EXECUTIONS: 1_000,
             QuotaResource.TRACING_SPANS: 50_000,
             QuotaResource.TEST_GENERATION: 100,
-            QuotaResource.MODEL_TOKENS: 1_000_000,
+            QuotaResource.MODEL_TOKENS: 2_000_000,
             QuotaResource.SEATS: 3,
             QuotaResource.PROJECTS: 3,
             QuotaResource.ENDPOINTS: 3,
@@ -414,6 +416,23 @@ class TestLoadTierConfig:
                 monkeypatch,
                 f"community:\n  limits:\n    seats: 3\n  trace_retention_days: {value}\n",
             )
+
+    @pytest.mark.parametrize("value", [0, -1, 1.5, "3", True, None])
+    def test_invalid_hosted_model_limit_factor_is_rejected(self, tmp_path, monkeypatch, value):
+        with pytest.raises(ValueError, match="Invalid hosted_model_limit_factor"):
+            self._load_from(
+                tmp_path,
+                monkeypatch,
+                f"team:\n  limits: {{}}\n  hosted_model_limit_factor: {json.dumps(value)}\n",
+            )
+
+    def test_bigger_plans_get_higher_hosted_model_limits(self, bundled_catalog):
+        factors = [
+            bundled_catalog[edition].to_policy().hosted_model_limit_factor
+            for edition in (LicenseEdition.COMMUNITY, LicenseEdition.TEAM, LicenseEdition.ENTERPRISE)
+        ]
+        assert factors[0] == 1
+        assert factors == sorted(set(factors))
 
     def test_null_retention_days_means_unlimited(self, tmp_path, monkeypatch):
         """Matches the config's own `null = unlimited` convention; the sweep

@@ -41,7 +41,7 @@ from rhesis.backend.app.quota.hosted_spend import (
     day_key,
     seconds_until_reset,
 )
-from rhesis.backend.app.utils import usage_tracking
+from rhesis.backend.app.utils import usage_tracking, user_model_utils
 from rhesis.backend.app.utils.database_exceptions import handle_database_exceptions
 from rhesis.backend.jobs.base import BaseJob
 from rhesis.backend.jobs.execution.batch.runner import _failure_result, _is_retriable_failure
@@ -427,6 +427,79 @@ class TestOrgCap:
         assert markers == [ORG_CAP_REACHED_MARKER]
 
 
+class TestPlans:
+    """A plan multiplies the per-org limits; a limit set for one org is used as is."""
+
+    @pytest.fixture
+    def org(self, monkeypatch):
+        policy = SimpleNamespace(hosted_model_limit_factor=3)
+        monkeypatch.setattr(module.QuotaRegistry, "get_policy", lambda org: policy)
+        return SimpleNamespace(id=ORG)
+
+    def test_the_daily_cap(self, spend, limits, org):
+        limits(org=2.0)
+        spend.apply_plan(org)
+        spend.record_output(VERTEX, 2_000_000, ORG)  # 3.00 of 6.00
+        spend.record_output(VERTEX, 2_000_000, OTHER_ORG)  # 3.00 of 2.00
+        spend.tick()
+        spend.check_capacity(ORG)
+        with pytest.raises(HostedModelOrgCapReached):
+            spend.check_capacity(OTHER_ORG)
+        _spent(spend, 3.0, ORG)
+        spend.tick()
+        with pytest.raises(HostedModelOrgCapReached):
+            spend.check_capacity(ORG)
+
+    def test_the_minute_limit(self, spend, limits, org):
+        limits(org_tpm=1_000)
+        spend.apply_plan(org)
+        spend._throughput.add(ORG, 2_000)
+        spend._throughput.add(OTHER_ORG, 2_000)
+        spend.tick()
+        spend._throughput.check(ORG)
+        with pytest.raises(HostedThroughputExceeded):
+            spend._throughput.check(OTHER_ORG)
+        spend._throughput.add(ORG, 1_000)
+        with pytest.raises(HostedThroughputExceeded):
+            spend._throughput.check(ORG)
+
+    def test_a_plan_learned_after_a_tick_applies_at_once(self, spend, limits, org):
+        limits(org=2.0, org_tpm=1_000)
+        spend.record_output(VERTEX, 2_000_000, ORG)
+        spend.tick()
+        with pytest.raises(HostedModelOrgCapReached):
+            spend.check_capacity(ORG)
+        spend.apply_plan(org)
+        spend.check_capacity(ORG)
+
+    def test_a_limit_set_for_the_org_is_not_multiplied(self, spend, limits, org):
+        limits(org=2.0, org_tpm=1_000)
+        spend.apply_plan(org)
+        spend._redis.set(f"{ORG_CAP_OVERRIDE_KEY}:{ORG}", "1")
+        spend._redis.set(f"{throughput.ORG_LIMIT_OVERRIDE_KEY}:{ORG}", "500")
+        spend.record_output(VERTEX, 1_000_000, ORG)  # 1.50
+        spend.tick()
+        with pytest.raises(HostedModelOrgCapReached):
+            spend.check_capacity(ORG)
+        with pytest.raises(HostedThroughputExceeded):
+            spend._throughput.check(ORG)
+
+    def test_resolving_a_hosted_model_applies_the_plan(self, spend, org, monkeypatch):
+        monkeypatch.setattr(user_model_utils, "hosted_spend", spend)
+        monkeypatch.setattr(user_model_utils, "enforce_quota", lambda *a: None)
+        db = MagicMock()
+        db.query.return_value.filter.return_value.first.return_value = org
+        user_model_utils._enforce_model_token_quota(db, ORG)
+        assert spend._plan_factors == {ORG: 3}
+
+    def test_nothing_is_looked_up_without_a_limit(self, spend, limits, org, monkeypatch):
+        limits(platform=None)
+        get_policy = MagicMock()
+        monkeypatch.setattr(module.QuotaRegistry, "get_policy", get_policy)
+        spend.apply_plan(org)
+        get_policy.assert_not_called()
+
+
 class TestThroughput:
     def test_output_is_weighted_by_its_price_ratio(self, spend):
         assert throughput.weighted_tokens(VERTEX, 100, 10) == pytest.approx(100 + 10 * 6)
@@ -745,6 +818,25 @@ class TestErrorSurfaces:
         capped = authenticated_client.post("/services/generate/embedding", json={"text": "hi"})
         assert capped.status_code == 503
         assert capped.json()["error"] == "hosted_model_at_capacity"
+
+    def test_embedding_route_applies_the_plan(self, authenticated_client, spend, monkeypatch):
+        embedder = MagicMock(model_name="vertex_ai/text-embedding-005")
+        embedder.generate.return_value = [0.1]
+        monkeypatch.setattr(
+            "rhesis.backend.app.utils.user_model_utils.resolve_embedder", lambda *a, **k: embedder
+        )
+        monkeypatch.setattr(
+            hosted_pricing,
+            "get_model_settings",
+            lambda: SimpleNamespace(embedding_model="vertex_ai/text-embedding-005"),
+        )
+        monkeypatch.setattr("rhesis.backend.app.routers.services.hosted_spend", spend)
+        policy = SimpleNamespace(hosted_model_limit_factor=3)
+        monkeypatch.setattr(module.QuotaRegistry, "get_policy", lambda org: policy)
+
+        ok = authenticated_client.post("/services/generate/embedding", json={"text": "hello"})
+        assert ok.status_code == 200, ok.text
+        assert list(spend._plan_factors.values()) == [3]
 
     def test_embedding_route_is_not_available_when_embeddings_are_off(
         self, authenticated_client, monkeypatch

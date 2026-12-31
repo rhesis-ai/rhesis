@@ -22,15 +22,19 @@
 # the longest audit log retention an org may choose (null = no cap, at least 90).
 # A license's `custom_retention_days` changes traces only, and its
 # `custom_audit_log_retention_days` changes the audit log only.
+#
+# `hosted_model_limit_factor` multiplies the deployment's per-org limits on the default
+# models: HOSTED_MODEL_ORG_DAILY_BUDGET_USD and HOSTED_MODEL_ORG_TOKENS_PER_MINUTE
+# (1 when left out).
 
 community:
   all_features: false
   features: []
   limits:
-    test_executions: 500
+    test_executions: 1000
     tracing_spans: 50000
     test_generation: 100
-    model_tokens: 1000000
+    model_tokens: 2000000
     seats: 3
     projects: 3
     endpoints: 3
@@ -52,6 +56,7 @@ team:
   trace_retention_days: 90
   overage: soft
   overage_tolerance_percent: 25
+  hosted_model_limit_factor: 3
 
 enterprise: &unlimited_tier
   all_features: true
@@ -68,6 +73,7 @@ enterprise: &unlimited_tier
   audit_log_retention_days: 365
   overage: soft
   overage_tolerance_percent: 25
+  hosted_model_limit_factor: 10
 
 # Internal tier (see LicenseEdition docstring). Currently identical to
 # enterprise; the merge key keeps that fact explicit instead of two
