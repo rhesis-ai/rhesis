@@ -15,7 +15,7 @@ from rhesis.backend.app.constants import DevWorkStatus, EntityType
 from rhesis.backend.app.crud import dev_work as dev_work_crud
 from rhesis.backend.app.models.dev_work import DevWork
 from rhesis.backend.app.services.test_run import TERMINAL_RUN_STATUSES
-from rhesis.backend.app.services.test_set import run_versions
+from rhesis.backend.app.services.test_set import requirement_metric_ids, run_versions
 from rhesis.backend.app.utils.crud_utils import bulk_delete_by_ids
 
 # Runs first, so their results go before the tests and metrics they point at.
@@ -89,7 +89,8 @@ def _playing_outside(db: Session, inside: set) -> set[UUID]:
     ):
         versions = run_versions(attributes) or {}
         playing.add(test_set_id)
-        playing.update(UUID(i) for i in versions.get("tests", []) + versions.get("metrics", []))
+        used = versions.get("tests", []) + versions.get("metrics", [])
+        playing.update(UUID(i) for i in used + requirement_metric_ids(versions))
     return playing
 
 

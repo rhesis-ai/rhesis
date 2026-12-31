@@ -630,8 +630,10 @@ tools:
       List metrics associated with a test set. ENTITY: TestSet → Metric.
       PREREQUISITES: test_set_identifier from list_test_sets or
       get_test_set. CHAIN: call before execute_test_set to see which
-      metrics will run (set-level overrides vs requirement defaults). Empty
-      list means requirement-linked metrics apply per test. Complement with
+      metrics judge every test. Empty list means requirement-linked metrics
+      apply per test. For a test set kept in a file, that file can also give
+      metrics to single requirements; those are not in this list, see
+      file_metric_ids in get_requirement. Complement with
       get_metric_requirements on individual metrics.
     parameters:
       test_set_identifier:
@@ -981,7 +983,9 @@ tools:
       PREREQUISITES: requirement_id from list_requirements. CHAIN: verify
       requirement→metric links from the requirement side; complement
       get_metric_requirements (metric-centric view). Use during planning
-      to confirm reuse candidates include the right metrics.
+      to confirm reuse candidates include the right metrics. kept_in_file
+      names the repository file that defines its name and description, and
+      file_metric_ids the linked metrics that file gives it.
 
       Besides metrics the response carries: parent (id and name of the
       requirement it is grouped under), impact (what a failure costs),
@@ -1060,7 +1064,8 @@ tools:
       Update an existing requirement's fields. Use this to add a description
       to a requirement that was auto-created by create_test_set_bulk (which
       only sets the name). A requirement with a clear description is more
-      useful for test planning and metric evaluation.
+      useful for test planning and metric evaluation. The name and
+      description of one with kept_in_file are changed in that file.
     parameters:
       requirement_id:
         description: "REQUIRED. UUID of the requirement to update."
@@ -1756,7 +1761,8 @@ tools:
       PREREQUISITES: metric_id and requirement_id; confirm link exists
       via get_metric_requirements. CHAIN: inverse of add_requirement_to_metric.
       Removing links may block generate_test_set if requirements in the
-      plan no longer have metrics.
+      plan no longer have metrics. A link in the requirement's
+      file_metric_ids is removed in the file named by its kept_in_file.
     parameters:
       metric_id:
         description: "REQUIRED. UUID of the metric."

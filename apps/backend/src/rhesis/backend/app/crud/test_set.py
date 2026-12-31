@@ -145,6 +145,24 @@ def get_test_set_file(
     return (row.name, row.file_source) if row else None
 
 
+def get_files_with_requirements(db: Session, organization_id: str) -> List[Dict[str, Any]]:
+    """The ``file_source`` of each test set that shows the default branch's version and defines
+    requirements. One pushed from code has no path."""
+    source = models.TestSet.file_source
+    rows = (
+        db.query(source)
+        .filter(
+            models.TestSet.organization_id == organization_id,
+            source.has_key("requirements"),
+            source["on_default_branch"].astext == "true",
+            models.TestSet.deleted_at.is_(None),
+        )
+        .order_by(models.TestSet.key)
+        .all()
+    )
+    return [file for (file,) in rows]
+
+
 def get_file_test_set(
     db: Session, project_id: uuid.UUID, repo: Optional[str], key: str
 ) -> Optional[models.TestSet]:

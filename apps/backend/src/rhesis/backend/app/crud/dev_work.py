@@ -273,7 +273,25 @@ def metrics_used_outside(
             Requirement.deleted_at.is_(None),
         )
     )
-    return set(db.scalars(union(by_set, tuned, by_requirement)))
+    return set(db.scalars(union(by_set, tuned, by_requirement))) | _given_to_requirements(
+        db, metric_ids, inside
+    )
+
+
+def _given_to_requirements(
+    db: Session, metric_ids: list[uuid.UUID], inside: Collection[uuid.UUID]
+) -> set[uuid.UUID]:
+    """Of *metric_ids*, those a requirement gets from the file of a live test set not in
+    *inside*. Such a test set has no link to them."""
+    files = db.scalars(
+        select(TestSet.file_source["requirements"]).where(
+            TestSet.file_source.has_key("requirements"),
+            TestSet.id.not_in(inside),
+            TestSet.deleted_at.is_(None),
+        )
+    )
+    given = {metric_id for file in files for ids in file.values() for metric_id in ids}
+    return {metric_id for metric_id in metric_ids if str(metric_id) in given}
 
 
 def tags_used_outside(

@@ -299,3 +299,40 @@ def test_a_branchs_set_is_offered_for_editing(sync, get):
     row = next(r for r in get("/test_sets/").json() if r["id"] == result["id"])
     assert row["kept_in_file"] is None
     assert Permission.TestSet.UPDATE in row["permitted_actions"]
+
+
+def test_a_requirement_the_file_defines(sync, call):
+    judge = {**METRIC, "name": "Once"}
+    said = {"name": "Refunds once", "description": "Once\n", "metrics": [judge]}
+    tests = [a_test("a", requirement="Refunds once")]
+    result = sync(tests, metrics=[METRIC], requirements=[said])
+    [defined] = result["requirements"]
+    path, metric = f"/requirements/{defined['id']}", defined["metrics"][0]["id"]
+    polite = ids(result, "metrics")["Polite"]
+
+    row = call("GET", path).json()
+    assert (row["kept_in_file"]["path"], row["file_metric_ids"]) == (PATH, [metric])
+    assert call("GET", f"/metrics/{metric}").json()["kept_in_file"]["path"] == PATH
+
+    refused(call("PUT", path, {"description": "Twice"}))
+    refused(call("PUT", path, {"name": "Other"}))
+    refused(call("DELETE", path))
+    refused(call("DELETE", f"{path}/metrics/{metric}"))
+    refused(call("DELETE", f"/metrics/{metric}/requirements/{defined['id']}"))
+    refused(call("PUT", f"/metrics/{metric}", {"name": "Twice"}))
+
+    unchanged = {"name": "Refunds once", "description": "Once", "impact_id": None}
+    assert call("PUT", path, unchanged).status_code == 200
+    assert call("POST", f"{path}/metrics/{polite}").status_code == 200
+    assert call("DELETE", f"{path}/metrics/{polite}").status_code == 200
+
+    assert call("DELETE", f"/test_sets/{result['id']}").status_code == 200
+    assert call("PUT", path, {"description": "Twice"}).status_code == 200
+
+
+def test_a_requirement_only_a_branch_defines_stays_open(sync, call):
+    tests = [a_test("a", requirement="Refunds once")]
+    result = sync(tests, requirements=[{"name": "Refunds once"}], branch="feature")
+    path = f"/requirements/{result['requirements'][0]['id']}"
+    assert call("GET", path).json()["kept_in_file"] is None
+    assert call("PUT", path, {"description": "Mine"}).status_code == 200

@@ -42,7 +42,11 @@ from rhesis.backend.app.services.endpoint_report import (
     full_endpoint_report,
     metric_target_warnings,
 )
-from rhesis.backend.app.services.kept_in_file import attach_kept_in_file, refuse_metric_edit
+from rhesis.backend.app.services.kept_in_file import (
+    attach_kept_in_file,
+    refuse_metric_edit,
+    refuse_requirement_metric_removal,
+)
 from rhesis.backend.app.services.metric_generation import build_generated_metric
 from rhesis.backend.app.services.metric_target_choices import metrics_for_target
 from rhesis.backend.app.services.metric_tuning import attach_tuning_case_counts
@@ -1048,6 +1052,7 @@ def remove_requirement_from_metric(
 ):
     """Remove a requirement from a metric"""
     organization_id, user_id = tenant_context
+    refuse_requirement_metric_removal(db, requirement_id, metric_id, organization_id)
     try:
         removed = metric_crud.remove_requirement_from_metric(
             db=db,

@@ -9,7 +9,10 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.constants import MappedField, MetricConfigKey
-from rhesis.backend.app.crud.metric import get_test_set_requirement_metrics
+from rhesis.backend.app.crud.metric import (
+    get_test_set_metrics,
+    get_test_set_requirement_metrics,
+)
 from rhesis.backend.app.crud.requirement import (
     get_requirement_names,
     get_scorable_metrics_by_requirement,
@@ -60,6 +63,7 @@ from rhesis.backend.app.services.run_metrics import (
     checked_run_targets,
 )
 from rhesis.backend.app.services.run_models import SDK_BACKEND
+from rhesis.backend.app.services.test_set import requirement_metric_ids
 from rhesis.backend.app.utils.crud_utils import get_item_detail
 from rhesis.backend.app.utils.model_errors import (
     MODEL_NOT_CONFIGURED,
@@ -255,7 +259,13 @@ def _resolve_check_metrics(
 
     if metric_mode == "use_test_set":
         test_set = get_item_detail(db, TestSet, test_set_id, organization_id=organization_id)
-        return list(test_set.metrics) if test_set else []
+        if test_set is None:
+            return []
+        own = get_test_set_metrics(db, test_set.id, organization_id)
+        # A file can also give metrics to a requirement, which no test set link names.
+        of_requirements = requirement_metric_ids(test_set.file_source)
+        more = db.query(Metric).filter(Metric.id.in_(of_requirements)).all()
+        return list({metric.id: metric for metric in [*own, *more]}.values())
 
     return get_test_set_requirement_metrics(db, test_set_id)
 

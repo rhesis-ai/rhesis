@@ -336,13 +336,18 @@ def test_it_needs_a_project(authenticated_client):
     assert response.status_code == 422 and "project" in response.json()["detail"]
 
 
-@pytest.mark.parametrize("missing", [Permission.TestSet.UPDATE, Permission.Metric.CREATE])
+@pytest.mark.parametrize(
+    "missing",
+    [Permission.TestSet.UPDATE, Permission.Metric.CREATE, Permission.Requirement.UPDATE],
+)
 def test_it_needs_every_permission_it_uses(sync, monkeypatch, missing):
     monkeypatch.setattr(
         "rhesis.backend.app.routers.test_set.authorize",
         lambda principal, permission, **_: permission != missing,
     )
-    assert str(missing) in sync([a_test("a")], metrics=[METRIC], status=403)["detail"]
+    requirements = [{"name": "Polite tone", "metrics": [METRIC]}]
+    refused = sync([a_test("a")], requirements=requirements, status=403)
+    assert str(missing) in refused["detail"]
 
 
 # --- Runs ---------------------------------------------------------------------------------
@@ -390,7 +395,9 @@ def start(authenticated_client, project, endpoint, test_db):
 
 
 def versions_of(result):
-    return {part: [row["id"] for row in result[part]] for part in ("tests", "metrics")}
+    given = {r["id"]: [m["id"] for m in r["metrics"]] for r in result["requirements"]}
+    listed = {part: [row["id"] for row in result[part]] for part in ("tests", "metrics")}
+    return {**listed, "requirements": given} if given else listed
 
 
 def run_of(test_db, config):
@@ -399,19 +406,23 @@ def run_of(test_db, config):
     )
 
 
+def reloaded(test_db, config):
+    """With what a worker may load lazily, which the tests' guard refuses."""
+    with_tests = selectinload(models.TestConfiguration.test_set).selectinload(models.TestSet.tests)
+    test_db.expire_all()
+    return test_db.scalar(
+        select(models.TestConfiguration)
+        .where(models.TestConfiguration.id == config.id)
+        .options(with_tests)
+    )
+
+
 def executed(test_db, config):
     """The ids of the tests and metrics the worker takes for this configuration."""
     from rhesis.backend.jobs.execution import orchestration
     from rhesis.backend.jobs.execution.executors.data import get_test_metrics
 
-    # Loaded here, as the tests' guard refuses the lazy loads a worker may do.
-    with_tests = selectinload(models.TestConfiguration.test_set).selectinload(models.TestSet.tests)
-    test_db.expire_all()
-    config = test_db.scalar(
-        select(models.TestConfiguration)
-        .where(models.TestConfiguration.id == config.id)
-        .options(with_tests)
-    )
+    config = reloaded(test_db, config)
     with patch.object(orchestration, "execute_tests_as_batch") as batch:
         orchestration.execute_test_cases(test_db, config, MagicMock())
     tests = batch.call_args.args[3]
@@ -578,3 +589,242 @@ def test_another_organizations_test_set_cannot_be_pulled(theirs, sync):
 def test_another_organizations_versions_do_not_run(theirs, sync, start, part):
     mine = sync([a_test("a")], metrics=[METRIC])
     start({**mine, f"{part}s": [{"id": theirs[part]}]}, status=400)
+
+
+# --- Requirements ---------------------------------------------------------------------------
+
+ONCE = {**METRIC, "name": "One refund"}
+
+
+def refunds(*metrics, **more):
+    return {"name": "Refunds once", "metrics": list(metrics), **more}
+
+
+@pytest.fixture
+def requirement(test_db):
+    """The requirement with this name, as Rhesis has it now."""
+
+    def _get(name="Refunds once"):
+        test_db.expire_all()
+        return test_db.scalar(
+            select(models.Requirement)
+            .where(models.Requirement.name == name, models.Requirement.deleted_at.is_(None))
+            .options(selectinload(models.Requirement.metrics))
+        )
+
+    return _get
+
+
+def judged(requirement):
+    return {metric.name for metric in requirement.metrics}
+
+
+def judges(test_db, config, result, key):
+    """The names of the metrics that judge one test of a run."""
+    from rhesis.backend.jobs.execution.executors.data import get_test_metrics
+
+    config = reloaded(test_db, config)
+    test = test_db.get(models.Test, uuid.UUID(ids(result)[key]))
+    found = get_test_metrics(
+        test, test_db, str(config.organization_id), None, config.test_set, config
+    )
+    return {metric.name for metric in found}
+
+
+TWO = [a_test("a", requirement="Refunds once"), a_test("b", requirement="Polite tone")]
+
+
+@pytest.mark.parametrize("versions", [True, False])
+def test_a_requirements_metrics_judge_its_tests_too(sync, start, test_db, versions):
+    requirements = [refunds(ONCE), {"name": "Polite tone", "metrics": [{**METRIC, "name": "Kind"}]}]
+    result = sync(TWO, metrics=[METRIC], requirements=requirements)
+    config = start(result, versions=versions)
+    assert judges(test_db, config, result, "a") == {"Polite", "One refund"}
+    assert judges(test_db, config, result, "b") == {"Polite", "Kind"}
+    plan = run_of(test_db, config).attributes["metric_plan"]
+    judging = {g["name"]: {m["name"] for m in g["metrics"]} for g in plan["requirements"]}
+    assert judging == {
+        "Refunds once": {"Polite", "One refund"},
+        "Polite tone": {"Polite", "Kind"},
+    }
+
+
+def test_a_test_the_file_gives_no_metric_keeps_its_requirements(
+    sync, start, call_link, test_db, requirement
+):
+    first = sync(TWO, metrics=[METRIC])
+    call_link(requirement("Polite tone"), ids(first, "metrics")["Polite"])
+    result = sync(TWO, requirements=[refunds(ONCE)])
+    config = start(result)
+    assert judges(test_db, config, result, "a") == {"One refund"}
+    assert judges(test_db, config, result, "b") == {"Polite"}
+
+
+@pytest.fixture
+def call_link(authenticated_client, project):
+    def _link(requirement, metric_id):
+        response = authenticated_client.post(
+            f"/requirements/{requirement.id}/metrics/{metric_id}",
+            headers={"X-Project-Id": str(project.id)},
+        )
+        assert response.status_code == 200, response.text
+
+    return _link
+
+
+def test_only_the_default_branch_changes_the_requirement(sync, start, requirement, test_db):
+    main = sync(TWO, requirements=[refunds(ONCE, description="Once")])
+    assert (requirement().description, judged(requirement())) == ("Once", {"One refund"})
+
+    said = refunds({**ONCE, "name": "Never twice"}, description="Never twice")
+    branch = sync(TWO, requirements=[said], branch="feature")
+    assert not branch["shown"] and ids(branch) == ids(main)
+    assert (requirement().description, judged(requirement())) == ("Once", {"One refund"})
+    assert judges(test_db, start(branch), branch, "a") == {"Never twice"}
+    assert judges(test_db, start(main), main, "a") == {"One refund"}
+
+    sync(TWO, requirements=[said])
+    assert (requirement().description, judged(requirement())) == ("Never twice", {"Never twice"})
+
+
+def test_a_branch_that_only_changes_a_requirement_is_not_shown(sync):
+    sync(TWO, requirements=[refunds(ONCE, description="Once")])
+    same = refunds(ONCE, description="Once")
+    assert sync(TWO, requirements=[same], branch="feature")["shown"]
+    assert not sync(TWO, requirements=[{**same, "description": "Twice"}], branch="feature")["shown"]
+    assert not sync(TWO, requirements=[{**same, "metrics": []}], branch="feature")["shown"]
+
+
+def test_a_sync_removes_only_the_files_own_links(sync, call_link, requirement, test_db):
+    first = sync(TWO, metrics=[METRIC], requirements=[refunds(ONCE, description="Once")])
+    call_link(requirement(), ids(first, "metrics")["Polite"])
+    sync(TWO, metrics=[METRIC])
+    assert judged(requirement()) == {"Polite"}
+    assert requirement().description == "Once"
+
+
+def test_a_link_another_file_gives_stays(sync, requirement):
+    source = {"path": "other.yaml", "branch": "main", "remote_url": REMOTE}
+    source["on_default_branch"] = True
+    sync(TWO, requirements=[refunds(ONCE)])
+    sync(TWO, requirements=[refunds(ONCE)], key="other", source=source)
+    sync(TWO)
+    assert judged(requirement()) == {"One refund"}
+    sync(TWO, key="other", source=source)
+    assert judged(requirement()) == set()
+
+
+def test_a_metric_can_be_named_where_the_file_defines_it_elsewhere(sync):
+    requirements = [refunds(ONCE), {"name": "Polite tone", "metrics": ["one refund"]}]
+    result = sync(TWO, requirements=requirements)
+    first, second = (r["metrics"] for r in result["requirements"])
+    assert [m["id"] for m in first] == [m["id"] for m in second]
+
+
+def test_a_renamed_requirement_does_not_keep_the_files_tests(sync, start, requirement, test_db):
+    sync(TWO)
+    requirement().name = "Renamed"
+    test_db.flush()
+    result = sync(TWO, requirements=[refunds(ONCE)])
+    assert judges(test_db, start(result), result, "a") == {"One refund"}
+
+
+def test_a_rescore_keeps_the_requirements_metrics(sync, start, test_db):
+    sync(TWO, requirements=[refunds(ONCE)])
+    branch = sync(TWO, requirements=[refunds({**ONCE, "name": "New"})], branch="feature")
+    run = run_of(test_db, start(branch))
+    again = start(branch, versions=False, path=f"/test_runs/{run.id}/rescore")
+    assert judges(test_db, again, branch, "a") == {"New"}
+
+
+def test_two_requirements_of_one_name_are_refused(sync):
+    said = [refunds(), refunds(name="refunds ONCE")]
+    assert "two requirements" in str(sync(TWO, requirements=said, status=422))
+
+
+def from_file(path, branch="main"):
+    source = {"path": path, "branch": branch, "remote_url": REMOTE}
+    return {**source, "on_default_branch": branch == "main"}
+
+
+def test_a_push_from_code_keeps_its_links(sync, requirement):
+    for _ in range(2):
+        sync(TWO, requirements=[refunds(ONCE)], source=from_file(None))
+        assert judged(requirement()) == {"One refund"}
+
+
+def test_a_link_made_on_rhesis_stays_when_a_file_drops_the_metric(
+    sync, authenticated_client, project, call_link, requirement
+):
+    headers = {"X-Project-Id": str(project.id)}
+    saved = {**METRIC, "name": "Saved one"}
+    metric = authenticated_client.post("/metrics/", json=saved, headers=headers).json()
+    sync(TWO)
+    call_link(requirement(), metric["id"])
+    sync(TWO, requirements=[refunds("Saved one")])
+    sync(TWO, requirements=[refunds()])
+    assert judged(requirement()) == {"Saved one"}
+
+
+def test_another_file_can_name_a_requirements_metric(sync):
+    given = sync(TWO, requirements=[refunds(ONCE)])["requirements"][0]["metrics"][0]["id"]
+    other = sync(TWO, key="other", metrics=["one refund"], source=from_file("other.yaml"))
+    assert ids(other, "metrics") == {"One refund": given}
+
+
+def test_a_deleted_files_links_go_with_the_next_sync(
+    sync, authenticated_client, project, requirement
+):
+    old = sync(TWO, requirements=[refunds(ONCE)])
+    renamed = {"key": "other", "source": from_file("other.yaml")}
+    renamed["requirements"] = [refunds({**ONCE, "name": "Second"})]
+    sync(TWO, **renamed)
+    headers = {"X-Project-Id": str(project.id)}
+    authenticated_client.delete(f"/test_sets/{old['id']}", headers=headers)
+    sync(TWO, **renamed)
+    assert judged(requirement()) == {"Second"}
+
+
+def test_a_deleted_requirement_comes_back_for_earlier_runs(
+    sync, start, authenticated_client, project, requirement, test_db
+):
+    file = {"metrics": [METRIC], "requirements": [refunds(ONCE)], "branch": "feature"}
+    result = sync(TWO, **file)
+    run = run_of(test_db, start(result))
+    path = f"/requirements/{requirement().id}"
+    headers = {"X-Project-Id": str(project.id)}
+    assert authenticated_client.delete(path, headers=headers).status_code == 200
+    sync(TWO, **file)
+    again = start(result, versions=False, path=f"/test_runs/{run.id}/rescore")
+    assert judges(test_db, again, result, "a") == {"Polite", "One refund"}
+
+
+def test_a_branch_leaves_the_default_branchs_tests_on_their_requirement(
+    sync, start, requirement, test_db
+):
+    main = sync(TWO)
+    requirement().name = "Renamed"
+    test_db.flush()
+    branch = sync(TWO, requirements=[refunds(ONCE)], branch="feature")
+    test = test_db.get(models.Test, uuid.UUID(ids(main)["a"]))
+    assert test.requirement_id == requirement("Renamed").id
+    assert judges(test_db, start(branch), branch, "a") == {"One refund"}
+
+
+def test_a_requirement_every_project_sees_keeps_its_links(sync, requirement, test_db):
+    """Another project's file may give them, which this sync can't see."""
+    sync(TWO, requirements=[refunds(ONCE)])
+    requirement().project_id = None
+    test_db.flush()
+    sync(TWO, requirements=[refunds()])
+    assert judged(requirement()) == {"One refund"}
+
+
+def test_the_preflight_checks_the_requirements_metrics(sync, test_db, test_org_id):
+    from rhesis.backend.app.services.preflight.checks import _resolve_check_metrics
+
+    result = sync(TWO, metrics=[METRIC], requirements=[refunds(ONCE)])
+    found = _resolve_check_metrics(
+        test_db, uuid.UUID(result["id"]), "use_test_set", None, test_org_id
+    )
+    assert {metric.name for metric in found} == {"Polite", "One refund"}

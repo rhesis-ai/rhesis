@@ -7,6 +7,7 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    false,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -36,6 +37,8 @@ requirement_metric_association = Table(
     Column("metric_id", GUID(), ForeignKey("metric.id"), primary_key=True),
     Column("user_id", GUID(), ForeignKey("user.id"), nullable=False),
     Column("organization_id", GUID(), ForeignKey("organization.id"), nullable=False),
+    # Made by the sync of a test set file, which also takes it back.
+    Column("from_file", Boolean, nullable=False, server_default=false()),
     info={
         "audit": AuditLink(
             owner="metric", owner_id="metric_id", field="requirements", linked_id="requirement_id"
