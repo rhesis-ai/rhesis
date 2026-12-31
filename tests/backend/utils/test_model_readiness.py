@@ -605,7 +605,7 @@ class TestDefaultModelNames:
     def test_names_the_model_of_each_purpose(self, monkeypatch):
         monkeypatch.setattr(model_setup, "set_session_variables", lambda *_a: None)
         monkeypatch.setattr(
-            model_setup, "model_name_for", lambda _db, _user, purpose: f"p/{purpose}"
+            model_setup, "shown_model_name", lambda _db, _user, purpose: f"p/{purpose}"
         )
 
         assert model_setup.default_model_names(None, self.USER) == {
@@ -616,5 +616,5 @@ class TestDefaultModelNames:
 
     def test_is_empty_when_a_name_cannot_be_told(self, monkeypatch):
         monkeypatch.setattr(model_setup, "set_session_variables", lambda *_a: None)
-        with patch.object(model_setup, "model_name_for", side_effect=RuntimeError("no row")):
+        with patch.object(model_setup, "shown_model_name", side_effect=RuntimeError("no row")):
             assert model_setup.default_model_names(None, self.USER) == {}

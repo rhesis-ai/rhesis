@@ -108,7 +108,7 @@ class FeaturesResponse(BaseModel):
     models_ready: bool = False
     #: Same for embeddings; kept separate since without it only search quality suffers.
     embedding_model_ready: bool = False
-    #: The provider/model used for generation, evaluation and execution when none is picked.
+    #: What to call the generation, evaluation and execution model used when none is picked.
     default_models: Dict[str, str] = Field(default_factory=dict)
     #: Whether embedding generation and its UI are on (EMBEDDINGS_ENABLED).
     embeddings_enabled: bool = False

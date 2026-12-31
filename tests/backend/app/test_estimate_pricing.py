@@ -89,3 +89,34 @@ class TestListedCost:
 
     def test_an_unlisted_model_has_no_price(self):
         assert hosted_pricing.listed_cost_usd("rhesis/rhesis", 1000, 300) is None
+
+
+@pytest.mark.unit
+class TestShownModelName:
+    """What users see: the platform's own model is named only when they run the platform."""
+
+    @pytest.fixture(autouse=True)
+    def _default(self, monkeypatch):
+        monkeypatch.setattr(user_model_utils, "_default_model", lambda _p: "vertex_ai/gemini")
+
+    def _deployment(self, monkeypatch, is_local):
+        settings = SimpleNamespace(is_local=is_local)
+        monkeypatch.setattr(user_model_utils, "get_application_settings", lambda: settings)
+
+    @pytest.mark.parametrize("model_id", [None, uuid.uuid4()])
+    @pytest.mark.parametrize("is_local, shown", [(False, "Rhesis"), (True, "vertex_ai/gemini")])
+    def test_the_platform_s_model(self, monkeypatch, model_id, is_local, shown):
+        self._deployment(monkeypatch, is_local)
+        hosted = _row("rhesis", "default", key=None)
+        monkeypatch.setattr(user_model_utils, "_load_model_row", lambda *_a: hosted)
+
+        assert user_model_utils.shown_model_name(None, _user(model_id), "evaluation") == shown
+
+    def test_the_organization_s_own_model_keeps_its_name(self, monkeypatch):
+        self._deployment(monkeypatch, False)
+        own = _row("openai", "gpt-4o")
+        monkeypatch.setattr(user_model_utils, "_load_model_row", lambda *_a: own)
+
+        name = user_model_utils.shown_model_name(None, _user(uuid.uuid4()), "evaluation")
+
+        assert name == "openai/gpt-4o"

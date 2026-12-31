@@ -16,8 +16,8 @@ from rhesis.backend.app.models.user import User
 from rhesis.backend.app.utils.user_model_utils import (
     ModelReadiness,
     check_model_readiness,
-    model_name_for,
     model_setup_problem,
+    shown_model_name,
 )
 
 logger = logging.getLogger(__name__)
@@ -51,14 +51,14 @@ def readiness_for_request(db: Session, user: User) -> Optional[ModelReadiness]:
 
 
 def default_model_names(db: Session, user: User) -> Dict[str, str]:
-    """The ``provider/model`` *user* gets for each purpose when none is picked, empty when
+    """What to call the model *user* gets for each purpose when none is picked, empty when
     it can't be told. *db* is as for :func:`readiness_for_request`."""
     if not user.organization_id:
         return {}
     try:
         set_session_variables(db, str(user.organization_id), str(user.id))
         return {
-            purpose: model_name_for(db, user, purpose)
+            purpose: shown_model_name(db, user, purpose)
             for purpose in _PURPOSES_BY_MODEL_TYPE["language"]
         }
     except Exception:

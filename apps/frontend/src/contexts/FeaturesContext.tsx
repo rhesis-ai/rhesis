@@ -262,7 +262,7 @@ export function useModelsReady(): boolean | null {
   return useContext(FeaturesContext).modelsReady;
 }
 
-/** What to call the default model for a purpose: "Default model · provider/model". */
+/** What to call the default model for a purpose: "Default model · openai/gpt-4o". */
 export function useDefaultModelLabel(purpose?: ModelPurpose): string {
   const { defaultModels } = useContext(FeaturesContext);
   const name = purpose && defaultModels[purpose];
