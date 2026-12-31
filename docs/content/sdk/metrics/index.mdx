@@ -58,19 +58,20 @@ clarity.push()`}
 
 A model given by name, such as `model="openai/gpt-6-luna"`, judges only when you call `evaluate()`. On your machine, a saved model needs its API key in your environment, since the platform never sends keys back.
 
-## Judge against a reference answer
+## Compare with what the test expects
 
-A metric reads a test's reference answer when there is one. When it makes no sense without one, add `requires_ground_truth=True`. On the platform, a test without a reference answer and a live trace then get the result "not applicable", which counts neither as a pass nor as a failure. On your machine, `evaluate()` raises an error when you give it none:
+A judge sees a test's expected response when there is one. When it makes no sense without it, name it in the prompt. The judge then gets a verdict only where the test has that value. Otherwise the result is "not applicable", which counts neither as a pass nor as a failure, and no model is called:
 
 <CodeBlock filename="reference.py" language="python">
 {`Metric(
-    name="Matches the reference",
-    evaluation_prompt="Does the answer say the same as the reference answer?",
+    name="Matches the expected response",
+    evaluation_prompt="Does the answer say the same as {{ expected.response }}?",
     categories=["same", "different"],
     passing_categories=["same"],
-    requires_ground_truth=True,
 )`}
 </CodeBlock>
+
+The names are `{{ expected.response }}`, `{{ expected.tool_calls }}`, `{{ expected.goal }}` and `{{ expected.restrictions }}`. Other text in braces stays as it is. A misspelled name is refused when you create the metric.
 
 ## Metric types
 
