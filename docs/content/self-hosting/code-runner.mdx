@@ -34,8 +34,9 @@ CODE_RUNNER_URL=unix:///run/code-runner/runner.sock`}
 </CodeBlock>
 
 The backend and worker reach the runner through a socket on a shared volume, so the runner needs
-no network at all. Don't give the `code-runner` service a network, an `env_file` or extra
-environment variables: it refuses to start with any of them.
+no network at all. Don't give the `code-runner` service a network, or an `env_file` or
+environment variables shared with other services: it starts only with `CODE_RUNNER_*` settings and
+a closed network.
 
 `CODE_RUNNER_SLOTS` (default 2) sets how many requests run at once, and `CODE_RUNNER_MEMORY`
 (default `1g`) the container's memory. Give each slot one CPU and 450 MB.
