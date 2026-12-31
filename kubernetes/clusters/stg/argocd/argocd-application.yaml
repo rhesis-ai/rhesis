@@ -7,7 +7,8 @@ spec:
   project: default
   source:
     repoURL: https://github.com/rhesis-ai/rhesis.git
-    targetRevision: main
+    # Held here while dev tries the next ArgoCD version. Set back to main afterwards.
+    targetRevision: c675c24e6b733ca2ed1996b66db4bae7529edcc7
     path: kubernetes/bootstrap/argocd
   destination:
     server: https://kubernetes.default.svc
@@ -16,3 +17,6 @@ spec:
     automated:
       prune: true
       selfHeal: true
+    syncOptions:
+      # The ApplicationSet CRD is too large for client-side apply from ArgoCD 3.3 on.
+      - ServerSideApply=true

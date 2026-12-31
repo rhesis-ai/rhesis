@@ -16,3 +16,6 @@ spec:
     automated:
       prune: true
       selfHeal: true
+    syncOptions:
+      # The ApplicationSet CRD is too large for client-side apply from ArgoCD 3.3 on.
+      - ServerSideApply=true
