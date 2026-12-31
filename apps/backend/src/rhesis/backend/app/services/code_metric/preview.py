@@ -15,7 +15,7 @@ from rhesis.backend.app.schemas.code_metric import (
     CodeTryRow,
 )
 from rhesis.backend.app.schemas.metric import PREVIEW_TRACES_DEFAULT
-from rhesis.backend.app.services.code_metric.runner import run_code
+from rhesis.backend.app.services.code_metric.runner import UnitTooLarge, run_code
 from rhesis.backend.app.services.telemetry.target_preview import (
     matching_units_of,
     recent_traces,
@@ -113,8 +113,16 @@ def _row(metric: CodeMetric, target: Target, trace: Trace, unit: Unit, example: 
 
     metric.run_code = run
     on = target if unit.span is not None else Target.coerce("run")
-    result = evaluate_unit(metric, on, unit)
     sample = unit_sample(trace, unit)
+    try:
+        result = evaluate_unit(metric, on, unit)
+    except UnitTooLarge as e:
+        return CodeTryRow(
+            trace_id=None if example else sample.trace_id,
+            input=sample.input,
+            output=sample.output,
+            error=CodeError(message=str(e)),
+        )
     passed = result.details.get(ResultKey.IS_SUCCESSFUL)
     error = ran.get("error")
     if error is None and passed is None:

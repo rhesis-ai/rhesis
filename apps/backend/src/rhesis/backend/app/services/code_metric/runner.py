@@ -56,6 +56,10 @@ class CodeRunnerError(RuntimeError):
     """The code could not be run. Not a fault of the code, and already retried."""
 
 
+class UnitTooLarge(CodeRunnerError):
+    """This unit doesn't fit in a request. Others may."""
+
+
 class _Busy(Exception):
     """The runner has no free slot, or is restarting."""
 
@@ -78,7 +82,7 @@ def run_code(code: str, unit: Dict[str, Any], metric_id: Optional[str] = None) -
         raise CodeRunnerError(NOT_CONFIGURED)
     body = json.dumps({"code": code, "units": [unit]}).encode()
     if len(body) > MAX_BODY_BYTES:
-        raise CodeRunnerError(
+        raise UnitTooLarge(
             f"This trace is too large for a code metric: {len(body) / 1024 / 1024:.1f} MB, and "
             f"at most {MAX_BODY_BYTES // 1024 // 1024} MB fit"
         )
@@ -165,17 +169,13 @@ def _checked(answer: Any) -> Dict[str, Any]:
         [result] = answer["results"]
         status = result["status"]
         error = result.get("error") or {}
-        details = clean_strings_recursive(result.get("details"))
-        # NaN and infinity are refused: Postgres can't store them as JSON.
-        if details is not None and len(json.dumps(details, allow_nan=False)) > MAX_DETAILS_CHARS:
-            details = None
         line = error.get("line")
         took = result.get("duration_ms")
         return {
             "status": str(status),
             "score": result.get("score"),
             "reason": _text(result.get("reason")),
-            "details": details if isinstance(details, dict) else None,
+            "details": _details(result.get("details")),
             "stdout": _text(result.get("stdout")) or "",
             "error": {
                 "type": _text(error.get("type")),
@@ -188,6 +188,17 @@ def _checked(answer: Any) -> Dict[str, Any]:
         }
     except (KeyError, TypeError, ValueError, AttributeError, RecursionError) as e:
         raise CodeRunnerError("The code runner's answer can't be read") from e
+
+
+def _details(value: Any) -> Optional[Dict[str, Any]]:
+    """``value`` if it can be stored, else None: a dict, not too long, with no NaN or infinity."""
+    if not isinstance(value, dict):
+        return None
+    details = clean_strings_recursive(value)
+    try:
+        return details if len(json.dumps(details, allow_nan=False)) <= MAX_DETAILS_CHARS else None
+    except ValueError:
+        return None
 
 
 def _text(value: Any) -> Optional[str]:

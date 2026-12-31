@@ -298,6 +298,15 @@ class TestTry:
         assert answer.status_code == 200, answer.text
         assert len(answer.json()["rows"]) == 1
 
+    def test_a_trace_too_large_is_an_error_on_its_own_row(
+        self, authenticated_client, db_project, code_runner, monkeypatch
+    ):
+        monkeypatch.setattr(runner, "MAX_BODY_BYTES", 10)
+        answer = self._try(authenticated_client, db_project)
+        assert answer.status_code == 200, answer.text
+        [row] = answer.json()["rows"]
+        assert "too large" in row["error"]["message"]
+
     def test_another_project_is_refused(self, authenticated_client, code_runner):
         answer = authenticated_client.post(
             "/metrics/code/try", json={"project_id": str(uuid.uuid4()), "code": CODE}
@@ -397,9 +406,9 @@ class TestRunnerClient:
             runner.run_code(CODE, {})
 
     @pytest.mark.parametrize("details", [{"n": float("nan")}, {"n": float("inf")}])
-    def test_a_number_that_can_not_be_stored_is_an_error(self, details):
-        with pytest.raises(runner.CodeRunnerError, match="can't be read"):
-            runner._checked({"results": [{**OK_RESULT, "details": details}]})
+    def test_details_that_can_not_be_stored_are_left_out(self, details):
+        result = runner._checked({"results": [{**OK_RESULT, "details": details}]})
+        assert (result["score"], result["details"]) == (1.0, None)
 
     @pytest.mark.parametrize("took", ["fast", float("nan"), None])
     def test_a_duration_that_is_no_number_is_left_out(self, took):
