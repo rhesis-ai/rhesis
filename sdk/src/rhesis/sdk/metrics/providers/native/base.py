@@ -79,7 +79,7 @@ class JudgeBase(BaseMetric, SerializationMixin, BackendSyncMixin):
         if not expectations:
             return None
         goal_shown = trace.is_conversation
-        return expected_text(self.names, trace, expectations, goal_shown) or None
+        return expected_text(self.names, expectations, goal_shown) or None
 
     def evaluate(self, *args, **kwargs) -> MetricResult:
         raise NotImplementedError("Subclasses should override this method")

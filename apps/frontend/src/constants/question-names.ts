@@ -4,7 +4,8 @@
  * `__tests__/question-names.test.ts` compares the two.
  */
 
-import { METRIC_TARGET } from '@/utils/metric-targets';
+import { JUDGE_INPUT_CLASSES } from '@/constants/judge-input';
+import { METRIC_TARGET } from '@/constants/metric-target';
 
 export const QUESTION_NAME = {
   RESPONSE: 'expected.response',
@@ -84,6 +85,36 @@ function wordsIn(text: string): string[] {
 /** The known names in `text`, in order. */
 export function namesIn(text: string): QuestionName[] {
   return wordsIn(text).filter(isQuestionName);
+}
+
+/** The metric's texts that can name values. Mirrors the SDK's `MENTIONING_TEXT`. */
+export interface JudgeTexts {
+  evaluation_prompt?: string | null;
+  evaluation_steps?: string | null;
+  reasoning?: string | null;
+  evaluation_examples?: string | null;
+}
+
+/** Whether the metric only judges tests with an expected response. */
+export function needsExpectedResponse(
+  metric: JudgeTexts & {
+    class_name?: string | null;
+    ground_truth_required?: boolean | null;
+  }
+): boolean {
+  if (metric.ground_truth_required) return true;
+  // The braces of other metrics are text.
+  if (metric.class_name && !JUDGE_INPUT_CLASSES.includes(metric.class_name)) {
+    return false;
+  }
+  return namesIn(
+    [
+      metric.evaluation_prompt,
+      metric.evaluation_steps,
+      metric.reasoning,
+      metric.evaluation_examples,
+    ].join('\n')
+  ).includes(QUESTION_NAME.RESPONSE);
 }
 
 /** What stops the text from being saved: a name a judge of `on` can't be given. */

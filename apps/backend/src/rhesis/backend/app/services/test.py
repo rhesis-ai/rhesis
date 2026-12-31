@@ -1206,15 +1206,20 @@ def _existing_requirement(
     if not names:
         return ""
     choices = "\n".join(f"- {name}" for name in names)
-    picked = model.generate(
-        prompt=(
-            "Which of these requirements does the conversation below test? Answer with one "
-            "name exactly as listed, or null if none of them fits.\n\n"
-            f"Requirements:\n{choices}\n\nConversation:\n{_conversation_text(messages)}\n"
-        ),
-        schema=schemas.RequirementPick,
-        temperature=0.1,
-    )
+    try:
+        picked = model.generate(
+            prompt=(
+                "Which of these requirements does the conversation below test? Answer with one "
+                "name exactly as listed, or null if none of them fits.\n\n"
+                f"Requirements:\n{choices}\n\nConversation:\n{_conversation_text(messages)}\n"
+            ),
+            schema=schemas.RequirementPick,
+            temperature=0.1,
+        )
+    except Exception:
+        # Only a suggestion: the draft is still useful without one.
+        logger.warning("Could not suggest a requirement", exc_info=True)
+        return ""
     return canonical_requirement(picked.get("requirement"), names) or ""
 
 

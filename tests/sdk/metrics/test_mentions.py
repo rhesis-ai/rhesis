@@ -100,20 +100,17 @@ class TestJudging:
         assert result.details["is_successful"] is True
         assert "How close to the expected response?" in model.call_args.args[0]
 
-    def test_expected_calls_are_shown_with_the_calls_made(self):
+    def test_expected_calls_are_given_and_the_calls_made_are_not_repeated(self):
         judge = _judge("Were the calls in {{ expected.tool_calls }} made?")
-        expected = [{"name": "issue_refund", "arguments": {"order": 42}}, {"name": "send_mail"}]
         _, prompt = _judged(
             judge,
             input="Refund",
             output="Done",
-            tool_calls=[{"name": "issue_refund", "arguments": {"order": 42}}],
-            expectations={"tool_calls": expected},
+            tool_calls=[{"name": "made_42"}],
+            expectations={"tool_calls": [{"name": "wanted_42", "arguments": {"order": 42}}]},
         )
-        section = prompt.split("<rhesis_expected>")[1].split("</rhesis_expected>")[0]
-        wanted, made = section.split("Tool calls the agent made")
-        assert 'issue_refund({"order": 42})' in wanted and "send_mail" in wanted
-        assert "issue_refund" in made and "send_mail" not in made
+        assert 'wanted_42({"order": 42})' in prompt
+        assert prompt.count("made_42") == 1
 
     def test_expecting_no_calls_is_a_value(self):
         judge = _judge("Were the calls in {{ expected.tool_calls }} made?")

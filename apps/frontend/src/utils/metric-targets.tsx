@@ -1,3 +1,5 @@
+import { METRIC_TARGET } from '@/constants/metric-target';
+import { needsExpectedResponse } from '@/constants/question-names';
 import React from 'react';
 import ChatBubbleOutlineIcon from '@mui/icons-material/ChatBubbleOutline';
 import ForumOutlinedIcon from '@mui/icons-material/ForumOutlined';
@@ -10,26 +12,9 @@ import type {
   MetricTarget,
   MetricTargetChoice,
   MetricTargetCondition,
-  MetricTargetOn,
 } from '@/utils/api-client/interfaces/metric';
 
-/**
- * Target `on` values the UI treats specially. The presets come from
- * `GET /metrics/targets`; `span` is not one of them (the presets are short forms
- * of it), so the builder offers it on its own as "Custom spans".
- */
-export const METRIC_TARGET = {
-  TURN: 'turn',
-  CONVERSATION: 'conversation',
-  RUN: 'run',
-  TOOL_CALL: 'tool_call',
-  RETRIEVAL: 'retrieval',
-  MODEL_CALL: 'model_call',
-  AGENT: 'agent',
-  GUARDRAIL: 'guardrail',
-  EFFECT: 'effect',
-  SPAN: 'span',
-} as const satisfies Record<string, MetricTargetOn>;
+export { METRIC_TARGET };
 
 /** The SDK's name for `on: "span"`, which the registry doesn't list. */
 export const SPAN_TARGET_CHOICE: MetricTargetChoice = {
@@ -132,19 +117,18 @@ export function formatMetricTarget(
 
 /**
  * Whether a metric runs on tests of this type. A conversation metric never
- * runs on single-turn tests, and a metric that needs a reference answer never
+ * runs on single-turn tests, and a metric that needs an expected response never
  * runs on multi-turn tests, which have none. Unknown types show everything.
  */
 export function metricRunsOnTestType(
-  metric: {
+  metric: Parameters<typeof needsExpectedResponse>[0] & {
     config?: MetricConfig | null;
-    ground_truth_required?: boolean | null;
   },
   testType: string | null | undefined
 ): boolean {
   const type = testType?.toLowerCase();
   if (type === TEST_TYPES.MULTI_TURN.toLowerCase()) {
-    return !metric.ground_truth_required;
+    return !needsExpectedResponse(metric);
   }
   if (type !== TEST_TYPES.SINGLE_TURN.toLowerCase()) {
     return true;

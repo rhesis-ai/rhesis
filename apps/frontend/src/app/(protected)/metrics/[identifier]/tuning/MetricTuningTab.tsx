@@ -67,7 +67,7 @@ import type {
   MetricTuningOutcome,
   MetricTuningRun,
 } from '@/utils/api-client/interfaces/metric-tuning';
-import { namesIn, QUESTION_NAME } from '@/constants/question-names';
+import { needsExpectedResponse } from '@/constants/question-names';
 import MetricTuningCaseDialog from './MetricTuningCaseDialog';
 import MetricTuningImproveDialog from './MetricTuningImproveDialog';
 import MetricTuningRejectDialog from './MetricTuningRejectDialog';
@@ -812,9 +812,7 @@ export default function MetricTuningTab({
   // Read off the metric rather than kept beside it, so there is one answer to
   // "what score type is this" while the metric is being reloaded.
   const scoreType: ScoreType = metric?.score_type ?? 'binary';
-  const groundTruthRequired =
-    metric?.ground_truth_required === true ||
-    namesIn(metric?.evaluation_prompt ?? '').includes(QUESTION_NAME.RESPONSE);
+  const groundTruthRequired = !!metric && needsExpectedResponse(metric);
 
   const handleImprove = useCallback(async () => {
     setImproving(true);

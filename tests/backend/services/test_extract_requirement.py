@@ -30,11 +30,15 @@ def _drafted(db, org_id, picked, test_type="Single-Turn"):
     """The draft when the model picks ``picked``, and the prompts it was sent. Its other
     answers carry an invented requirement, as they could before."""
     model = MagicMock()
-    model.generate.side_effect = lambda prompt, schema, **_: (
-        {"requirement": picked}
-        if schema is schemas.RequirementPick
-        else {"requirement": "Invented", "category": "Harmless", "topic": "Billing"}
-    )
+
+    def answer(prompt, schema, **_):
+        if schema is not schemas.RequirementPick:
+            return {"requirement": "Invented", "category": "Harmless", "topic": "Billing"}
+        if isinstance(picked, Exception):
+            raise picked
+        return {"requirement": picked}
+
+    model.generate.side_effect = answer
     generated = {"requirement": "Invented", "category": "Harmless", "topic": "Billing"}
     with (
         patch("rhesis.backend.app.services.test._get_user_llm", return_value=model),
@@ -66,6 +70,11 @@ class TestTheSuggestedRequirement:
         draft, _ = _drafted(test_db, test_org_id, picked, test_type)
 
         assert draft.requirement == ""
+
+    def test_a_failed_suggestion_keeps_the_draft(self, test_db, test_org_id, refunds):
+        draft, _ = _drafted(test_db, test_org_id, RuntimeError("rate limited"))
+
+        assert (draft.requirement, draft.topic) == ("", "Billing")
 
     def test_asks_no_model_when_there_are_none(self, test_db):
         draft, prompts = _drafted(test_db, uuid.uuid4(), "Anything")

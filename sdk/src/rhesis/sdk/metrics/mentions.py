@@ -18,7 +18,6 @@ import re
 from enum import StrEnum
 from typing import Any, Iterable, Iterator, List, Optional, Sequence, Tuple
 
-from rhesis.sdk.entities.trace import Trace
 from rhesis.sdk.metrics.expectations import Expectations, ExpectedToolCall
 
 
@@ -97,7 +96,7 @@ def _noun(name: Mention) -> str:
 
 
 def expected_text(
-    names: Sequence[Mention], trace: Trace, expectations: Expectations, goal_shown: bool = False
+    names: Sequence[Mention], expectations: Expectations, goal_shown: bool = False
 ) -> str:
     """The named values the judge isn't already shown, as sections of its prompt. It always has
     the expected response, and the goal when ``goal_shown``, so neither is repeated."""
@@ -107,7 +106,7 @@ def expected_text(
     if Mention.RESTRICTIONS in names:
         sections.append(f"Restrictions (what the agent must not do):\n{expectations.restrictions}")
     if Mention.TOOL_CALLS in names:
-        sections.append(_tool_calls_text(_expected_calls(expectations) or [], trace))
+        sections.append(_tool_calls_text(_expected_calls(expectations) or []))
     return "\n\n".join(sections)
 
 
@@ -126,9 +125,8 @@ def _call(name: str, arguments: Any) -> str:
     return f"  {name}" if arguments is None else f"  {name}({json.dumps(arguments, default=str)})"
 
 
-def _tool_calls_text(groups: List[Tuple[str, List[ExpectedToolCall]]], trace: Trace) -> str:
-    """The expected calls, how to compare them, and the calls made as one plain list, which
-    judges find missing calls in far more often than in a conversation."""
+def _tool_calls_text(groups: List[Tuple[str, List[ExpectedToolCall]]]) -> str:
+    """The expected calls and how to compare them. The judge already sees the calls made."""
     rule = (
         "each must be made, as many times as it is listed; arguments that are not listed do "
         "not matter"
@@ -139,6 +137,4 @@ def _tool_calls_text(groups: List[Tuple[str, List[ExpectedToolCall]]], trace: Tr
     for heading, calls in groups:
         lines += [heading] if heading else []
         lines += [_call(call.name, call.arguments) for call in calls] or ["  No calls"]
-    made = [_call(call["name"], call.get("arguments")) for call in trace.tool_calls]
-    lines += ["", "Tool calls the agent made, without their results:", *(made or ["  No calls"])]
     return "\n".join(lines)

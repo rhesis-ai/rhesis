@@ -50,6 +50,15 @@ describe('metricRunsOnTestType', () => {
   it('leaves metrics needing a reference answer out of multi-turn tests', () => {
     const reference = { ...turn, ground_truth_required: true };
     expect(metricRunsOnTestType(reference, 'Multi-Turn')).toBe(false);
+    const named = {
+      ...turn,
+      class_name: 'NumericJudge',
+      reasoning: 'Quote {{ expected.response }}',
+    };
+    expect(metricRunsOnTestType(named, 'Multi-Turn')).toBe(false);
+    expect(
+      metricRunsOnTestType({ ...named, class_name: 'FieldRule' }, 'Multi-Turn')
+    ).toBe(true);
     expect(metricRunsOnTestType(reference, 'Single-Turn')).toBe(true);
   });
 });
