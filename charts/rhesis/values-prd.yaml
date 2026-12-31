@@ -280,8 +280,8 @@ otelCollector:
 telemetryProcessor:
   enabled: true
 
-# Off until a release uses it.
 codeRunner:
+  enabled: true
   nodeSelector:
     rhesis.ai/code-runner: "true"
   tolerations:
