@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from rhesis.backend.app.services.tool.rest.atlassian_mcp import ConfluenceMcpClient, JiraMcpClient
+from rhesis.backend.app.services.tool.rest.clickup_mcp import ClickUpMcpClient
 from rhesis.backend.app.services.tool.rest.gitlab_mcp import GitLabMcpClient
 from rhesis.backend.app.services.tool.rest.linear_mcp import LinearMcpClient
 from rhesis.backend.app.services.tool.rest.mcp_base import McpServiceClient, comment_markdown
@@ -13,6 +14,7 @@ from rhesis.backend.app.services.tool.rest.notion_mcp import NotionMcpClient
 from tests.backend.services._mcp import mcp_answer, mcp_client
 
 LINKS = {
+    ClickUpMcpClient: "https://app.clickup.com/t/a1",
     LinearMcpClient: "ENG-1",
     NotionMcpClient: "30515268a407818fa99bce93e0a7f172",
     ConfluenceMcpClient: "https://acme.atlassian.net/wiki/spaces/A/pages/1",

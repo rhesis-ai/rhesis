@@ -3,6 +3,7 @@
 from rhesis.backend.app.services.tool.providers._common import ApiTokenAuth, api_token_field
 from rhesis.backend.app.services.tool.providers.spec import (
     FieldStore,
+    OAuth2Auth,
     ProviderField,
     ProviderManifest,
     ToolAction,
@@ -14,6 +15,14 @@ MANIFEST = ProviderManifest(
     display_name="ClickUp",
     description="Import tasks and documents from ClickUp into your knowledge base",
     auth_methods=(
+        OAuth2Auth(
+            label="Connect with ClickUp",
+            issuer="https://mcp.clickup.com",
+            resource="https://mcp.clickup.com/mcp",
+            scope="read",
+            # Not CLICKUP_API_KEY: ClickUp's server does not take personal tokens.
+            credential_key="CLICKUP_ACCESS_TOKEN",
+        ),
         ApiTokenAuth(
             label="Personal API token",
             help_url="https://developer.clickup.com/docs/authentication",
