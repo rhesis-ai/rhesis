@@ -1,4 +1,8 @@
-import { changePassword } from '../auth-client';
+import {
+  acceptTerms,
+  changePassword,
+  EmailNotVerifiedError,
+} from '../auth-client';
 
 describe('changePassword', () => {
   beforeEach(() => {
@@ -33,5 +37,27 @@ describe('changePassword', () => {
         new_password: 'new-password-123',
       })
     ).rejects.toThrow('Current password is incorrect');
+  });
+});
+
+describe('acceptTerms', () => {
+  const refuse = (detail: string) => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 403,
+      json: () => Promise.resolve({ detail }),
+    } as unknown as Response);
+  };
+
+  it('singles out an unverified email', async () => {
+    refuse('email_not_verified');
+    await expect(acceptTerms()).rejects.toThrow(EmailNotVerifiedError);
+  });
+
+  it('does not take other refusals for one', async () => {
+    refuse('something internal');
+    await expect(acceptTerms()).rejects.not.toBeInstanceOf(
+      EmailNotVerifiedError
+    );
   });
 });

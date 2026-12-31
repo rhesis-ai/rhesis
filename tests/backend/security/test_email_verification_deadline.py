@@ -140,7 +140,9 @@ class TestPasswordLogin:
         user = _password_user(test_db, due_in=-timedelta(days=1), verified=True, bounced=True)
         assert _login(client, user.email).status_code == status.HTTP_200_OK
 
-    def test_registration_sets_deadline(self, client: TestClient, test_db: Session, monkeypatch):
+    def test_registration_waits_for_the_email(
+        self, client: TestClient, test_db: Session, monkeypatch
+    ):
         # Skip the MX lookup; example.com takes no mail.
         monkeypatch.setattr(
             "rhesis.backend.app.utils.validation.validate_and_normalize_email",
@@ -149,7 +151,11 @@ class TestPasswordLogin:
         email = _email("register")
         response = client.post("/auth/register", json={"email": email, "password": PASSWORD})
         assert response.status_code == status.HTTP_200_OK, response.text
+        body = response.json()
+        assert body["verification_required"] is True
+        assert "auth_code" not in body
 
+        test_db.rollback()  # the account must have been committed without a sign-in
         user = user_crud.get_user_by_email(test_db, email)
         assert user.is_email_verified is False
         remaining = user.email_verification_due_at - datetime.now(timezone.utc)

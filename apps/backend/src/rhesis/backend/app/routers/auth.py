@@ -306,6 +306,15 @@ def _issue_login_tokens(db: Session, user: User) -> tuple[str, str, dict]:
     return access_token, refresh_tok, _user_summary(user)
 
 
+def _sign_in_new_user(db: Session, user: User) -> tuple[Optional[tuple[str, str]], dict]:
+    """Tokens for a fresh sign-up, or ``None`` while the account waits for its email."""
+    if verification_lapsed(user):
+        db.commit()
+        return None, _user_summary(user)
+    access_token, refresh_tok, user_info = _issue_login_tokens(db, user)
+    return (access_token, refresh_tok), user_info
+
+
 def _authenticate_email_user(db: Session, provider, email: str, password: str) -> tuple[User, str]:
     """Verify email/password credentials and resolve the user row.
 
@@ -956,7 +965,8 @@ async def register_with_email(
     """
     Register a new user with email and password.
 
-    Returns a session token on successful registration.
+    Returns a single-use auth code to sign in with, or ``verification_required`` when the
+    account stays locked until its email is verified.
     """
     ProviderRegistry.initialize()
     email_provider = ProviderRegistry.get_provider("email")
@@ -992,11 +1002,12 @@ async def register_with_email(
         # Set up session and create tokens. Refresh token wrapped in a
         # single-use auth code (see /auth/login/email) so it stays out of
         # the browser.
-        set_session_user(request, user_id)
-        access_token, refresh_tok, user_info = await anyio.to_thread.run_sync(
-            _issue_login_tokens, db, user
-        )
-        auth_code = await create_auth_code(access_token, refresh_tok)
+        tokens, user_info = await anyio.to_thread.run_sync(_sign_in_new_user, db, user)
+        if tokens:
+            set_session_user(request, user_id)
+            outcome = {"auth_code": await create_auth_code(*tokens)}
+        else:
+            outcome = {"verification_required": True}
 
         background_tasks.add_task(
             _send_registration_emails, user_info["id"], user_info["email"], user_info["name"]
@@ -1016,11 +1027,7 @@ async def register_with_email(
                 auth_provider="email",
             )
 
-        return {
-            "success": True,
-            "auth_code": auth_code,
-            "user": user_info,
-        }
+        return {"success": True, "user": user_info, **outcome}
 
     except HTTPException:
         raise

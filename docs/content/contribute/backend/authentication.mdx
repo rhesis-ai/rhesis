@@ -210,10 +210,11 @@ in [Security](/contribute/backend/security).
 
 The following email flows require SMTP configuration:
 
-- **Email verification**: Sent on registration, can be resent. A password account has 3 days
-  to verify. After that, password login and every API call return 403 `email_not_verified`, and
+- **Email verification**: Sent on registration, can be resent. A password account is locked until
+  its email is verified: `POST /auth/register` answers `verification_required` instead of an auth
+  code, password login and every API call return 403 `email_not_verified`, and
   `POST /auth/refresh` returns its usual 401. A hard bounce reported by the SendGrid Event Webhook
-  locks the account at once, with 403 `email_undeliverable`. Clicking a verification or
+  locks the account too, with 403 `email_undeliverable`. Clicking a verification or
   password-reset link, or signing in with OAuth, SSO or a magic link, verifies the address.
   Sending an invite needs a verified address from the start. Without SMTP configured, none of
   this is enforced.
