@@ -7,11 +7,16 @@ and branch it is from, so what it creates is grouped with this branch's work.
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 from typing import Any
 
 from rhesis.sdk.cli.common import Api, CliError, error_from_response
 from rhesis.sdk.cli.mcp_proxy import iter_sse_messages
+
+
+class _ToolError(CliError):
+    """Rhesis answered, and refused the call."""
 
 
 def _arguments(args: argparse.Namespace) -> dict[str, Any]:
@@ -46,7 +51,7 @@ def _call(api: Api, method: str, params: dict[str, Any]) -> dict[str, Any]:
     if answer is None:
         raise CliError("Rhesis sent no answer to the tool call.")
     if "error" in answer:
-        raise CliError(answer["error"].get("message", "The tool call failed."))
+        raise _ToolError(answer["error"].get("message", "The tool call failed."))
     return answer["result"]
 
 
@@ -74,15 +79,31 @@ def _list_tools(api: Api) -> list[dict[str, Any]]:
     return tools
 
 
+def _unknown_tool(name: str, known: list[str]) -> CliError:
+    close = difflib.get_close_matches(name, known)
+    meant = f"Did you mean {' or '.join(close)}? " if close else ""
+    return CliError(f"No tool named {name}.", f"{meant}Run `rhesis tool` to list the tools.")
+
+
 def _describe(api: Api, name: str) -> int:
     """The tool's description and input schema, so a shell-only agent knows what to pass."""
     tools = {t["name"]: t for t in _list_tools(api)}
     tool = tools.get(name)
     if tool is None:
-        raise CliError(f"No tool named {name}.", "Run `rhesis tool` to list the tools.")
+        raise _unknown_tool(name, list(tools))
     print(tool.get("description", "").strip())
     print(json.dumps(tool.get("inputSchema", {}), indent=2))
     return 0
+
+
+def _check_name(api: Api, name: str) -> None:
+    """After a failed call: says so when no tool has this name."""
+    try:
+        known = [tool["name"] for tool in _list_tools(api)]
+    except CliError:
+        return
+    if known and name not in known:
+        raise _unknown_tool(name, known)
 
 
 def cmd_tool(args: argparse.Namespace) -> int:
@@ -94,7 +115,14 @@ def cmd_tool(args: argparse.Namespace) -> int:
         return 0
     if args.describe:
         return _describe(api, args.name)
-    result = _call(api, "tools/call", {"name": args.name, "arguments": _arguments(args)})
+    call = {"name": args.name, "arguments": _arguments(args)}
+    try:
+        result = _call(api, "tools/call", call)
+    except _ToolError:
+        _check_name(api, args.name)
+        raise
+    if result.get("isError"):
+        _check_name(api, args.name)
     text = "\n".join(c.get("text", "") for c in result.get("content", []) if c.get("text"))
     print(text)
     return 1 if result.get("isError") else 0

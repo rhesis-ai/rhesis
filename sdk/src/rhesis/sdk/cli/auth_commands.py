@@ -11,6 +11,7 @@ import hashlib
 import secrets
 import sys
 import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any, Callable
@@ -32,6 +33,7 @@ from rhesis.sdk.config import backend_headers
 from rhesis.sdk.repo_settings import resolve
 
 LOGIN_TIMEOUT_S = 300
+STILL_WAITING_S = 60
 CALLBACK_PATH = "/callback"
 SCOPE = "full"
 
@@ -81,9 +83,23 @@ class _CallbackHandler(BaseHTTPRequestHandler):
         pass
 
 
+def _wait_for_approval(done: threading.Event, timeout_s: float) -> None:
+    """Says it still waits, as some coding agents cancel a command that stays silent."""
+    deadline = time.monotonic() + timeout_s
+    while (left := deadline - time.monotonic()) > 0:
+        if done.wait(min(left, STILL_WAITING_S)):
+            return
+        if time.monotonic() < deadline:
+            print("Still waiting for the sign-in to be approved in the browser.", file=sys.stderr)
+
+
 def _check_callback(params: dict[str, str] | None, state: str, issuer: str) -> str:
     if params is None:
-        raise CliError("Sign-in timed out.", "Run `rhesis login` again.")
+        raise CliError(
+            "Nobody approved the sign-in in the browser in time.",
+            "Run `rhesis login` again once someone is there to approve it. A coding agent asks "
+            "its developer and stops here: another instance or a key it finds is no way around it.",
+        )
     if params.get("state") != state:
         raise CliError("Sign-in answer did not match this request.", "Run `rhesis login` again.")
     if params.get("error") == "access_denied":
@@ -156,7 +172,7 @@ def login(
         print(url, file=sys.stderr)
         if open_browser is not None:
             open_browser(url)
-        server.done.wait(timeout_s)
+        _wait_for_approval(server.done, timeout_s)
     finally:
         server.shutdown()
         server.server_close()
