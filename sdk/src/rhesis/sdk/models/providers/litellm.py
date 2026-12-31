@@ -111,9 +111,10 @@ def _parse_json_reply(text: Optional[str], model_name: str) -> dict:
         parsed = None
     if isinstance(parsed, dict):
         return parsed
-    for _, _, obj in jsonfinder.jsonfinder(text or ""):
-        if isinstance(obj, dict):
-            return obj
+    # The last object is the answer when a reply shows an example first.
+    found = [obj for _, _, obj in jsonfinder.jsonfinder(text or "") if isinstance(obj, dict)]
+    if found:
+        return found[-1]
     raise ValueError(
         f"Model {model_name!r} takes no response_format and its reply held no JSON object "
         "to validate against the schema"
@@ -256,7 +257,7 @@ class LiteLLM(BaseLLM):
 
         if stream:
             return self._a_generate_stream(
-                messages, schema, *args, call=call, response_format=response_format, **kwargs
+                messages, *args, call=call, response_format=response_format, **kwargs
             )
 
         # Connection: close prevents httpx from pooling the socket across
@@ -344,7 +345,6 @@ class LiteLLM(BaseLLM):
     async def _a_generate_stream(
         self,
         messages: list,
-        schema: Optional[Union[Type[BaseModel], dict]] = None,
         *args,
         call: Optional[ModelCall] = None,
         response_format: Optional[Union[Type[BaseModel], dict]] = None,
@@ -433,10 +433,13 @@ class LiteLLM(BaseLLM):
             messages = [[{"role": "user", "content": prompt}] for prompt in prompts]
 
         kwargs = self._without_refused_sampling(kwargs)
-        call = self._start_call(messages, kwargs, n, response_format=schema)
-
-        # Handle schema format for LiteLLM
-        response_format = schema
+        # Same handling as a_generate: a route with no response_format (Cohere) refuses the
+        # call, so the JSON is asked for in each prompt instead.
+        json_only = bool(schema) and _refuses_response_format(self.model_name)
+        if json_only:
+            messages = [_with_json_only_instruction(one, schema) for one in messages]
+        response_format = None if json_only else schema
+        call = self._start_call(messages, kwargs, n, response_format=response_format)
 
         timeout = resolve_request_timeout(kwargs.pop("timeout", self.timeout))
         try:
@@ -478,7 +481,11 @@ class LiteLLM(BaseLLM):
             for choice in choices:
                 content = _extract_message_content(choice.message, has_schema=bool(schema))
                 if schema:
-                    content = json.loads(content)
+                    content = (
+                        _parse_json_reply(content, self.model_name)
+                        if json_only
+                        else json.loads(content)
+                    )
                     validate_llm_response(content, schema)
                 results.append(content)
 
