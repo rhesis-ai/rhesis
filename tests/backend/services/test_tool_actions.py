@@ -41,9 +41,9 @@ class TestRouteTable:
         assert route("shortcut", ToolAction.EXTRACT) is Transport.MCP
         assert route("shortcut", ToolAction.TEST_CONNECTION) is Transport.MCP
 
-    def test_asana_routes_to_mcp(self):
-        assert route("asana", ToolAction.EXTRACT) is Transport.MCP
-        assert route("asana", ToolAction.TEST_CONNECTION) is Transport.MCP
+    def test_asana_routes_to_rest(self):
+        assert route("asana", ToolAction.EXTRACT) is Transport.REST
+        assert route("asana", ToolAction.TEST_CONNECTION) is Transport.REST
 
     def test_azure_devops_routes_to_mcp(self):
         assert route("azure_devops", ToolAction.EXTRACT) is Transport.MCP
@@ -330,3 +330,8 @@ class TestMondayScopePrompts:
     def test_board_id_does_not_leak_into_other_providers(self):
         prompt = _render("mcp_extract_prompt.jinja2", "asana", {"board_id": "1234567890"})
         assert "1234567890" not in prompt
+
+
+def test_asana_workspace_scopes_queries():
+    prompt = _render("mcp_default_query_prompt.jinja2", "asana", {"workspace_gid": "42"})
+    assert 'workspace GID\n"42"' in prompt

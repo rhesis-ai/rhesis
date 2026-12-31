@@ -1,6 +1,6 @@
 """Notion provider manifest."""
 
-from typing import Dict
+from typing import Any, Dict
 
 from rhesis.backend.app.services.tool.providers._common import ApiTokenAuth, api_token_field
 from rhesis.backend.app.services.tool.providers.spec import (
@@ -15,7 +15,9 @@ from rhesis.backend.app.services.tool.rest.notion_mcp import NOTION_MCP_URL, Not
 _ACCESS_TOKEN = "NOTION_ACCESS_TOKEN"
 
 
-def _client(credentials: Dict[str, str]) -> NotionMcpClient | NotionRestClient:
+def _client(
+    credentials: Dict[str, str], _metadata: Dict[str, Any]
+) -> NotionMcpClient | NotionRestClient:
     if access_token := credentials.get(_ACCESS_TOKEN):
         return NotionMcpClient.from_token(access_token)
     return NotionRestClient(token=credentials.get("NOTION_TOKEN", ""))

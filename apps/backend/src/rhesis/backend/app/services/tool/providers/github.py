@@ -48,7 +48,7 @@ MANIFEST = ProviderManifest(
             store=FieldStore.METADATA,
             required=False,
             placeholder="https://github.com/owner/repo",
-            help_text="Limits the connection to one repository. Leave blank for all of them.",
+            help_text="Where Rhesis creates issues. Leave blank to choose one each time.",
         ),
         ProviderField(
             key="repository.repo",
@@ -62,6 +62,8 @@ MANIFEST = ProviderManifest(
         ToolAction.EXTRACT: Transport.REST,
         ToolAction.TEST_CONNECTION: Transport.REST,
     },
-    rest_client=lambda c: GitHubRestClient(token=c.get("GITHUB_PERSONAL_ACCESS_TOKEN", "")),
+    rest_client=lambda c, _metadata: GitHubRestClient(
+        token=c.get("GITHUB_PERSONAL_ACCESS_TOKEN", "")
+    ),
     mcp_template="github.json.j2",
 )

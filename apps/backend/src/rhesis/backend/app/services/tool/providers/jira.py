@@ -10,7 +10,7 @@ not supported. A blank email would pass validation and then fail the health
 check with an opaque 401.
 """
 
-from typing import Dict
+from typing import Any, Dict
 
 from rhesis.backend.app.services.tool.providers._common import (
     ApiTokenAuth,
@@ -42,7 +42,9 @@ _SCOPE = (
 )
 
 
-def _client(credentials: Dict[str, str]) -> JiraMcpClient | JiraRestClient:
+def _client(
+    credentials: Dict[str, str], _metadata: Dict[str, Any]
+) -> JiraMcpClient | JiraRestClient:
     if access_token := credentials.get(_ACCESS_TOKEN):
         return JiraMcpClient.from_token(access_token)
     return JiraRestClient(

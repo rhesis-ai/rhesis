@@ -11,6 +11,7 @@ import ToolImportPanel, {
 const mockExtractTool = jest.fn();
 const mockCreateSource = jest.fn();
 const mockNotifications = { show: jest.fn() };
+const mockLoadType = jest.fn();
 
 jest.mock('@/utils/api-client/client-factory', () => ({
   ApiClientFactory: jest.fn(() => ({
@@ -19,8 +20,12 @@ jest.mock('@/utils/api-client/client-factory', () => ({
   })),
 }));
 
+// Not loaded yet when the panel opens
 jest.mock('@/hooks/useLookups', () => ({
-  useTypeLookups: () => ({ data: [{ id: 'source-type' }] }),
+  useTypeLookups: () => ({
+    data: undefined,
+    refetch: mockLoadType,
+  }),
 }));
 
 jest.mock('@/components/common/NotificationContext', () => ({
@@ -72,13 +77,30 @@ async function importLinks(...links: string[]) {
 }
 
 describe('ToolImportPanel', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockLoadType.mockResolvedValue({ data: [{ id: 'source-type' }] });
+  });
 
   it('closes once every link is imported', async () => {
     mockExtractTool.mockResolvedValue({ sources: [file('Refunds')] });
 
     const { onSuccess } = await importLinks(good);
 
+    expect(mockCreateSource).toHaveBeenCalledTimes(1);
+    expect(mockCreateSource.mock.calls[0][4]).toBe('source-type');
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves nothing without the source type, and can be retried', async () => {
+    mockExtractTool.mockResolvedValue({ sources: [file('Refunds')] });
+    mockLoadType.mockResolvedValueOnce({ data: undefined });
+
+    const { confirm, onSuccess } = await importLinks(good);
+    expect(mockCreateSource).not.toHaveBeenCalled();
+    expect(screen.getByText(/Nothing was imported/)).toBeInTheDocument();
+
+    await confirm();
     expect(mockCreateSource).toHaveBeenCalledTimes(1);
     expect(onSuccess).toHaveBeenCalledTimes(1);
   });

@@ -1,5 +1,7 @@
 """Asana provider manifest."""
 
+from typing import Any, Dict
+
 from rhesis.backend.app.services.tool.providers._common import ApiTokenAuth, api_token_field
 from rhesis.backend.app.services.tool.providers.spec import (
     FieldStore,
@@ -8,6 +10,18 @@ from rhesis.backend.app.services.tool.providers.spec import (
     ToolAction,
     Transport,
 )
+from rhesis.backend.app.services.tool.rest.asana import AsanaRestClient
+
+_TOKEN = "ASANA_ACCESS_TOKEN"
+_TOKEN_PAGE = "https://app.asana.com/0/my-apps"
+
+
+def _client(credentials: Dict[str, str], metadata: Dict[str, Any]) -> AsanaRestClient:
+    return AsanaRestClient(
+        token=credentials.get(_TOKEN, ""),
+        workspace_gid=(metadata.get("workspace_gid") or "").strip() or None,
+    )
+
 
 MANIFEST = ProviderManifest(
     key="asana",
@@ -16,22 +30,27 @@ MANIFEST = ProviderManifest(
     auth_methods=(
         ApiTokenAuth(
             label="Personal access token",
-            help_url="https://app.asana.com/0/my-apps",
+            help_url=_TOKEN_PAGE,
         ),
     ),
     fields=(
-        api_token_field("ASANA_ACCESS_TOKEN", label="Personal access token"),
+        api_token_field(
+            _TOKEN,
+            label="Personal access token",
+            help_text="Rhesis reads what you can open in Asana.",
+            help_url=_TOKEN_PAGE,
+        ),
         ProviderField(
             key="workspace_gid",
-            label="Workspace",
+            label="Workspace ID",
             store=FieldStore.METADATA,
             required=False,
             help_text="Narrows imports to one workspace. Leave blank for all of them.",
         ),
     ),
     actions={
-        ToolAction.EXTRACT: Transport.MCP,
-        ToolAction.TEST_CONNECTION: Transport.MCP,
+        ToolAction.EXTRACT: Transport.REST,
+        ToolAction.TEST_CONNECTION: Transport.REST,
     },
-    mcp_template="asana.json.j2",
+    rest_client=_client,
 )
