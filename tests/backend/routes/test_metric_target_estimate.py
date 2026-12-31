@@ -10,7 +10,7 @@ import json
 import uuid
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Tuple
 from unittest.mock import AsyncMock, Mock
 
 import litellm
@@ -61,8 +61,9 @@ UNPRICED_MODEL = "rhesis/rhesis"
 class NamedModel(BaseLLM):
     """A model known only by its name, as ``project_judge_models`` returns one."""
 
-    def __init__(self, name: str = "counting"):
+    def __init__(self, name: str = "counting", metered: bool = False):
         super().__init__(name)
+        self.usage_metered = metered
 
     def load_model(self, *args, **kwargs):
         return None
@@ -524,25 +525,34 @@ class TestEstimate:
 class TestProductionModel:
     """The model priced is the one ``project_judge_models`` gives production evaluation."""
 
-    def _model(self, monkeypatch, class_name: str, score_type: str = "numeric") -> Optional[str]:
+    def _model(
+        self, monkeypatch, class_name: str, score_type: str = "numeric", metered: bool = False
+    ) -> Tuple[str, str]:
         from rhesis.sdk.models.base import BaseDecisionModel
 
         decision = Mock(spec=BaseDecisionModel)
         decision.model_name = "jev/decider"
+        decision.usage_metered = metered
         monkeypatch.setattr(
             target_estimate,
             "project_judge_models",
-            lambda *_a, **_k: (decision, NamedModel("openai/gpt-4o-mini")),
+            lambda *_a, **_k: (decision, NamedModel("openai/gpt-4o-mini", metered)),
         )
         row = models.Metric(name="m", class_name=class_name, score_type=score_type)
         subject = target_estimate.EstimateSubject(row, "rhesis", None, None)
         return target_estimate._production_model(None, None, "org", "project", subject)
 
     def test_a_judge_that_needs_text_is_priced_on_the_text_model(self, monkeypatch):
-        assert self._model(monkeypatch, "NumericJudge") == "openai/gpt-4o-mini"
+        name = "openai/gpt-4o-mini"
+        assert self._model(monkeypatch, "NumericJudge") == (name, name)
+
+    def test_the_platform_s_model_prices_the_estimate_without_being_named(self, monkeypatch):
+        priced, shown = self._model(monkeypatch, "NumericJudge", metered=True)
+        assert (priced, shown) == ("openai/gpt-4o-mini", "Rhesis")
 
     def test_a_categorical_judge_is_priced_on_the_decision_model(self, monkeypatch):
-        assert self._model(monkeypatch, "CategoricalJudge", "categorical") == "jev/decider"
+        name = "jev/decider"
+        assert self._model(monkeypatch, "CategoricalJudge", "categorical") == (name, name)
 
 
 @pytest.mark.integration

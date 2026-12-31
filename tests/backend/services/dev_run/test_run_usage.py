@@ -16,6 +16,9 @@ class _Pipeline:
     def hincrby(self, key, field, amount):
         self.ops.append(lambda: self.client.hincrby(key, field, amount))
 
+    def hset(self, key, field, value):
+        self.ops.append(lambda: self.client.data.setdefault(key, {}).__setitem__(field, value))
+
     def expire(self, key, ttl):
         self.ops.append(lambda: self.client.ttls.__setitem__(key, ttl))
 
@@ -76,6 +79,18 @@ def test_accumulates_and_prices(fake_redis):
     assert usage["models"]["unknown/x:y"]["cost_usd"] is None
     assert usage["unpriced_models"] == ["unknown/x:y"]
     assert usage["cost_usd"] == 0.18
+
+
+def test_a_model_shown_by_another_name_keeps_its_price(fake_redis):
+    with run_usage_attribution("run-5"):
+        run_usage.record_run_usage("openai/gpt-4o", 100, 10, shown_as="Rhesis")
+        run_usage.record_run_usage("unknown/x", 7, 3, shown_as="Rhesis")
+    with patch.object(run_usage, "listed_cost_usd", side_effect=_prices):
+        usage = run_usage.take_run_usage("run-5")
+    assert usage["models"] == {
+        "Rhesis": {"input_tokens": 107, "output_tokens": 13, "cost_usd": 0.12}
+    }
+    assert usage["unpriced_models"] == ["Rhesis"]
 
 
 def test_take_deletes_the_tally(fake_redis):

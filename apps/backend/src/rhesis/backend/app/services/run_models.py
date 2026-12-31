@@ -21,6 +21,7 @@ from rhesis.backend.app.services.run_config import record_resolved_evaluation_mo
 
 # Called through the module so tests that patch these at their source still apply.
 from rhesis.backend.app.utils import user_model_utils
+from rhesis.backend.app.utils.usage_tracking import shown_name
 from rhesis.backend.metrics.applicability import needs_model
 from rhesis.sdk.models.base import ModelCallRefused
 
@@ -218,7 +219,8 @@ def resolve_run_models(
     )
 
     # Names the model on the run's Configuration tab. A no-op when none was built.
+    name = getattr(evaluation, "model_name", None)
     record_resolved_evaluation_model(
-        session, test_run=test_run, model_name=getattr(evaluation, "model_name", None)
+        session, test_run=test_run, model_name=shown_name(evaluation, name) if name else None
     )
     return RunModels(evaluation=evaluation, execution=execution)

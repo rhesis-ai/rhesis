@@ -39,7 +39,8 @@ from rhesis.backend.app.services.telemetry.evaluation_context import (
     project_judge_principal,
 )
 from rhesis.backend.app.utils.database_exceptions import ItemDeletedException
-from rhesis.backend.app.utils.user_model_utils import model_name_for
+from rhesis.backend.app.utils.usage_tracking import shown_name, shown_platform_model
+from rhesis.backend.app.utils.user_model_utils import model_name_for, shown_model_name
 from rhesis.backend.metrics.applicability import metric_class, metric_target, missing_expectation
 from rhesis.backend.metrics.metric_config import (
     NOT_SETTINGS,
@@ -98,7 +99,9 @@ class EstimatedMetric:
     calls_per_unit: Optional[int]
     """``MODEL_CALLS_PER_UNIT`` of its class; None when it can't be estimated."""
     model: Optional[str]
-    """The ``provider/model`` it is judged with."""
+    """The ``provider/model`` it is judged with, which prices it."""
+    shown_model: Optional[str] = None
+    """What the estimate calls that model."""
 
 
 @dataclass
@@ -209,12 +212,13 @@ def check_subject_target(subject: EstimateSubject, target: Target) -> None:
 
 def _production_model(
     db: Session, user: User, organization_id: str, project_id: str, subject: EstimateSubject
-) -> str:
+) -> Tuple[str, str]:
     """The model production evaluation judges the metric with: its own, else the project's
     evaluation model (``project_judge_models``), or the text model beside it for a class that
-    can't take a decision model. Without a built model, the project owner's by name."""
+    can't take a decision model. Without a built model, the project owner's by name. Second,
+    what the user may see it called."""
     if subject.model_id:
-        return model_name_for(db, user, "evaluation", str(subject.model_id))
+        return _named_for(db, user, str(subject.model_id))
     try:
         default, text = project_judge_models(db, organization_id, project_id)
     except QuotaExceededError:
@@ -222,11 +226,19 @@ def _production_model(
     supported = getattr(_metric_class(subject), "SUPPORTED_MODEL_TYPES", _TEXT_MODELS)
     model = default if isinstance(default, supported) else text
     if model is not None:
-        return model.model_name
+        return model.model_name, shown_name(model, model.model_name)
     principal = project_judge_principal(db, project_id)
     if principal is None:
-        return get_model_settings().evaluation_model
-    return model_name_for(db, principal, "evaluation")
+        default_name = get_model_settings().evaluation_model
+        return default_name, shown_platform_model(default_name)
+    return _named_for(db, principal)
+
+
+def _named_for(db: Session, user: User, override: Optional[str] = None) -> Tuple[str, str]:
+    return (
+        model_name_for(db, user, "evaluation", override),
+        shown_model_name(db, user, "evaluation", override),
+    )
 
 
 def _build_config(row: models.Metric) -> MetricConfig:
@@ -249,8 +261,8 @@ def estimated_metric(
     calls = getattr(cls, "MODEL_CALLS_PER_UNIT", None) if cls else None
     if not calls:
         return EstimatedMetric(config=None, calls_per_unit=calls, model=None)
-    model = _production_model(db, user, organization_id, project_id, subject)
-    return EstimatedMetric(config=_build_config(subject.row), calls_per_unit=calls, model=model)
+    model, shown = _production_model(db, user, organization_id, project_id, subject)
+    return EstimatedMetric(_build_config(subject.row), calls, model, shown)
 
 
 # ---------------------------------------------------------------------------
@@ -330,14 +342,14 @@ def _input_tokens(model: str, prompts: Sequence[List[Dict[str, Any]]]) -> Option
     return round(total / len(counted))
 
 
-def _price(result: TargetEstimate, calls_per_trace: float) -> None:
+def _price(result: TargetEstimate, model: Optional[str], calls_per_trace: float) -> None:
     if calls_per_trace == 0:
         result.cost_usd_per_trace = result.cost_usd_per_1000_traces = 0.0
         return
-    if not result.model or result.input_tokens_per_call is None:
+    if not model or result.input_tokens_per_call is None:
         return
     per_call = listed_cost_usd(
-        result.model, result.input_tokens_per_call, result.output_tokens_per_call or 0
+        model, result.input_tokens_per_call, result.output_tokens_per_call or 0
     )
     if per_call is not None:
         result.cost_usd_per_trace = round(per_call * calls_per_trace, _PRICE_DIGITS)
@@ -363,7 +375,7 @@ def estimate(
         return result
     if estimated.calls_per_unit == 0:
         result.model_calls_per_trace = 0.0
-        _price(result, 0.0)
+        _price(result, estimated.model, 0.0)
         return result
     sample = [unit for units in judged for unit in units][:ESTIMATE_SAMPLED_UNITS]
     rendered = _render(estimated, target, sample)
@@ -374,10 +386,10 @@ def estimate(
     result.sampled_units = rendered.sampled
     result.not_applicable_units = rendered.not_applicable
     result.failed_units = rendered.failed
-    result.model = estimated.model
+    result.model = estimated.shown_model or estimated.model
     result.input_tokens_per_call = _input_tokens(estimated.model or "", rendered.prompts)
     result.output_tokens_per_call = (
         ESTIMATED_OUTPUT_TOKENS_WITH_CITATIONS if rendered.cites else ESTIMATED_OUTPUT_TOKENS
     )
-    _price(result, calls_per_trace)
+    _price(result, estimated.model, calls_per_trace)
     return result

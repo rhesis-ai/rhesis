@@ -253,6 +253,7 @@ def _enable_usage_quotas(monkeypatch):
     def _with_quotas_on():
         ns = SimpleNamespace(**{k: getattr(real, k) for k in real.model_fields})
         ns.usage_quotas_enabled = True
+        ns.is_local = False
         return ns
 
     monkeypatch.setattr("rhesis.backend.app.quota.get_application_settings", _with_quotas_on)

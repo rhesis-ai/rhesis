@@ -7,7 +7,7 @@ import litellm
 import pytest
 
 from rhesis.backend.app.quota import hosted_pricing
-from rhesis.backend.app.utils import user_model_utils
+from rhesis.backend.app.utils import usage_tracking, user_model_utils
 
 
 def _user(model_id=None):
@@ -101,7 +101,7 @@ class TestShownModelName:
 
     def _deployment(self, monkeypatch, is_local):
         settings = SimpleNamespace(is_local=is_local)
-        monkeypatch.setattr(user_model_utils, "get_application_settings", lambda: settings)
+        monkeypatch.setattr(usage_tracking, "get_application_settings", lambda: settings)
 
     @pytest.mark.parametrize("model_id", [None, uuid.uuid4()])
     @pytest.mark.parametrize("is_local, shown", [(False, "Rhesis"), (True, "vertex_ai/gemini")])
