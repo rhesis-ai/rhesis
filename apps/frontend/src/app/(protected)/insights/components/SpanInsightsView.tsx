@@ -6,43 +6,39 @@ import {
   Box,
   Chip,
   CircularProgress,
+  Collapse,
   Paper,
   Typography,
 } from '@mui/material';
-import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import SectionEmptyState from '@/components/common/SectionEmptyState';
 import { AccountTreeIcon } from '@/components/icons';
-import { insightsSpanKeys } from '@/constants/query-keys';
 import { getReviewBand } from '@/constants/outcomes';
 import InsightsRateRow from './InsightsRateRow';
 import InsightsSectionLabel from './InsightsSectionLabel';
 import InsightsSummaryBar from './InsightsSummaryBar';
-import { INSIGHTS_GRID_COLUMNS } from './insights-grid';
-import type { InsightsFilters } from '../types';
+import InsightsCardRow from './InsightsCardRow';
+import type { SpanInsightsData } from '../hooks/useSpanInsightsData';
 import {
   SPAN_GROUP_OPTIONS,
   SPAN_SOURCE,
-  buildSpanInsightsQueries,
-  spanBreakdownItems,
-  spanMetricsByGroup,
-  spanSummaryStats,
+  isSpanRowExpandable,
   type SpanBreakdownItem,
   type SpanGroup,
+  type SpanGroupItem,
   type SpanSource,
 } from '../utils/span-insights';
 
 interface SpanInsightsViewProps {
-  filters: InsightsFilters;
-  /** Off while the page is a skeleton or the user can't read results. */
-  enabled?: boolean;
+  insights: SpanInsightsData;
+  /** The groups to list, after the toolbar's search, as rows of cards. */
+  itemRows: SpanGroupItem[][];
+  expandedRows: Set<number>;
+  onRowToggle: (rowIndex: number) => void;
   /** The dimension the units are grouped by; owned by the page's toolbar. */
   groupBy: SpanGroup;
   /** Which results to count; owned by the page, set in the filter drawer. */
   source: SpanSource;
-  /** Narrows the listed groups by name, as the requirement view's search does. */
-  searchQuery?: string;
   /** Named beside the rate, as the requirement view does; test runs only. */
   endpointName?: string;
 }
@@ -68,10 +64,10 @@ function MetricRows({ items }: { items: SpanBreakdownItem[] }) {
 /** One group's card, laid out like a requirement's: name, counts, band, then its metrics. */
 function BreakdownCard({
   item,
-  metrics,
+  expanded,
 }: {
-  item: SpanBreakdownItem;
-  metrics: SpanBreakdownItem[];
+  item: SpanGroupItem;
+  expanded: boolean;
 }) {
   const decided = item.passed + item.failed;
   const passRate = item.passRate;
@@ -128,11 +124,11 @@ function BreakdownCard({
           />
         </Box>
 
-        {metrics.length > 0 && (
+        <Collapse in={expanded && item.metrics.length > 0} unmountOnExit>
           <Box sx={{ mt: 1.5, pt: 1.5, borderTop: 1, borderColor: 'divider' }}>
-            <MetricRows items={metrics} />
+            <MetricRows items={item.metrics} />
           </Box>
-        )}
+        </Collapse>
       </Paper>
     </Box>
   );
@@ -145,47 +141,19 @@ function BreakdownCard({
  * requirement view stops at "the metric failed".
  */
 export default function SpanInsightsView({
-  filters,
-  enabled = true,
+  insights,
+  itemRows,
+  expandedRows,
+  onRowToggle,
   groupBy,
   source,
-  searchQuery = '',
   endpointName,
 }: SpanInsightsViewProps) {
   const router = useRouter();
-
-  const insightsQuery = useQuery({
-    queryKey: insightsSpanKeys.scope({
-      endpointId: filters.endpointId,
-      timeRange: filters.timeRange,
-      testRunIds: filters.testRunIds,
-      source,
-      groupBy,
-    }),
-    queryFn: async () => {
-      const response = await new ApiClientFactory()
-        .getInsightsClient()
-        .getInsightsQuery(
-          buildSpanInsightsQueries({ filters, source, groupBy })
-        );
-      return {
-        summary: spanSummaryStats(response.summary?.rows ?? []),
-        items: spanBreakdownItems(response.breakdown?.rows ?? [], groupBy),
-        metrics: spanMetricsByGroup(response.metrics?.rows ?? [], groupBy),
-      };
-    },
-    enabled,
-  });
-
-  const allItems = insightsQuery.data?.items ?? [];
-  const metricsByGroup: Map<string, SpanBreakdownItem[]> =
-    insightsQuery.data?.metrics ?? new Map();
-  const query = searchQuery.trim().toLowerCase();
-  const items = query
-    ? allItems.filter(item => item.name.toLowerCase().includes(query))
-    : allItems;
-  const error = insightsQuery.error;
-  const loading = insightsQuery.isLoading;
+  const { summary, items, loading, error } = insights;
+  const groupLabel = SPAN_GROUP_OPTIONS.find(
+    o => o.value === groupBy
+  )?.label.toLowerCase();
 
   return (
     <Box
@@ -197,7 +165,7 @@ export default function SpanInsightsView({
       sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}
     >
       <InsightsSummaryBar
-        summary={insightsQuery.data?.summary ?? null}
+        summary={summary}
         loading={loading}
         // One row per metric judging one span or turn, so "verdicts", not results.
         noun="verdicts"
@@ -210,7 +178,7 @@ export default function SpanInsightsView({
         <Box sx={{ display: 'flex', justifyContent: 'center', py: 3 }}>
           <CircularProgress size={24} aria-label="Loading results by span" />
         </Box>
-      ) : allItems.length === 0 ? (
+      ) : items.length === 0 ? (
         <SectionEmptyState
           icon={AccountTreeIcon}
           title="No metric judged single spans or turns"
@@ -218,31 +186,29 @@ export default function SpanInsightsView({
           actionLabel="Go to Metrics"
           onAction={() => router.push('/metrics')}
         />
-      ) : items.length === 0 ? (
+      ) : itemRows.length === 0 ? (
         <SectionEmptyState
           icon={AccountTreeIcon}
           title="Nothing matches your search"
         />
       ) : (
-        <Box
-          component="ul"
-          aria-label={`By ${SPAN_GROUP_OPTIONS.find(o => o.value === groupBy)?.label.toLowerCase()}`}
-          sx={{
-            listStyle: 'none',
-            m: 0,
-            p: 0,
-            display: 'grid',
-            gridTemplateColumns: INSIGHTS_GRID_COLUMNS,
-            gap: 1.25,
-            alignItems: 'stretch',
-          }}
-        >
-          {items.map(item => (
-            <BreakdownCard
-              key={item.name}
-              item={item}
-              metrics={metricsByGroup.get(item.name) ?? []}
-            />
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+          {itemRows.map((row, rowIndex) => (
+            <InsightsCardRow
+              key={row[0].name}
+              canExpand={isSpanRowExpandable(row)}
+              expanded={expandedRows.has(rowIndex)}
+              onToggle={() => onRowToggle(rowIndex)}
+              listLabel={`By ${groupLabel}, row ${rowIndex + 1}`}
+            >
+              {row.map(item => (
+                <BreakdownCard
+                  key={item.name}
+                  item={item}
+                  expanded={expandedRows.has(rowIndex)}
+                />
+              ))}
+            </InsightsCardRow>
           ))}
         </Box>
       )}

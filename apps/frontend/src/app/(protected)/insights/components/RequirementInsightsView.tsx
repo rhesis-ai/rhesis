@@ -105,7 +105,6 @@ export default function RequirementInsightsView({
             <RequirementInsightsRow
               key={row.map(column => column.id ?? 'none').join('-') || rowIndex}
               row={row}
-              rowIndex={rowIndex}
               expanded={expandedRows.has(rowIndex)}
               onToggle={() => onRowToggle(rowIndex)}
               insightsFilters={filters}

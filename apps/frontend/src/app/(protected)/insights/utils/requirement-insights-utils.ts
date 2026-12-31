@@ -128,22 +128,6 @@ export function isRequirementColumnExpandable(
   );
 }
 
-export const INSIGHTS_REQUIREMENT_COLUMNS_PER_ROW = 3;
-
-export function chunkRequirementColumns(
-  columns: RequirementInsightColumn[]
-): RequirementInsightColumn[][] {
-  const rows: RequirementInsightColumn[][] = [];
-  for (
-    let i = 0;
-    i < columns.length;
-    i += INSIGHTS_REQUIREMENT_COLUMNS_PER_ROW
-  ) {
-    rows.push(columns.slice(i, i + INSIGHTS_REQUIREMENT_COLUMNS_PER_ROW));
-  }
-  return rows;
-}
-
 export function isRequirementRowExpandable(
   row: RequirementInsightColumn[]
 ): boolean {
