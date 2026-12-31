@@ -430,7 +430,7 @@ def start_agent(
     stop(root)
     folder = _state_dir(root)
     log = folder / LOG_FILE
-    for name in (EXIT_FILE, SEEN_FILE):
+    for name in (EXIT_FILE, SEEN_FILE, RUN_FILE):
         (folder / name).unlink(missing_ok=True)
     (folder / TARGET_FILE).write_text(target)
     if run_pid is not None:

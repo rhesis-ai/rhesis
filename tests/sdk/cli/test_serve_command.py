@@ -463,3 +463,16 @@ def test_connecting_first_keeps_json_output_json(real_agent, capsys, monkeypatch
     monkeypatch.setattr(serve_command, "cmd_connect", connect)
     assert main(["serve", "bot:ask", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["function"] == "ask"
+
+
+def test_a_run_cut_off_while_starting_does_not_claim_a_later_served_agent(real_agent):
+    gone = subprocess.Popen(["true"])
+    gone.wait()
+    folder = real_agent / ".rhesis"
+    folder.mkdir(exist_ok=True)
+    (folder / "serve.run").write_text(str(gone.pid))
+    assert main(["serve", "bot:ask"]) == 0
+    pid = int((folder / "serve.pid").read_text())
+    with _run_agent() as started:
+        assert not started
+    assert _alive(pid)
