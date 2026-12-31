@@ -13,6 +13,7 @@ import {
   mentionInputStyle,
 } from '@/components/common/mention-input-style';
 import {
+  alreadyGiven,
   namesIn,
   offeredNames,
   QUESTION_NAME_PATTERN,
@@ -28,7 +29,7 @@ const MENTIONS_CLIPBOARD = 'text/react-mentions';
 
 const COPY = {
   TYPE_AT_BEFORE: 'Type ',
-  TYPE_AT_AFTER: ' to compare with what the test expects',
+  TYPE_AT_AFTER: ' to require it or give the judge more',
   LIST: 'What the test expects',
 };
 
@@ -44,8 +45,6 @@ interface QuestionFieldProps {
   hideLabel?: boolean;
   /** Shown instead of when the metric runs. */
   error?: string | null;
-  /** Shown while the text names nothing. */
-  helperText?: string;
 }
 
 const nameTint = (theme: Theme) => ({
@@ -69,7 +68,6 @@ export default function QuestionField({
   required = false,
   hideLabel = false,
   error = null,
-  helperText,
 }: QuestionFieldProps) {
   const theme = useTheme();
   const id = React.useId();
@@ -206,7 +204,7 @@ export default function QuestionField({
       </MentionsInput>
       <Box aria-live="polite" sx={{ mt: 0.75 }}>
         <FormHelperText id={`${id}-hint`} error={!!message} sx={{ m: 0 }}>
-          {message ?? questionRuns(value) ?? helperText}
+          {message ?? questionRuns(value) ?? alreadyGiven(target)}
         </FormHelperText>
       </Box>
       {offered.length > 0 && (

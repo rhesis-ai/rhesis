@@ -857,7 +857,6 @@ export default function NewMetricForm({
                 ? 'Evaluation prompt is required'
                 : null
             }
-            helperText="The main prompt that will guide the evaluation process. This should clearly state what needs to be evaluated."
           />
         </Box>
 

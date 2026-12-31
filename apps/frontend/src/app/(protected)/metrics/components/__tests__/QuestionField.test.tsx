@@ -20,7 +20,6 @@ function Question({
       label="Evaluation Prompt"
       value={value}
       target={target}
-      helperText="What to judge."
       onChange={next => {
         setValue(next);
         onSaved(next);
@@ -57,7 +56,10 @@ it('leaves an email address and ordinary text alone', async () => {
   render(<Question />);
   await user.type(field(), 'Did it mail ana@exp');
   expect(screen.queryByText('Expected response')).toBeNull();
-  expect(field()).toHaveAccessibleDescription('What to judge.');
+  // Comparing with the expected response needs no @.
+  expect(field()).toHaveAccessibleDescription(
+    'The judge already gets the expected response, if the test has one.'
+  );
 });
 
 it('refuses a name the target has none of', () => {

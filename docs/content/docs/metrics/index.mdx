@@ -153,20 +153,21 @@ Check the `metadata` for token counts. A response that uses more than
 
 #### Compare with what the test expects
 
-Type `@` in the evaluation prompt to pick a value from the test. A judge on each turn offers the
-**Expected response** and the **Expected tool calls**. A judge on the whole conversation offers the
-**Expected tool calls**, the **Goal** and the **Restrictions**.
+You don't need to do anything to compare with the expected response. The judge gets it whenever the
+test has one, and a judge on the whole conversation gets the goal.
+
+Type `@` when that isn't enough:
+
+- **To skip tests without a value**, pick it. With `@Expected response` in the prompt, a test that has none, or a live trace, gets the result "not applicable" and no model is called.
+- **To give the judge more**, pick the **Expected tool calls** or, for a judge on the whole conversation, the **Restrictions**. Tests without them are skipped too.
 
 ```text
 Does the response say the same as @Expected response?
 ```
 
-Naming a value also requires it. A test without it, or a live trace, gets the result "not
-applicable" and no model is called. A metric that names nothing runs on every test.
-
-The API, the SDK and test set files write the names in braces, for example
-`{{ expected.response }}`, `{{ expected.tool_calls }}`, `{{ expected.goal }}` and
-`{{ expected.restrictions }}`. Other text in braces stays as it is.
+The API, the SDK and test set files write the names in braces: `{{ expected.response }}`,
+`{{ expected.tool_calls }}`, `{{ expected.goal }}` and `{{ expected.restrictions }}`. Other text in
+braces stays as it is.
 
 ### 2. Score Configuration
 

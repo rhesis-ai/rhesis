@@ -26,7 +26,7 @@ interface NameCopy {
 export const QUESTION_NAMES: Record<QuestionName, NameCopy> = {
   [QUESTION_NAME.RESPONSE]: {
     label: 'Expected response',
-    hint: 'The answer a single-turn test wants',
+    hint: 'The judge already gets it. Pick it to skip tests without one',
     when: 'an expected response',
   },
   [QUESTION_NAME.TOOL_CALLS]: {
@@ -36,7 +36,7 @@ export const QUESTION_NAMES: Record<QuestionName, NameCopy> = {
   },
   [QUESTION_NAME.GOAL]: {
     label: 'Goal',
-    hint: 'What a multi-turn test should achieve',
+    hint: 'The judge already gets it. Pick it to skip tests without one',
     when: 'a goal',
   },
   [QUESTION_NAME.RESTRICTIONS]: {
@@ -103,6 +103,19 @@ export function questionProblem(text: string, on: string): string | null {
     }
   }
   return null;
+}
+
+/** What a judge of `on` gets from the test without naming it; null for a single step. */
+export function alreadyGiven(on: string): string | null {
+  if (on === METRIC_TARGET.TURN) {
+    return 'The judge already gets the expected response, if the test has one.';
+  }
+  if (on === METRIC_TARGET.CONVERSATION) {
+    return 'The judge already gets the goal of the test.';
+  }
+  return on === METRIC_TARGET.RUN
+    ? 'The judge already gets the expected response or the goal, if the test has one.'
+    : null;
 }
 
 /** When a metric with `text` runs; null when it names nothing, so it runs on every test. */
