@@ -77,9 +77,8 @@ export default function RequirementGroup({
 
   const groupRows = useMemo(() => {
     const own = rowsForRequirement(requirement, rows);
-    if (own.length > 0) return own;
-    const placeholder = metriclessRow(requirement);
-    return placeholder ? [placeholder] : own;
+    const placeholder = metriclessRow(requirement, own);
+    return placeholder ? [...own, placeholder] : own;
   }, [rows, requirement]);
 
   const metricNames = useMemo(

@@ -39,7 +39,7 @@ describe('TestInputScreen simulations choice', () => {
     const group = screen.getByRole('group', { name: 'What to generate' });
     expect(group).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Messages only' })
+      screen.getByRole('button', { name: 'Written turns only' })
     ).toHaveAttribute('aria-pressed', 'true');
     expect(
       screen.getByRole('button', { name: 'With a simulation' })
@@ -83,7 +83,7 @@ describe('TestInputScreen simulations choice', () => {
       onSimulationsChange,
     });
     await userEvent.click(
-      screen.getByRole('button', { name: 'Messages only' })
+      screen.getByRole('button', { name: 'Written turns only' })
     );
     expect(onSimulationsChange).not.toHaveBeenCalled();
   });

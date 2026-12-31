@@ -463,6 +463,30 @@ class TestGetVerdictMatrix:
         index_b = plan["test_order"].index(str(setup["test_b"].id))
         assert row.verdicts[index_b] == cell
 
+    def test_a_metric_no_test_states_enough_for_keeps_its_row(
+        self, test_db: Session, verdict_matrix_setup
+    ):
+        """Left out of every test, it would otherwise vanish from the run without a word."""
+        setup = verdict_matrix_setup
+        accuracy = setup["metric"]
+        accuracy.class_name = "CategoricalJudge"
+        accuracy.evaluation_prompt = "Same as {{ expected.response }}?"
+        test_db.commit()
+        plan = build_metric_plan(
+            test_db, setup["plan_run"], setup["test_set"], organization_id=setup["org_id"]
+        )
+        test_run = setup["test_run"]
+        test_run.attributes = {"metric_plan": plan}
+        test_db.commit()
+
+        assert not any(str(accuracy.id) in refs for refs in plan["applies"].values())
+        [row] = [
+            row
+            for row in get_verdict_matrix(test_db, test_run).rows
+            if row.metric_key == str(accuracy.id)
+        ]
+        assert set(row.verdicts) == {"X"}
+
     def test_columns_none_omits_test_ids(self, test_db: Session, verdict_matrix_setup):
         setup = verdict_matrix_setup
         plan = build_metric_plan(

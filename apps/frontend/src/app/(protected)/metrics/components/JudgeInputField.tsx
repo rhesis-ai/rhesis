@@ -55,10 +55,7 @@ interface JudgeInputFieldProps {
 }
 
 /** "The judge reads": the input and output, or the trace, with what that means beside it. */
-export default function JudgeInputField({
-  value,
-  onChange,
-}: JudgeInputFieldProps) {
+function JudgeInputField({ value, onChange }: JudgeInputFieldProps) {
   const id = React.useId();
   return (
     <Box data-testid="judge-input-field">
@@ -122,6 +119,11 @@ export function JudgeInputSection({
     groundTruthRequired: metric.ground_truth_required === true,
   };
 
+  // Stays after switching them back, so the card doesn't vanish under the pointer.
+  const [setOtherwise] = React.useState(
+    stored.judgeInput === JUDGE_INPUT.TRACE || stored.groundTruthRequired
+  );
+
   const save = useSaveMetric(metric.id, onSaved);
   const handleSave = (draft: JudgeSettings) =>
     // A PUT replaces the whole config, so the target and other settings go back too.
@@ -134,6 +136,8 @@ export function JudgeInputSection({
     );
 
   if (!traceOnly && !JUDGE_INPUT_CLASSES.includes(className)) return null;
+  // A question now says what it needs, so only a metric already set otherwise shows it.
+  if (!traceOnly && !setOtherwise) return null;
 
   return (
     <EditableSectionCard

@@ -65,7 +65,7 @@ test.describe('Test Runs — navigation @crud', () => {
     await page.getByRole('tab', { name: /^tests$/i }).click();
     await page.locator('[role="row"]').nth(1).click();
     for (const name of [
-      'Messages',
+      'Conversation',
       'Evaluation',
       'Traces',
       'Annotations',

@@ -76,6 +76,9 @@ class TrajectoryJudge(NumericJudge):
         TrajectoryJudge().evaluate(trace=trace, expectations={"tool_calls": [...]})
     """
 
+    #: It already gets the expected tool calls.
+    TAKES_NAMES: ClassVar[bool] = False
+
     SUPPORTED_TARGETS: ClassVar[Tuple[TargetKind, ...]] = (
         TargetKind.RUN,
         TargetKind.CONVERSATION,

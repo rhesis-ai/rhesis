@@ -48,14 +48,14 @@ import { specProblems } from '@/utils/test-spec';
 const OPTIONAL_LABELS: ReadonlySet<LabelField> = new Set(['requirement']);
 
 const DRAWER_COPY = {
-  CHOSEN: 'The chosen messages',
-  KEEP_AS: 'Keep the messages as',
+  CHOSEN: 'The chosen turns',
+  KEEP_AS: 'Keep the turns as',
   KEEP_AS_GIVEN: 'History, then check the last reply',
   KEEP_AS_GIVEN_HINT:
-    'Earlier messages and their replies are written into the test as history; only the last message is sent. Needs an endpoint that takes the message history.',
-  KEEP_AS_WRITTEN: 'Send every message again',
+    'Earlier turns are written into the test as history; only the last one is sent. Needs an endpoint that takes the message history.',
+  KEEP_AS_WRITTEN: 'Send every turn again',
   KEEP_AS_WRITTEN_HINT:
-    'Each user message is sent in order; the last reply becomes the expected response.',
+    'What the user said is sent in order; the last reply becomes the expected response.',
   SIMULATION_SWITCH: 'Then Penelope carries on as the user, toward a goal',
 } as const;
 
@@ -244,14 +244,14 @@ export default function CreateTestFromConversationDrawer({
           {labelField('topic', 'Topic')}
 
           <Divider />
-          <SubsectionHeader headline={SPEC_COPY.MESSAGES} />
+          <SubsectionHeader headline={SPEC_COPY.CONVERSATION} />
           <List dense aria-label={DRAWER_COPY.CHOSEN}>
             {turns.map((turn, i) => (
-              // Display only; the messages never reorder here.
+              // Display only; the turns never reorder here.
               // eslint-disable-next-line react/no-array-index-key
               <ListItem key={i} disableGutters>
                 <ListItemText
-                  primary={`${SPEC_COPY.MESSAGE(i)}: ${turn.input}`}
+                  primary={`${SPEC_COPY.TURN(i)}: ${turn.input}`}
                   secondary={turn.reply ?? undefined}
                 />
               </ListItem>

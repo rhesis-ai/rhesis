@@ -196,9 +196,9 @@ describe('MetricTuningTab', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /add case/i }));
     fireEvent.click(
-      await screen.findByRole('button', { name: /add an earlier message/i })
+      await screen.findByRole('button', { name: /add an earlier turn/i })
     );
-    const turn = screen.getByRole('region', { name: 'Message 1' });
+    const turn = screen.getByRole('region', { name: 'Turn 1' });
     fireEvent.change(within(turn).getByLabelText(/^input/i), {
       target: { value: 'Hi' },
     });
@@ -222,6 +222,21 @@ describe('MetricTuningTab', () => {
       { input: 'Hi', reply: 'Hello, how can I help?' },
       { input: 'Tell me a joke', reply: 'No.' },
     ]);
+  });
+
+  it('asks for the reference answer a question names, and says what it cannot give', async () => {
+    mockGetMetric.mockResolvedValue({
+      ...BINARY_METRIC,
+      ground_truth_required: false,
+      evaluation_prompt:
+        'Same as {{ expected.response }}, using {{ expected.tool_calls }}?',
+    });
+    render(<MetricTuningTab metricId={METRIC_ID} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /add case/i }));
+
+    expect(await screen.findByLabelText(/reference answer/i)).toBeVisible();
+    expect(screen.getByText(/@Expected tool calls/)).toBeVisible();
   });
 
   it('asks for a goal only when the metric judges the conversation', async () => {
@@ -264,7 +279,7 @@ describe('MetricTuningTab', () => {
     ]);
     render(<MetricTuningTab metricId={METRIC_ID} />);
 
-    expect(await screen.findByText('Message 2')).toBeInTheDocument();
+    expect(await screen.findByText('Turn 2')).toBeInTheDocument();
     expect(screen.getByText('How are you?')).toBeInTheDocument();
   });
 

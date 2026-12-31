@@ -19,7 +19,7 @@ import { EntityType } from '@/types/entity-type';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import type { TestDetail } from '@/utils/api-client/interfaces/tests';
 import { saveTestSpec, specOfTest } from '@/utils/api-client/test-spec-api';
-import { isUser, placesOf, specProblems } from '@/utils/test-spec';
+import { LAST_IS_HISTORY, placesOf, specProblems } from '@/utils/test-spec';
 import {
   type ConfigDraft,
   callsAreValid,
@@ -28,20 +28,20 @@ import {
   parsedParameters,
   specOfDraft,
 } from './config-draft';
-import EvaluationTab from './EvaluationTab';
-import MessagesTab from './MessagesTab';
+import ConversationTab from './ConversationTab';
+import EvaluationTab, { type PickedMetric } from './EvaluationTab';
 import ParametersTab from './ParametersTab';
 import SimulationTab from './SimulationTab';
 import { SPEC_COPY } from './strings';
 
 const TABS = [
-  { key: 'messages', label: SPEC_COPY.MESSAGES },
+  { key: 'conversation', label: SPEC_COPY.CONVERSATION },
   { key: 'simulation', label: SPEC_COPY.SIMULATION },
   { key: 'evaluation', label: SPEC_COPY.EVALUATION },
   { key: 'parameters', label: SPEC_COPY.PARAMETERS },
 ] as const;
 
-const TAB = { MESSAGES: 0, SIMULATION: 1, EVALUATION: 2, PARAMETERS: 3 };
+const TAB = { CONVERSATION: 0, SIMULATION: 1, EVALUATION: 2, PARAMETERS: 3 };
 
 interface TestConfigurationCardProps {
   test: TestDetail;
@@ -58,24 +58,20 @@ function tabOf(problem: string): number {
   if (problem.startsWith('expect') || problem.startsWith('metrics')) {
     return TAB.EVALUATION;
   }
-  return TAB.MESSAGES;
+  return TAB.CONVERSATION;
 }
 
-/** A problem as the SDK words it, with messages and replies named as the tabs name them. */
+/** A problem as the SDK words it, named as the tabs name things. */
 function readable(problem: string, draft: ConfigDraft): string {
-  const messages = draft.messages.map(m => m.message);
-  const places = placesOf(messages);
+  if (problem === LAST_IS_HISTORY) return SPEC_COPY.LAST_IS_HISTORY;
+  const places = placesOf(draft.messages.map(m => m.message));
   return problem
-    .replace(/messages\[(\d+)\](\.\w+)?/g, (_m, i: string) => {
-      const index = Number(i);
-      const message = messages[index];
-      if (!message) return SPEC_COPY.MESSAGES;
-      return isUser(message)
-        ? SPEC_COPY.MESSAGE(places[index])
-        : `${SPEC_COPY.WRITTEN_REPLY} (${SPEC_COPY.MESSAGE(places[index])})`;
-    })
+    .replace(/^messages:/, `${SPEC_COPY.CONVERSATION}:`)
+    .replace(/messages\[(\d+)\](\.\w+)?/g, (_m, i: string) =>
+      SPEC_COPY.TURN(places[Number(i)] ?? 0)
+    )
     .replace(/expect\.replies\[(\d+)\]/g, (_m, i: string) =>
-      SPEC_COPY.REPLY(Number(i))
+      SPEC_COPY.TURN(Number(i))
     )
     .replace(/simulation\.goal/g, SPEC_COPY.GOAL);
 }
@@ -85,7 +81,7 @@ function attachedIdsOf(test: TestDetail): string[] {
 }
 
 /**
- * The test's messages, simulation, evaluation and parameters, as four tabs with one
+ * The test's conversation, simulation, evaluation and parameters, as four tabs with one
  * Edit and one Save.
  */
 export default function TestConfigurationCard({
@@ -103,6 +99,8 @@ export default function TestConfigurationCard({
   const [isSaving, setIsSaving] = React.useState(false);
   const [showErrors, setShowErrors] = React.useState(false);
   const [problems, setProblems] = React.useState<string[]>([]);
+  const [picked, setPicked] = React.useState<PickedMetric[]>([]);
+  const focusResponse = React.useRef<string | null>(null);
   const { files, isLoading: filesLoading } = useFiles({
     entityId: test.id,
     entityType: EntityType.TEST,
@@ -228,6 +226,12 @@ export default function TestConfigurationCard({
     <SectionEditButton onClick={startEditing} />
   ) : undefined;
 
+  const writeResponse = (key: string) => {
+    focusResponse.current = key;
+    startEditing();
+    setActiveTab(TAB.CONVERSATION);
+  };
+
   const tabProps = { draft, setDraft, isEditing, showErrors };
   const navTabs = TABS.map((tab, index) => ({
     ...tab,
@@ -260,13 +264,14 @@ export default function TestConfigurationCard({
             </Box>
           </Alert>
         )}
-        {activeTab === TAB.MESSAGES && (
-          <MessagesTab
+        {activeTab === TAB.CONVERSATION && (
+          <ConversationTab
             {...tabProps}
             testId={test.id}
             editable={editable}
             historyRefused={historyRefused}
             files={files}
+            focusResponse={focusResponse}
           />
         )}
         {activeTab === TAB.SIMULATION && (
@@ -284,6 +289,9 @@ export default function TestConfigurationCard({
             entriesFailed={evaluation.isError}
             attachedMetrics={test.attached_metrics ?? []}
             interpretable={!!spec.simulation?.goal}
+            picked={picked}
+            setPicked={setPicked}
+            writeResponse={editable ? writeResponse : undefined}
           />
         )}
         {activeTab === TAB.PARAMETERS && (

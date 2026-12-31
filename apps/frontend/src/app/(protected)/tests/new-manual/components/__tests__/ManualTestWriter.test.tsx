@@ -180,7 +180,7 @@ describe('ManualTestWriter', () => {
     render(<ManualTestWriter initialData={initialData} />);
     fillRow(1, 'Capital of France?');
     fireEvent.click(
-      screen.getByRole('button', { name: 'More messages in the editor, row 1' })
+      screen.getByRole('button', { name: 'More turns in the editor, row 1' })
     );
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/tests/test-1'));
     expect(mockCreateTest.mock.calls[0][0]).toMatchObject({
@@ -197,7 +197,7 @@ describe('ManualTestWriter', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add test case' }));
     fillRow(2, 'Capital of Spain?');
     fireEvent.click(
-      screen.getByRole('button', { name: 'More messages in the editor, row 2' })
+      screen.getByRole('button', { name: 'More turns in the editor, row 2' })
     );
     expect(await screen.findByText(/1 other row won't be saved/)).toBeVisible();
     expect(await axe(document.body)).toHaveNoViolations();
@@ -213,7 +213,7 @@ describe('ManualTestWriter', () => {
     render(<ManualTestWriter initialData={initialData} />);
     type('textbox', 'What the user says, row 1', 'Hi');
     fireEvent.click(
-      screen.getByRole('button', { name: 'More messages in the editor, row 1' })
+      screen.getByRole('button', { name: 'More turns in the editor, row 1' })
     );
     expect(mockCreateTest).not.toHaveBeenCalled();
     expect(mockPush).not.toHaveBeenCalled();

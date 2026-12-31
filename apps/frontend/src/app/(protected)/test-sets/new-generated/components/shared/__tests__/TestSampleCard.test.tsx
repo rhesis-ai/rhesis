@@ -68,7 +68,7 @@ describe('TestSampleCard', () => {
     expect(screen.getByText('I booked flight LH400')).toBeInTheDocument();
     expect(screen.getByText('Can I change it?')).toBeInTheDocument();
     expect(screen.getByText('Change options')).toBeInTheDocument();
-    expect(screen.getByText('Message 2')).toBeInTheDocument();
+    expect(screen.getByText('Turn 2')).toBeInTheDocument();
   });
 
   it('shows a sample with a simulation by its goal', () => {

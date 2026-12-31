@@ -35,8 +35,10 @@ from rhesis.backend.jobs.telemetry.evaluate import (
     evaluate_conversation_trace_metrics,
     evaluate_turn_trace_metrics,
 )
+from rhesis.backend.metrics.inputs import ResponseTrace
 from rhesis.backend.metrics.result_builder import MetricResultBuilder
 from rhesis.sdk.entities.trace import Trace
+from rhesis.sdk.metrics.targets import Target, matching_units
 
 LOAD_METRICS = "rhesis.backend.app.services.telemetry.evaluation_context.load_project_trace_metrics"
 TRACE_ID = "trace-uuid-1"
@@ -1211,6 +1213,22 @@ class TestTurnTraceLoader:
         assert [root.span_id for root in trace.root_spans] == [second.span_id]
         assert (trace.input, trace.output) == ("u2", "a2")
         assert trace.tool_calls == []
+
+    def test_a_judge_of_the_turn_reads_the_turns_before_it(self):
+        def judged(place):
+            stored = _stored_conversation()
+            root = stored.root_spans[place].span_id
+            with patch(
+                "rhesis.backend.jobs.telemetry.evaluate.load_evaluation_trace", return_value=stored
+            ):
+                loader = _turn_trace_loader(TRACE_ID, root, ORG_ID, PROJECT_ID)
+                return ResponseTrace(input="u", output="a", loader=loader).load()
+
+        (second,) = matching_units(judged(1), Target.coerce("turn"))
+        (first,) = matching_units(judged(0), Target.coerce("turn"))
+
+        assert [(t.input, t.reply) for t in second.trace._turns_before] == [("u1", "a1")]
+        assert first.trace._turns_before == []
 
     def test_nothing_stored_reads_as_none(self):
         with patch(

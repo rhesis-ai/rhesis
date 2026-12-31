@@ -255,7 +255,7 @@ export default function ConversationResult({
       >
         <Box aria-hidden sx={{ flex: 1, height: '1px', bgcolor: 'divider' }} />
         <Typography variant="body2" color="text.secondary">
-          {`Conversation ended after ${SPEC_COPY.MESSAGE_COUNT(turnCount)}`}
+          {`Conversation ended after ${SPEC_COPY.TURN_COUNT(turnCount)}`}
         </Typography>
         <Box aria-hidden sx={{ flex: 1, height: '1px', bgcolor: 'divider' }} />
       </Box>

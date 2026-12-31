@@ -58,31 +58,40 @@ export function rowsForRequirement(
 }
 
 export const NO_METRICS_LABEL = 'No metrics configured';
+export const NOTHING_JUDGED_LABEL = 'Judged by no metric';
 
 export const REQUIREMENT_ROLLUP_HINT =
   'Per test: passed only if every metric on it passed, failed if any metric failed.';
+
+export const CHECKED_NOTHING_LABEL = 'Checked nothing';
+export const CHECKED_NOTHING_HINT =
+  'This metric was not applicable to any test in this run. Each test lacks something it needs; a test’s metrics say what.';
+
+/** A metric that judged none of the run's tests says nothing about them. */
+export const checkedNothing = (row: VerdictRow) => /^X+$/.test(row.verdicts);
 
 export const BUILTIN_LABEL = '(Built-in)';
 export const BUILTIN_HINT =
   'The goal verdict the simulated user recorded, on runs from before Goal Achievement became a metric. A failed goal fails the whole test.';
 
 /**
- * A stand-in row for a requirement with no metrics, built from its tests' own
- * outcomes -- without it those tests have no cell anywhere in the grid, and a
- * test that errored for lack of metrics counts as a failure nobody can see.
- * Null when the requirement has metric rows of its own, or no tests.
+ * A stand-in row for a requirement whose metrics judged nothing, or that has none,
+ * built from its tests' own outcomes -- without it those tests have no cell anywhere
+ * in the grid, and one that errored counts as a failure nobody can see. `own` is the
+ * requirement's metric rows. Null when one of them judged a test, or without tests.
  */
 export function metriclessRow(
-  requirement: VerdictRequirement
+  requirement: VerdictRequirement,
+  own: VerdictRow[]
 ): VerdictRow | null {
   const status = requirement.test_status ?? '';
-  if (requirement.metric_keys.length > 0 || !/[^X]/.test(status)) return null;
+  if (!own.every(checkedNothing) || !/[^X]/.test(status)) return null;
   const count = (chars: string) =>
     [...status].filter(c => chars.includes(c)).length;
   return {
     requirement_id: requirement.id,
     metric_key: '',
-    metric_name: NO_METRICS_LABEL,
+    metric_name: own.length ? NOTHING_JUDGED_LABEL : NO_METRICS_LABEL,
     metric_id: null,
     ambiguous: false,
     verdicts: status,
@@ -93,13 +102,13 @@ export function metriclessRow(
   };
 }
 
-/** Every row the grid shows, placeholders for metric-less requirements included. */
+/** Every row the grid shows, stand-ins for requirements nothing judged included. */
 export function withMetriclessRows(
   requirements: VerdictRequirement[],
   rows: VerdictRow[]
 ): VerdictRow[] {
   const placeholders = requirements
-    .map(metriclessRow)
+    .map(r => metriclessRow(r, rowsForRequirement(r, rows)))
     .filter((row): row is VerdictRow => row !== null);
   return placeholders.length > 0 ? [...rows, ...placeholders] : rows;
 }

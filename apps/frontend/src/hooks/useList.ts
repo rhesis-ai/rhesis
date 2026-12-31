@@ -67,6 +67,8 @@ interface UseListOptions<T, S extends FilterSpecMap> {
    * Insights deep-link filter to resolve. Defaults to `true`.
    */
   enabled?: boolean;
+  /** The sort, when the caller holds it (a page without column headers). */
+  sort?: ListSort;
   initialData?: T[];
   initialTotalCount?: number;
   onData?: (data: T[]) => void;
@@ -90,6 +92,7 @@ export function useList<T, S extends FilterSpecMap>(
     filters,
     extraFilters,
     enabled = true,
+    sort: callerSort,
     initialData,
     initialTotalCount,
     onData,
@@ -104,8 +107,9 @@ export function useList<T, S extends FilterSpecMap>(
     { field: descriptor.defaultSort.by, sort: descriptor.defaultSort.order },
   ]);
   const sort: ListSort = {
-    by: sortModel[0]?.field ?? descriptor.defaultSort.by,
-    order: sortModel[0]?.sort ?? descriptor.defaultSort.order,
+    by: callerSort?.by ?? sortModel[0]?.field ?? descriptor.defaultSort.by,
+    order:
+      callerSort?.order ?? sortModel[0]?.sort ?? descriptor.defaultSort.order,
   };
 
   // The first page in its default state is what a return visit's loading view

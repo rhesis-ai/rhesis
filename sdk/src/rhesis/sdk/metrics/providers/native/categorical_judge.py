@@ -184,6 +184,8 @@ class CategoricalJudge(JudgeBase):
             with detailed information rather than raising exceptions for LLM-related issues.
             Only input validation errors are raised as exceptions.
         """
+        if (nothing := self._missing(trace, expectations)) is not None:
+            return nothing
         input, output, template_vars, rendered = self._judge_vars(
             trace, input, output, expectations
         )

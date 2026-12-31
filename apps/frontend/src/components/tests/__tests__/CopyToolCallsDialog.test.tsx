@@ -214,7 +214,7 @@ describe('CopyToolCallsDialog', () => {
     const dialog = await open();
     expect(
       await within(dialog).findByRole('list', {
-        name: 'From this trace, reply 3',
+        name: 'From this trace, turn 3',
       })
     ).toHaveTextContent('issue_refund');
     expect(

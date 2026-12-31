@@ -73,10 +73,10 @@ describe('explorer-tests', () => {
 
   it('shows a reply with its message count and an error over a reply', () => {
     expect(replyText(result({ sent_messages: 3, reply: 'Bye' }))).toBe(
-      '3 messages · Bye'
+      '3 turns · Bye'
     );
     expect(replyText(result({ sent_messages: 1, reply: 'Bye' }))).toBe(
-      '1 message · Bye'
+      '1 turn · Bye'
     );
     expect(replyText(result({ error: 'Timed out' }))).toBe('Timed out');
     expect(replyText(null)).toBe('');

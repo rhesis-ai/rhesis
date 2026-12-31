@@ -6,7 +6,6 @@ from pydantic import BaseModel, Field, field_serializer, field_validator, model_
 
 from rhesis.sdk.agents.constants import InternalTool, ToolMeta
 from rhesis.sdk.enums import TestType
-from rhesis.sdk.metrics.providers.native.configs import JudgeInput
 from rhesis.sdk.metrics.targets import TARGETS, Target, TargetKind, preset_of
 from rhesis.sdk.spec.released import released_test_type
 from rhesis.sdk.synthesizers.generation import Simulations
@@ -162,7 +161,9 @@ class MetricSpec(BaseModel):
             "The criteria the judge applies, as they will be sent to "
             "create_metric: something a reader could point at in the "
             "output, one bullet per testable clause, and score bands tied "
-            "to conditions rather than adverbs. No template placeholders."
+            "to conditions rather than adverbs. A value the judge can't do "
+            "without is named in double braces: {{ expected.response }}, "
+            "{{ expected.tool_calls }}."
         ),
     )
     evaluation_steps: str = Field(
@@ -243,15 +244,6 @@ class MetricSpec(BaseModel):
             "A rule's settings, sent to create_metric in config next to the target, such as "
             '{"field": "duration_ms", "op": "<=", "value": 5000} for a FieldRule. See '
             "create_metric's description for every field and operator. Empty for a judge."
-        ),
-    )
-    judge_input: JudgeInput = Field(
-        default=JudgeInput.INPUT_OUTPUT,
-        description=(
-            "What a judge reads, sent to create_metric in config next to the target: "
-            '"input_output", or "trace" when the criterion is about the steps the endpoint '
-            "took. A judge reading the trace cites the spans its score rests on. Unused by "
-            "a rule."
         ),
     )
     completed: bool = Field(

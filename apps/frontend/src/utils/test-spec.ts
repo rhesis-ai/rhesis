@@ -78,7 +78,12 @@ function blank(text: string | null | undefined): boolean {
 }
 
 function saysAnything(reply: ReplyExpect | undefined): boolean {
-  return !!reply && (!blank(reply.response) || reply.tool_calls != null);
+  return (
+    !!reply &&
+    (!blank(reply.response) ||
+      reply.tool_calls != null ||
+      !!reply.context?.length)
+  );
 }
 
 function tooLong(
@@ -122,6 +127,10 @@ function simulationProblems(
   return problems;
 }
 
+/** Worded as the SDK words it. */
+export const LAST_IS_HISTORY =
+  "messages: without a simulation the last message is the user's, so something is sent";
+
 function orderProblems(spec: TestSpec): string[] {
   const { messages } = spec;
   const problems: string[] = [];
@@ -135,9 +144,7 @@ function orderProblems(spec: TestSpec): string[] {
   }
   const last = messages.at(-1);
   if (!spec.simulation && last && !isUser(last)) {
-    problems.push(
-      "messages: without a simulation the last message is the user's, so something is sent"
-    );
+    problems.push(LAST_IS_HISTORY);
   }
   if (userMessages(spec).length > MAX_MESSAGES) {
     problems.push(`messages: at most ${MAX_MESSAGES} user messages`);
@@ -264,6 +271,8 @@ function cleanReply(reply: ReplyExpect | undefined): ReplyExpect {
   const response = text(reply?.response);
   if (response) next.response = response;
   if (reply?.tool_calls) next.tool_calls = reply.tool_calls;
+  const context = (reply?.context ?? []).filter(item => item.trim());
+  if (context.length) next.context = context;
   return next;
 }
 

@@ -45,7 +45,7 @@ interface SpanDetailsPanelProps {
 type TabKey = 'details' | 'evaluation' | 'tasks';
 
 const IO_KIND_LABEL: Record<SpanIO['kind'], string> = {
-  turn: 'Message',
+  turn: 'Turn',
   function: 'Function',
   llm: 'LLM',
   tool: 'Tool',

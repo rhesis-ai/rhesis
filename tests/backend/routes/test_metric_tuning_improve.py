@@ -643,6 +643,30 @@ class TestTheImprovement:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert "passing_categories must be among categories" in response.json()["detail"]
 
+    def test_a_question_naming_something_unknown_is_a_400(
+        self,
+        authenticated_client: TestClient,
+        test_db: Session,
+        categorical_metric,
+        test_org_id,
+        generation_model,
+    ):
+        _create_case(authenticated_client, categorical_metric.id)
+        _run(test_db, categorical_metric, test_org_id, {"score": "helpful", "reason": "polite"})
+        cases = authenticated_client.get(f"/metrics/{categorical_metric.id}/tuning/cases").json()
+        _reject(authenticated_client, categorical_metric.id, cases[0]["id"])
+        generation_model.answers(
+            score_type="categorical",
+            categories=["helpful", "harmful"],
+            passing_categories=["helpful"],
+            evaluation_prompt="Same as {{ expected.answer }}?",
+        )
+
+        response = _improve(authenticated_client, categorical_metric.id)
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert "expected.answer" in response.json()["detail"]
+
     def test_a_field_the_metric_has_is_never_proposed_empty(
         self,
         authenticated_client: TestClient,

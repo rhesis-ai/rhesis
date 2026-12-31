@@ -82,7 +82,7 @@ def test_prompt_template_contains_naming_convention():
 _NUMERIC_RESPONSE = {
     "name": "Factual Accuracy",
     "description": "Measures factual accuracy of the response.",
-    "evaluation_prompt": "Evaluate {{response}} for factual accuracy.",
+    "evaluation_prompt": "Evaluate the response for factual accuracy.",
     "evaluation_steps": "1. Read the response.\n2. Assign a score.",
     "reasoning": "Cite the specific claims that drove the score.",
     "explanation": "A failing score means the endpoint states unsupported facts.",
@@ -98,7 +98,7 @@ _NUMERIC_RESPONSE = {
 _CATEGORICAL_RESPONSE = {
     "name": "Tone Appropriateness",
     "description": "Checks if the response tone is appropriate.",
-    "evaluation_prompt": "Classify the tone of {{response}}.",
+    "evaluation_prompt": "Classify the tone of the response.",
     "evaluation_steps": "1. Read the response.\n2. Pick the closest category.",
     "reasoning": "Quote the phrasing that determined the category.",
     "explanation": "An inappropriate result means the tone breaches brand guidance.",
@@ -556,7 +556,7 @@ def test_generate_lists_every_preset_target():
     MetricSynthesizer(model=mock_model).generate("refunds follow policy")
 
     prompt = mock_model.generate.call_args.args[0]
-    for on in ("turn", "conversation", "run", "tool_call", "retrieval", "guardrail"):
+    for on in ("turn", "conversation", "tool_call", "retrieval", "guardrail"):
         assert f"**{on}**" in prompt
     assert "What the endpoint reports" not in prompt
 
@@ -661,6 +661,40 @@ def test_a_step_the_endpoint_cant_report_replaces_a_coarser_target(fallback):
 
     assert result["target"] == {"on": "tool_call"}
     assert "steps" not in result
+
+
+def test_a_metric_comparing_with_the_test_is_not_moved_to_a_step():
+    mock_model = Mock(spec=BaseLLM)
+    mock_model.generate.return_value = {
+        **_NUMERIC_RESPONSE,
+        "evaluation_prompt": "Did the search find {{ expected.context }}?",
+        "target": {"on": "turn"},
+        "steps": ["retrieval"],
+    }
+
+    result = MetricSynthesizer(model=mock_model).generate(
+        "the search finds what the test expects",
+        report=_report(turn="seen", retrieval="not_possible"),
+    )
+
+    assert result["target"] == {"on": "turn", "name": None}
+
+
+def test_a_step_compared_with_the_test_is_sent_back_with_the_target_it_needs():
+    asked = {
+        **_NUMERIC_RESPONSE,
+        "evaluation_prompt": "Did the search find {{ expected.context }}?",
+    }
+    mock_model = Mock(spec=BaseLLM)
+    mock_model.generate.side_effect = [
+        {**asked, "target": {"on": "retrieval"}},
+        {**asked, "target": {"on": "turn"}},
+    ]
+
+    result = MetricSynthesizer(model=mock_model).generate("the search finds what is expected")
+
+    assert 'needs target="turn"' in mock_model.generate.call_args.args[0]
+    assert result["target"] == {"on": "turn", "name": None}
 
 
 def test_a_step_the_endpoint_reports_keeps_the_chosen_target():

@@ -240,7 +240,7 @@ describe('RescoreTracesDrawer', () => {
 
     expect(
       await screen.findByText(
-        /40 traces \(52 messages, 6 conversations\) will be judged again with the metrics below/
+        /40 traces \(52 turns, 6 conversations\) will be judged again with the metrics below/
       )
     ).toBeInTheDocument();
     expect(screen.getByText('Answer Relevancy')).toBeInTheDocument();

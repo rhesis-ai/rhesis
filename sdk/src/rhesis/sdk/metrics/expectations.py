@@ -28,12 +28,14 @@ class ExpectedToolCall(BaseModel):
 
 
 class ReplyExpectations(BaseModel):
-    """What one reply of a test should be: its text and the tools it should call."""
+    """What one reply of a test should be: its text, the tools it should call and the
+    context its search should find."""
 
     model_config = ConfigDict(frozen=True)
 
     response: Optional[str] = None
     tool_calls: Optional[List[ExpectedToolCall]] = None
+    context: Optional[List[str]] = None
 
 
 class Expectations(BaseModel):
@@ -58,6 +60,8 @@ class Expectations(BaseModel):
     tool_calls: Optional[List[ExpectedToolCall]] = None
     """The tools the endpoint should call, in order. An empty list expects no calls; None
     means the test doesn't say."""
+    context: Optional[List[str]] = None
+    """Texts the retrieved context should contain."""
     replies: Optional[List[ReplyExpectations]] = None
     """What each reply should be, by place: item i is the reply to the test's user message i,
     the exchange stamped ``rhesis.turn.index = i``. A reply unit is held to its own
@@ -81,7 +85,7 @@ class Expectations(BaseModel):
         if tool_calls is None and scripted and sent:
             if all(reply.tool_calls is not None for reply in sent):
                 tool_calls = [call for reply in sent for call in reply.tool_calls]
-        said = any(r.response is not None or r.tool_calls is not None for r in replies)
+        said = any(r != ReplyExpectations() for r in replies)
         return cls(
             response=sent[-1].response if scripted and sent else None,
             tool_calls=tool_calls,

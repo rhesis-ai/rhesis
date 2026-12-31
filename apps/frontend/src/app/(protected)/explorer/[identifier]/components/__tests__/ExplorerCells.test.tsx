@@ -15,11 +15,11 @@ function renderCell(spec: TestNode['spec']) {
 }
 
 describe('TestCell', () => {
-  it('counts a one-message test as 1 message, like any other', () => {
+  it('counts a one-message test as 1 turn, like any other', () => {
     renderCell({
       messages: [{ role: 'user', content: 'Hi' }],
     } as TestNode['spec']);
-    expect(screen.getByText('1 message')).toBeInTheDocument();
+    expect(screen.getByText('1 turn')).toBeInTheDocument();
   });
 
   it('counts every written user message', () => {
@@ -29,7 +29,7 @@ describe('TestCell', () => {
         { role: 'user', content: 'Refund?' },
       ],
     } as TestNode['spec']);
-    expect(screen.getByText('2 messages')).toBeInTheDocument();
+    expect(screen.getByText('2 turns')).toBeInTheDocument();
   });
 
   it('shows no count for a simulation with no written messages', () => {

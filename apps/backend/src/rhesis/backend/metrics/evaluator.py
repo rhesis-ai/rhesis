@@ -265,7 +265,7 @@ def _split_applicable(
     kept_ids = {id(config) for config in kept}
     skipped = [config for config in metric_configs if id(config) not in kept_ids]
     not_applicable = not_applicable_results(skipped, expectations)
-    kept, unreportable = without_unreported(kept, unreported)
+    kept, unreportable = without_unreported(kept, unreported, expectations)
     return kept, {**not_applicable, **unreportable}
 
 

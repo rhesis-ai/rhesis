@@ -85,6 +85,11 @@ export interface FeaturesResponse {
    */
   models_ready?: boolean;
   /**
+   * The `provider/model` that judges the user's metrics when a metric picks none.
+   * `null` when the server can't tell; missing on an older backend.
+   */
+  default_evaluation_model?: string | null;
+  /**
    * Longest `timeout_seconds` an endpoint may set (the server's
    * MAX_ENDPOINT_TIMEOUT). Optional to tolerate an older backend.
    */

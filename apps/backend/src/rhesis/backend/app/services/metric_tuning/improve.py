@@ -43,7 +43,7 @@ from rhesis.backend.app.constants import AnnotationTarget, EntityType
 from rhesis.backend.app.crud import metric_tuning as crud_metric_tuning
 from rhesis.backend.app.crud.annotation import get_annotations_for_tests
 from rhesis.backend.app.crud.test_result import get_test_results_with_tests
-from rhesis.backend.app.schemas.metric import MetricUpdate
+from rhesis.backend.app.schemas.metric import MetricUpdate, check_updated_names
 from rhesis.backend.app.schemas.metric_tuning import (
     ImprovedMetricFields,
     MetricTuningImprovement,
@@ -593,7 +593,11 @@ def improve_from_annotations(
     # model-failure handling above: a field that will not fit ``MetricUpdate`` is
     # our schema or our template, not the caller's request, so the ``ValidationError``
     # escapes for the router to turn into a 500 with a traceback.
-    MetricUpdate(**proposed)
+    update = MetricUpdate(**proposed)
+    try:
+        check_updated_names(update, metric)
+    except ValueError as e:
+        raise ImprovementDoesNotFit(f"The proposed question does not fit the metric: {e}") from e
 
     logger.info(
         "Proposed an improvement for metric %s from %s tuning and %s run rejection(s) (%s found)",

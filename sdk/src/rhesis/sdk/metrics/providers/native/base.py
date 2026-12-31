@@ -5,6 +5,17 @@ from rhesis.sdk.entities.trace import Trace, TraceTurn
 from rhesis.sdk.metrics.arguments import expected_responses, judged_turns, render_turns
 from rhesis.sdk.metrics.base import BaseMetric, MetricResult
 from rhesis.sdk.metrics.expectations import Expectations
+from rhesis.sdk.metrics.mentions import (
+    BEFORE_MAX_CHARS,
+    Mention,
+    before_text,
+    compares_with_test,
+    fill,
+    mentions,
+    missing,
+    sections,
+)
+from rhesis.sdk.metrics.metric_input import MENTIONING_TEXT
 from rhesis.sdk.metrics.providers.native.configs import (
     BaseJudgeConfig,
     JudgeInput,
@@ -32,6 +43,13 @@ T = TypeVar("T", bound="JudgeBase")
 #: The fewest characters of a turn's input or reply a judge reading the trace keeps.
 MIN_TURN_FIELD_CHARS = 100
 
+#: Put around the messages before a judged turn. Without the last sentence a judge could count
+#: an earlier mistake against the turn.
+_BEFORE = (
+    "Messages before the turn to judge. They are here so you can understand it. Judge only the "
+    "turn below: what is wrong in these messages does not count.\n\n{}\n\nThe turn to judge\n\n"
+)
+
 
 class JudgeBase(BaseMetric, SerializationMixin, BackendSyncMixin):
     """
@@ -40,6 +58,8 @@ class JudgeBase(BaseMetric, SerializationMixin, BackendSyncMixin):
     """
 
     MODEL_CALLS_PER_UNIT: ClassVar[Optional[int]] = 1
+    #: Whether its question can ask for ``{{ expected.response }}`` and the like.
+    TAKES_NAMES: ClassVar[bool] = True
 
     def __init__(self, config: BaseJudgeConfig, model: Optional[Union[BaseLLM, str]] = None):
         self.config = config
@@ -115,19 +135,52 @@ class JudgeBase(BaseMetric, SerializationMixin, BackendSyncMixin):
         expected = expected_responses(turns, expectations)
         goal = (expectations.goal if expectations else None) or ""
         given = next((response for response in expected if response is not None), None)
+        asked = self.mentions
+        if compares_with_test(asked):
+            # It says what it compares with, so nothing else the test expects is given.
+            goal, expected = "", [None] * len(turns)
+            if self.requires_ground_truth and Mention.EXPECTED not in asked:
+                asked = list(dict.fromkeys([*asked, Mention.EXPECTED_RESPONSE]))
+        after = sections(asked, trace, expectations)
         template_vars: Dict[str, Any] = {"conversation_turns": len(turns)}
         if not self.reads_trace:
-            conversation = render_turns(turns, expected)
+            conversation = self._between(trace, render_turns(turns, expected), after)
             self._validate_evaluate_inputs(goal, conversation, given, trace.context)
             return goal, conversation, template_vars, None
         goal = self._focus(goal)
-        conversation = render_turns(self._focus_turns(turns), expected, details=False)
+        conversation = self._between(
+            trace, render_turns(self._focus_turns(turns), expected, details=False), after
+        )
         self._validate_evaluate_inputs(goal, conversation, given, trace.context)
         rendered = self._render_trace(trace, len(goal) + len(conversation))
         template_vars.update(
             trace_text=rendered.text, span=unit_span(trace), span_index=trace._span_index_base
         )
         return goal, conversation, template_vars, rendered
+
+    @property
+    def mentions(self) -> List[Mention]:
+        """What the metric's texts ask for, written ``{{ expected }}``."""
+        if not self.TAKES_NAMES:
+            return []
+        return mentions(*(getattr(self, key) for key in MENTIONING_TEXT))
+
+    def _missing(
+        self, trace: Trace, expectations: Optional[Expectations]
+    ) -> Optional[MetricResult]:
+        """The not-applicable result when something the metric asks for isn't there."""
+        from rhesis.sdk.metrics.providers.native.rules import rule_not_applicable
+
+        reason = missing(self.mentions, trace, expectations)
+        return rule_not_applicable(reason) if reason else None
+
+    def _between(self, trace: Trace, judged: str, after: str) -> str:
+        """What is judged, between the messages before it and what the metric asks for. Only
+        a turn gets the messages unasked."""
+        if trace._turns_before and trace._turn_around is None:
+            limit = min(BEFORE_MAX_CHARS, self.trace_text_limit // 4)
+            judged = _BEFORE.format(before_text(trace._turns_before, limit)) + judged
+        return f"{judged}\n\n{after}" if after else judged
 
     @staticmethod
     def cites_turns(trace: Trace) -> bool:
@@ -230,10 +283,7 @@ class JudgeBase(BaseMetric, SerializationMixin, BackendSyncMixin):
 
         # Prepare base template variables
         template_vars = {
-            "evaluation_prompt": self.evaluation_prompt,
-            "evaluation_steps": self.evaluation_steps,
-            "reasoning": self.reasoning,
-            "evaluation_examples": self.evaluation_examples,
+            **{key: fill(getattr(self, key)) for key in MENTIONING_TEXT},
             "input": input,
             "output": output,
             "score_type": self.score_type.value,

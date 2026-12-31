@@ -221,3 +221,15 @@ class TestTheRoutesRefuseATargetTheMetricCantTake:
 
         assert response.status_code == 422
         assert "Choices" in response.json()["detail"]
+
+
+def test_a_run_cant_judge_a_step_by_what_the_test_expects(
+    test_db, test_org_id, authenticated_user_id
+):
+    metric = _metric(test_db, test_org_id, authenticated_user_id)
+    metric.evaluation_prompt = "Same as {{ expected.response }}?"
+    test_db.flush()
+    picked = ExecutionMetric(id=metric.id, name=metric.name, target={"on": "tool_call"})
+
+    with pytest.raises(InvalidRunTarget, match="expects nothing of a single step"):
+        run_metric_entries(test_db, test_org_id, [picked])

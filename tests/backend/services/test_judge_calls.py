@@ -124,7 +124,7 @@ class TestWording:
 
         assert judge_calls_message(estimate) == "About 11 judge call(s)"
         assert judge_calls_detail(estimate) == (
-            "1 from project defaults, up to 10 from Penelope's goal judge on her messages."
+            "1 from project defaults, up to 10 from Penelope's goal judge on her turns."
         )
 
 

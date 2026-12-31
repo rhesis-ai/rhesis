@@ -30,7 +30,7 @@ describe('TestRunDetailFilterDrawer simulation section', () => {
   it('applies the picked simulation choice and message counts', () => {
     const onApply = renderDrawer([1, 2, 3]);
     fireEvent.click(screen.getByRole('button', { name: 'Has not' }));
-    fireEvent.click(screen.getByRole('button', { name: '2 messages' }));
+    fireEvent.click(screen.getByRole('button', { name: '2 turns' }));
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     expect(onApply).toHaveBeenCalledWith(
       expect.objectContaining({ simulation: 'has_not', messageCounts: [2] })
@@ -49,7 +49,7 @@ describe('TestRunDetailFilterDrawer simulation section', () => {
   it('hides the message counts when every result sends the same number', () => {
     renderDrawer([1]);
     expect(
-      screen.queryByRole('button', { name: '1 message' })
+      screen.queryByRole('button', { name: '1 turn' })
     ).not.toBeInTheDocument();
   });
 
@@ -59,9 +59,9 @@ describe('TestRunDetailFilterDrawer simulation section', () => {
       messageCounts: [4],
     });
     expect(
-      screen.getByRole('button', { name: 'No written messages' })
+      screen.getByRole('button', { name: 'No written turns' })
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '4 messages' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: '4 turns' })).toHaveAttribute(
       'aria-pressed',
       'true'
     );

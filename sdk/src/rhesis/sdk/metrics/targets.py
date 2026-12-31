@@ -35,7 +35,9 @@ from rhesis.sdk.entities.trace import (
     TURN_INDEX_ATTRIBUTE,
     Span,
     Trace,
+    TraceTurn,
     _documents,
+    _failed,
     is_given_turn,
     turn_stamp,
 )
@@ -83,6 +85,7 @@ class ExpectationName(StrEnum):
 
     RESPONSE = "response"
     TOOL_CALLS = "tool_calls"
+    CONTEXT = "context"
     REPLIES = "replies"
 
 
@@ -1066,11 +1069,17 @@ def _unit(
     return Unit(span, _text(input), _text(output), subtree, turn.pop(ResultKey.NAME), **turn)
 
 
+def _said_before(trace: Trace, said: List[TraceTurn], place: int) -> List[TraceTurn]:
+    """The turns before ``place``: those of ``said``, after any ``keep_root`` left out."""
+    return [*trace._turns_before, *(turn for turn in said if turn.place < place)]
+
+
 def _turns(trace: Trace, target: Target) -> List[Unit]:
     units = []
     # Given turns are written history, not the endpoint's replies.
     places = [(turn, root) for turn, root in trace._turn_places() if not is_given_turn(root)]
     numbers = {id(span): number for number, span, _, _ in _numbered(trace)}
+    said = trace.turns()
     for turn, root in places:
         if not _meets(root, target.where):
             continue
@@ -1091,6 +1100,7 @@ def _turns(trace: Trace, target: Target) -> List[Unit]:
                 place=turn,
             )
         )
+        units[-1].trace._turns_before = _said_before(trace, said, turn)
     return units
 
 
@@ -1106,6 +1116,9 @@ def _spans(trace: Trace, target: Target) -> List[Unit]:
     # its reported spans are left out.
     recorded = {span.kind for _, span, _, _ in found if not _reported(span)}
     units = []
+    said = trace.turns() if found else []
+    places = {id(root): place for place, root in trace._turn_places()}
+    turns: Dict[int, Trace] = {}
     for number, span, root, agents in found:
         if _reported(span) and span.kind in recorded:
             continue
@@ -1130,6 +1143,12 @@ def _spans(trace: Trace, target: Target) -> List[Unit]:
                 place=turn_stamp(root),
             )
         )
+        if id(root) not in turns:
+            turns[id(root)] = _subtree(trace, root, trace._span_index_base)
+        unit = units[-1].trace
+        unit._turn_around = turns[id(root)]
+        place = places.get(id(root), 0)
+        unit._turns_before = _said_before(trace, said, place)
     return units
 
 
@@ -1341,6 +1360,48 @@ AJudgeUnit = Callable[[Unit], Awaitable[MetricResult]]
 Verdict = Callable[[MetricResult], Optional[bool]]
 
 
+def _combined(
+    target: Target,
+    judged: Sequence[Unit],
+    results: Sequence[MetricResult],
+    verdict: Verdict,
+    matched: int,
+) -> MetricResult:
+    """``combine`` on the verdict of each result. A turn the endpoint failed on never passes,
+    whatever a metric made of its reply."""
+    results, verdicts = list(results), [verdict(result) for result in results]
+    for index, unit in enumerate(judged):
+        crashed = target.on is TargetKind.TURN and _failed(unit.span)
+        if crashed and verdicts[index] is True:
+            results[index] = _cannot_pass(results[index], _failure_reason("this turn", unit.span))
+            verdicts[index] = False
+    return combine(target, judged, results, verdicts, matched)
+
+
+def _failure_reason(where: str, root: Span) -> str:
+    why = f": {root.status_message}" if root.status_message else "."
+    return f"The endpoint failed on {where}, so it can't pass{why}"
+
+
+def failed_ending(trace: Trace) -> Optional[str]:
+    """Why a whole trace can't pass: it ends on a turn the endpoint failed on. An earlier
+    failure the agent recovered from is the metric's to judge."""
+    last = trace._last_root()
+    return _failure_reason("the last turn", last) if last is not None and _failed(last) else None
+
+
+def _cannot_pass(result: MetricResult, reason: str) -> MetricResult:
+    changed = {ResultKey.IS_SUCCESSFUL: False, ResultKey.REASON: reason}
+    return result.model_copy(update={"details": {**result.details, **changed}})
+
+
+def _whole(result: MetricResult, trace: Trace, target: Target, verdict: Verdict) -> MetricResult:
+    """The result of judging a whole trace, which can't pass after a ``failed_ending``."""
+    if verdict(result) is True and (reason := failed_ending(trace)):
+        result = _cannot_pass(result, reason)
+    return _stamped(result, target)
+
+
 def judge_units(trace: Trace, target: Target, judge: JudgeUnit, verdict: Verdict) -> MetricResult:
     """Judge each unit ``target`` matches in ``trace`` with ``judge``, and combine."""
     units = matching_units(trace, target)
@@ -1348,7 +1409,7 @@ def judge_units(trace: Trace, target: Target, judge: JudgeUnit, verdict: Verdict
         return not_applicable(target)
     judged = units[:MAX_JUDGED_SPANS]
     results = [judge(unit) for unit in judged]
-    return combine(target, judged, results, [verdict(r) for r in results], len(units))
+    return _combined(target, judged, results, verdict, len(units))
 
 
 async def a_judge_units(
@@ -1367,7 +1428,7 @@ async def a_judge_units(
             return await judge(unit)
 
     results = list(await asyncio.gather(*(bounded(unit) for unit in judged)))
-    return combine(target, judged, results, [verdict(r) for r in results], len(units))
+    return _combined(target, judged, results, verdict, len(units))
 
 
 def _is_the_test(unit: Optional[Unit]) -> bool:
@@ -1391,6 +1452,7 @@ def unit_expectations(
         own = ReplyExpectations(
             response=expectations.response,
             tool_calls=expectations.tool_calls if _is_the_test(unit) else None,
+            context=expectations.context,
         )
     else:
         own = ReplyExpectations()
@@ -1398,6 +1460,7 @@ def unit_expectations(
         update={
             ExpectationName.RESPONSE: own.response,
             ExpectationName.TOOL_CALLS: own.tool_calls,
+            ExpectationName.CONTEXT: own.context,
             ExpectationName.REPLIES: None,
         }
     )
@@ -1483,14 +1546,13 @@ def evaluate_target(
         held = _judge_unit(metric, declared, target, unit, expectations)
         return held if isinstance(held, MetricResult) else metric.evaluate(**held)
 
+    own_verdict = verdict or (lambda result: _verdict(result, metric))
     token = judging_unit.set(True)
     try:
         if target.on not in PER_UNIT:
             [unit] = matching_units(trace, target)
-            return _stamped(judge(unit), target)
-        return judge_units(
-            trace, target, judge, verdict or (lambda result: _verdict(result, metric))
-        )
+            return _whole(judge(unit), trace, target, own_verdict)
+        return judge_units(trace, target, judge, own_verdict)
     finally:
         judging_unit.reset(token)
 
@@ -1511,13 +1573,12 @@ async def a_evaluate_target(
         held = _judge_unit(metric, declared, target, unit, expectations)
         return held if isinstance(held, MetricResult) else await metric.a_evaluate(**held)
 
+    own_verdict = verdict or (lambda result: _verdict(result, metric))
     token = judging_unit.set(True)
     try:
         if target.on not in PER_UNIT:
             [unit] = matching_units(trace, target)
-            return _stamped(await judge(unit), target)
-        return await a_judge_units(
-            trace, target, judge, verdict or (lambda result: _verdict(result, metric))
-        )
+            return _whole(await judge(unit), trace, target, own_verdict)
+        return await a_judge_units(trace, target, judge, own_verdict)
     finally:
         judging_unit.reset(token)

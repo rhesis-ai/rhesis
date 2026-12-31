@@ -293,3 +293,15 @@ class TestLimits:
     def test_the_limit_is_capped(self):
         with pytest.raises(ValidationError):
             Simulation(goal="g", max_messages=51)
+
+
+def test_a_test_metric_can_only_name_what_a_judge_can_be_given():
+    metric = {"name": "Same", "class_name": "CategoricalJudge"}
+    message = {"role": "user", "content": "Hi"}
+
+    with pytest.raises(ValidationError, match="not something a judge can be given"):
+        TestSpec(messages=[message], metrics=[{**metric, "evaluation_prompt": "Is {{ x }} ok?"}])
+    with pytest.raises(ValidationError, match="TrajectoryJudge can't be given"):
+        path = {**metric, "class_name": "TrajectoryJudge"}
+        question = "Fits {{ expected.response }}?"
+        TestSpec(messages=[message], metrics=[{**path, "evaluation_prompt": question}])

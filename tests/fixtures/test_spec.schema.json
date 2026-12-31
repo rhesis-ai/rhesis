@@ -237,6 +237,22 @@
           ],
           "default": null,
           "title": "Tool Calls"
+        },
+        "context": {
+          "anyOf": [
+            {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Context"
         }
       },
       "title": "ReplyExpect",

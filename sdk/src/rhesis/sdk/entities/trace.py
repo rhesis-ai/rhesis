@@ -522,6 +522,10 @@ class Trace(BaseEntity):
     _span_index_base: int = PrivateAttr(default=1)
     # A unit of a target that judges one span or turn: its first root is the span judged.
     _is_unit: bool = PrivateAttr(default=False)
+    # The turns before the one a unit is, or sits in, for a judge to read what led to it.
+    _turns_before: List[TraceTurn] = PrivateAttr(default_factory=list)
+    # The turn a judged step sits in; None for a turn and for a whole trace.
+    _turn_around: Optional["Trace"] = PrivateAttr(default=None)
 
     @model_validator(mode="before")
     @classmethod
@@ -805,6 +809,11 @@ class Trace(BaseEntity):
         if len(places) == 1 and not self.turns_stamped and not _carries_turn(places[0][1]):
             return [(0, list(self.root_spans), self.spans())]
         return [(place, [root], _subtree(root)) for place, root in places]
+
+    def _last_root(self) -> Optional[Span]:
+        """The last root of the last turn, or None without spans."""
+        turns = self._turn_spans()
+        return turns[-1][1][-1] if turns else None
 
     def turns(self) -> List[TraceTurn]:
         """Every turn, in order: a conversation of one or more turns. A lone response is a

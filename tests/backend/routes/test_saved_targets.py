@@ -145,6 +145,50 @@ class TestMetricsFollowingASavedTarget:
         assert body["saved_target"] == {"id": saved["id"], "name": saved["name"]}
         assert body["config"]["target"] == {**REFUND, "aggregate": "share", "min_share": 0.9}
 
+    def test_a_question_the_saved_target_cant_answer_is_refused(
+        self, authenticated_client, in_project
+    ):
+        """A test expects nothing of one step, whether the step comes from the metric or from
+        the saved target it follows, on create, on update and when the target is edited."""
+        step = _save(authenticated_client)
+        question = {"evaluation_prompt": "Same as {{ expected.response }}?"}
+
+        created = authenticated_client.post(
+            METRICS, json=_metric("New", saved_target_id=step["id"], **question)
+        )
+        plain = authenticated_client.post(METRICS, json=_metric("Plain", **question)).json()
+        updated = authenticated_client.put(
+            f"{METRICS}{plain['id']}", json={"saved_target_id": step["id"]}
+        )
+        turn = _save(authenticated_client, name="Each turn", target={"on": "turn"})
+        follows = authenticated_client.put(
+            f"{METRICS}{plain['id']}", json={"saved_target_id": turn["id"]}
+        )
+        edited = authenticated_client.put(f"{SAVED}{turn['id']}", json={"target": REFUND})
+
+        assert follows.status_code == status.HTTP_200_OK, follows.text
+        for refused in (created, updated, edited):
+            assert refused.status_code >= 400, refused.text
+            assert "expects nothing of a single step" in refused.text
+
+    def test_a_step_metric_can_move_to_a_turn_and_name_what_it_needs(
+        self, authenticated_client, in_project
+    ):
+        turn = _save(authenticated_client, name="Each turn", target={"on": "turn"})
+        metric = authenticated_client.post(
+            METRICS, json=_metric("Moves", config={"target": {"on": "tool_call"}})
+        ).json()
+
+        response = authenticated_client.put(
+            f"{METRICS}{metric['id']}",
+            json={
+                "saved_target_id": turn["id"],
+                "evaluation_prompt": "Same as {{ expected.response }}?",
+            },
+        )
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+
     def test_an_unknown_name_is_refused(self, authenticated_client, in_project):
         response = authenticated_client.post(
             METRICS, json=_metric("Refund follows policy", saved_target_name="Nope")

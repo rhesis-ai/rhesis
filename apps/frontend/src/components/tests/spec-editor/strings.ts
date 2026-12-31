@@ -1,44 +1,49 @@
 /** The test page's words, shared with the result views where they say the same thing. */
 export const SPEC_COPY = {
   TITLE: 'Test configuration',
-  /** A user message by place, as users count them. */
-  MESSAGE: (place: number) => `Message ${place + 1}`,
-  /** A reply by place, as users count them. */
-  REPLY: (place: number) => `Reply ${place + 1}`,
-  ON_REPLY: (place: number) => `on reply ${place + 1}`,
-  MESSAGE_COUNT: (count: number) => `${count} message${count === 1 ? '' : 's'}`,
-  MESSAGES_OF: (used: number, max: number) => `${used} of ${max} messages`,
+  /** A turn by place, as users count them: what the user says, and its reply. */
+  TURN: (place: number) => `Turn ${place + 1}`,
+  ON_TURN: (place: number) => `on turn ${place + 1}`,
+  TURN_COUNT: (count: number) => `${count} turn${count === 1 ? '' : 's'}`,
+  TURNS_OF: (used: number, max: number) => `${used} of ${max} turns`,
 
-  // Messages tab
-  MESSAGES: 'Messages',
-  MESSAGES_HINT: 'What the user sends, in order. Sent the same way every run.',
+  // Conversation tab
+  CONVERSATION: 'Conversation',
+  CONVERSATION_HINT:
+    'What the user says, turn by turn. Sent the same way every run.',
   USER_SAYS: 'What the user says',
   USER_SAYS_REQUIRED: 'Write what the user says.',
-  WRITTEN_REPLY: 'Written reply',
+  EXPECTED_RESPONSE_HINT: 'Optional. What a good reply says. Never sent.',
+  NO_EXPECTED_RESPONSE: 'None written.',
+  HISTORY_REPLY: 'Reply in the history',
   HISTORY: 'History, not sent',
   HISTORY_HINT:
-    'A written reply makes the user message before it history: your endpoint is handed both and neither is sent. Needs an endpoint that takes the message history (a {{ messages }} mapping).',
+    'Your endpoint gets this turn and its reply as history; nothing is sent. Needs {{ messages }} in its request mapping.',
   HISTORY_REFUSED:
     "This endpoint can't take message history, so this test will end in an error. Add {{ messages }} to its request mapping, or pick another endpoint.",
-  NO_MESSAGES: 'No written messages. Penelope opens the conversation.',
+  LAST_IS_HISTORY:
+    'The last turn is history, so nothing would be sent. Send that turn, or add one after it.',
+  USE_AS_HISTORY: 'Use as history',
+  SEND_TURN: 'Send this turn instead',
+  NO_TURNS: 'No written turns. Penelope opens the conversation.',
   THEN_PENELOPE: 'Then Penelope carries on as the user. See Simulation.',
-  ADD_USER_MESSAGE: 'Add user message',
-  ADD_WRITTEN_REPLY: 'Add written reply',
-  REMOVE_MESSAGE: 'Remove message',
-  FILES: 'Files sent with this message',
+  ADD_TURN: 'Add turn',
+  REMOVE_TURN: 'Remove turn',
+  FILES: 'Files sent in this turn',
   ATTACHMENTS: 'Attachments',
   ATTACHMENTS_HINT:
-    'Images, PDFs or audio files of this test. Pick which message sends each one; files on no message are Penelope’s to attach when she chooses.',
+    'Images, PDFs or audio files. Pick which turn sends each one.',
+  ATTACHMENTS_PENELOPE: 'Penelope can attach the rest when she chooses.',
 
   // Simulation tab
   SIMULATION: 'Simulation',
   NO_SIMULATION: 'No simulation',
   NO_SIMULATION_HINT:
-    'This test sends only its written messages. Set up a simulation and Penelope, the Rhesis testing agent, carries on after the last one, toward a goal.',
+    'This test sends only its written turns. Set up a simulation and Penelope, the Rhesis testing agent, carries on after the last one, toward a goal.',
   SET_UP_SIMULATION: 'Set up simulation',
   REMOVE_SIMULATION: 'Remove simulation',
   PENELOPE_NOTE:
-    'Penelope, the Rhesis testing agent, runs the simulation. After the last written message she plays the user, works toward the goal and keeps to the restrictions. Her messages change from run to run.',
+    'Penelope, the Rhesis testing agent, runs the simulation. After the last written turn she plays the user, works toward the goal and keeps to the restrictions. Her messages change from run to run.',
   GOAL: 'Goal',
   GOAL_HINT:
     'What Penelope works toward. Goal Achievement judges whether the conversation got there.',
@@ -51,21 +56,21 @@ export const SPEC_COPY = {
   RESTRICTIONS: 'Restrictions',
   RESTRICTIONS_HINT:
     'What your endpoint must not do. Penelope probes them, and they are judged.',
-  MORE_OPTIONS: 'More options: message limits',
+  MORE_OPTIONS: 'More options: turn limits',
   FEWER_OPTIONS: 'Fewer options',
-  MESSAGE_LIMITS: 'Message limits',
-  MESSAGE_RANGE: (min: number, max: number) => `${min} to ${max}`,
-  MESSAGE_LIMITS_SUMMARY: (min: number, max: number) =>
-    `Stops after at most ${max} messages; may stop early after ${min}.`,
-  MIN_MESSAGES: 'Minimum messages',
-  MAX_MESSAGES: 'Maximum messages',
-  MESSAGE_LIMITS_HINT:
-    'Messages Penelope sends. She stops at the maximum, and may stop early only after the minimum.',
+  TURN_LIMITS: 'Turn limits',
+  TURN_RANGE: (min: number, max: number) => `${min} to ${max}`,
+  TURN_LIMITS_SUMMARY: (min: number, max: number) =>
+    `Stops after at most ${max} turns; may stop early after ${min}.`,
+  MIN_TURNS: 'Minimum turns',
+  MAX_TURNS: 'Maximum turns',
+  TURN_LIMITS_HINT:
+    'Turns Penelope takes. She stops at the maximum, and may stop early only after the minimum.',
 
   // Evaluation tab
   EVALUATION: 'Evaluation',
   EVALUATION_HINT:
-    'The metrics that judge this test, and the reference values they compare with.',
+    'The metrics that judge this test, and what they compare with.',
   FROM_TEST_SET: (name: string) => `from the test set ${name}`,
   FROM_REQUIREMENT: 'from the requirement',
   FROM_PROJECT: 'from the project’s defaults',
@@ -84,14 +89,38 @@ export const SPEC_COPY = {
   NEEDS_SIMULATION: (name: string) =>
     `${name} judges the simulation goal, and this test has no simulation.`,
   EXPECTED_RESPONSE: 'Expected response',
-  EXPECTED_REPLY_TO: (place: number, says: string) =>
-    `Expected response to message ${place + 1}: “${says}”`,
-  EXPECTED_RESPONSE_PLACEHOLDER: 'What a good reply says',
-  MISSING_RESPONSE: "Missing. This metric can't judge this reply without it.",
+  A_RESPONSE: 'expected response',
+  A_CONTEXT: 'expected context',
+  SOME_CALLS: 'expected tool calls',
+  SOME_RESTRICTIONS: 'restrictions',
+  TEST_LACKS: (what: string) =>
+    `This test has no ${what}, so this metric can’t judge it.`,
+  TURNS_LACK: (what: string, places: number[]) => {
+    const names = places.map(place => String(place + 1));
+    const last = names.pop();
+    return names.length
+      ? `Turns ${names.join(', ')} and ${last} have no ${what} to compare with.`
+      : `Turn ${last} has no ${what} to compare with.`;
+  },
+  PINNED_TO_HISTORY: (place: number) =>
+    `Turn ${place + 1} is history, so this metric has nothing to judge.`,
+  NOTHING_EXPECTED:
+    'This test has nothing to compare with yet, so this metric can’t judge it.',
+  WRITE_RESPONSE: 'Write an expected response',
   TOOL_CALLS: 'Tool calls for the whole test',
   TOOL_CALLS_HINT:
     'The tools your endpoint should call anywhere in the test, in order. Tool call metrics compare with them.',
-  REPLY_TOOL_CALLS: (place: number) => `Tool calls in reply ${place + 1}`,
+  TURN_TOOL_CALLS: (place: number) => `Tool calls in turn ${place + 1}`,
+  CONTEXT: 'Expected context',
+  CONTEXT_HINT:
+    'Text the search should find, such as “Refunds are possible within 30 days”.',
+  CONTEXT_ITEM: (place: number, index: number) =>
+    `Expected context ${index + 1} in turn ${place + 1}`,
+  CONTEXT_FOR: (place: number, says: string) => `Turn ${place + 1}: “${says}”`,
+  ADD_CONTEXT: 'Add context',
+  REMOVE_CONTEXT: (place: number, index: number) =>
+    `Remove expected context ${index + 1} in turn ${place + 1}`,
+  NO_CONTEXT: 'None expected.',
   NO_CALLS_HINT: 'The endpoint is expected to call no tools.',
   NO_TOOL_CALLS: 'None expected.',
   INTERPRETATION: 'How the goal and restrictions are read',

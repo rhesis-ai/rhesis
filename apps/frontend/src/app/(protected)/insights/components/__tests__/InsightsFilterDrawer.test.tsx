@@ -67,8 +67,8 @@ describe('InsightsFilterDrawer how the tests run', () => {
 
   it('applies the message counts left checked', () => {
     const onApply = renderDrawer();
-    fireEvent.click(screen.getByRole('checkbox', { name: '1 message' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: '3 messages' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '1 turn' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '3 turns' }));
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     expect(onApply).toHaveBeenCalledWith(
       expect.objectContaining({ sentMessages: ['2'] })
@@ -79,8 +79,8 @@ describe('InsightsFilterDrawer how the tests run', () => {
     const onApply = renderDrawer({
       filters: { ...EMPTY_INSIGHTS_DRAWER_FILTERS, sentMessages: ['2'] },
     });
-    fireEvent.click(screen.getByRole('checkbox', { name: '1 message' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: '3 messages' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '1 turn' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '3 turns' }));
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     expect(onApply).toHaveBeenCalledWith(
       expect.objectContaining({ sentMessages: null })
@@ -90,7 +90,7 @@ describe('InsightsFilterDrawer how the tests run', () => {
   it('hides the message counts when the runs send only one', () => {
     renderDrawer({ messageOptions: [0] });
     expect(
-      screen.queryByRole('checkbox', { name: 'No written messages' })
+      screen.queryByRole('checkbox', { name: 'No written turns' })
     ).not.toBeInTheDocument();
     expect(
       screen.getByRole('checkbox', { name: 'Has not' })
@@ -103,7 +103,7 @@ describe('InsightsFilterDrawer how the tests run', () => {
       screen.queryByRole('checkbox', { name: 'Has not' })
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole('checkbox', { name: '1 message' })
+      screen.queryByRole('checkbox', { name: '1 turn' })
     ).not.toBeInTheDocument();
   });
 

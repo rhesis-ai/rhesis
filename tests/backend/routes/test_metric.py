@@ -759,7 +759,7 @@ class TestTargetSummaries:
 _NUMERIC_SYNTHESIZED = {
     "name": "Factual Accuracy",
     "description": "Measures factual accuracy of the response.",
-    "evaluation_prompt": "Evaluate {{response}} for factual accuracy.",
+    "evaluation_prompt": "Evaluate the response for factual accuracy.",
     "evaluation_steps": "1. Read the response.\n2. Assign a score.",
     "score_type": "numeric",
     "min_score": 1.0,
@@ -773,7 +773,7 @@ _NUMERIC_SYNTHESIZED = {
 _CATEGORICAL_SYNTHESIZED = {
     "name": "Tone Appropriateness",
     "description": "Checks if the response tone is appropriate.",
-    "evaluation_prompt": "Classify the tone of {{response}}.",
+    "evaluation_prompt": "Classify the tone of the response.",
     "evaluation_steps": None,
     "score_type": "categorical",
     "min_score": None,
@@ -929,6 +929,26 @@ class TestMetricImprove(MetricTestMixin, BaseEntityTests):
         data = response.json()
         assert data["id"] == metric_id
         assert data["threshold"] == 4.0
+
+    @patch("rhesis.sdk.metrics.synthesizer.MetricSynthesizer.improve")
+    def test_improving_a_step_metric_cant_compare_it_with_the_test(
+        self, mock_improve, metric_factory
+    ):
+        """The model doesn't see the step target it keeps, so its question is checked here."""
+        metric = metric_factory.create(
+            {**self.get_sample_data(), "config": {"target": {"on": "tool_call"}}}
+        )
+        mock_improve.return_value = {
+            **_IMPROVED_NUMERIC,
+            "evaluation_prompt": "Same as {{ expected.response }}?",
+        }
+
+        response = metric_factory.client.post(
+            self.endpoints.improve(metric["id"]), json={"prompt": "compare it"}
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+        assert "expects nothing of a single step" in response.text
 
     def test_improve_metric_not_found(self, metric_factory):
         """Improve endpoint returns 404 for non-existent metric."""

@@ -75,8 +75,8 @@ const TARGET_FIELDS = [
   { value: 'instructions', label: SPEC_COPY.INSTRUCTIONS },
   { value: 'restrictions', label: 'Restrictions' },
   { value: 'scenario', label: SPEC_COPY.SCENARIO },
-  { value: 'min_messages', label: SPEC_COPY.MIN_MESSAGES },
-  { value: 'max_messages', label: SPEC_COPY.MAX_MESSAGES },
+  { value: 'min_messages', label: SPEC_COPY.MIN_TURNS },
+  { value: 'max_messages', label: SPEC_COPY.MAX_TURNS },
   { value: 'metrics', label: 'Metrics (JSON)' },
   { value: 'language_code', label: 'Language Code' },
   { value: 'metadata', label: 'Metadata' },
@@ -481,16 +481,16 @@ export default function FileImportDrawer({
           <strong>Supported formats:</strong> JSON, JSONL, CSV, Excel
         </Typography>
         <Typography variant="body2">
-          Each row is one test: written messages, a simulation, or both. Give
-          every row a topic; a requirement and a category are optional.
+          Each row is one test: written turns, a simulation, or both. Give every
+          row a topic; a requirement and a category are optional.
         </Typography>
         <Typography variant="caption" component="div" sx={{ mt: 0.5 }}>
           • <strong>Messages:</strong> a <strong>messages</strong> column
           holding the messages as JSON, e.g. <code>{MESSAGES_EXAMPLE}</code>.
           User messages are sent; an assistant message makes the user message
-          before it history. For a test of one message, an{' '}
-          <strong>input</strong> column is the shorthand, optionally with
-          expected_response and language_code
+          before it history. For a test of one turn, an <strong>input</strong>{' '}
+          column is the shorthand, optionally with expected_response and
+          language_code
           <br />• <strong>Simulation:</strong> fill a <strong>goal</strong>, and
           optionally the situation (scenario), how Penelope plays the user
           (instructions), restrictions, min_messages or max_messages. With

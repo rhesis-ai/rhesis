@@ -16,6 +16,8 @@ from pydantic import (
 
 from rhesis.sdk.entities.endpoint_report import EndpointReport, TargetAvailability
 from rhesis.sdk.metrics.base import ScoreType, ThresholdOperator
+from rhesis.sdk.metrics.mentions import compares_with_test, mention_problems, mentions
+from rhesis.sdk.metrics.metric_input import MENTIONING_TEXT
 from rhesis.sdk.metrics.targets import PER_SPAN, TARGETS, TargetKind
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.models.factory import get_model
@@ -47,6 +49,8 @@ def _target_choices() -> List[Dict[str, Any]]:
             "per_span": preset.span_kind is not None,
         }
         for kind, preset in TARGETS.items()
+        # A judge of the run and of the conversation read the same, so one name is offered.
+        if kind is not TargetKind.RUN
     ]
 
 
@@ -76,8 +80,9 @@ class GeneratedMetric(BaseModel):
     )
     evaluation_prompt: str = Field(
         description=(
-            "Evaluation criteria text only — no template placeholders, "
-            "nothing substitutes them. Roughly 6-15 lines: name something "
+            "Evaluation criteria text only. What the test expects is named in double "
+            "braces, such as {{ expected.response }}, only when the metric can't be "
+            "judged without it. Roughly 6-15 lines: name something "
             "a reader could point at in the output, then one bullet per "
             "testable clause, then score bands tied to conditions rather "
             "than adverbs. The evaluation engine injects runtime context "
@@ -175,6 +180,10 @@ class GeneratedMetric(BaseModel):
         """
         if not self.name.strip():
             raise ValueError("name can't be empty")
+        target = getattr(self.target, "on", self.target)
+        texts = [getattr(self, key, None) for key in MENTIONING_TEXT]
+        if problems := list(mention_problems(texts, target)):
+            raise ValueError("; ".join(problems))
         categories = [category.strip().lower() for category in self.categories or []]
         if "" in categories:
             raise ValueError("a category can't be empty")
@@ -305,7 +314,9 @@ class MetricSynthesizer:
 
         metric = self._generate_metric(rendered)
         steps = metric.pop("steps", None) or []
-        if report is not None:
+        # A step can't be compared with what a test expects, so such a metric keeps its target.
+        compares = compares_with_test(mentions(*(metric.get(key) for key in MENTIONING_TEXT)))
+        if report is not None and not compares:
             metric["target"] = _step_target(metric.get("target"), steps, report)
         if metric["score_type"] == ScoreType.NUMERIC and metric["threshold_operator"] is None:
             # The platform's default; sending None would store a metric without one.

@@ -20,7 +20,7 @@ test('T1 write a question in the Manual Test Writer with an expected response an
   expect.soft(sc.fact('page', await h.testPageFacts(sc, found[0].id))).toEqual({ has_simulation: false, tool_calls_shown: ['lookup_order', 'issue_refund'] });
 
   const more = named('T1 more messages: where is my refund?');
-  const { exported, testId } = await sc.step('Export a row, then open it with "More messages in the editor"', () =>
+  const { exported, testId } = await sc.step('Export a row, then open it with "More turns in the editor"', () =>
     h.writerExportThenEditor(sc, { input: more, category: 'Reliability', topic: 'Refunds', requirement: 'Reliability' }));
   expect.soft(sc.fact('export.records', (exported as any[]).map(r => ({ topic: r.topic, requirement: r.requirement, input: clean(h.firstMessage(r)) })))).toEqual([
     { topic: 'Reliability › Refunds', requirement: 'Reliability', input: clean(more) },
@@ -49,7 +49,7 @@ test('T3 edit a test expected response and tool calls, reload, nothing dropped',
   const input = named('T3 what is your refund policy?');
   const t = await sc.must('POST', '/tests/', { ...h.question(input, { expected: 'Old answer.', toolCalls: [{ name: 'lookup_order' }], topic: 'Reliability › Refunds' }), project_id: sc.project });
   await sc.step('Edit the expected response', () => h.editExpectedResponse(sc, t.id, 'Refunds within 30 days of delivery.'));
-  await sc.step('Edit the expected tool calls', () => h.editExpectedToolCalls(sc, t.id, ['lookup_order', 'issue_refund', 'send_email'], 'Tool calls in reply 1'));
+  await sc.step('Edit the expected tool calls', () => h.editExpectedToolCalls(sc, t.id, ['lookup_order', 'issue_refund', 'send_email'], 'Tool calls in turn 1'));
   expect.soft(sc.fact('after_edit', await h.readTest(sc, t.id))).toMatchObject({
     input: clean(input), expected_response: 'Refunds within 30 days of delivery.', topic: 'Refunds',
     reply_tool_calls: ['lookup_order', 'issue_refund', 'send_email'],

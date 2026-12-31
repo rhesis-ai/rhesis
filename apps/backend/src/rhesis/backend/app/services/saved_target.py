@@ -21,7 +21,12 @@ from rhesis.backend.app.crud.saved_target import (
     metrics_using,
     set_metric_config,
 )
-from rhesis.backend.app.schemas.metric import accepted_params, check_metric_config, read_target
+from rhesis.backend.app.schemas.metric import (
+    accepted_params,
+    check_metric_config,
+    check_names_on,
+    read_target,
+)
 from rhesis.backend.app.schemas.saved_target import PASS_RULE_KEYS
 
 _TARGET = MetricConfigKey.TARGET.value
@@ -177,7 +182,9 @@ def apply_to_metrics(
     refused: List[str] = []
     for metric in metrics_using(db, saved_target.id):
         try:
-            rewritten.append((metric, linked_config(metric, definition, metric.config)))
+            config = linked_config(metric, definition, metric.config)
+            check_names_on(metric, config)
+            rewritten.append((metric, config))
         except (ValueError, TypeError) as e:
             refused.append(f"{metric.name}: {e}")
     if refused:

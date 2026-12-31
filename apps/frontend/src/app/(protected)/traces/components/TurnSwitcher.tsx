@@ -21,25 +21,23 @@ export default function TurnSwitcher({
   return (
     <Box
       role="group"
-      aria-label="Conversation messages"
+      aria-label="Conversation turns"
       sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}
     >
       <IconButton
         size="small"
-        aria-label="Previous message"
+        aria-label="Previous turn"
         disabled={!hasPrevious}
         onClick={() => index !== null && onChange(index - 1)}
       >
         <ChevronLeftIcon fontSize="small" />
       </IconButton>
       <Typography variant="body2" color="text.secondary" aria-live="polite">
-        {index === null
-          ? `${count} messages`
-          : `Message ${index + 1} of ${count}`}
+        {index === null ? `${count} turns` : `Turn ${index + 1} of ${count}`}
       </Typography>
       <IconButton
         size="small"
-        aria-label="Next message"
+        aria-label="Next turn"
         disabled={!hasNext}
         onClick={() => index !== null && onChange(index + 1)}
       >

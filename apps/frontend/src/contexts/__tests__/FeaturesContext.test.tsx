@@ -9,6 +9,7 @@ import {
   useFeature,
   useFeaturesState,
   useIsLocalMode,
+  useDefaultModelLabel,
   useModelsReady,
   usePlan,
   useEmbeddingsEnabled,
@@ -522,6 +523,30 @@ describe('usePlan', () => {
     );
 
     expect(screen.getByTestId('plan')).toHaveTextContent('none');
+  });
+});
+
+describe('default model label', () => {
+  function LabelProbe() {
+    return <div data-testid="label">{useDefaultModelLabel()}</div>;
+  }
+
+  it.each([
+    ['openai/gpt-judge', 'Default model · openai/gpt-judge'],
+    [undefined, 'Default model'],
+  ])('names the model when the server does (%s)', (name, label) => {
+    render(
+      <FeaturesProvider
+        initialFeatures={{
+          license: LICENSE,
+          enabled: [],
+          default_evaluation_model: name,
+        }}
+      >
+        <LabelProbe />
+      </FeaturesProvider>
+    );
+    expect(screen.getByTestId('label')).toHaveTextContent(label);
   });
 });
 

@@ -107,7 +107,9 @@ def _is_plain_question(test: Test) -> bool:
     if len(test.messages) != 1 or test.messages[0].files:
         return False
     replies = test.expect.replies
-    return len(replies) <= 1 and all(reply.tool_calls is None for reply in replies)
+    return len(replies) <= 1 and all(
+        reply.tool_calls is None and reply.context is None for reply in replies
+    )
 
 
 def _json(value: Any) -> str:

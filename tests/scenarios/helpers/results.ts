@@ -42,11 +42,11 @@ export async function resultView(sc: Scenario, runId: string, text: RegExp) {
   await openResultRow(sc, runId, text);
   const page = sc.page;
   const tabs = (await drawer(page).getByRole('tab').allInnerTexts()).map(clean);
-  const conv = await panel(page, 'Messages');
+  const conv = await panel(page, 'Conversation');
   const convText = clean(await conv.innerText());
   const out = {
     tabs,
-    messages: await conv.getByRole('heading', { name: /^Message \d+$/ }).count(),
+    messages: await conv.getByRole('heading', { name: /^Turn \d+$/ }).count(),
     checks_line: convText.match(/\d+ of \d+ checks? passed/)?.[0] ?? null,
     listed_metrics: (await conv.getByRole('listitem').allInnerTexts()).map(clean).sort(),
     has_override: await conv.getByRole('button', { name: 'Override' }).isVisible().catch(() => false),

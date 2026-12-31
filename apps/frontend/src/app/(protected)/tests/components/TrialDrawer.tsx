@@ -386,7 +386,7 @@ export default function TrialDrawer({
                   <Box>
                     <Box sx={{ mb: 2 }}>
                       <Typography variant="caption" color="text.secondary">
-                        {`Test Execution: ${SPEC_COPY.MESSAGE_COUNT(trialResponse.sentCount)} completed`}
+                        {`Test Execution: ${SPEC_COPY.TURN_COUNT(trialResponse.sentCount)} completed`}
                       </Typography>
                     </Box>
                     <ConversationHistory

@@ -26,6 +26,7 @@ from rhesis.sdk.metrics.targets import (
     Unit,
     a_judge_units,
     check_target,
+    failed_ending,
     judge_units,
     targets_for,
     unit_expectations,
@@ -140,6 +141,7 @@ class ConnectorStrategy:
                         threshold,
                         self._score_evaluator,
                     )
+                    result = await asyncio.to_thread(_held_to_ending, result, inputs)
             except Exception as e:
                 logger.error(
                     f"Async connector metric '{class_name}' error: {e}",
@@ -360,6 +362,7 @@ def _evaluate_connector_metrics(
                     threshold,
                     score_evaluator,
                 )
+                result = _held_to_ending(result, inputs)
             results[metric_name or class_name] = result
         except Exception as e:
             logger.error(
@@ -449,6 +452,13 @@ def _connector_response_to_result(
         threshold=threshold,
         duration_ms=raw_result.get("duration_ms"),
     )
+
+
+def _held_to_ending(result: Dict[str, Any], inputs: EvaluationInputs) -> Dict[str, Any]:
+    """``result`` on the whole trace, which can't pass when its last turn failed."""
+    if result.get("is_successful") is True and (reason := failed_ending(inputs.load_trace())):
+        return {**result, "is_successful": False, "reason": reason}
+    return result
 
 
 def _build_sender_not_configured_results(

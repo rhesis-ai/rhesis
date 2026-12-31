@@ -3,6 +3,7 @@
 import asyncio
 import functools
 import logging
+from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 from uuid import UUID
 
@@ -74,7 +75,13 @@ from rhesis.backend.app.utils.model_errors import (
     ModelNotConfiguredError,
     describe_model_error,
 )
-from rhesis.backend.metrics.applicability import required_expectations
+from rhesis.backend.metrics.applicability import (
+    EXPECTATION_NOUNS,
+    has_expectation,
+    named_steps,
+    required_expectations,
+    stated_expectations,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -312,7 +319,7 @@ def judge_calls_detail(estimate: JudgeCallEstimate) -> str:
         for scope, calls in estimate.by_scope.items()
     ]
     if estimate.goal_stops:
-        parts.append(f"up to {estimate.goal_stops} from Penelope's goal judge on her messages")
+        parts.append(f"up to {estimate.goal_stops} from Penelope's goal judge on her turns")
     detail = ", ".join(parts) + "."
     if MetricScope.RUN.value in estimate.by_scope:
         detail += PICKS_REPLACE
@@ -422,7 +429,7 @@ def given_turns_result(
     total = sum(counts.values())
     if not total:
         return _make_result(
-            check_id, PreflightCheckStatus.SKIPPED, "No test has assistant messages as history"
+            check_id, PreflightCheckStatus.SKIPPED, "No test has turns written as history"
         )
     if takes_history:
         return _make_result(
@@ -435,7 +442,7 @@ def given_turns_result(
         check_id,
         PreflightCheckStatus.WARNING,
         f"{total} test(s) with written history will end in an error ({where})",
-        "Assistant messages written into a test reach the endpoint as message history, and "
+        "Turns used as history reach the endpoint as message history, and "
         "this endpoint's request mapping has no {{ messages }}. Add it, or run these tests on "
         "an endpoint that has it.",
     )
@@ -950,13 +957,26 @@ async def _validate_metrics_loadable(
 
 
 TOOL_CALLS_CLASS_NAMES = {"DeepEvalToolUse"}
+_SAID_PER_MESSAGE = ("response", "context")
+
+
+@dataclass
+class ExpectationGap:
+    """How many of a set's messages or tests (``counted``) leave one expectation unsaid."""
+
+    counted: str
+    total: int = 0
+    missing: int = 0
+
+    def count(self, said: bool) -> None:
+        self.total += 1
+        self.missing += not said
 
 
 def _check_metric_endpoint_issues(
     metrics: List[Metric],
     capabilities: EndpointCapabilities,
-    missing_ground_truth_count: int,
-    total_turns: int,
+    gaps: Dict[str, ExpectationGap],
 ) -> list[str]:
     """Return one issue string per incompatible metric (deduplicated by metric)."""
     issues: list[str] = []
@@ -966,11 +986,13 @@ def _check_metric_endpoint_issues(
             issues.append(
                 f"{name} requires context but endpoint response mapping has no context field"
             )
-        if missing_ground_truth_count > 0 and "response" in required_expectations(m):
-            issues.append(
-                f"{name} needs an expected response, and {missing_ground_truth_count} of "
-                f"{total_turns} sent message(s) have none. It is not applicable to those."
-            )
+        for need in required_expectations(m):
+            gap = gaps.get(need)
+            if gap and gap.missing:
+                issues.append(
+                    f"{gap.missing} of {gap.total} {gap.counted} have no "
+                    f"{EXPECTATION_NOUNS[need]}, so {name} is not applicable to those."
+                )
         tool_calls = MappedField.TOOL_CALLS in capabilities.mapped
         if m.class_name in TOOL_CALLS_CLASS_NAMES and not tool_calls:
             issues.append(
@@ -996,11 +1018,14 @@ def _metric_target_issues(db: Session, endpoint: Endpoint, metrics: List[Metric]
                 score_type=m.score_type,
             )
             warnings = check_target_on_endpoint(endpoint, target, load_report, supported)
+            for step in named_steps(m):
+                warnings += check_target_on_endpoint(endpoint, step, load_report)
         except TargetNotPossible as e:
             warnings = [str(e)]
         except ValueError:  # a target this SDK can't read; loading the metric reports it
             continue
-        issues += [f"{name}: {warning}" for warning in warnings]
+        # A target and a name can ask for the same step.
+        issues += [f"{name}: {warning}" for warning in dict.fromkeys(warnings)]
     return issues
 
 
@@ -1013,27 +1038,37 @@ def _issues_result(check_id: str, issues: list[str]) -> PreflightCheckResult:
     return _make_result(check_id, PreflightCheckStatus.WARNING, message, "\n".join(issues))
 
 
-def _ground_truth_counts(db: Session, test_set_id: UUID) -> tuple[int, int]:
-    """The sent user messages of the set's tests without a simulation, and how many of them
-    expect no response."""
+def _expectation_gaps(db: Session, test_set_id: UUID) -> Dict[str, ExpectationGap]:
+    """What the set's tests leave unsaid, by expectation. A response and context are said per
+    message, so they are counted over the messages sent by tests without a simulation; the
+    rest is said once per test."""
     rows = (
-        db.query(Test.messages, Test.expect_data)
+        db.query(
+            Test.messages,
+            Test.expect_data,
+            Test.simulate,
+            Test.goal,
+            Test.instructions,
+            Test.restrictions,
+        )
         .join(test_test_set_association, Test.id == test_test_set_association.c.test_id)
         .filter(
             test_test_set_association.c.test_set_id == test_set_id,
             Test.deleted_at.is_(None),
-            Test.simulate.is_(False),
         )
         .all()
     )
-    total = missing = 0
-    for messages, expect in rows:
-        sent, expected = _sent_places(messages), (expect or {}).get("replies") or []
-        total += len(sent)
-        for place in sent:
-            reply = expected[place] if place < len(expected) else None
-            missing += not (isinstance(reply, dict) and reply.get("response"))
-    return total, missing
+    gaps = {
+        name: ExpectationGap("sent turn(s)" if name in _SAID_PER_MESSAGE else "test(s)")
+        for name in EXPECTATION_NOUNS
+    }
+    for row in rows:
+        stated = stated_expectations(row)
+        sent = [] if row.simulate else [stated.reply(p) for p in _sent_places(row.messages)]
+        for name, gap in gaps.items():
+            for said_by in sent if name in _SAID_PER_MESSAGE else [stated]:
+                gap.count(has_expectation(said_by, name))
+    return gaps
 
 
 def _sent_places(messages: Any) -> list[int]:
@@ -1076,12 +1111,10 @@ def _metric_compatibility_result(
 
     capabilities = endpoint_capabilities(endpoint)
 
-    if any("response" in required_expectations(m) for m in fitting):
-        total_turns, missing_ground_truth = _ground_truth_counts(db, test_set_id)
-    else:
-        total_turns = missing_ground_truth = 0
+    compares = any(required_expectations(m) for m in fitting)
+    gaps = _expectation_gaps(db, test_set_id) if compares else {}
 
-    issues = _check_metric_endpoint_issues(fitting, capabilities, missing_ground_truth, total_turns)
+    issues = _check_metric_endpoint_issues(fitting, capabilities, gaps)
     issues += _metric_target_issues(db, endpoint, fitting)
 
     if issues:
@@ -1266,7 +1299,7 @@ def _names(requirement_map: Dict[str, str], ids: List[str]) -> str:
 
 def _goal_needers(scopes: MetricScopes, test: Any) -> set[str]:
     """Names of the test's metrics left out because it has no simulation goal."""
-    from rhesis.backend.metrics.applicability import lacks_what_it_needs, stated_expectations
+    from rhesis.backend.metrics.applicability import lacks_what_it_needs
 
     expectations = stated_expectations(test)
     return {s.name for s in scopes.for_test(test) if lacks_what_it_needs(s.subject, expectations)}

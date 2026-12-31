@@ -381,7 +381,9 @@ class TestAnyMetric:
 
         assert response.status_code == status.HTTP_200_OK, response.text
         assert [m["name"] for m in response.json()["metrics"]] == ["Exactness"]
-        assert "Exactness needs a reference answer" in " ".join(response.json()["warnings"])
+        assert "Exactness compares with what a test expects (expected response)" in " ".join(
+            response.json()["warnings"]
+        )
 
     def test_the_ordinary_metrics_carry_no_warning(
         self, authenticated_client, db_project, project_metrics

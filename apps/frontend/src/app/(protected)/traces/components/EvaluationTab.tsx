@@ -186,7 +186,7 @@ function groupIntro(group: ResultCheckGroup, test: TestResultDetail) {
   return null;
 }
 
-/** "6 of 10 messages · Oct 20, 2:15 PM", from the test as it ran. */
+/** "6 of 10 turns · Oct 20, 2:15 PM", from the test as it ran. */
 function testMeta(test: TestResultDetail): string {
   const spec = specOfResult(test);
   const parts: string[] = [];
@@ -195,10 +195,10 @@ function testMeta(test: TestResultDetail): string {
   const written = userMessages(spec).length;
   if (used) {
     parts.push(
-      max ? SPEC_COPY.MESSAGES_OF(used, max) : SPEC_COPY.MESSAGE_COUNT(used)
+      max ? SPEC_COPY.TURNS_OF(used, max) : SPEC_COPY.TURN_COUNT(used)
     );
   } else if (written) {
-    parts.push(SPEC_COPY.MESSAGE_COUNT(written));
+    parts.push(SPEC_COPY.TURN_COUNT(written));
   }
   if (test.created_at) parts.push(format(new Date(test.created_at), 'PPp'));
   return parts.join(' · ');

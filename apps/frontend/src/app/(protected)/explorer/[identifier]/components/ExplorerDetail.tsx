@@ -814,7 +814,7 @@ function AddTestDialog({
           // eslint-disable-next-line jsx-a11y/no-autofocus -- the user just opened this form
           autoFocus
           label={SPEC_COPY.USER_SAYS}
-          placeholder={EXPLORER_COPY.FIRST_MESSAGE}
+          placeholder={EXPLORER_COPY.FIRST_TURN}
           fullWidth
           multiline
           minRows={2}

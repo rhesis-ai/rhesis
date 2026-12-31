@@ -29,7 +29,7 @@ import { Model } from '@/utils/api-client/interfaces/model';
 import CircularProgress from '@mui/material/CircularProgress';
 import { EntityType } from '@/utils/api-client/interfaces/tag';
 import { SCORE_TYPES } from '@/constants/score-types';
-import { DEFAULT_MODEL_LABEL } from '@/constants/model-types';
+import { useDefaultModelLabel } from '@/contexts/FeaturesContext';
 import { useMetricTargetOptions, useTypeLookups } from '@/hooks/useLookups';
 import { formatMetricTarget, METRIC_TARGET } from '@/utils/metric-targets';
 import {
@@ -47,8 +47,7 @@ import {
 } from '@/utils/error-utils';
 import type { TargetSummary } from '@/app/(protected)/metrics/components/MetricTargetBuilder';
 import TargetSummaryText from '@/app/(protected)/metrics/components/TargetSummaryText';
-import { REFERENCE_ANSWER_LABEL } from '@/app/(protected)/metrics/components/ReferenceAnswerField';
-import { JUDGE_INPUT_LABELS, withJudgeInput } from '@/constants/judge-input';
+import { QuestionText } from '@/app/(protected)/metrics/components/QuestionField';
 import { RuleSummary } from '@/app/(protected)/metrics/components/RuleFields';
 import MetricAuthoringFields from '@/app/(protected)/metrics/components/authoring/MetricAuthoringFields';
 import { METRIC_TYPES } from '@/constants/metric-types';
@@ -70,6 +69,7 @@ import {
   directoryCrumb,
 } from '@/constants/page-headers';
 import { NEW_METRIC_STEPS, newMetricTitle } from './new-metric-header';
+import { NEWEST_METRICS_HREF } from '@/app/(protected)/metrics/components/metric-url-state';
 import type { NewMetricInitialTarget } from '@/app/(protected)/metrics/new/components/new-metric-target';
 
 const NO_TARGETS: MetricTargetChoice[] = [];
@@ -92,6 +92,7 @@ export default function NewMetricForm({
 }: NewMetricFormProps) {
   const router = useRouter();
   const notifications = useNotifications();
+  const defaultModelLabel = useDefaultModelLabel();
   const { data: session, status } = useSession();
   const theme = useTheme();
   const isRule = type === METRIC_TYPES.RULE;
@@ -244,17 +245,13 @@ export default function NewMetricForm({
             reasoning: formData.reasoning || '',
             ...scoreFieldsFromForm(formData),
             explanation: formData.explanation || '',
-            ground_truth_required: formData.ground_truth_required,
             metric_type_id: typeLookups[0].id as UUID,
             backend_type_id: backendTypes[0].id as UUID,
             model_id: formData.model_id
               ? (formData.model_id as UUID)
               : undefined,
             owner_id: session?.user?.id as UUID,
-            config: withJudgeInput(
-              { target, ...targetNoteConfig(formData.target) },
-              formData.judge_input
-            ),
+            config: { target, ...targetNoteConfig(formData.target) },
           };
 
       // Create the metric
@@ -296,7 +293,7 @@ export default function NewMetricForm({
           : 'Metric created successfully',
         { severity: warnings.length ? 'warning' : 'success' }
       );
-      router.push('/metrics?tab=directory');
+      router.push(NEWEST_METRICS_HREF);
     } catch (error) {
       const refusal = targetApiError(error);
       if (refusal) {
@@ -513,7 +510,7 @@ export default function NewMetricForm({
           </Typography>
           <Typography sx={{ color: 'text.primary' }}>
             {models.find(model => model.id === formData.model_id)?.name ||
-              DEFAULT_MODEL_LABEL}
+              defaultModelLabel}
           </Typography>
         </Box>
 
@@ -542,7 +539,7 @@ export default function NewMetricForm({
                 color: 'text.primary',
               }}
             >
-              {formData.evaluation_prompt}
+              <QuestionText text={formData.evaluation_prompt} />
             </Typography>
           </Box>
         </Box>
@@ -589,7 +586,7 @@ export default function NewMetricForm({
                       color: 'text.primary',
                     }}
                   >
-                    {step}
+                    <QuestionText text={step} />
                   </Typography>
                 </Box>
               ))}
@@ -621,7 +618,7 @@ export default function NewMetricForm({
                 color: 'text.primary',
               }}
             >
-              {formData.reasoning}
+              <QuestionText text={formData.reasoning} />
             </Typography>
           </Box>
         </Box>
@@ -780,28 +777,6 @@ export default function NewMetricForm({
         <Typography variant="h6" sx={{ mb: 2, color: 'primary.main' }}>
           Judge
         </Typography>
-        <Box sx={{ mb: 3 }}>
-          <Typography
-            variant="subtitle2"
-            color="text.secondary"
-            sx={{ fontWeight: 'medium', mb: 1 }}
-          >
-            The judge reads
-          </Typography>
-          <Typography>{JUDGE_INPUT_LABELS[formData.judge_input]}</Typography>
-        </Box>
-        <Box sx={{ mb: 3 }}>
-          <Typography
-            variant="subtitle2"
-            color="text.secondary"
-            sx={{ fontWeight: 'medium', mb: 1 }}
-          >
-            {REFERENCE_ANSWER_LABEL}
-          </Typography>
-          <Typography>
-            {formData.ground_truth_required ? 'Yes' : 'No'}
-          </Typography>
-        </Box>
         <Box>
           <Typography
             variant="subtitle2"

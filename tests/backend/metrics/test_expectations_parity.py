@@ -33,6 +33,10 @@ EXTRA = {
         ),
         expect=Expect(replies=[ReplyExpect(tool_calls=[CALL])]),
     ),
+    "context": lambda: TestSpec(
+        messages=[{"role": "user", "content": "How long does a refund take?"}],
+        expect={"replies": [ReplyExpect(context=["Refunds take 5 days."])]},
+    ),
     "history_then_calls": lambda: TestSpec(
         messages=[
             {"role": "user", "content": "Hi"},

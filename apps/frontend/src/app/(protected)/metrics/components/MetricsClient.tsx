@@ -19,9 +19,10 @@ import {
   useRequirements,
   useMetricTargets,
 } from '@/hooks/useLookups';
-import { metricsList } from './list';
+import { METRIC_SORTS, metricsList, type MetricSort } from './list';
 import {
   filtersFromSearchParams,
+  sortFromSearchParams,
   withMetricUrlState,
 } from './metric-url-state';
 
@@ -76,16 +77,20 @@ export default function MetricsClientComponent({
     filtersFromSearchParams(new URLSearchParams(searchParams.toString()))
   );
 
+  const [sort, setSort] = React.useState<MetricSort>(() =>
+    sortFromSearchParams(new URLSearchParams(searchParams.toString()))
+  );
+
   React.useEffect(() => {
     if (skeleton) return;
     const current = new URLSearchParams(window.location.search);
-    const next = withMetricUrlState(current, filters);
+    const next = withMetricUrlState(current, filters, sort);
     if (next.toString() === current.toString()) return;
     const query = next.toString();
     router.replace(query ? `${pathname}?${query}` : pathname, {
       scroll: false,
     });
-  }, [filters, pathname, router, skeleton]);
+  }, [filters, pathname, router, skeleton, sort]);
 
   const {
     data: metrics,
@@ -103,6 +108,7 @@ export default function MetricsClientComponent({
     fromCache,
   } = useList(metricsList, {
     filters,
+    sort: METRIC_SORTS[sort],
     enabled: !skeleton,
     initialData,
     initialTotalCount,
@@ -169,6 +175,8 @@ export default function MetricsClientComponent({
         isLoading={isLoading}
         error={error}
         setFilters={setFilters}
+        sort={sort}
+        onSortChange={setSort}
         setMetrics={setMetrics}
         assignMode={assignMode}
         fromCache={fromCache}

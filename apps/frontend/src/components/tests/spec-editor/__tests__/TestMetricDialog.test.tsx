@@ -109,7 +109,7 @@ describe('TestMetricDialog', () => {
     });
   });
 
-  it('saves a categorical judge with its model and what it reads', () => {
+  it('saves a categorical judge with its model', () => {
     renderDialog();
     type(/^name/i, 'Tone');
     type(/evaluation prompt/i, 'How is the tone?');
@@ -122,7 +122,6 @@ describe('TestMetricDialog', () => {
     fireEvent.click(
       screen.getByRole('button', { name: 'Warm', pressed: false })
     );
-    fireEvent.click(screen.getByRole('button', { name: /the trace/i }));
     fireEvent.mouseDown(
       screen.getByRole('combobox', { name: /evaluation model/i })
     );
@@ -135,7 +134,7 @@ describe('TestMetricDialog', () => {
       score_type: 'categorical',
       categories: ['Warm', 'Cold'],
       passing_categories: ['Warm'],
-      parameters: { judge_input: 'trace', model_id: 'm-1' },
+      parameters: { model_id: 'm-1' },
     });
   });
 

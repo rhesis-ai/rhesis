@@ -147,7 +147,7 @@ describe('TestConfigurationCard', () => {
     async name => {
       const { container } = renderCard(SHAPES[name]);
       for (const tab of [
-        'Messages',
+        'Conversation',
         'Simulation',
         'Evaluation',
         'Parameters',
@@ -157,7 +157,7 @@ describe('TestConfigurationCard', () => {
       }
       startEditing();
       for (const tab of [
-        'Messages',
+        'Conversation',
         'Simulation',
         'Evaluation',
         'Parameters',
@@ -168,11 +168,11 @@ describe('TestConfigurationCard', () => {
     }
   );
 
-  it('shows written replies as history, without a turn or facet label', () => {
+  it('shows history with the reply it holds, without a facet label', () => {
     renderCard(SHAPES.given_history);
     expect(screen.getAllByText('History, not sent')).toHaveLength(2);
-    expect(screen.getAllByText('Written reply')).toHaveLength(2);
-    expect(screen.queryByText(/turn|scripted|simulated/i)).toBeNull();
+    expect(screen.getAllByText('Reply in the history')).toHaveLength(2);
+    expect(screen.queryByText(/scripted|simulated/i)).toBeNull();
   });
 
   it('sets up a simulation from view mode and needs a goal to save', async () => {
@@ -213,7 +213,7 @@ describe('TestConfigurationCard', () => {
         'Answer Correctness compares each reply with its expected response.'
       )
     ).toBeVisible();
-    expect(screen.getByText('Paris')).toBeVisible();
+    expect(screen.queryByText(/no expected response/)).toBeNull();
   });
 
   it('lists a project default only when the test has what it reads', async () => {
@@ -235,13 +235,13 @@ describe('TestConfigurationCard', () => {
     ).toBeVisible();
   });
 
-  it('writes an edited expected response into the reply by place', async () => {
+  it('writes the expected response in the turn', async () => {
     renderCard(SHAPES.one_message);
-    openTab('Evaluation');
-    await screen.findByText('from the test set Core');
+    expect(screen.getByText('Paris')).toBeVisible();
     startEditing();
+    expect(screen.queryByRole('button', { name: 'Use as history' })).toBeNull();
     fireEvent.change(
-      screen.getByRole('textbox', { name: /expected response to message 1/i }),
+      screen.getByRole('textbox', { name: 'Expected response' }),
       { target: { value: 'Paris, France' } }
     );
     fireEvent.click(screen.getByRole('button', { name: /save/i }));
@@ -253,6 +253,104 @@ describe('TestConfigurationCard', () => {
     expect(await screen.findByText('Paris, France')).toBeVisible();
     expect(screen.getByRole('button', { name: /edit/i })).toBeVisible();
   });
+
+  it('says which turn has no expected response, and opens it to write', async () => {
+    renderCard({ ...SHAPES.one_message, expect: {} });
+    openTab('Evaluation');
+    expect(
+      await screen.findByText(/This test has no expected response/)
+    ).toBeVisible();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Write an expected response' })
+    );
+    expect(
+      screen.getByRole('textbox', { name: 'Expected response' })
+    ).toHaveFocus();
+  });
+
+  it('says plainly why a test whose last turn is history is refused', async () => {
+    renderCard(SHAPES.one_message);
+    startEditing();
+    fireEvent.click(screen.getByRole('button', { name: 'Add turn' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use as history' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Remove turn: Turn 2' })
+    );
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    expect(mockSave).not.toHaveBeenCalled();
+    expect(await screen.findByText(/^The last turn is history/)).toBeVisible();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Send this turn instead' })
+    );
+    expect(
+      screen.getByRole('textbox', { name: 'Expected response' })
+    ).toHaveValue('Paris');
+    expect(
+      screen.getByRole('textbox', { name: 'Expected response' })
+    ).toHaveFocus();
+  });
+
+  it('adds expected context to a reply', async () => {
+    renderCard(SHAPES.one_message);
+    openTab('Evaluation');
+    await screen.findByText('from the test set Core');
+    startEditing();
+    fireEvent.click(screen.getByRole('button', { name: 'Add context' }));
+    fireEvent.change(
+      screen.getByRole('textbox', {
+        name: 'Expected context 1 in turn 1',
+      }),
+      { target: { value: 'France facts' } }
+    );
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    await waitFor(() => expect(mockSave).toHaveBeenCalled());
+    expect(mockSave.mock.calls[0][1].expect.replies[0]).toMatchObject({
+      context: ['France facts'],
+    });
+  });
+
+  it('moves the keyboard to added context, and on after removing it', async () => {
+    renderCard(SHAPES.one_message);
+    openTab('Evaluation');
+    await screen.findByText('from the test set Core');
+    startEditing();
+    const add = () => screen.getByRole('button', { name: 'Add context' });
+    fireEvent.click(add());
+    expect(
+      screen.getByRole('textbox', { name: 'Expected context 1 in turn 1' })
+    ).toHaveFocus();
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Remove expected context 1 in turn 1',
+      })
+    );
+    expect(add()).toHaveFocus();
+  });
+
+  it.each([
+    ['{{ expected.response }}', /This test has no expected response/],
+    ['{{ expected }}', /nothing to compare with yet/],
+  ])(
+    'asks for the response a metric just written needs (%s)',
+    async (name, asked) => {
+      renderCard({
+        ...SHAPES.one_message,
+        expect: {},
+        metrics: [
+          {
+            id: 'aaaaaaaa-0000-4000-8000-000000000001',
+            name: 'Same answer',
+            class_name: 'CategoricalJudge',
+            backend: 'rhesis',
+            evaluation_prompt: `Same as ${name}?`,
+          },
+        ],
+      } as any);
+      mockEvaluation.mockResolvedValue([]);
+      openTab('Evaluation');
+      expect((await screen.findAllByText(asked)).length).toBeGreaterThan(0);
+    }
+  );
 
   it('detaches an attached metric on save', async () => {
     renderCard(SHAPES.one_message, { attached_metric_ids: ['m-tone'] as any });
@@ -273,9 +371,80 @@ describe('TestConfigurationCard', () => {
   it('shows a test metric pinned to one reply read-only', async () => {
     renderCard(SHAPES.metric_on_reply);
     openTab('Evaluation');
-    expect(await screen.findAllByText('on reply 2')).not.toHaveLength(0);
+    expect(await screen.findAllByText('on turn 2')).not.toHaveLength(0);
     expect(screen.getAllByText('written for this test')).not.toHaveLength(0);
   });
+
+  it('warns a metric pinned to one turn about that turn only', async () => {
+    const metric = {
+      ...SHAPES.metric_on_reply.metrics[0],
+      evaluation_prompt: 'Same as {{ expected.response }}?',
+    };
+    const spec = { ...SHAPES.metric_on_reply, metrics: [metric] };
+    mockEvaluation.mockResolvedValue([]);
+    const { unmount } = renderCard(spec);
+    openTab('Evaluation');
+    expect(
+      await screen.findByText(/^Turn 2 has no expected response to compare/)
+    ).toBeVisible();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Write an expected response' })
+    );
+    const fields = screen.getAllByRole('textbox', {
+      name: 'Expected response',
+    });
+    expect(fields[1]).toHaveFocus();
+    unmount();
+
+    renderCard({ ...spec, expect: { replies: [{}, { response: 'Basic' }] } });
+    openTab('Evaluation');
+    await screen.findByText('on turn 2');
+    expect(screen.queryByText(/no expected response/)).toBeNull();
+  });
+
+  it.each([
+    [0, 1],
+    [5, 0],
+  ])(
+    'says a metric has nothing to judge only on history (turn index %i)',
+    async (value, shown) => {
+      const metric = SHAPES.metric_on_reply.metrics[0];
+      const pinned = {
+        ...metric,
+        target: {
+          ...metric.target,
+          where: [{ field: 'rhesis.turn.index', op: '==', value }],
+        },
+      };
+      mockEvaluation.mockResolvedValue([]);
+      renderCard({ ...SHAPES.metric_on_reply, metrics: [pinned] } as any);
+      startEditing();
+      fireEvent.click(screen.getByRole('button', { name: 'Use as history' }));
+      openTab('Evaluation');
+      await screen.findByText(`on turn ${value + 1}`);
+      expect(
+        screen.queryAllByText(/is history, so this metric has nothing to judge/)
+      ).toHaveLength(shown);
+    }
+  );
+
+  it.each([
+    ['tool_calls', 'expected tool calls'],
+    ['context', 'expected context'],
+    ['restrictions', 'restrictions'],
+  ])(
+    'says when the test lacks what a metric needs (%s)',
+    async (need, what) => {
+      mockEvaluation.mockResolvedValue([{ ...ENTRIES[0], needs: [need] }]);
+      renderCard({ ...SHAPES.one_message, expect: {} });
+      openTab('Evaluation');
+      expect(
+        await screen.findByText(
+          `This test has no ${what}, so this metric can’t judge it.`
+        )
+      ).toBeVisible();
+    }
+  );
 
   it('refuses parameters that are not a JSON object', async () => {
     renderCard(SHAPES.one_message);

@@ -68,7 +68,7 @@ import {
 const filter = createFilterOptions<string>();
 
 const WRITER_COPY = {
-  MORE_MESSAGES: 'More messages in the editor',
+  MORE_TURNS: 'More turns in the editor',
   TOPIC: 'Topic *',
   REQUIREMENT: 'Requirement *',
   LABEL_PLACEHOLDER: 'Select or type new...',
@@ -221,7 +221,7 @@ function SimulationCell({
           <TextField
             size="small"
             type="number"
-            label={SPEC_COPY.MAX_MESSAGES}
+            label={SPEC_COPY.MAX_TURNS}
             value={row.maxMessages}
             onChange={e =>
               onChange({
@@ -610,11 +610,11 @@ export default function ManualTestWriter({
                         </Tooltip>
                       </TableCell>
                       <TableCell sx={{ px: 1, whiteSpace: 'nowrap' }}>
-                        <Tooltip title={WRITER_COPY.MORE_MESSAGES}>
+                        <Tooltip title={WRITER_COPY.MORE_TURNS}>
                           <span>
                             <IconButton
                               aria-label={WRITER_COPY.ROW(
-                                WRITER_COPY.MORE_MESSAGES,
+                                WRITER_COPY.MORE_TURNS,
                                 index
                               )}
                               onClick={() => handleOpenInEditor(row, index)}

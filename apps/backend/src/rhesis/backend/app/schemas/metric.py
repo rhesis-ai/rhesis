@@ -1,6 +1,7 @@
 import json
 import re
-from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union
+from functools import partial
+from typing import Any, Callable, ClassVar, Dict, List, Optional, Tuple, Union
 
 from pydantic import (
     UUID4,
@@ -227,6 +228,47 @@ def check_metric_config(
     return {**settings, "target": target.to_config()}
 
 
+def _name_problems(read: Callable[[str], Any], config: Any) -> List[str]:
+    """What is wrong with the ``{{ names }}`` in a judge's texts, in the SDK's words. ``read``
+    gives a metric's field."""
+    try:
+        from rhesis.sdk.metrics.mentions import judge_problems
+        from rhesis.sdk.metrics.metric_input import MENTIONING_TEXT
+
+        cls = builtin_metric_class(read("class_name") or default_judge_class(read("score_type")))
+    except ImportError:  # a core install, which runs no metric
+        return []
+    target = config.get(MetricConfigKey.TARGET.value) if isinstance(config, dict) else None
+    kind = target.get("on") if isinstance(target, dict) else target
+    return judge_problems(cls, [read(key) for key in MENTIONING_TEXT], kind)
+
+
+def _refuse_new(before: List[str], after: List[str]) -> None:
+    if problems := [problem for problem in after if problem not in before]:
+        raise ValueError("; ".join(problems))
+
+
+def check_names_on(metric: Any, config: Any) -> None:
+    """Refuse a ``config`` whose target can't give what the metric's question names
+    (ValueError). What was wrong with its own target already is left alone."""
+    read = partial(getattr, metric)
+    _refuse_new(_name_problems(read, metric.config), _name_problems(read, config))
+
+
+def check_updated_names(update: "MetricUpdate", stored: Any) -> None:
+    """Refuse ``{{ names }}`` an update brings that a judge can't be given (ValueError). Those
+    the stored metric already has are left alone, so an older metric can still be edited."""
+
+    def current(field: str) -> Any:
+        value = getattr(update, field)
+        return value if field in update.model_fields_set and value is not None else old(field)
+
+    def old(field: str) -> Any:
+        return getattr(stored, field, None)
+
+    _refuse_new(_name_problems(old, old("config")), _name_problems(current, current("config")))
+
+
 #: Keys of ``metric.config`` that are no setting of the metric's class.
 _NOT_CLASS_SETTINGS = (MetricConfigKey.TARGET.value, MetricConfigKey.TARGET_NOTE.value)
 
@@ -435,6 +477,8 @@ class MetricCreate(_ChecksConfig, _NamesSavedTarget, _StepsAsList, _Named, Metri
     @model_validator(mode="after")
     def validate_score_type_fields(self) -> "MetricCreate":
         check_score_fields(self.score_type, **self._score_fields())
+        if problems := _name_problems(partial(getattr, self), self.config):
+            raise ValueError("; ".join(problems))
         check_categories(self.categories)
         return self
 

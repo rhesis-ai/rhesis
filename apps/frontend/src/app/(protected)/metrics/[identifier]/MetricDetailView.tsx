@@ -48,11 +48,15 @@ import {
   parseEvaluationSteps,
 } from '@/utils/evaluation-steps';
 import { useMetricTargets } from '@/hooks/useLookups';
+import { takesNames } from '@/constants/question-names';
+import { useDefaultModelLabel } from '@/contexts/FeaturesContext';
 import JudgeModelSelect from '@/app/(protected)/metrics/components/authoring/JudgeModelSelect';
 import { scoreText } from '@/utils/metric-form';
 import ScoreFields from '@/app/(protected)/metrics/components/authoring/ScoreFields';
 import MetricTargetSection from '../components/MetricTargetSection';
 import { JudgeInputSection } from '../components/JudgeInputField';
+import { getMetricTarget, METRIC_TARGET } from '@/utils/metric-targets';
+import QuestionField, { QuestionText } from '../components/QuestionField';
 import { ProjectDefaultSection } from '../components/ProjectDefaultSection';
 import { Can, useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
@@ -210,6 +214,7 @@ export function MetricDetailView({
   const canEditDefinition = canEditMetric && !isFramework;
   const [missingError, setMissingError] = useState<unknown>(null);
   const notifications = useNotifications();
+  const defaultModelLabel = useDefaultModelLabel();
   const [isEditing, setIsEditing] = useState<EditableSectionType | null>(null);
   const [editData, setEditData] = useState<Partial<EditData>>({});
   // Model data is already included in the metric response.
@@ -249,7 +254,6 @@ export function MetricDetailView({
   // Refs for uncontrolled text fields
   const nameRef = useRef<HTMLInputElement>(null);
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
-  const evaluationPromptRef = useRef<HTMLTextAreaElement>(null);
   const reasoningRef = useRef<HTMLTextAreaElement>(null);
   const explanationRef = useRef<HTMLTextAreaElement>(null);
   const stepRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map());
@@ -320,8 +324,6 @@ export function MetricDetailView({
     if (nameRef.current) values.name = nameRef.current.value;
     if (descriptionRef.current)
       values.description = descriptionRef.current.value;
-    if (evaluationPromptRef.current)
-      values.evaluation_prompt = evaluationPromptRef.current.value;
     if (reasoningRef.current) values.reasoning = reasoningRef.current.value;
     if (explanationRef.current)
       values.explanation = explanationRef.current.value;
@@ -354,11 +356,7 @@ export function MetricDetailView({
           return true;
         }
       } else if (isEditing === 'evaluation') {
-        if (
-          fieldValues.evaluation_prompt?.trim() !==
-            (metric.evaluation_prompt || '').trim() ||
-          fieldValues.reasoning?.trim() !== (metric.reasoning || '').trim()
-        ) {
+        if (fieldValues.reasoning?.trim() !== (metric.reasoning || '').trim()) {
           return true;
         }
 
@@ -385,6 +383,13 @@ export function MetricDetailView({
     }
 
     if (isEditing === 'evaluation') {
+      if (
+        editData.evaluation_prompt !== undefined &&
+        editData.evaluation_prompt.trim() !==
+          (metric.evaluation_prompt || '').trim()
+      ) {
+        return true;
+      }
       if (
         editData.model_id !== undefined &&
         (editData.model_id || null) !== (metric.model_id ?? null)
@@ -447,6 +452,13 @@ export function MetricDetailView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [metric, isEditing, blurRevision, editData, collectFieldValues]);
 
+  // The steps and reasoning as typed, read again whenever one loses focus.
+  const typed = React.useMemo(
+    () => (isEditing === 'evaluation' ? collectFieldValues() : {}),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- blurRevision says when to read
+    [isEditing, blurRevision, collectFieldValues]
+  );
+
   const markTextFieldDirty = React.useCallback(() => {
     textFieldsDirtyRef.current = true;
   }, []);
@@ -483,9 +495,6 @@ export function MetricDetailView({
         if (descriptionRef.current)
           descriptionRef.current.value = currentMetric.description || '';
       } else if (section === 'evaluation') {
-        if (evaluationPromptRef.current)
-          evaluationPromptRef.current.value =
-            currentMetric.evaluation_prompt || '';
         if (reasoningRef.current)
           reasoningRef.current.value = currentMetric.reasoning || '';
 
@@ -546,6 +555,7 @@ export function MetricDetailView({
       if (section === 'evaluation') {
         sectionData = {
           model_id: metric.model_id,
+          evaluation_prompt: metric.evaluation_prompt || '',
         };
 
         // For editing, we need all available models, not just the current one
@@ -644,6 +654,7 @@ export function MetricDetailView({
       // Also collect select field values from editData
       const dataToSend: Record<string, unknown> = {
         ...fieldValues,
+        evaluation_prompt: editData.evaluation_prompt,
         ...(editData.model_id && { model_id: editData.model_id }),
         ...(editData.score_type && { score_type: editData.score_type }),
         ...(editData.categories && { categories: editData.categories }),
@@ -774,11 +785,11 @@ export function MetricDetailView({
       });
 
       router.push(`/metrics/${created.id}`);
-    } catch (_error) {
-      notifications.show('Failed to duplicate metric', {
-        severity: 'error',
-        autoHideDuration: 4000,
-      });
+    } catch (error) {
+      notifications.show(
+        getApiErrorMessage(error, 'Failed to duplicate metric'),
+        { severity: 'error' }
+      );
     } finally {
       setIsDuplicating(false);
     }
@@ -973,10 +984,10 @@ export function MetricDetailView({
                     <Typography>
                       {models.length > 0
                         ? models.find(model => model.id === metric.model_id)
-                            ?.name || 'Using default model'
+                            ?.name || defaultModelLabel
                         : metric.model_id
                           ? 'Loading model...'
-                          : 'Using default model'}
+                          : defaultModelLabel}
                     </Typography>
                     {models.length > 0 && metric.model_id && (
                       <Typography variant="body2" color="text.secondary">
@@ -989,17 +1000,37 @@ export function MetricDetailView({
               </InfoRow>
 
               <InfoRow label="Evaluation Prompt">
-                {isEditing === 'evaluation' ? (
+                {isEditing === 'evaluation' &&
+                !takesNames(metric.class_name) ? (
                   <TextField
-                    key={`evaluation-prompt-field-${metric.id}`}
                     fullWidth
                     multiline
-                    rows={4}
-                    inputRef={evaluationPromptRef}
-                    defaultValue={metric.evaluation_prompt || ''}
-                    placeholder="Enter evaluation prompt"
-                    onChange={markTextFieldDirty}
-                    onBlur={handleTextFieldBlur}
+                    minRows={4}
+                    value={editData.evaluation_prompt ?? ''}
+                    onChange={e =>
+                      setEditData(prev => ({
+                        ...prev,
+                        evaluation_prompt: e.target.value,
+                      }))
+                    }
+                    slotProps={{
+                      htmlInput: { 'aria-label': 'Evaluation Prompt' },
+                    }}
+                  />
+                ) : isEditing === 'evaluation' ? (
+                  <QuestionField
+                    label="Evaluation Prompt"
+                    hideLabel
+                    value={editData.evaluation_prompt ?? ''}
+                    onChange={evaluation_prompt =>
+                      setEditData(prev => ({ ...prev, evaluation_prompt }))
+                    }
+                    alsoSays={[
+                      ...(typed.evaluation_steps ?? [metric.evaluation_steps]),
+                      typed.reasoning ?? metric.reasoning,
+                      metric.evaluation_examples,
+                    ]}
+                    target={getMetricTarget(metric)?.on ?? METRIC_TARGET.TURN}
                   />
                 ) : (
                   <Typography
@@ -1015,7 +1046,7 @@ export function MetricDetailView({
                       wordBreak: 'break-word',
                     }}
                   >
-                    {metric.evaluation_prompt || '-'}
+                    <QuestionText text={metric.evaluation_prompt || '-'} />
                   </Typography>
                 )}
               </InfoRow>
@@ -1087,7 +1118,7 @@ export function MetricDetailView({
                                 {index + 1}
                               </Typography>
                               <Typography sx={{ whiteSpace: 'pre-wrap' }}>
-                                {step}
+                                <QuestionText text={step} />
                               </Typography>
                             </Paper>
                           );
@@ -1127,7 +1158,7 @@ export function MetricDetailView({
                       wordBreak: 'break-word',
                     }}
                   >
-                    {metric.reasoning || '-'}
+                    <QuestionText text={metric.reasoning || '-'} />
                   </Typography>
                 )}
               </InfoRow>

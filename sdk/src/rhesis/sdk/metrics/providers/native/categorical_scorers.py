@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING, Any, Dict, Literal, Optional
 from pydantic import create_model
 
 from rhesis.sdk.metrics.constants import JUDGE_TEMPERATURE
+from rhesis.sdk.metrics.mentions import fill
+from rhesis.sdk.metrics.metric_input import MENTIONING_TEXT
 from rhesis.sdk.metrics.providers.native.span_references import (
     SPAN_REFERENCE_INSTRUCTION,
     SpanReferences,
@@ -125,14 +127,7 @@ class DecisionCategoricalScorer(CategoricalScorer):
         }
         judge = self.judge
         instructions = "\n\n".join(
-            part
-            for part in (
-                judge.evaluation_prompt,
-                judge.evaluation_steps,
-                judge.reasoning,
-                judge.evaluation_examples,
-            )
-            if part
+            fill(text) for key in MENTIONING_TEXT if (text := getattr(judge, key))
         )
         # Categories have no descriptions of their own, so the name stands in for one.
         question = {

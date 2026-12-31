@@ -28,12 +28,17 @@ import {
   type EvaluationSource,
   type TestEvaluationEntry,
 } from '@/utils/api-client/interfaces/tests';
+import {
+  type JudgeTexts,
+  expectedIn,
+  takesNames,
+} from '@/constants/question-names';
 import { METRIC_TARGET } from '@/utils/metric-targets';
-import { historyPlaces, pinnedPlace } from '@/utils/test-spec';
+import { pinnedPlace } from '@/utils/test-spec';
 import {
   type ConfigDraft,
+  sentDrafts,
   setMessage,
-  specOfDraft,
   userDrafts,
 } from './config-draft';
 import { listCalls } from './expected-tool-calls-draft';
@@ -46,6 +51,10 @@ const NEED = {
   RESPONSE: 'response',
   TOOL_CALLS: 'tool_calls',
   GOAL: 'goal',
+  RESTRICTIONS: 'restrictions',
+  CONTEXT: 'context',
+  /** Any of them: a question asking for `{{ expected }}`. */
+  ANY: 'expected',
 } as const;
 
 const NEW_METRIC_TARGET = { on: METRIC_TARGET.TURN };
@@ -63,6 +72,17 @@ interface EvaluationTabProps {
   attachedMetrics: AttachedMetric[];
   /** The saved test has a simulation goal, so it has a reading to show. */
   interpretable: boolean;
+  /** Metrics picked since the card opened for editing; the card holds them between tabs. */
+  picked: PickedMetric[];
+  setPicked: React.Dispatch<React.SetStateAction<PickedMetric[]>>;
+  /** Opens a turn's expected response, by its message key. Absent when the test is read-only. */
+  writeResponse?: (key: string) => void;
+}
+
+/** A metric just attached, which the API hasn't listed yet. */
+export interface PickedMetric {
+  metric: EvaluationMetric;
+  needs?: string[];
 }
 
 interface Row {
@@ -77,6 +97,17 @@ interface Row {
 
 function needsOf({ needs, metric }: Pick<Row, 'needs' | 'metric'>): string[] {
   return needs ?? (metric.requires_ground_truth ? [NEED.RESPONSE] : []);
+}
+
+/** What a judge as written needs, before the API has read it. */
+function writtenNeeds(
+  metric: Pick<TestMetric, 'class_name' | 'requires_ground_truth'> & JudgeTexts
+): string[] | undefined {
+  if (!takesNames(metric.class_name)) return undefined;
+  return [
+    ...(metric.requires_ground_truth ? [NEED.RESPONSE] : []),
+    ...expectedIn(metric),
+  ];
 }
 
 function sourceLine(source: EvaluationSource): string | null {
@@ -136,51 +167,106 @@ function CallChips({ calls }: { calls: ExpectedToolCall[] | null }) {
   );
 }
 
-/** One field per sent reply: what Answer Correctness and the like compare it with. */
-function ExpectedResponses({
+/** What the search should find in each sent turn. */
+function ExpectedContext({
   draft,
   setDraft,
   isEditing,
 }: Pick<EvaluationTabProps, 'draft' | 'setDraft' | 'isEditing'>) {
-  const given = new Set(historyPlaces(specOfDraft(draft)));
+  const sent = sentDrafts(draft);
+  const written = sent.filter(({ item }) => item.context.length > 0);
+  // Adding or removing a text moves the keyboard to where the next step is.
+  const focusNext = React.useRef<string | null>(null);
+  const focusOn = (key: string) => (element: HTMLElement | null) => {
+    if (!element || focusNext.current !== key) return;
+    focusNext.current = null;
+    element.focus();
+  };
+  if (!isEditing && !written.length) {
+    return (
+      <Typography variant="body2" color="text.secondary">
+        {SPEC_COPY.NO_CONTEXT}
+      </Typography>
+    );
+  }
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-      {userDrafts(draft).map((item, place) => {
-        if (given.has(place)) return null;
-        const label = SPEC_COPY.EXPECTED_REPLY_TO(place, item.message.content);
+      {(isEditing ? sent : written).map(({ item, place }) => {
+        const save = (context: string[], focus?: number) => {
+          setDraft(setMessage(draft, item.key, { context }));
+          if (focus !== undefined) focusNext.current = `${item.key}-${focus}`;
+        };
         return (
           <Box
             key={item.key}
-            sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}
+            sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}
           >
-            {isEditing ? (
-              <TextField
-                size="small"
-                multiline
-                label={label}
-                placeholder={SPEC_COPY.EXPECTED_RESPONSE_PLACEHOLDER}
-                value={item.response}
-                onChange={e =>
-                  setDraft(
-                    setMessage(draft, item.key, { response: e.target.value })
-                  )
-                }
-              />
-            ) : (
-              <>
-                <Typography variant="caption" color="text.secondary">
-                  {label}
+            {sent.length > 1 && (
+              <Typography variant="caption" color="text.secondary">
+                {SPEC_COPY.CONTEXT_FOR(place, item.message.content)}
+              </Typography>
+            )}
+            {item.context.map((text, index) =>
+              isEditing ? (
+                <Box
+                  // Plain texts with no id of their own.
+                  // eslint-disable-next-line react/no-array-index-key
+                  key={index}
+                  sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}
+                >
+                  <TextField
+                    fullWidth
+                    size="small"
+                    multiline
+                    label={SPEC_COPY.CONTEXT_ITEM(place, index)}
+                    inputRef={focusOn(`${item.key}-${index}`)}
+                    value={text}
+                    onChange={e =>
+                      save(
+                        item.context.map((c, i) =>
+                          i === index ? e.target.value : c
+                        )
+                      )
+                    }
+                  />
+                  <IconButton
+                    size="small"
+                    aria-label={SPEC_COPY.REMOVE_CONTEXT(place, index)}
+                    onClick={() =>
+                      save(
+                        item.context.filter((_, i) => i !== index),
+                        // The text after it, or the Add button after the last.
+                        index
+                      )
+                    }
+                  >
+                    <CloseIcon fontSize="small" />
+                  </IconButton>
+                </Box>
+              ) : (
+                <Typography
+                  // eslint-disable-next-line react/no-array-index-key
+                  key={index}
+                  variant="body2"
+                  sx={{ whiteSpace: 'pre-wrap' }}
+                >
+                  {text}
                 </Typography>
-                {item.response.trim() ? (
-                  <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>
-                    {item.response}
-                  </Typography>
-                ) : (
-                  <Typography variant="body2" color="warning.main">
-                    {SPEC_COPY.MISSING_RESPONSE}
-                  </Typography>
-                )}
-              </>
+              )
+            )}
+            {isEditing && (
+              <Box>
+                <Button
+                  size="small"
+                  startIcon={<AddIcon />}
+                  ref={focusOn(`${item.key}-${item.context.length}`)}
+                  onClick={() =>
+                    save([...item.context, ''], item.context.length)
+                  }
+                >
+                  {SPEC_COPY.ADD_CONTEXT}
+                </Button>
+              </Box>
             )}
           </Box>
         );
@@ -200,13 +286,15 @@ export default function EvaluationTab({
   entriesFailed,
   attachedMetrics,
   interpretable,
+  picked,
+  setPicked,
+  writeResponse,
 }: EvaluationTabProps) {
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   // undefined: closed; null: writing a new one.
   const [editingOwn, setEditingOwn] = React.useState<
     TestMetric | null | undefined
   >(undefined);
-  const [picked, setPicked] = React.useState<EvaluationMetric[]>([]);
   const [showReading, setShowReading] = React.useState(false);
   const readingId = React.useId();
 
@@ -216,11 +304,12 @@ export default function EvaluationTab({
       map.set(String(m.id), { ...m, id: String(m.id) })
     );
     entries?.forEach(e => map.set(String(e.metric.id), e.metric));
-    picked.forEach(m => map.set(m.id, m));
+    picked.forEach(({ metric }) => map.set(metric.id, metric));
     return map;
   }, [attachedMetrics, entries, picked]);
 
   const needsById = new Map(entries?.map(e => [String(e.metric.id), e.needs]));
+  const pickedNeeds = new Map(picked.map(p => [p.metric.id, p.needs]));
   const ownIds = new Set(draft.metrics.map(m => m.id));
   const attached = new Set(draft.attachedIds);
   const rows: Row[] = [];
@@ -254,7 +343,7 @@ export default function EvaluationTab({
     rows.push({
       key: id,
       metric: metric ?? { id, name: id },
-      needs: needsById.get(id),
+      needs: needsById.get(id) ?? pickedNeeds.get(id),
       sources: [],
       attached: true,
     });
@@ -263,7 +352,7 @@ export default function EvaluationTab({
     rows.push({
       key: metric.id,
       metric: ownMetric(metric),
-      needs: needsById.get(metric.id),
+      needs: writtenNeeds(metric) ?? needsById.get(metric.id),
       sources: [],
       attached: false,
       own: metric,
@@ -276,13 +365,19 @@ export default function EvaluationTab({
     [JSON.stringify(rows.map(row => row.key))]
   );
 
-  const responseReader = rows.find(row => needsOf(row).includes(NEED.RESPONSE));
   const callsNeeded = rows.some(row => needsOf(row).includes(NEED.TOOL_CALLS));
-  const anyResponse = userDrafts(draft).some(m => m.response.trim());
+  const contextNeeded = rows.some(row => needsOf(row).includes(NEED.CONTEXT));
+  const sent = sentDrafts(draft);
+  const anyContext = sent.some(({ item }) => item.context.length > 0);
+  const withoutResponse = sent.filter(({ item }) => !item.response.trim());
   const testCalls = listCalls(draft.calls);
-  const replyCalls = userDrafts(draft)
-    .map((item, place) => ({ item, place }))
-    .filter(({ item }) => item.calls.expected);
+  const turnCalls = sent.filter(({ item }) => item.calls.expected);
+  const nothingExpected =
+    !draft.simulate &&
+    withoutResponse.length === sent.length &&
+    !anyContext &&
+    !turnCalls.length &&
+    testCalls === null;
 
   const saveOwn = (metric: TestMetric) => {
     const exists = draft.metrics.some(m => m.id === metric.id);
@@ -318,6 +413,55 @@ export default function EvaluationTab({
     return row.metric.description;
   };
 
+  /** Why a metric can't judge yet, and the turn to write an expected response in. */
+  const lacking = (row: Row): { why: string; write?: string } | null => {
+    const needs = needsOf(row);
+    const pin = row.own ? pinnedPlace(row.own) : null;
+    // A pin past the written turns is on one Penelope plays.
+    const written = pin !== null && pin < userDrafts(draft).length;
+    if (written && !sent.some(({ place }) => place === pin)) {
+      return { why: SPEC_COPY.PINNED_TO_HISTORY(pin) };
+    }
+    const judged = ({ place }: { place: number }) =>
+      pin === null || place === pin;
+    const missing = (what: string, turns: typeof sent) =>
+      sent.length === 1
+        ? SPEC_COPY.TEST_LACKS(what)
+        : SPEC_COPY.TURNS_LACK(
+            what,
+            turns.map(({ place }) => place)
+          );
+    const noResponse = withoutResponse.filter(judged);
+    if (needs.includes(NEED.RESPONSE) && noResponse.length) {
+      return {
+        why: missing(SPEC_COPY.A_RESPONSE, noResponse),
+        write: noResponse[0].item.key,
+      };
+    }
+    const noContext = sent.filter(
+      turn => judged(turn) && !turn.item.context.length
+    );
+    if (needs.includes(NEED.CONTEXT) && noContext.length) {
+      return { why: missing(SPEC_COPY.A_CONTEXT, noContext) };
+    }
+    if (
+      needs.includes(NEED.TOOL_CALLS) &&
+      testCalls === null &&
+      !turnCalls.length
+    ) {
+      return { why: SPEC_COPY.TEST_LACKS(SPEC_COPY.SOME_CALLS) };
+    }
+    if (
+      needs.includes(NEED.RESTRICTIONS) &&
+      !(draft.simulate && draft.simulation.restrictions?.trim())
+    ) {
+      return { why: SPEC_COPY.TEST_LACKS(SPEC_COPY.SOME_RESTRICTIONS) };
+    }
+    return needs.includes(NEED.ANY) && nothingExpected
+      ? { why: SPEC_COPY.NOTHING_EXPECTED, write: noResponse[0]?.item.key }
+      : null;
+  };
+
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
       <Typography variant="body2" color="text.secondary">
@@ -343,6 +487,8 @@ export default function EvaluationTab({
               ...row.sources,
               ...(row.attached ? [SPEC_COPY.ADDED_ON_TEST] : []),
             ];
+        const lack = lacking(row);
+        const says = describe(row);
         const needsGoalMissing =
           needsOf(row).includes(NEED.GOAL) && !draft.simulate;
         return (
@@ -383,7 +529,7 @@ export default function EvaluationTab({
               )}
               {place !== null && (
                 <Typography variant="caption" color="text.secondary">
-                  {SPEC_COPY.ON_REPLY(place)}
+                  {SPEC_COPY.ON_TURN(place)}
                 </Typography>
               )}
               <Box sx={{ flexGrow: 1 }} />
@@ -406,20 +552,29 @@ export default function EvaluationTab({
                 </Typography>
               ))}
             </Box>
-            {describe(row) && (
-              <Typography
-                variant="body2"
-                color={needsGoalMissing ? 'warning.main' : 'text.secondary'}
-              >
-                {describe(row)}
+            {lack ? (
+              <Typography variant="body2" color="warning.main">
+                {lack.why}{' '}
+                {writeResponse && lack.write && (
+                  <Link
+                    component="button"
+                    type="button"
+                    variant="body2"
+                    onClick={() => lack.write && writeResponse(lack.write)}
+                  >
+                    {SPEC_COPY.WRITE_RESPONSE}
+                  </Link>
+                )}
               </Typography>
-            )}
-            {responseReader?.key === row.key && (
-              <ExpectedResponses
-                draft={draft}
-                setDraft={setDraft}
-                isEditing={isEditing}
-              />
+            ) : (
+              says && (
+                <Typography
+                  variant="body2"
+                  color={needsGoalMissing ? 'warning.main' : 'text.secondary'}
+                >
+                  {says}
+                </Typography>
+              )
             )}
           </Paper>
         );
@@ -440,19 +595,6 @@ export default function EvaluationTab({
         <Typography variant="caption" color="text.secondary">
           {SPEC_COPY.INHERITED_HINT}
         </Typography>
-      )}
-
-      {!responseReader && anyResponse && (
-        <Box>
-          <Typography variant="subtitle2" component="h3" sx={{ mb: 1 }}>
-            {SPEC_COPY.EXPECTED_RESPONSE}
-          </Typography>
-          <ExpectedResponses
-            draft={draft}
-            setDraft={setDraft}
-            isEditing={isEditing}
-          />
-        </Box>
       )}
 
       {(isEditing || callsNeeded || testCalls !== null) && (
@@ -477,13 +619,13 @@ export default function EvaluationTab({
           )}
         </Box>
       )}
-      {replyCalls.map(({ item, place }) => (
+      {turnCalls.map(({ item, place }) => (
         <Box
           key={item.key}
           sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}
         >
           <Typography variant="subtitle2" component="h3">
-            {SPEC_COPY.REPLY_TOOL_CALLS(place)}
+            {SPEC_COPY.TURN_TOOL_CALLS(place)}
           </Typography>
           {isEditing ? (
             <ToolCallsField
@@ -491,7 +633,7 @@ export default function EvaluationTab({
               onChange={calls =>
                 setDraft(setMessage(draft, item.key, { calls }))
               }
-              label={SPEC_COPY.REPLY_TOOL_CALLS(place)}
+              label={SPEC_COPY.TURN_TOOL_CALLS(place)}
               idPrefix={`reply-${item.key}-calls`}
               isEditing
               showErrors={showErrors}
@@ -501,6 +643,23 @@ export default function EvaluationTab({
           )}
         </Box>
       ))}
+
+      {(isEditing || contextNeeded || anyContext) &&
+        draft.messages.length > 0 && (
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+            <Typography variant="subtitle2" component="h3">
+              {SPEC_COPY.CONTEXT}
+            </Typography>
+            <Typography variant="caption" color="text.secondary">
+              {SPEC_COPY.CONTEXT_HINT}
+            </Typography>
+            <ExpectedContext
+              draft={draft}
+              setDraft={setDraft}
+              isEditing={isEditing}
+            />
+          </Box>
+        )}
 
       {interpretable && draft.simulate && (
         <Box>
@@ -533,13 +692,20 @@ export default function EvaluationTab({
           setPicked(prev => [
             ...prev,
             ...metrics.map(m => ({
-              id: String(m.id),
-              name: m.name,
-              description: m.description,
-              backend: m.backend_type?.type_value ?? null,
-              score_type: m.score_type ?? null,
-              class_name: m.class_name ?? null,
-              requires_ground_truth: m.ground_truth_required ?? null,
+              metric: {
+                id: String(m.id),
+                name: m.name,
+                description: m.description,
+                backend: m.backend_type?.type_value ?? null,
+                score_type: m.score_type ?? null,
+                class_name: m.class_name ?? null,
+                requires_ground_truth: m.ground_truth_required ?? null,
+              },
+              needs: writtenNeeds({
+                ...m,
+                class_name: m.class_name ?? '',
+                requires_ground_truth: m.ground_truth_required,
+              }),
             })),
           ]);
           setDraft({

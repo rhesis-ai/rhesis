@@ -104,9 +104,16 @@ class ReplyExpect(BaseModel):
     """The expected answer."""
     tool_calls: Optional[List[ExpectedToolCall]] = None
     """The reply's calls, in order. An empty list expects no calls; None says nothing."""
+    context: Optional[List[Name]] = None
+    """Texts the context retrieved for the reply should contain."""
+
+    @field_validator("context", mode="after")
+    @classmethod
+    def _none_expected(cls, value: Optional[List[str]]) -> Optional[List[str]]:
+        return value or None
 
     def says_anything(self) -> bool:
-        return self.response is not None or self.tool_calls is not None
+        return any(v is not None for v in (self.response, self.tool_calls, self.context))
 
 
 class Expect(BaseModel):
@@ -308,7 +315,10 @@ class TestSpec(BaseModel):
         replies = [self.expect.reply(place) for place in range(count)]
         simulation = self.simulation or Simulation()
         return Expectations.of_test(
-            [ReplyExpectations(response=r.response, tool_calls=r.tool_calls) for r in replies],
+            [
+                ReplyExpectations(response=r.response, tool_calls=r.tool_calls, context=r.context)
+                for r in replies
+            ],
             scripted=self.simulation is None,
             tool_calls=self.expect.tool_calls,
             given=set(self.history_places),
@@ -377,7 +387,22 @@ def _metric_problems(metrics: List[TestMetric]) -> List[str]:
         problems.append("metrics: two metrics share an id")
     if len(set(names)) != len(names):
         problems.append("metrics: two metrics share a name")
+    for metric in metrics:
+        problems.extend(f"metrics.{metric.name}: {p}" for p in _question_problems(metric))
     return problems
+
+
+def _question_problems(metric: TestMetric) -> List[str]:
+    from rhesis.sdk.metrics.mentions import judge_problems
+    from rhesis.sdk.metrics.metric_input import MENTIONING_TEXT
+    from rhesis.sdk.metrics.providers.native.factory import RhesisMetricFactory
+
+    factory = RhesisMetricFactory()
+    if metric.class_name not in factory.list_supported_metrics():
+        return []
+    texts = [getattr(metric, key) for key in MENTIONING_TEXT]
+    on = metric.target.on.value if metric.target else None
+    return judge_problems(factory.metric_class(metric.class_name), texts, on)
 
 
 def spec_problems(spec: TestSpec) -> List[str]:

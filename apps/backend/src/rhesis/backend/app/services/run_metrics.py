@@ -13,7 +13,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from rhesis.backend.app.constants import MetricConfigKey, RunMetricKey
 from rhesis.backend.app.crud.metric import get_metrics_by_ids
-from rhesis.backend.app.schemas.metric import accepted_params, check_metric_config
+from rhesis.backend.app.schemas.metric import accepted_params, check_metric_config, check_names_on
 
 
 class InvalidRunTarget(ValueError):
@@ -31,6 +31,7 @@ def _target_config(metric: Any, target: Any) -> Dict[str, Any]:
             accepted=accepted_params(metric.evaluation_examples),
             score_type=metric.score_type,
         )
+        check_names_on(metric, checked)
     except ValueError as e:
         raise InvalidRunTarget(f"{name}: {e}") from None
     return checked[MetricConfigKey.TARGET.value]

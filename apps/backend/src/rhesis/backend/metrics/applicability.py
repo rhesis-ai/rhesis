@@ -3,7 +3,8 @@
 A metric that can't judge a test is not applicable to it, rather than scored or failed. A
 metric comparing with an expectation the test doesn't have (a judge needing a
 reference answer, a trajectory metric without expected tool calls) gets a not-applicable result
-saying so, as it does on a live trace, which has none.
+saying so, as it does on a live trace, which has none. A judge can also ask for one in its
+question, written ``{{ expected.response }}``.
 """
 
 from __future__ import annotations
@@ -41,7 +42,9 @@ def stated_expectations(test: Any, contract: Optional[Dict[str, Any]] = None) ->
         # An empty expected response is none, as is an empty goal.
         replies.append(
             ReplyExpectations(
-                response=expect.get("response") or None, tool_calls=expect.get("tool_calls")
+                response=expect.get("response") or None,
+                tool_calls=expect.get("tool_calls"),
+                context=expect.get("context") or None,
             )
         )
     simulates = getattr(test, "simulate", False)
@@ -173,13 +176,52 @@ def _compares_with_response(metric: Any) -> bool:
     return getattr(metric, "requires_ground_truth", False) is True
 
 
+#: What a question asking for ``{{ expected }}`` needs: at least one expectation, whichever.
+ANY_EXPECTATION = "expected"
+
+
+def _named(metric: Any) -> List[Any]:
+    """What a judge's question asks for (``Mention``)."""
+    if not getattr(metric_class(metric), "TAKES_NAMES", False):
+        return []
+    from rhesis.sdk.metrics.mentions import mentions
+    from rhesis.sdk.metrics.metric_input import MENTIONING_TEXT
+
+    return mentions(*(_column(metric, key) for key in MENTIONING_TEXT))
+
+
+def _asked_expectations(metric: Any) -> List[str]:
+    """The expectations a judge's question names: ``response`` for ``{{ expected.response }}``,
+    and ``ANY_EXPECTATION`` for ``{{ expected }}``."""
+    names = _named(metric)
+    return [n.value.removeprefix("expected.") for n in names if n.startswith("expected")]
+
+
+#: The kind of step behind each value a question or an expectation can name.
+_STEP_OF = {
+    "tool_calls": "tool_call",
+    "context": "retrieval",
+    "model_calls": "model_call",
+    "agents": "agent",
+    "guardrails": "guardrail",
+}
+
+
+def named_steps(metric: Any) -> List[str]:
+    """The kinds of step a judge's question reads besides its target: ``retrieval`` for
+    ``{{ context }}`` or ``{{ expected.context }}``."""
+    names = [name.value.removeprefix("expected.") for name in _named(metric)]
+    return list(dict.fromkeys(_STEP_OF[name] for name in names if name in _STEP_OF))
+
+
 def required_expectations(metric: Any) -> tuple[str, ...]:
-    """The expectations the metric can't judge without: its class's, and a reference answer
-    when its settings need one."""
-    required = tuple(getattr(metric_class(metric), "REQUIRED_EXPECTATIONS", ()))
-    if "response" in required or _is_code_metric(metric) or not _compares_with_response(metric):
-        return required
-    return (*required, "response")
+    """The expectations the metric can't judge without: its class's, a reference answer when
+    its settings need one, and those its question names."""
+    required = list(getattr(metric_class(metric), "REQUIRED_EXPECTATIONS", ()))
+    if not _is_code_metric(metric) and _compares_with_response(metric):
+        required.append("response")
+    required += _asked_expectations(metric)
+    return tuple(dict.fromkeys(str(getattr(name, "value", name)) for name in required))
 
 
 def _is_code_metric(metric: Any) -> bool:
@@ -191,7 +233,8 @@ def _is_code_metric(metric: Any) -> bool:
 
 def metric_needs(metric: Any) -> list[str]:
     """What a test must give for the metric to judge it: the expectations it compares with
-    (``response``, ``tool_calls``) and what else it reads from the test (``goal``)."""
+    (``response``, ``tool_calls``; ``expected`` for any) and what else it reads from the test
+    (``goal``)."""
     needs = list(required_expectations(metric))
     needs += [n for n in getattr(metric_class(metric), "TEST_NEEDS", ()) if n not in needs]
     return [str(getattr(n, "value", n)) for n in needs]
@@ -200,10 +243,13 @@ def metric_needs(metric: Any) -> list[str]:
 def missing_expectation(metric: Any, expectations: Optional[Expectations]) -> Optional[str]:
     """The first expectation the metric compares with that the test doesn't give, if any."""
     required = required_expectations(metric)
-    return next((f for f in required if not _has_expectation(expectations, f)), None)
+    return next((f for f in required if not has_expectation(expectations, f)), None)
 
 
-def _has_expectation(expectations: Optional[Expectations], field: str) -> bool:
+def has_expectation(expectations: Optional[Expectations], field: str) -> bool:
+    if field == ANY_EXPECTATION:
+        names = (name for name in EXPECTATION_NOUNS if name != ANY_EXPECTATION)
+        return any(has_expectation(expectations, name) for name in names)
     if getattr(expectations, field, None) is not None:
         return True
     # One turn's counts: a unit without its own is the metric's to report.
@@ -248,7 +294,14 @@ def _not_applicable(metric: Any, reason: str) -> tuple[str, Dict[str, Any]]:
 #: Marks a not-applicable result left out because the trace couldn't place its turns.
 NOT_JUDGED = "not_judged"
 
-_EXPECTATION_NOUNS = {"response": "expected response", "tool_calls": "expected tool calls"}
+EXPECTATION_NOUNS = {
+    "response": "expected response",
+    "tool_calls": "expected tool calls",
+    "context": "expected context",
+    "goal": "goal",
+    "restrictions": "restrictions",
+    ANY_EXPECTATION: "expected values",
+}
 
 
 def not_applicable_results(
@@ -262,7 +315,7 @@ def not_applicable_results(
         missing = missing_expectation(metric, expectations)
         if missing is None:
             continue
-        noun = _EXPECTATION_NOUNS.get(missing, f"expected {missing}")
+        noun = EXPECTATION_NOUNS.get(missing, f"expected {missing}")
         name, result = _not_applicable(
             metric, f"{judged} has no {noun}, so there is nothing to compare with."
         )
@@ -270,14 +323,15 @@ def not_applicable_results(
     return results
 
 
-def _unreported_target(metric: Any, unreported: Mapping[str, str]) -> Optional[str]:
+def _unreported_target(
+    metric: Any, unreported: Mapping[str, str], expectations: Optional[Expectations]
+) -> Optional[str]:
     """The target kind the metric compares with (a trajectory metric's tool calls) that
     the endpoint can't report, if any."""
-    from rhesis.sdk.metrics.targets import ExpectationName, TargetKind
-
-    by_expectation = {ExpectationName.TOOL_CALLS.value: TargetKind.TOOL_CALL.value}
-    required = getattr(metric_class(metric), "REQUIRED_EXPECTATIONS", ())
-    return next((by_expectation[f] for f in required if by_expectation.get(f) in unreported), None)
+    required = required_expectations(metric)
+    if ANY_EXPECTATION in required:  # it compares with everything the test states
+        required = (*required, *(f for f in _STEP_OF if has_expectation(expectations, f)))
+    return next((_STEP_OF[f] for f in required if _STEP_OF.get(f) in unreported), None)
 
 
 def _plural(kind: str) -> str:
@@ -287,7 +341,9 @@ def _plural(kind: str) -> str:
 
 
 def without_unreported(
-    metrics: List[Any], unreported: Mapping[str, str]
+    metrics: List[Any],
+    unreported: Mapping[str, str],
+    expectations: Optional[Expectations] = None,
 ) -> tuple[List[Any], Dict[str, Dict[str, Any]]]:
     """The metrics that can still judge the test, and a not-applicable result for each that
     compares with something the endpoint can't report (expected tool calls on an endpoint
@@ -298,7 +354,7 @@ def without_unreported(
     kept: List[Any] = []
     results: Dict[str, Dict[str, Any]] = {}
     for metric in metrics:
-        kind = _unreported_target(metric, unreported)
+        kind = _unreported_target(metric, unreported, expectations)
         if kind is None:
             kept.append(metric)
             continue

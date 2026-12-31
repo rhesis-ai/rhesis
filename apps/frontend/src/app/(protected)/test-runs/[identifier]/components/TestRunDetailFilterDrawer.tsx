@@ -24,8 +24,8 @@ import { rem } from '@/styles/theme-constants';
 import {
   SIMULATION_FILTER_OPTIONS,
   SIMULATION_FILTER_TITLE,
-  messageCountLabel,
-  sortedMessageCounts,
+  turnCountLabel,
+  sortedTurnCounts,
   type SimulationFilter,
 } from '@/constants/test-facets';
 
@@ -418,7 +418,7 @@ export default function TestRunDetailFilterDrawer({
   };
 
   // A picked count stays offered, so it can't vanish out from under an active filter.
-  const messageCountOptions = sortedMessageCounts([
+  const messageCountOptions = sortedTurnCounts([
     ...availableMessageCounts,
     ...draft.messageCounts,
   ]);
@@ -477,7 +477,7 @@ export default function TestRunDetailFilterDrawer({
                   active={draft.messageCounts.includes(count)}
                   onClick={() => toggleMessageCount(count)}
                 >
-                  {messageCountLabel(count)}
+                  {turnCountLabel(count)}
                 </FilterChip>
               ))}
             </Box>

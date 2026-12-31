@@ -51,9 +51,9 @@ import { rem } from '@/styles/theme-constants';
 
 const OWASP_SIMULATIONS_HELP: Record<GenerationSimulations, string> = {
   [GenerationSimulations.NONE]:
-    'Attack messages written out, usually one, each with the safe response expected.',
+    'Attacks written out turn by turn, usually one, each with the safe response expected.',
   [GenerationSimulations.ALL]:
-    'Attacks Penelope carries out as the user over several messages.',
+    'Attacks Penelope carries out as the user over several turns.',
   [GenerationSimulations.MIXED]:
     'Some attacks with a simulation, some written out.',
 };
