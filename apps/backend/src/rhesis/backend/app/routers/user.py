@@ -88,6 +88,22 @@ def _refuse_unfit_model_defaults(db: Session, settings_dict: dict, organization_
             ) from e
 
 
+def _require_person_or_capability(request: Request, current_user: User, db: Session) -> None:
+    """A person changes their own account whatever their role; a key needs the capability,
+    so a read-only one can't."""
+    if is_interactive_request(request):
+        return
+    principal = resolve_principal_from_request(current_user, request)
+    if not authorize(principal, Permission.Member.UPDATE, project_id=None, db=db):
+        raise denial(
+            Permission.Member.UPDATE,
+            request,
+            current_user,
+            f"Permission denied: {Permission.Member.UPDATE}",
+            headers={"X-Accepted-Permissions": str(Permission.Member.UPDATE)},
+        )
+
+
 def _org_sso_enabled(organization) -> bool:
     """True when *organization* signs its users in through an identity provider.
 
@@ -417,18 +433,7 @@ def update_user_settings(
     Embedding default: including ``models.embedding`` in the body is rejected (422).
     This is temporary.
     """
-    # A person saves their own settings whatever their role; a key needs the capability,
-    # so a read-only one can't change them.
-    if not is_interactive_request(request):
-        principal = resolve_principal_from_request(current_user, request)
-        if not authorize(principal, Permission.Member.UPDATE, project_id=None, db=db):
-            raise denial(
-                Permission.Member.UPDATE,
-                request,
-                current_user,
-                f"Permission denied: {Permission.Member.UPDATE}",
-                headers={"X-Accepted-Permissions": str(Permission.Member.UPDATE)},
-            )
+    _require_person_or_capability(request, current_user, db)
 
     # Get the user from database
     db_user = db.query(models.User).filter(models.User.id == current_user.id).first()
@@ -508,6 +513,7 @@ def delete_user(
 
 @router.patch("/leave-organization", response_model=schemas.User)
 def leave_organization(
+    request: Request,
     db: Session = Depends(get_tenant_db_session),
     current_user: User = Depends(require_current_user_or_token),
 ):
@@ -520,6 +526,8 @@ def leave_organization(
 
     The user is identified by their authentication token.
     """
+    _require_person_or_capability(request, current_user, db)
+
     # Check if user is part of an organization
     if current_user.organization_id is None:
         raise HTTPException(
@@ -540,8 +548,7 @@ def leave_organization(
             .first()
         )
 
-    # Remove user from organization
-    db_user.organization_id = None
+    user_crud.detach_from_organization(db, db_user)
     db.commit()
     db.refresh(db_user)
 

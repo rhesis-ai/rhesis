@@ -1,12 +1,16 @@
-"""Everyone saves their own settings, whatever their role; an API key needs the capability."""
+"""Everyone saves their own settings and can leave, whatever their role; an API key needs
+the capability."""
 
 import uuid
 
 import pytest
 from fastapi import status
 
+from rhesis.backend.app import models
 from rhesis.backend.app.auth.capabilities import Permission
 from rhesis.backend.app.auth.token_utils import create_session_token
+from rhesis.backend.app.models.project_membership import ProjectMembership
+from rhesis.backend.app.scope import bypass_tenant_filter
 from tests.backend.ee.rbac._rbac_helpers import _assign_org_role, _ee_provider_active, _rbac_enabled
 from tests.backend.fixtures.test_setup import create_test_organization_and_user
 
@@ -55,3 +59,43 @@ class TestOwnSettings:
 
         assert response.status_code == status.HTTP_403_FORBIDDEN
         assert response.headers["X-Accepted-Permissions"] == Permission.Member.UPDATE
+
+
+def _leave(client, bearer: str):
+    with _ee_provider_active(), _rbac_enabled():
+        return client.patch(
+            "/users/leave-organization", headers={"Authorization": f"Bearer {bearer}"}
+        )
+
+
+@pytest.mark.ee
+@pytest.mark.integration
+class TestLeaveOrganization:
+    @pytest.mark.parametrize("role", ["Viewer", "Member"])
+    def test_a_signed_in_person_leaves_with_their_projects(self, client, test_db, role):
+        user, _key = _make_user(test_db, role)
+        user_id, org_id = user.id, user.organization_id
+        project = models.Project(name="Left behind", organization_id=org_id, user_id=user_id)
+        test_db.add(project)
+        test_db.flush()
+        test_db.add(
+            ProjectMembership(user_id=user_id, project_id=project.id, organization_id=org_id)
+        )
+        user.settings.update({"default_project": {"project_id": str(project.id), "name": "x"}})
+        test_db.commit()
+
+        response = _leave(client, create_session_token(user))
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        test_db.expire_all()
+        with bypass_tenant_filter():
+            left = test_db.query(models.User).filter_by(id=user_id).one()
+            memberships = test_db.query(ProjectMembership).filter_by(user_id=user_id).count()
+        assert left.organization_id is None
+        assert left.settings.default_project is None
+        assert memberships == 0
+
+    def test_a_key_needs_the_capability(self, client, test_db):
+        _user, key = _make_user(test_db, "Viewer")
+
+        assert _leave(client, key).status_code == status.HTTP_403_FORBIDDEN
