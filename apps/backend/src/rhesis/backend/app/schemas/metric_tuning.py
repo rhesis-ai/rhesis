@@ -22,7 +22,7 @@ from datetime import datetime
 from enum import Enum
 from typing import List, Optional, Union
 
-from pydantic import UUID4, AliasChoices, BaseModel, ConfigDict, Field, computed_field
+from pydantic import UUID4, BaseModel, ConfigDict, Field
 
 from rhesis.backend.app.schemas import Base
 from rhesis.backend.app.schemas.metric_tuning_metadata import TuningRunStatus
@@ -64,10 +64,6 @@ class UnannotatedReason(str, Enum):
     INVALIDATED = "invalidated"
 
 
-#: Requests may still send the name 0.24.0 used.
-_EXPECTED_RESPONSE = AliasChoices("expected_response", "reference_answer")
-
-
 class MetricTuningCaseBase(Base):
     # The input given to the system under test.
     input: str
@@ -75,7 +71,7 @@ class MetricTuningCaseBase(Base):
     output: str
     # What the system under test should have answered, for a metric that judges
     # against one. The same name a test uses.
-    expected_response: Optional[str] = Field(default=None, validation_alias=_EXPECTED_RESPONSE)
+    expected_response: Optional[str] = None
 
 
 class MetricTuningCaseCreate(MetricTuningCaseBase):
@@ -89,7 +85,7 @@ class MetricTuningCaseUpdate(Base):
 
     input: Optional[str] = None
     output: Optional[str] = None
-    expected_response: Optional[str] = Field(default=None, validation_alias=_EXPECTED_RESPONSE)
+    expected_response: Optional[str] = None
 
 
 class MetricTuningCaseResult(BaseModel):
@@ -156,12 +152,6 @@ class MetricTuningCase(MetricTuningCaseBase):
     updated_at: Union[datetime, str]
 
     model_config = ConfigDict(from_attributes=True)
-
-    @computed_field(deprecated="Read expected_response.")
-    @property
-    def reference_answer(self) -> Optional[str]:
-        """``expected_response`` under the name 0.24.0 used."""
-        return self.expected_response
 
 
 class TuningAgreement(BaseModel):

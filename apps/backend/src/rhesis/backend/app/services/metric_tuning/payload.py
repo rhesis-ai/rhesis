@@ -37,19 +37,17 @@ class CasePayload(BaseModel):
     # What the system under test should have answered. Optional: plenty of
     # metrics judge an answer without a reference to compare it to.
     #
-    # Stored as `reference_answer`, as every case so far is, so an earlier release still
-    # reads it. The oldest cases have `expected_output`. Losing either would be a silent
+    # Read under its old names too: saved cases have them, and losing one would be a silent
     # edit to the thing being scored.
     expected_response: Optional[str] = Field(
         default=None,
         validation_alias=AliasChoices("expected_response", "reference_answer", "expected_output"),
-        serialization_alias="reference_answer",
     )
 
 
 def serialize_payload(payload: CasePayload) -> str:
     """Render a payload for storage in ``prompt.content``."""
-    return json.dumps(payload.model_dump(mode="json", exclude_none=True, by_alias=True))
+    return json.dumps(payload.model_dump(mode="json", exclude_none=True))
 
 
 def parse_payload(content: Optional[str]) -> CasePayload:

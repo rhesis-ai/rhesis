@@ -330,22 +330,8 @@ class TestCreateTuningCase:
         assert payload == {
             "input": CASE_INPUT,
             "output": CASE_OUTPUT,
-            "reference_answer": CASE_REFERENCE_ANSWER,
+            "expected_response": CASE_REFERENCE_ANSWER,
         }
-
-    def test_the_name_0_24_used_still_works(
-        self, authenticated_client: TestClient, tuning_metric: models.Metric
-    ):
-        cases = f"/metrics/{tuning_metric.id}/tuning/cases"
-        body = {"input": CASE_INPUT, "output": CASE_OUTPUT, "reference_answer": "First"}
-        created = authenticated_client.post(cases, json=body).json()
-        assert (created["expected_response"], created["reference_answer"]) == ("First", "First")
-
-        updated = authenticated_client.put(
-            f"{cases}/{created['id']}", json={"reference_answer": "Second"}
-        )
-        assert updated.status_code == status.HTTP_200_OK, updated.text
-        assert updated.json()["expected_response"] == "Second"
 
     def test_expected_response_is_left_null(
         self,
@@ -573,7 +559,7 @@ class TestUpdateTuningCase:
 
 @pytest.mark.integration
 class TestCasesStoredBeforeTheRename:
-    """Stored as `expected_output` first, and as `reference_answer` since."""
+    """Stored as `expected_output`, then `reference_answer`, now `expected_response`."""
 
     def test_the_old_key_still_reads_as_the_reference_answer(
         self,
@@ -625,7 +611,7 @@ class TestCasesStoredBeforeTheRename:
         assert payload == {
             "input": CASE_INPUT,
             "output": "Yes, thanks.",
-            "reference_answer": CASE_REFERENCE_ANSWER,
+            "expected_response": CASE_REFERENCE_ANSWER,
         }
 
 

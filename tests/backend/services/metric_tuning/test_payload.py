@@ -39,7 +39,7 @@ class TestRoundTrip:
 
         serialized = serialize_payload(payload)
 
-        assert "reference_answer" not in json.loads(serialized)
+        assert "expected_response" not in json.loads(serialized)
         assert parse_payload(serialized).expected_response is None
 
     def test_empty_reference_answer_is_kept(self):
@@ -106,4 +106,4 @@ class TestNothingAHumanWroteIsInThePayload:
             CasePayload(input="Hi", output="Hello", expected_response="Hello there")
         )
 
-        assert set(json.loads(serialized)) == {"input", "output", "reference_answer"}
+        assert set(json.loads(serialized)) == {"input", "output", "expected_response"}
