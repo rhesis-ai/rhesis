@@ -218,17 +218,21 @@ def _count_held_out(db: Session, test_set: TestSet, request: RunAgentRequest) ->
     return sum(is_held_out(key, share) for key in keys)
 
 
-def too_few_tests_note(tests: int, held_out: int = 0) -> Optional[str]:
-    """Said before the run, since a comparison of two such runs can only answer too_few_tests."""
+def too_few_tests_note(tests: int, held_out: int = 0, repeats: int = 1) -> Optional[str]:
+    """Said before the run, since a comparison of two such runs can show little or nothing."""
     seen = tests - held_out
     if seen < noise.MIN_TESTS:
         besides = f" besides the {held_out} held out" if held_out else ""
-        return (
-            f"With {seen} tests{besides}, comparing this run with another can never show a "
-            f"change. Add tests until there are at least {noise.MIN_TESTS} before the baseline "
-            "run."
+        shows = (
+            "only show a big change, and only for these tests"
+            if noise.can_show_a_change(seen, repeats)
+            else "never show a change"
         )
-    if 0 < held_out < noise.MIN_TESTS:
+        return (
+            f"With {seen} tests{besides}, comparing this run with another can {shows}. Add tests "
+            f"until there are at least {noise.MIN_TESTS} before the baseline run."
+        )
+    if 0 < held_out < noise.MIN_TESTS and not noise.can_show_a_change(held_out, repeats):
         return (
             f"Only {held_out} of the {tests} tests are held out, too few for a verdict on them: "
             f"it takes {noise.MIN_TESTS}. Add tests or raise the holdout."
@@ -327,6 +331,6 @@ def run_agent(db: Session, user: User, work: DevWork, request: RunAgentRequest) 
         held_out=held_out,
         probes=probes,
         execution=execution,
-        note=too_few_tests_note(tests, held_out),
+        note=too_few_tests_note(tests, held_out, request.repeats),
         url=test_run_url(run_id),
     ).model_dump()

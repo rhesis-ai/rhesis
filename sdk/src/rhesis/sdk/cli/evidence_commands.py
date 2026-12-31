@@ -13,6 +13,12 @@ from rhesis.sdk.cli.common import Api, CliError, api_parent, counted, output
 #: Groups the route returns at a time, and samples when it returns one group.
 PAGE_SIZE = 10
 REPLIES_PAGE_SIZE = 20
+NO_FAILURES = "No failures among the tests that finished. Held-out tests are not listed here."
+#: Said under a verdict that is easy to report as a win.
+UNDECIDED = {
+    "not_distinguishable": "This is no evidence of a change, as the difference could be noise.",
+    "too_few_tests": "This is no evidence of a change, as there are too few tests to tell.",
+}
 
 
 def _group_lines(group: dict[str, Any]) -> list[str]:
@@ -53,7 +59,7 @@ def cmd_failures(args: argparse.Namespace) -> None:
 
 
 def _nothing(skip: int) -> str:
-    return f"No failure groups after the first {skip}." if skip else "No failures."
+    return f"No failure groups after the first {skip}." if skip else NO_FAILURES
 
 
 def _more_line(args: argparse.Namespace, result: Any) -> str | None:
@@ -113,6 +119,13 @@ def comparison_lines(result: dict[str, Any]) -> list[str]:
         f"Verdict: {result.get('verdict')} against {baseline.get('kind')} run "
         f"{baseline.get('id')}{branch} ({counted(result.get('tests_matched'), 'test')} matched)"
     ]
+    if meaning := UNDECIDED.get(result.get("verdict")):
+        lines.append(f"  {meaning}")
+    if only_one := result.get("tests_only_in_one"):
+        lines.append(
+            f"  {counted(only_one, 'test')} ran in only one of the two runs, so this says nothing "
+            "about them."
+        )
     for metric in result.get("metrics", []):
         lines.append(
             f"  {metric['name']}: {metric['before']} to {metric['after']} "

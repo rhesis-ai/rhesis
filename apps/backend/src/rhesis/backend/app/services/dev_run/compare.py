@@ -3,7 +3,8 @@
 
 Runs are paired by test. Each side's pass rate per test comes from its repeats, so every
 test weighs the same however many repeats it had. Each metric gets an exact paired
-sign-flip test; the overall verdict uses Holm's correction across metrics.
+sign-flip test, or on three to five tests an exact test on their repeats; the overall verdict
+uses Holm's correction across metrics.
 """
 
 from __future__ import annotations
@@ -239,6 +240,10 @@ class Measured:
     def delta(self) -> float:
         return _mean(self.after) - _mean(self.before)
 
+    @property
+    def on_repeats(self) -> bool:
+        return noise.uses_repeats([a - b for a, b in zip(self.after, self.before, strict=True)])
+
     def view(self) -> Dict[str, Any]:
         return {
             "name": self.name,
@@ -263,7 +268,10 @@ def _measured(
     rates_before = [_rate(before[t]) for t in tests]
     rates_after = [_rate(after[t]) for t in tests]
     diffs = [a - b for a, b in zip(rates_after, rates_before, strict=True)]
-    flip = noise.sign_flip(diffs, seed)
+    if noise.uses_repeats(diffs):
+        flip = noise.shuffled_repeats([before[t] for t in tests], [after[t] for t in tests])
+    else:
+        flip = noise.sign_flip(diffs, seed)
     verdict = noise.metric_verdict(len(tests), _mean(diffs), flip.p)
     return Measured(key, name, rates_before, rates_after, flip, verdict, tests)
 
@@ -464,11 +472,18 @@ def _against_text(settle: Dict[str, Any]) -> str:
 def _runs_needed(
     verdict: ComparisonVerdict, settle: List[Dict[str, Any]], measured: Sequence[Measured]
 ) -> Optional[str]:
-    """One line on what would settle the answer, for too_few_tests and not_distinguishable."""
-    if verdict not in (ComparisonVerdict.TOO_FEW_TESTS, ComparisonVerdict.NOT_DISTINGUISHABLE):
-        return None
+    """One line on what would settle the answer, or make a verdict from few tests a broader one."""
     moved = (ComparisonVerdict.BETTER, ComparisonVerdict.WORSE)
-    if alone := next((m for m in measured if m.verdict in moved), None):
+    most = max((m.k for m in measured), default=0)
+    if verdict in moved:
+        if most >= noise.MIN_TESTS:
+            return None
+        return (
+            f"This covers only the {most} tests both runs have. To say how the agent does on "
+            f"others, add tests until at least {noise.MIN_TESTS} match."
+        )
+    alone = next((m for m in measured if m.verdict in moved), None)
+    if alone:
         return (
             f"{alone.name} is {alone.verdict.value} on its own, but with {len(measured)} metrics "
             "one can move by chance. Add tests: at least "
@@ -491,16 +506,21 @@ def _runs_needed(
     )
 
 
-def _method(k: int, before: Side, after: Side, metrics: int, exact: bool) -> str:
-    patterns = "all sign patterns" if exact else f"{noise.SAMPLED_PATTERNS:,} sampled patterns"
+def _method(k: int, before: Side, after: Side, measured: Sequence[Measured]) -> str:
+    on_repeats = [m for m in measured if m.on_repeats]
+    tests = []
+    if not measured or len(on_repeats) < len(measured):
+        exact = all(m.flip.exact for m in measured)
+        patterns = "all sign patterns" if exact else f"{noise.SAMPLED_PATTERNS:,} sampled patterns"
+        tests.append(f"paired sign-flip test on per-test pass rates ({patterns})")
+    if on_repeats:
+        tests.append(f"exact test on repeats for a metric with under {noise.MIN_TESTS} tests")
+    said = " and ".join(tests)
+    holm = f", the overall verdict uses Holm's correction across {len(measured)} metrics"
     return (
-        f"Paired sign-flip test on per-test pass rates ({k} matched tests, {before.repeats} "
-        f"and {after.repeats} repeats, {patterns}); a metric differs when p <= {noise.ALPHA}"
-        + (
-            f", the overall verdict uses Holm's correction across {metrics} metrics."
-            if metrics > 1
-            else "."
-        )
+        f"{said[0].upper()}{said[1:]}, on {k} matched tests with {before.repeats} and "
+        f"{after.repeats} repeats; a metric differs when p <= {noise.ALPHA}"
+        f"{holm if len(measured) > 1 else ''}."
     )
 
 
@@ -542,9 +562,7 @@ def comparison_result(
         "run": _run_view(db, after),
         "baseline": _run_view(db, before, kind.value, baseline_branch(db, after.run, before.run)),
         "verdict": verdict.value,
-        "method": _method(
-            len(matched), before, after, len(measured), all(m.flip.exact for m in measured)
-        ),
+        "method": _method(len(matched), before, after, measured),
         "runs_needed": _runs_needed(verdict, settle, measured),
         "held_out": _held_out(before, after),
         "tests_matched": len(matched),

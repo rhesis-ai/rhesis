@@ -13,6 +13,7 @@ from rhesis.backend.app.services.dev_run.failures import (
     first_roots,
     prune,
     reply_of,
+    require_ended,
     test_labels,
 )
 from rhesis.backend.app.services.dev_run.holdout import held_out_tests
@@ -25,7 +26,8 @@ def run_replies(
     db: Session, test_run: Any, skip: int = 0, limit: int = PAGE_SIZE
 ) -> List[Dict[str, Any]]:
     """A page of the run's replies with their verdicts, a test's repeats together, without
-    those of held-out tests."""
+    those of held-out tests. Refused while the run is still going."""
+    require_ended(db, test_run, "replies")
     result = models.TestResult
     query = select(
         result.id, result.test_id, result.repeat_index, result.verdict, result.test_output

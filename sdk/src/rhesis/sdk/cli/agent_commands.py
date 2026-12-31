@@ -36,6 +36,8 @@ from rhesis.sdk.cli.sync_command import (
 from rhesis.sdk.entities.test_run import RunStatus
 
 POLL_SECONDS = 5
+#: Coding agents stop a command that prints nothing for a few minutes.
+PROGRESS_SECONDS = 30
 #: Exit code when the run didn't complete, or --fail-on has no comparison to judge.
 RUN_FAILED = 1
 #: Exit code when the verdict named by --fail-on was reached, for CI.
@@ -50,6 +52,11 @@ COMPLETED = RunStatus.COMPLETED.value.lower()
 #: Rhesis's answer when no earlier run on this branch can be the baseline.
 NO_BASELINE = "no_baseline"
 TEST_SET_NOT_FOUND = "test_set_not_found"
+DECIDED = {"better", "worse"}
+NOTHING_TO_IMPROVE = (
+    "Every test passed, so these tests can't show an improvement. Add tests "
+    "where the agent could fail, such as a retry or an id that doesn't exist."
+)
 
 
 def _agent_down(error: CliError) -> dict[str, Any]:
@@ -179,10 +186,15 @@ def _summary(api: Api, run_id: str) -> dict[str, Any]:
 
 
 def _wait(api: Api, run_id: str) -> dict[str, Any]:
+    """The summary once the run has ended. Progress goes to stderr, so ``--json`` stays JSON."""
+    last_said = time.monotonic()
     while True:
         summary = _summary(api, run_id)
         if (summary.get("run") or {}).get("status") not in RUNNING:
             return summary
+        if time.monotonic() - last_said >= PROGRESS_SECONDS:
+            print(*_summary_lines(summary), file=sys.stderr, flush=True)
+            last_said = time.monotonic()
         time.sleep(POLL_SECONDS)
 
 
@@ -199,6 +211,13 @@ def _compare(api: Api, run_id: str) -> tuple[list[str], dict[str, Any] | None]:
             ], {}
         return [f"No comparison: {error.message}"], None
     return comparison_lines(result), result
+
+
+def _all_passed(summary: dict[str, Any]) -> bool:
+    metrics = summary.get("metrics") or []
+    checked = bool(metrics) and not summary.get("errors") and not summary.get("not_judged")
+    counts = [*metrics, *filter(None, [summary.get("held_out")])]
+    return checked and all(c["passed"] == c["of"] for c in counts)
 
 
 def _reached(fail_on: str, comparison: dict[str, Any]) -> bool:
@@ -260,6 +279,10 @@ def cmd_run(args: argparse.Namespace) -> int:
         output(args, result, *started, f"Open: {result.get('url')}")
         return 0
     if not args.json:
+        started.append(
+            "Waiting for it. If this command is stopped the run goes on, and "
+            f"`rhesis summary {result['test_run_id']}` shows how it ended."
+        )
         print("\n".join(line for line in started if line), flush=True)
     summary = _wait(api, result["test_run_id"])
     completed = (summary.get("run") or {}).get("status") == COMPLETED
@@ -267,6 +290,8 @@ def cmd_run(args: argparse.Namespace) -> int:
     comparison: dict[str, Any] | None = None
     if completed:
         lines, comparison = _compare(api, result["test_run_id"])
+        if (comparison or {}).get("verdict") not in DECIDED and _all_passed(summary):
+            lines.append(NOTHING_TO_IMPROVE)
     output(args, summary, *_summary_lines(summary), *lines)
     return _exit_code(args.fail_on, completed, comparison)
 

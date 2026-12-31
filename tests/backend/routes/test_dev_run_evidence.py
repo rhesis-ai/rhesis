@@ -228,6 +228,18 @@ BROKEN = set(range(6))
 
 
 class TestFailureGroups:
+    def test_a_run_that_is_still_going_has_no_answer_yet(self, authenticated_client, world):
+        """It used to answer "no failures" for whatever had not failed so far."""
+        run = world.run(set())
+        run.attributes = {**run.attributes, "status": "Progress", "total_tests": 24}
+        world.db.commit()
+        for route in ("failure_groups", "replies"):
+            response = authenticated_client.get(f"/test_runs/{run.id}/{route}")
+            assert response.status_code == status.HTTP_409_CONFLICT, response.text
+            detail = response.json()["detail"]
+            assert detail["code"] == "run_not_finished"
+            assert f"progress, {TESTS * REPEATS} of 24 done" in detail["message"]
+
     def test_one_group_per_cause_with_samples_and_code(self, authenticated_client, world):
         run = world.run(BROKEN)
         response = authenticated_client.get(f"/test_runs/{run.id}/failure_groups")

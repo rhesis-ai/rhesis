@@ -28,6 +28,8 @@ from rhesis.backend.app.crud.test_run import get_unjudged_metrics_for_run
 from rhesis.backend.app.outcomes import Execution
 from rhesis.backend.app.services.dev_run.holdout import held_out_tests
 from rhesis.backend.app.services.dev_work.errors import DevWorkProblem
+from rhesis.backend.app.services.test_run import TERMINAL_RUN_STATUSES
+from rhesis.backend.jobs.enums import RunStatus
 from rhesis.sdk.metrics.targets import TargetKind
 from rhesis.telemetry.attributes import AIAttributes, CodeAttributes, code_location
 
@@ -468,12 +470,41 @@ def labels_for(db: Session, groups: Sequence[Group], samples: int, skip: int = 0
     return test_labels(db, (f.test_id for g in groups for f in _samples(g, samples, skip)))
 
 
+def run_status(test_run: Any) -> str:
+    attributes = test_run.attributes or {}
+    if attributes.get("status"):
+        return attributes["status"]
+    return test_run.status.name if test_run.status else RunStatus.QUEUED.value
+
+
+def require_ended(db: Session, test_run: Any, what: str) -> None:
+    """Refuse to list ``what`` of a run that is still going: an empty answer reads as "none"."""
+    status = run_status(test_run)
+    if status in TERMINAL_RUN_STATUSES:
+        return
+    result = models.TestResult
+    done = db.scalar(
+        select(func.count()).where(result.test_run_id == test_run.id, result.deleted_at.is_(None))
+    )
+    total = (test_run.attributes or {}).get("total_tests")
+    progress = f", {done} of {total} done" if total else ""
+    raise DevWorkProblem(
+        409,
+        DevRunError.RUN_NOT_FINISHED,
+        f"Run {test_run.id} is still going ({status.lower()}{progress}), so its {what} "
+        "aren't all known yet.",
+        "Look at its summary until the run has ended, then ask again.",
+    )
+
+
 def run_failure_groups(
     db: Session, test_run: Any, key: Optional[str] = None, skip: int = 0, limit: int = PAGE_SIZE
 ) -> Any:
     """A page of groups with 3 samples each, or with ``key`` one group with 10, each with
     the reason and the reply.
-    ``skip`` counts groups, or with ``key`` that group's samples."""
+    ``skip`` counts groups, or with ``key`` that group's samples. Refused while the run is
+    still going."""
+    require_ended(db, test_run, "failures")
     groups = failure_groups(db, test_run)
     if key is None:
         page = groups[skip : skip + limit]

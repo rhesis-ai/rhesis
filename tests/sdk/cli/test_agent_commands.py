@@ -104,6 +104,52 @@ def test_run_needs_no_ids_and_prints_the_verdict(api, api_key, capsys, monkeypat
     assert len(api.calls("GET", "/test_runs/r-1/summary")) == 2
 
 
+def test_run_says_how_far_it_is_while_it_waits(api, api_key, capsys, monkeypatch):
+    """A coding agent stops a command that is silent for minutes, and never learns the result."""
+    monkeypatch.setattr(agent_commands, "PROGRESS_SECONDS", 0)
+    _finished(api, monkeypatch)
+
+    assert main(["run", "--json"]) == 0
+
+    captured = capsys.readouterr()
+    assert captured.err == "Run r-1: progress, 2 of 6\n"
+    assert json.loads(captured.out) == DONE
+
+
+def test_run_says_when_its_tests_are_too_easy(api, api_key, capsys, monkeypatch):
+    none = Reply(404, {"detail": {"code": "no_baseline", "message": "No earlier run."}})
+    passed = {**DONE, "metrics": [{"name": "Refund policy", "passed": 6, "of": 6}]}
+    undecided = Reply(body={**COMPARED, "verdict": "not_distinguishable"})
+    for summary, compare, weak in (
+        (passed, none, True),
+        (passed, undecided, True),
+        (passed, None, False),  # Better: the tests did show an improvement.
+        (DONE, none, False),
+        ({**passed, "errors": 1}, none, False),
+        ({**passed, "held_out": {"passed": 1, "of": 2, "tests": 1}}, none, False),
+    ):
+        _finished(api, monkeypatch, compare=compare)
+        api.route("GET", "/test_runs/r-1/summary", Reply(body=summary))
+        assert main(["run"]) == 0
+        assert ("can't show an improvement" in capsys.readouterr().out) is weak
+
+
+def test_a_plan_limit_says_what_ran_out(api, api_key, capsys):
+    limit = {
+        "error": "quota_exceeded",
+        "resource": "model_tokens",
+        "period_end": "2027-01-31",
+        "message": "Your organization is at its model tokens limit for this period.",
+    }
+    api.route("POST", "/dev_work/runs", Reply(402, limit))
+
+    assert main(["run"]) == 1
+
+    err = capsys.readouterr().err
+    assert "at its model tokens limit for this period. The limit resets on 2027-02-01." in err
+    assert "Fix: Tell the developer" in err
+
+
 def test_the_first_run_is_the_baseline(api, api_key, capsys, monkeypatch):
     none = Reply(
         404,
