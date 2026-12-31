@@ -36,6 +36,8 @@ class MetricsSource(str, Enum):
 
     REQUIREMENT = "requirement"
     TEST_SET = "test_set"
+    # A file can give single requirements metrics besides the test set's.
+    TEST_SET_AND_REQUIREMENT = "test_set_and_requirement"
     EXECUTION_TIME = "execution_time"
 
 
@@ -330,6 +332,21 @@ class PulledTestSet(BaseModel):
     tests: Dict[str, UUID4] = Field(description="The id of each test, by its key in the file.")
 
 
+class SyncedRequirement(BaseModel):
+    """A requirement a file defines: what it says, and the metrics that judge its tests."""
+
+    # As the UI saves them. A YAML block ends in a line break.
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str = Field(min_length=1)
+    description: Optional[str] = None
+    metrics: List[Union[str, MetricCreate]] = Field(
+        default_factory=list,
+        description="Saved metrics by name or id, and metrics defined here or elsewhere in the "
+        "file. They judge this requirement's tests besides the test set's metrics.",
+    )
+
+
 class TestSetSync(TestSetBulkCreate):
     """A test set kept as a file, whole: a test it no longer lists leaves the test set."""
 
@@ -340,6 +357,7 @@ class TestSetSync(TestSetBulkCreate):
         default_factory=list,
         description="Saved metrics by name or id, and metrics defined in the file.",
     )
+    requirements: List[SyncedRequirement] = Field(default_factory=list)
     holdout: Optional[Holdout] = None
     pulled_from: Optional[PulledTestSet] = None
 
@@ -350,6 +368,14 @@ class TestSetSync(TestSetBulkCreate):
         if repeated := sorted(key for key, count in counts.items() if count > 1):
             raise ValueError(f"two tests have the key {', '.join(repeated)}")
         return tests
+
+    @field_validator("requirements")
+    @classmethod
+    def names_are_unique(cls, requirements: List[SyncedRequirement]) -> List[SyncedRequirement]:
+        counts = Counter(requirement.name.strip().lower() for requirement in requirements)
+        if repeated := sorted(name for name, count in counts.items() if count > 1):
+            raise ValueError(f"two requirements are named {', '.join(repeated)}")
+        return requirements
 
 
 class SyncedTestVersion(BaseModel):
@@ -362,6 +388,12 @@ class SyncedMetricVersion(BaseModel):
     name: str
     id: UUID4
     created: bool
+
+
+class SyncedRequirementVersion(BaseModel):
+    name: str
+    id: UUID4
+    metrics: List[SyncedMetricVersion]
 
 
 class OtherFile(BaseModel):
@@ -382,6 +414,7 @@ class TestSetSyncResponse(BaseModel):
     shown_branch: Optional[str] = None
     tests: List[SyncedTestVersion]
     metrics: List[SyncedMetricVersion]
+    requirements: List[SyncedRequirementVersion] = Field(default_factory=list)
     holdout: Optional[float] = None
     # The repository's other test sets kept in files, for a sync from the default branch.
     other_files: List[OtherFile] = Field(default_factory=list)
@@ -540,7 +573,13 @@ class RunVersions(BaseModel):
     tests: List[UUID4] = Field(min_length=1, max_length=10_000)
     metrics: List[UUID4] = Field(
         default_factory=list,
-        description="Empty when the file has no metrics: the requirements' metrics judge then.",
+        description="Those that judge every test. A test that neither these nor `requirements` "
+        "judge is judged by its requirement's metrics on the platform.",
+    )
+    requirements: Optional[Dict[UUID4, List[UUID4]]] = Field(
+        default=None,
+        max_length=10_000,
+        description="The metrics the file gives each requirement, for that requirement's tests.",
     )
     holdout: Optional[Holdout] = None
 

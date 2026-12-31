@@ -381,12 +381,14 @@ class TestGrouping:
             "max_score": 1,
             "threshold": 1,
         }
-        key, requirement = "plans", unique("knows plans")
+        requirement = unique("knows plans")
 
         def headers(branch):
             return work_headers(begun["name"], checkout_id=CHECKOUT, branch=branch)
 
-        def sync(branch, *answers):
+        def sync(branch, *answers, key="plans", of_requirement=False):
+            """The metric judges all tests, or only those of the requirement."""
+            judges = {"metrics": [metric]}
             tests = [
                 {
                     "key": f"t{n}",
@@ -400,8 +402,12 @@ class TestGrouping:
                 "name": "Plans",
                 "test_set_type": "Single-Turn",
                 "tests": tests,
-                "metrics": [metric],
                 "source": {"branch": branch, "on_default_branch": branch == "main"},
+                **(
+                    {"requirements": [{"name": requirement, **judges}]}
+                    if of_requirement
+                    else judges
+                ),
             }
             with scoped(test_db, *ids, project_id):
                 response = authenticated_client.post(
@@ -424,7 +430,9 @@ class TestGrouping:
                     row = test_db.get(models.Test, uuid.UUID(test["id"]))
                     rows[test["key"]] = row
                     rows["requirement"] = test_db.get(models.Requirement, row.requirement_id)
-                rows["metric"] = test_db.get(models.Metric, uuid.UUID(result["metrics"][0]["id"]))
+                lists = [result, *result["requirements"]]
+                [metric_id] = [row["id"] for given in lists for row in given["metrics"]]
+                rows["metric"] = test_db.get(models.Metric, uuid.UUID(metric_id))
                 return {name for name, row in rows.items() if row.deleted_at is None}
 
         return sync, discard, live
@@ -454,6 +462,16 @@ class TestGrouping:
         assert live(merged) == {"set", "t0", "t1", "requirement", "metric"}
         assert live(draft) == {"set", "t0", "requirement", "metric"}
 
+    @pytest.mark.parametrize("other", ["main", "other"])
+    def test_a_metric_another_file_gives_a_requirement_is_kept(self, file_work, other):
+        """This branch made the version; a branch's file has no link to it, only its id."""
+        sync, discard, live = file_work
+        ours = sync("feature", "21 days", of_requirement=True)
+        theirs = sync(other, "21 days", key="fees", of_requirement=True)
+        assert discard("feature")["kept"] == {"Requirement": 1, "Metric": 1}
+        assert live(theirs) == {"set", "t0", "requirement", "metric"}
+        assert live(ours) == {"requirement", "metric"}
+
     def test_a_file_only_this_branch_synced_goes(self, file_work):
         sync, discard, live = file_work
         result = sync("feature", "21 days")
@@ -481,16 +499,28 @@ class TestGrouping:
         again = sync("other", "30 days")
         assert again["shown"] and again["shown_branch"] == "other"
 
+    @pytest.mark.parametrize("of_requirement", [False, True])
     @pytest.mark.parametrize(("run_status", "kept"), [("Queued", True), ("Completed", False)])
     def test_what_another_branchs_unfinished_run_plays_is_kept(
-        self, file_work, test_db, test_organization, authenticated_user_id, begun, run_status, kept
+        self,
+        file_work,
+        test_db,
+        test_organization,
+        authenticated_user_id,
+        begun,
+        run_status,
+        kept,
+        of_requirement,
     ):
         """This branch saved the version first; the other one plays the same."""
         sync, discard, live = file_work
-        ours = sync("feature", "21 days", "ours alone")
-        theirs = sync("other", "21 days")
+        ours = sync("feature", "21 days", "ours alone", of_requirement=of_requirement)
+        theirs = sync("other", "21 days", of_requirement=of_requirement)
         assert theirs["tests"][0]["id"] == ours["tests"][0]["id"]
         versions = {kind: [row["id"] for row in theirs[kind]] for kind in ("tests", "metrics")}
+        versions["requirements"] = {
+            row["id"]: [metric["id"] for metric in row["metrics"]] for row in theirs["requirements"]
+        }
         with scoped(test_db, test_organization.id, authenticated_user_id, begun["project"]["id"]):
             endpoint = models.Endpoint(name="Agent", connection_type="REST", url="http://a.test")
             state = models.Status(name=run_status)

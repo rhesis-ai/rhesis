@@ -161,4 +161,28 @@ describe('RequirementSuggestionsFab', () => {
       description: 'Respond without legal advice.',
     });
   });
+
+  it('offers no rewrite of wording that a file holds', async () => {
+    renderFab({
+      ...base,
+      kept_in_file: { repo: 'github.com/acme/shop', path: 'refunds.yaml' },
+      review: {
+        reviewed_at: '2026-10-20T10:00:00Z',
+        description_hash: 'x',
+        hints: [
+          {
+            kind: 'vague_wording',
+            message: 'Too vague.',
+            quote: 'appropriately',
+            suggestion: 'within 24 hours',
+          },
+        ],
+      },
+    });
+    await userEvent.click(screen.getByRole('button', { name: /Suggestions/ }));
+    expect(screen.getByText('Too vague.')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Use suggestion|Edit/ })
+    ).not.toBeInTheDocument();
+  });
 });

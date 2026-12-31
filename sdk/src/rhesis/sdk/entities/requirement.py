@@ -1,5 +1,7 @@
 from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Optional
 
+from pydantic import Field
+
 from rhesis.sdk.clients import APIClient, Endpoints, Methods
 from rhesis.sdk.entities.base_collection import BaseCollection
 from rhesis.sdk.entities.base_entity import BaseEntity
@@ -16,6 +18,9 @@ class Requirement(BaseEntity):
     name: Optional[str] = None
     description: Optional[str] = None
     id: Optional[str] = None
+    # The metrics a test set kept as a file gives it: names, or metrics. On a saved one, use
+    # get_metrics(), add_metric() and remove_metric().
+    metrics: Optional[List[Any]] = Field(default=None, exclude=True)
 
     def get_metrics(self) -> List["Metric"]:
         """The metrics that judge this requirement.

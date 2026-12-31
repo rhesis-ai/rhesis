@@ -28,8 +28,15 @@ from rhesis.backend.app.dependencies import (
 from rhesis.backend.app.error_handlers import internal_error
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.routers.base import RhesisRouter
+from rhesis.backend.app.schemas.kept_in_file import KeptInFile
 from rhesis.backend.app.schemas.tag import TagRead
 from rhesis.backend.app.services import requirement as requirement_service
+from rhesis.backend.app.services.kept_in_file import (
+    attach_file_of_requirements,
+    refuse_requirement_delete,
+    refuse_requirement_edit,
+    refuse_requirement_metric_removal,
+)
 from rhesis.backend.app.services.requirement_review import ReviewUnavailable, review_requirement
 from rhesis.backend.app.utils.database_exceptions import handle_database_exceptions
 from rhesis.backend.app.utils.decorators import with_count_header
@@ -59,6 +66,9 @@ def _requirement_response_model(name: str, metric_schema: type) -> type:
         ),
         children_count=(int, 0),
         examples_count=(int, 0),
+        # Of one that a repository's file defines: the file, and the metrics it gives.
+        kept_in_file=(KeptInFile | None, None),
+        file_metric_ids=(List[uuid.UUID], Field(default_factory=list)),
         review=(Dict[str, Any] | None, None),
     )
 
@@ -75,10 +85,11 @@ def _with_details(
     requirement_crud.attach_test_counts(
         db, requirements, organization_id, project_id_from_scope(db)
     )
+    attach_file_of_requirements(db, requirements, organization_id)
     return requirement_service.attach_details(db, requirements)
 
 
-def _load_or_404(
+def _get_or_404(
     db: Session, requirement_id: uuid.UUID, organization_id: str, user_id: str
 ) -> models.Requirement:
     db_requirement = requirement_crud.get_requirement(
@@ -86,6 +97,13 @@ def _load_or_404(
     )
     if db_requirement is None:
         raise HTTPException(status_code=404, detail="Requirement not found")
+    return db_requirement
+
+
+def _load_or_404(
+    db: Session, requirement_id: uuid.UUID, organization_id: str, user_id: str
+) -> models.Requirement:
+    db_requirement = _get_or_404(db, requirement_id, organization_id, user_id)
     return _with_details(db, [db_requirement], organization_id)[0]
 
 
@@ -176,6 +194,9 @@ def delete_requirement(
 ):
     """Delete requirement with automatic session variables for RLS."""
     organization_id, user_id = tenant_context
+    refuse_requirement_delete(
+        db, _get_or_404(db, requirement_id, organization_id, user_id), organization_id
+    )
     db_requirement = requirement_crud.delete_requirement(
         db, requirement_id=requirement_id, organization_id=organization_id, user_id=user_id
     )
@@ -198,6 +219,12 @@ def update_requirement(
 ):
     """Update requirement with automatic session variables for RLS."""
     organization_id, user_id = tenant_context
+    refuse_requirement_edit(
+        db,
+        _get_or_404(db, requirement_id, organization_id, user_id),
+        requirement.model_dump(exclude_unset=True),
+        organization_id,
+    )
     requirement_service.validate_requirement_links(
         db, requirement, organization_id, requirement_id=requirement_id
     )
@@ -279,6 +306,9 @@ def remove_metric_from_requirement(
     current_user: User = Depends(require_current_user_or_token),
 ):
     """Remove a metric from a requirement"""
+    refuse_requirement_metric_removal(
+        db, requirement_id, metric_id, str(current_user.organization_id)
+    )
     try:
         removed = remove_requirement_from_metric(
             db=db,

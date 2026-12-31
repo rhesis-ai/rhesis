@@ -140,6 +140,17 @@ describe('RequirementCard', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('hides delete button when a file defines the requirement', () => {
+    const file = { repo: 'github.com/acme/shop', path: 'refunds.yaml' };
+    renderCard({
+      ...DEFAULT_PROPS,
+      requirement: makeRequirement({ kept_in_file: file }),
+    });
+    expect(
+      screen.queryByRole('button', { name: /delete requirement/i })
+    ).not.toBeInTheDocument();
+  });
+
   it('opens delete modal when delete button is clicked', async () => {
     const user = userEvent.setup();
     renderCard();

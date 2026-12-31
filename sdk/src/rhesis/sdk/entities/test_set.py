@@ -17,6 +17,7 @@ from rhesis.sdk.entities import BaseEntity, Endpoint
 from rhesis.sdk.entities.base_collection import BaseCollection
 from rhesis.sdk.entities.base_entity import handle_http_errors
 from rhesis.sdk.entities.prompt import Prompt
+from rhesis.sdk.entities.requirement import Requirement
 from rhesis.sdk.entities.run_metrics import (
     MetricRef,
     metric_id_of,
@@ -116,6 +117,21 @@ class TestTag(BaseModel):
         return f"{self.name} ({self.test_count})"
 
 
+def synced_versions(saved: Dict[str, Any]) -> Dict[str, Any]:
+    """What a run needs to play exactly what a sync saved."""
+    versions: Dict[str, Any] = {
+        kind: [version["id"] for version in saved[kind]] for kind in ("tests", "metrics")
+    }
+    if saved.get("requirements"):
+        versions["requirements"] = {
+            requirement["id"]: [metric["id"] for metric in requirement["metrics"]]
+            for requirement in saved["requirements"]
+        }
+    if saved.get("holdout"):
+        versions["holdout"] = saved["holdout"]
+    return versions
+
+
 class TestSet(BaseEntity):
     endpoint: ClassVar[Endpoints] = ENDPOINT
     _push_required_fields: ClassVar[tuple[str, ...]] = ("name", "test_set_type")
@@ -147,7 +163,8 @@ class TestSet(BaseEntity):
     metrics: Optional[List[Any]] = Field(default=None, exclude=True)
     categories: Optional[list[str]] = None
     topics: Optional[list[str]] = None
-    requirements: Optional[list[str]] = None
+    # Names, or for a test set with a key a Requirement with its description and metrics.
+    requirements: Optional[list[Union[str, Requirement]]] = None
     test_count: Optional[int] = None
     name: Optional[str] = None
     description: Optional[str] = None
@@ -1100,6 +1117,14 @@ class TestSet(BaseEntity):
         data = self.model_dump(mode="json", exclude_none=True)
         data["test_set_type"] = self.test_set_type or self._infer_test_set_type(self.tests)
         data["metrics"] = [self._metric_to_sync(metric) for metric in self.metrics or []]
+        data["requirements"] = [
+            {
+                "name": requirement.name,
+                "description": requirement.description,
+                "metrics": [self._metric_to_sync(metric) for metric in requirement.metrics or []],
+            }
+            for requirement in self._defined_requirements()
+        ]
         data["source"] = file_source(self._path)
         return data
 
@@ -1123,13 +1148,11 @@ class TestSet(BaseEntity):
         ids = {test["key"]: test["id"] for test in response["tests"]}
         for test in self.tests:
             test.id = ids[test.key]
-        self._versions = {
-            "tests": [test["id"] for test in response["tests"]],
-            "metrics": [metric["id"] for metric in response["metrics"]],
-        }
-        if self.holdout:
-            self._versions["holdout"] = self.holdout
+        self._versions = synced_versions(response)
         return response
+
+    def _defined_requirements(self) -> List[Requirement]:
+        return [r for r in self.requirements or [] if isinstance(r, Requirement)]
 
     @staticmethod
     def _metric_to_sync(metric: Any) -> Union[str, Dict[str, Any]]:
@@ -1166,7 +1189,8 @@ class TestSet(BaseEntity):
         ``topic`` and ``test_parameters``. A metric is a saved one's name, the settings of
         ``Metric(...)``, or a rule's ``class_name`` and ``config``. ``holdout: 0.25`` on the
         test set holds out about a quarter of the tests: ``rhesis run`` gives their results
-        only as a total.
+        only as a total. ``requirements`` lists requirements with a ``name``, and optionally a
+        ``description`` and ``metrics`` that judge only the tests of that requirement.
 
         Raises:
             FileNotFoundError: If the file does not exist.

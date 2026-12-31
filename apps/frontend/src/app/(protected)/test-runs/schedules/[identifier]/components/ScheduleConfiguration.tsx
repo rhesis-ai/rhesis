@@ -15,6 +15,7 @@ import type { TestRunScheduleDetail } from '@/utils/api-client/interfaces/test-r
 const METRICS_SOURCE_LABEL: Record<string, string> = {
   requirement: 'From the requirements of each test',
   test_set: 'Set on the test set',
+  test_set_and_requirement: 'Set on the test set and on single requirements',
   execution_time: 'Picked for this schedule',
 };
 

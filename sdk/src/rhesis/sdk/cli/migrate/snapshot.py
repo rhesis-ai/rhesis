@@ -76,6 +76,11 @@ def _leave_out_files(
     """The tests, test sets and metrics to copy, and the test sets kept in a file. A sync makes
     those from the file: a copy would be a second one. A file's test or metric that something
     else uses too is copied for that."""
+    in_files = {m["id"] for m in metrics if m.get("kept_in_file")}
+    for r in requirements:
+        # The sync links these; a copy would stay beside them for good.
+        given = in_files.intersection(r.get("file_metric_ids") or [])
+        r["metrics"] = [m for m in r.get("metrics") or [] if m["id"] not in given]
     files = [ts for ts in test_sets if ts.get("kept_in_file")]
     copied = [ts for ts in test_sets if not ts.get("kept_in_file")]
     used = {tid for ts in copied for tid in ts["_test_ids"]}

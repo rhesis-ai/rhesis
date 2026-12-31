@@ -8,13 +8,14 @@ can use it without anyone writing one.
 from __future__ import annotations
 
 import uuid
-from typing import List
+from typing import Collection, List
 
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.crud import metric as metric_crud
+from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.utils.crud_utils import (
     get_or_create_entity,
     get_or_create_status,
@@ -60,7 +61,8 @@ _EXPECTED_ANSWER = {
 }
 
 
-def _named(db: Session, name: str, organization_id: str, user_id: str):
+def _named(db: Session, name: str, organization_id: str, user_id: str, among: Collection[str] = ()):
+    """The metric people see under this name, or one of *among*."""
     lowered = name.strip().lower()
     return (
         QueryBuilder(db, models.Metric)
@@ -68,7 +70,8 @@ def _named(db: Session, name: str, organization_id: str, user_id: str):
         .with_visibility_filter(user_id)
         .with_custom_filter(
             lambda q: q.filter(
-                func.lower(models.Metric.name) == lowered, is_shown_metric()
+                func.lower(models.Metric.name) == lowered,
+                or_(is_shown_metric(), models.Metric.id.in_(among)),
             ).order_by(models.Metric.created_at)
         )
         .first()
@@ -123,7 +126,11 @@ def resolve_judges(
         if entry.strip().lower() == EXPECTED_ANSWER_JUDGE.lower():
             found.append(expected_answer_judge(db, organization_id, user_id))
             continue
-        metric = _by_id(db, entry, organization_id) or _named(db, entry, organization_id, user_id)
+        metric = (
+            _by_id(db, entry, organization_id)
+            or _named(db, entry, organization_id, user_id)
+            or _given_to_a_requirement(db, entry, organization_id, user_id)
+        )
         if metric is None:
             unknown.append(entry)
         else:
@@ -134,6 +141,13 @@ def resolve_judges(
             f"{EXPECTED_ANSWER_JUDGE!r}."
         )
     return found
+
+
+def _given_to_a_requirement(db: Session, name: str, organization_id: str, user_id: str):
+    """One that a file defines for a requirement, which no test set links."""
+    files = test_set_crud.get_files_with_requirements(db, organization_id)
+    given = {i for file in files for ids in file["requirements"].values() for i in ids}
+    return _named(db, name, organization_id, user_id, among=given)
 
 
 def _by_id(db: Session, entry: str, organization_id: str):

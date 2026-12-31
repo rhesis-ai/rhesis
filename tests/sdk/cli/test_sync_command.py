@@ -45,6 +45,14 @@ def platform(api, api_key):
                     for t in body["tests"]
                 ],
                 "metrics": [{"name": m, "id": "m-1", "created": False} for m in body["metrics"]],
+                "requirements": [
+                    {
+                        "name": r["name"],
+                        "id": f"r-{r['name']}",
+                        "metrics": [{"name": m, "id": m, "created": True} for m in r["metrics"]],
+                    }
+                    for r in body["requirements"]
+                ],
                 "holdout": body.get("holdout"),
                 "other_files": sync.others,
                 "warnings": sync.warnings,
@@ -219,3 +227,44 @@ def test_run_json_prints_only_the_answer(platform, add_file, capsys):
     add_file("refunds.yaml")
     assert main(["run", "--no-wait", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["test_run_id"] == "r-1"
+
+
+REQUIREMENT = """
+name: {name}
+requirements:
+  - name: Refunds once
+    description: {description}
+    metrics: [One refund]
+tests:
+  - {{key: a, input: x, requirement: Refunds once}}
+"""
+
+
+def test_sync_refuses_two_files_that_disagree_on_a_requirement(platform, add_file, capsys):
+    add_file("a.yaml", REQUIREMENT.format(name="A", description="Once"))
+    add_file("b.yaml", REQUIREMENT.format(name="B", description="Twice"))
+    assert main(["sync"]) == 1
+    error = capsys.readouterr().err
+    assert "a.yaml and b.yaml define the requirement 'Refunds once' differently" in error
+    assert synced(platform) == []
+
+    add_file("b.yaml", REQUIREMENT.format(name="B", description="Once"))
+    assert main(["sync"]) == 0
+    assert "1 test, 1 new or changed; 1 metric, 1 new or changed" in capsys.readouterr().out
+
+
+def test_sync_refuses_two_files_whose_metrics_differ(platform, add_file, capsys):
+    text = REQUIREMENT.format(name="A", description="Once")
+    for name, limit in (("a.yaml", 1), ("b.yaml", 2)):
+        config = f"{{field: cost_usd, op: '<=', value: {limit}}}"
+        rule = f"{{name: One refund, class_name: FieldRule, config: {config}}}"
+        add_file(name, text.replace("[One refund]", f"[{rule}]"))
+    assert main(["sync"]) == 1
+    assert "define the requirement 'Refunds once' differently" in capsys.readouterr().err
+
+
+def test_run_plays_the_requirements_metrics(platform, add_file):
+    add_file("a.yaml", REQUIREMENT.format(name="A", description="Once"))
+    assert main(["run", "--no-wait"]) == 0
+    (call,) = platform.calls("POST", "/dev_work/runs")
+    assert call.json["versions"]["requirements"] == {"r-Refunds once": ["One refund"]}

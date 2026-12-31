@@ -10,6 +10,7 @@ import type { MetricTarget } from './metric';
 export enum MetricsSource {
   REQUIREMENT = 'requirement',
   TEST_SET = 'test_set',
+  TEST_SET_AND_REQUIREMENT = 'test_set_and_requirement',
   EXECUTION_TIME = 'execution_time',
 }
 
@@ -22,6 +23,8 @@ export function getMetricsSourceLabel(source: MetricsSource | string): string {
       return 'Requirement';
     case MetricsSource.TEST_SET:
       return 'Test Set';
+    case MetricsSource.TEST_SET_AND_REQUIREMENT:
+      return 'Test Set and Requirement';
     case MetricsSource.EXECUTION_TIME:
       return 'Chosen for this run';
     default:

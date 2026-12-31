@@ -89,12 +89,6 @@ interface ComparisonViewProps {
   onClose: () => void;
   onLoadBaseline: (testRunId: string) => Promise<TestResultDetail[]>;
   prompts: Record<string, { content: string; name?: string }>;
-  requirements: Array<{
-    id: string;
-    name: string;
-    description?: string;
-    metrics: Array<{ name: string; description?: string }>;
-  }>;
   testSetType?: string;
   project?: { icon?: string; useCase?: string; name?: string };
   projectName?: string;
@@ -356,6 +350,25 @@ function RequirementSection({
   );
 }
 
+/** Everything that judged one side's test, under the requirement it had in that run. */
+export function ResultMetrics({ result }: { result?: TestResultDetail }) {
+  const metrics = result?.test_metrics?.metrics ?? {};
+  const names = Object.keys(metrics);
+  if (names.length === 0) return null;
+  const { passed, total } = metricCounts(metrics);
+  return (
+    <RequirementSection
+      requirementName={result?.test?.requirement?.name ?? 'Metrics'}
+      passedCount={passed}
+      totalCount={total}
+    >
+      {names.map(name => (
+        <MetricRow key={name} metricName={name} result={metrics[name]} />
+      ))}
+    </RequirementSection>
+  );
+}
+
 // Response text box for a single run
 function RunResponseBox({ response }: { response: string }) {
   return (
@@ -388,7 +401,6 @@ export default function ComparisonView({
   onClose,
   onLoadBaseline,
   prompts,
-  requirements,
   testSetType,
   project,
   projectName,
@@ -1634,42 +1646,7 @@ export default function ComparisonView({
                         gap: '40px',
                       }}
                     >
-                      {requirements.map(requirement => {
-                        const bMetrics = requirement.metrics
-                          .map(metric => ({
-                            name: metric.name,
-                            result:
-                              selectedTest.baseline?.test_metrics?.metrics?.[
-                                metric.name
-                              ],
-                          }))
-                          .filter(
-                            (m): m is { name: string; result: MetricResult } =>
-                              m.result !== undefined
-                          );
-                        if (bMetrics.length === 0) return null;
-                        const counts = metricCounts(
-                          Object.fromEntries(
-                            bMetrics.map(m => [m.name, m.result])
-                          )
-                        );
-                        return (
-                          <RequirementSection
-                            key={requirement.id}
-                            requirementName={requirement.name}
-                            passedCount={counts.passed}
-                            totalCount={counts.total}
-                          >
-                            {bMetrics.map(m => (
-                              <MetricRow
-                                key={m.name}
-                                metricName={m.name}
-                                result={m.result}
-                              />
-                            ))}
-                          </RequirementSection>
-                        );
-                      })}
+                      <ResultMetrics result={selectedTest.baseline} />
                     </Box>
 
                     {/* Current column */}
@@ -1681,42 +1658,7 @@ export default function ComparisonView({
                         gap: '40px',
                       }}
                     >
-                      {requirements.map(requirement => {
-                        const bMetrics = requirement.metrics
-                          .map(metric => ({
-                            name: metric.name,
-                            result:
-                              selectedTest.current.test_metrics?.metrics?.[
-                                metric.name
-                              ],
-                          }))
-                          .filter(
-                            (m): m is { name: string; result: MetricResult } =>
-                              m.result !== undefined
-                          );
-                        if (bMetrics.length === 0) return null;
-                        const counts = metricCounts(
-                          Object.fromEntries(
-                            bMetrics.map(m => [m.name, m.result])
-                          )
-                        );
-                        return (
-                          <RequirementSection
-                            key={requirement.id}
-                            requirementName={requirement.name}
-                            passedCount={counts.passed}
-                            totalCount={counts.total}
-                          >
-                            {bMetrics.map(m => (
-                              <MetricRow
-                                key={m.name}
-                                metricName={m.name}
-                                result={m.result}
-                              />
-                            ))}
-                          </RequirementSection>
-                        );
-                      })}
+                      <ResultMetrics result={selectedTest.current} />
                     </Box>
                   </Box>
                 </Box>

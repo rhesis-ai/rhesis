@@ -805,16 +805,15 @@ def resolve_metrics_source(
     if metrics:
         return MetricsSource.EXECUTION_TIME.value
     if versions is not None:
-        source = MetricsSource.TEST_SET if versions["metrics"] else MetricsSource.REQUIREMENT
-        return source.value
-    # Queried by ID rather than via test_set.metrics -- that many-to-many
-    # relationship isn't guaranteed eager-loaded on the resolved test set.
-    test_set_metrics_count = (
-        db.query(models.Metric.id).filter(models.Metric.test_sets.any(id=test_set_id)).count()
-    )
-    if test_set_metrics_count > 0:
-        return MetricsSource.TEST_SET.value
-    return MetricsSource.REQUIREMENT.value
+        of_test_set, in_file = versions["metrics"], versions
+    else:
+        of_test_set = test_set_crud.get_linked_metric_ids(db, test_set_id)
+        in_file = test_set_crud.get_file_source(db, test_set_id)
+    if not of_test_set:
+        return MetricsSource.REQUIREMENT.value
+    if requirement_metric_ids(in_file):
+        return MetricsSource.TEST_SET_AND_REQUIREMENT.value
+    return MetricsSource.TEST_SET.value
 
 
 def create_test_set_configuration(
@@ -1041,11 +1040,13 @@ TESTS_TAGGED_MATCH_KEY = "tests_tagged_match"
 
 
 #: Where the versions a run was given live in ``test_configuration.attributes``:
-#: ``{"tests": [id], "metrics": [id], "holdout": share}``. Absent, the run takes what the test
-#: set shows.
+#: ``{"tests": [id], "metrics": [id], "requirements": {id: [metric id]}, "holdout": share}``.
+#: Absent, the run takes what the test set shows.
 VERSIONS_KEY = "versions"
 #: The share of a file's tests that are held out, in those versions and in ``file_source``.
 HOLDOUT_KEY = "holdout"
+#: The requirements a file defines, each with the metrics it gives them, in both places too.
+REQUIREMENTS_KEY = "requirements"
 
 
 def run_versions(attributes: Dict[str, Any] | None) -> Dict[str, Any] | None:
@@ -1056,7 +1057,15 @@ def run_versions(attributes: Dict[str, Any] | None) -> Dict[str, Any] | None:
     found = {"tests": versions.get("tests") or [], "metrics": versions.get("metrics") or []}
     if versions.get(HOLDOUT_KEY):
         found[HOLDOUT_KEY] = versions[HOLDOUT_KEY]
+    if versions.get(REQUIREMENTS_KEY):
+        found[REQUIREMENTS_KEY] = versions[REQUIREMENTS_KEY]
     return found
+
+
+def requirement_metric_ids(source: Dict[str, Any] | None) -> List[str]:
+    """Every metric a run's versions, or a ``file_source``, give a requirement."""
+    by_requirement = (source or {}).get(REQUIREMENTS_KEY) or {}
+    return list(dict.fromkeys(i for ids in by_requirement.values() for i in ids))
 
 
 def run_test_ids(attributes: Dict[str, Any] | None) -> List[str] | None:
@@ -1076,7 +1085,8 @@ def _validate_versions(
             f"{missing} of the {len(wanted)} test versions are not in {test_set.name!r}. "
             "Sync its file again, then run the versions the sync returns."
         )
-    resolve_judges(db, versions["metrics"], str(user.organization_id), str(user.id))
+    metrics = versions["metrics"] + requirement_metric_ids(versions)
+    resolve_judges(db, metrics, str(user.organization_id), str(user.id))
 
 
 def tagged_test_filter(attributes: Dict[str, Any] | None) -> List[str]:

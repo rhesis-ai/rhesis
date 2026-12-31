@@ -374,12 +374,15 @@ def create_test_set_bulk(
 
 
 def _require_sync_permissions(
-    request: Request, user: User, db: Session, project_id: UUID, defines_metrics: bool
+    request: Request, user: User, db: Session, project_id: UUID, data: schemas.TestSetSync
 ) -> None:
     """403, audited, unless the caller may also do what a sync does beside creating."""
     needed = [Permission.TestSet.UPDATE]
-    if defines_metrics:
+    metrics = [*data.metrics, *(metric for r in data.requirements for metric in r.metrics)]
+    if any(not isinstance(metric, str) for metric in metrics):
         needed.append(Permission.Metric.CREATE)
+    if data.requirements:
+        needed.append(Permission.Requirement.UPDATE)
     principal = resolve_principal_from_request(user, request)
     for permission in needed:
         if not authorize(principal, permission, project_id=project_id, db=db):
@@ -410,8 +413,7 @@ def sync_test_set(
             detail="A test set kept as a file belongs to a project: send X-Project-Id, or set "
             "RHESIS_PROJECT_ID.",
         )
-    defines_metrics = any(not isinstance(metric, str) for metric in data.metrics)
-    _require_sync_permissions(request, current_user, db, project_id, defines_metrics)
+    _require_sync_permissions(request, current_user, db, project_id, data)
     return test_set_sync.sync_test_set(
         db, data, project_id, str(current_user.organization_id), str(current_user.id)
     )

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Type
 
 import yaml
 
+from rhesis.sdk.entities.requirement import Requirement
 from rhesis.sdk.entities.test import KEY_HINT, Test, is_key
 from rhesis.sdk.enums import TestType
 from rhesis.sdk.metrics.metric_input import did_you_mean
@@ -29,7 +30,13 @@ _SET_FIELDS: Dict[str, Type] = {
     "description": str,
     "holdout": float,
     "metrics": list,
+    "requirements": list,
     "tests": list,
+}
+_REQUIREMENT_FIELDS: Dict[str, Type] = {
+    "name": str,
+    "description": str,
+    "metrics": list,
 }
 _SIMULATION_FIELDS: Dict[str, Type] = {
     "restrictions": str,
@@ -170,8 +177,9 @@ def read_test_set(path: Path) -> Dict[str, Any]:
     metrics = _each(_list(data, "metrics"), "metric", "name", _metric, problems)
     tests = _each(_list(data, "tests"), "test", "key", _test, problems)
     problems += [f"two tests have the key {key!r}" for key in _repeated(t.key for t in tests)]
-    names = (m if isinstance(m, str) else m.name for m in metrics)
-    problems += [f"two metrics are named {n!r}" for n in _repeated(n.casefold() for n in names)]
+    requirements = _each(_list(data, "requirements"), "requirement", "name", _requirement, problems)
+    problems += _metric_name_problems(metrics, requirements)
+    problems += _requirement_problems(requirements, tests)
     if len({test.test_type for test in tests}) > 1:
         problems.append(
             "tests with an input and tests with a goal can't share a test set yet: put them in "
@@ -185,6 +193,7 @@ def read_test_set(path: Path) -> Dict[str, Any]:
         "description": data.get("description"),
         "holdout": holdout,
         "metrics": metrics or None,
+        "requirements": requirements or None,
         "tests": tests,
         "test_count": len(tests),
         "test_set_type": tests[0].test_type,
@@ -238,6 +247,68 @@ def _kind_problems(entry: Dict[str, Any]) -> List[str]:
         wrong = ["expected_response"] if "expected_response" in given else []
         return [f"{name} only applies to a test with an input" for name in wrong]
     return [f"{n} only applies to a test with a goal" for n in _SIMULATION_FIELDS if n in given]
+
+
+def _requirement(entry: Any) -> Requirement:
+    problems = _field_problems(entry, _REQUIREMENT_FIELDS, required=("name",))
+    if problems:
+        raise TestSetFileError(problems)
+    metrics = _each(entry.get("metrics") or [], "metric", "name", _metric, problems)
+    names = (_metric_name(metric) for metric in metrics)
+    problems += [f"two metrics are named {name!r}" for name in _repeated(names)]
+    if problems:
+        raise TestSetFileError(problems)
+    return Requirement(
+        name=entry["name"].strip(), description=entry.get("description"), metrics=metrics
+    )
+
+
+def _metric_name(metric: Any) -> str:
+    return (metric if isinstance(metric, str) else metric.name).strip().casefold()
+
+
+def _metric_name_problems(metrics: List[Any], requirements: List[Requirement]) -> List[str]:
+    """A metric is defined once, and any other list can name it."""
+    lists = [metrics, *(requirement.metrics for requirement in requirements)]
+    defined = [_metric_name(m) for found in lists for m in found if not isinstance(m, str)]
+    repeated = _repeated(_metric_name(metric) for metric in metrics)
+    problems = [f"two metrics are named {name!r}" for name in repeated]
+    return problems + [
+        f"the metric {name!r} is defined twice: define it once and use its name in the other place"
+        for name in _repeated(defined)
+        if name not in repeated
+    ]
+
+
+def _requirement_problems(requirements: List[Requirement], tests: List[Test]) -> List[str]:
+    names = _repeated(requirement.name.casefold() for requirement in requirements)
+    used = {test.requirement.strip() for test in tests if test.requirement}
+    lowered = {name.casefold() for name in used}
+    return [f"two requirements are named {name!r}" for name in names] + [
+        f"requirement {r.name!r}: no test has it.{did_you_mean(r.name, sorted(used))}"
+        for r in requirements
+        if r.name.casefold() not in lowered
+    ]
+
+
+def requirement_definitions(test_set: "TestSet") -> Dict[str, Any]:
+    """What a test set's file says about each requirement it defines, to compare two files."""
+    requirements = test_set._defined_requirements()
+    lists = [test_set.metrics or [], *(requirement.metrics for requirement in requirements)]
+    settings = {
+        _metric_name(metric): test_set._metric_to_sync(metric)
+        for metrics in lists
+        for metric in metrics
+        if not isinstance(metric, str)
+    }
+    # A name without settings here is a metric saved on Rhesis.
+    return {
+        requirement.name: (
+            requirement.description,
+            {name: settings.get(name) for name in map(_metric_name, requirement.metrics)},
+        )
+        for requirement in requirements
+    }
 
 
 def _metric(entry: Any) -> Any:
@@ -347,6 +418,9 @@ def write_test_set(test_set: "TestSet", path: Path) -> None:
         "description": test_set.description or None,
         "holdout": test_set.holdout,
         "metrics": [_metric_entry(metric) for metric in test_set.metrics or []],
+        "requirements": [
+            _requirement_entry(requirement) for requirement in test_set._defined_requirements()
+        ],
         "tests": [_test_entry(test, taken) for test in test_set.tests],
     }
     text = yaml.dump(
@@ -355,13 +429,26 @@ def write_test_set(test_set: "TestSet", path: Path) -> None:
     path.write_text(text, encoding="utf-8")
 
 
+_LEFT_OUT_EMPTY = ("metrics", "requirements", "test_parameters")
+
+
 def _set_values(values: Dict[str, Any]) -> Dict[str, Any]:
     """Without what is unset. ``False``, 0 and an empty list of expected calls say something."""
     return {
         name: value.value if isinstance(value, Enum) else value
         for name, value in values.items()
-        if value is not None and not (name in ("metrics", "test_parameters") and not value)
+        if value is not None and not (name in _LEFT_OUT_EMPTY and not value)
     }
+
+
+def _requirement_entry(requirement: Requirement) -> Dict[str, Any]:
+    return _set_values(
+        {
+            "name": requirement.name,
+            "description": requirement.description or None,
+            "metrics": [_metric_entry(metric) for metric in requirement.metrics or []],
+        }
+    )
 
 
 def _test_entry(test: Test, taken: set) -> Dict[str, Any]:

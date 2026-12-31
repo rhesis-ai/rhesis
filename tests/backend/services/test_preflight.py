@@ -946,15 +946,18 @@ class TestCheckMetricCompatibility:
             m.context_required = m.ground_truth_required = False
             return m
 
-        test_set = MagicMock()
-        test_set.metrics = [metric("Resolved", "conversation"), metric("Helpful", "turn")]
+        metrics = [metric("Resolved", "conversation"), metric("Helpful", "turn")]
         endpoint = MagicMock()
         endpoint.response_mapping = {"output": "$.output"}
 
         with (
             patch(
                 "rhesis.backend.app.services.preflight.checks.get_item_detail",
-                return_value=test_set,
+                return_value=MagicMock(file_source=None),
+            ),
+            patch(
+                "rhesis.backend.app.services.preflight.checks.get_test_set_metrics",
+                return_value=metrics,
             ),
             patch(
                 "rhesis.backend.app.services.preflight.checks._metric_target_issues",

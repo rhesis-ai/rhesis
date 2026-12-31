@@ -30,7 +30,7 @@ from rhesis.backend.app.utils.crud_utils import (
     update_item,
 )
 from rhesis.backend.app.utils.hidden_rows import is_current_test
-from rhesis.backend.app.utils.query_utils import include
+from rhesis.backend.app.utils.query_utils import QueryBuilder, include
 
 _REQUIREMENT_BASE_RELATED_FIELDS = (
     include(models.Requirement.user),
@@ -77,6 +77,27 @@ def get_requirement(
         user_id,
         related_fields=_REQUIREMENT_RELATED_FIELDS,
     )
+
+
+def get_deleted_requirement(
+    db: Session, project_id: uuid.UUID, name: str
+) -> Optional[models.Requirement]:
+    """The project's requirement of this name that was deleted last, if none is live."""
+    found = (
+        QueryBuilder(db, models.Requirement)
+        .with_deleted()
+        .with_custom_filter(
+            lambda q: q.filter(
+                or_(
+                    models.Requirement.project_id == project_id,
+                    models.Requirement.project_id.is_(None),
+                ),
+                func.lower(models.Requirement.name) == name.strip().lower(),
+            ).order_by(models.Requirement.deleted_at.desc().nulls_first())
+        )
+        .first()
+    )
+    return found if found is not None and found.deleted_at is not None else None
 
 
 def get_requirements(

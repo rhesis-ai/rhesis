@@ -50,6 +50,7 @@ export default function RequirementBasicInfo({
   onUpdated,
 }: RequirementBasicInfoProps) {
   const canEdit = useCan(Capability.Requirement.UPDATE);
+  const wordingInFile = Boolean(requirement.kept_in_file);
   const notifications = useNotifications();
   const { data: impactOptions = [] } = useRequirementImpacts(canEdit);
   const hasChildren = (requirement.children_count ?? 0) > 0;
@@ -151,6 +152,7 @@ export default function RequirementBasicInfo({
                       setDraft(d => ({ ...d, name: e.target.value }))
                     }
                     required
+                    disabled={wordingInFile}
                     fullWidth
                     sx={drawerOutlinedFieldSx}
                   />
@@ -161,6 +163,7 @@ export default function RequirementBasicInfo({
                       setDraft(d => ({ ...d, description: e.target.value }))
                     }
                     multiline
+                    disabled={wordingInFile}
                     minRows={3}
                     fullWidth
                   />

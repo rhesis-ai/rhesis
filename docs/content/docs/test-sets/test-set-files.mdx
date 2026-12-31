@@ -30,6 +30,7 @@ tests:
 | `name` | The test set's name. Required. |
 | `description` | What the test set is for. |
 | `metrics` | Names of metrics saved on Rhesis, or metrics defined here. See [Metrics](#metrics). |
+| `requirements` | What requirements say, and metrics for their tests only. See [Requirements](#requirements). |
 | `holdout` | The share of tests to hold out, such as `0.25`. See [Holdout](#holdout). |
 | `tests` | At least one test. Required. |
 
@@ -52,15 +53,44 @@ Each test has a `key` and either an `input` (one message) or a `goal` (a simulat
 
 ### Requirements
 
-`requirement` says which [requirement](/docs/requirements) a test checks, so its results count towards it in [Insights](/docs/results-overview). Rhesis finds the requirement by its name, ignoring upper and lower case, and creates it if there is none. The file holds only the name. The description, impact and linked metrics are set on the requirement's page.
+`requirement` says which [requirement](/docs/requirements) a test checks, so its results count towards it in [Insights](/docs/results-overview). Rhesis finds the requirement by its name, ignoring upper and lower case, and creates it if there is none.
 
 Set it when you write the test. It is part of the test's version, so adding or changing it later means the test isn't compared with its earlier runs.
 
+The file can also say what a requirement means and how its tests are judged:
+
+```yaml filename=".rhesis/test-sets/bookings.yaml"
+name: Bookings
+metrics: [Matches the expected answer]
+requirements:
+  - name: Answers quickly
+    description: A customer gets a reply within 5 seconds.
+    metrics:
+      - name: Answers within 5 seconds
+        class_name: FieldRule
+        config: {field: duration_ms, op: "<=", value: 5000}
+  - name: States opening hours correctly
+    description: The opening hours are those of the location the customer asks about.
+tests:
+  - key: free-table
+    requirement: Answers quickly
+    input: Is a table free tonight?
+    expected_response: Yes, from 20:00
+  - key: sunday-hours
+    requirement: States opening hours correctly
+    input: When do you open on Sunday?
+    expected_response: At 10:00
+```
+
+`name` is required; `description` and `metrics` are optional, and at least one test must have the requirement. Changing them doesn't make a new version of a test, so its runs stay comparable. Requirements the file doesn't list, and the impact, parent and sources of any requirement, are set on Rhesis.
+
+A requirement is shared by all the test sets in the project. When the default branch is synced, Rhesis shows the description from the file and links the metrics to the requirement, so they also judge its tests in test sets without metrics of their own. Another branch changes neither. If several files in the repository define the same requirement, they have to say the same, or `rhesis sync` refuses them. If a file in another repository defines it differently, `rhesis sync` warns you; Rhesis then shows the description synced last.
+
 ### Metrics
 
-The `metrics` at the top of the file judge all its tests. Leave them out, and each test is judged by the metrics linked to its requirement. A requirement the file creates has none yet, so link one on its page or list metrics in the file. If the file lists metrics, the requirement's own metrics aren't used.
+The `metrics` at the top of the file judge all its tests. The `metrics` of a requirement judge the tests of that requirement too. A test that gets no metric from the file is judged by the metrics linked to its requirement on Rhesis. A requirement the file creates has none there, so give it one.
 
-A metric defined in the file is a rule or a judge:
+Define a metric once. Anywhere else in the file, use its name. A metric defined in the file is a rule or a judge:
 
 ```yaml filename=".rhesis/test-sets/refunds.yaml"
 name: Refunds
@@ -89,7 +119,7 @@ A run plays the tests as your branch has them. The test set on Rhesis shows the 
 
 An edited test is a new version. Comparisons of two runs pair only the tests that are the same in both, so results from before and after an edit aren't mixed.
 
-Once the default branch has the file, the test set, its tests and the metrics it defines can only be changed there. You can still run, tag, comment on and delete the test set on Rhesis.
+Once the default branch has the file, the test set, its tests and the metrics it defines can only be changed there. The same goes for the name, the description and the file's metrics of a requirement it defines; other metrics can still be linked to it on Rhesis. You can still run, tag, comment on and delete the test set on Rhesis.
 
 The file's name identifies the test set. A renamed file is a new test set without the earlier runs. When a file is gone, `rhesis sync` names the test set it leaves on Rhesis, for you to delete.
 
@@ -99,7 +129,7 @@ The file's name identifies the test set. A renamed file is a new test set withou
 rhesis pull "Plans and prices"
 ```
 
-This writes `.rhesis/test-sets/plans-and-prices.yaml`; `--as <name>` picks another name. The test set keeps its runs. Test sets imported from Garak and tests with attached files can't be moved.
+This writes `.rhesis/test-sets/plans-and-prices.yaml`; `--as <name>` picks another name. The test set keeps its runs. The file also gets the descriptions of its requirements and, if the test set has no metrics of its own, their metrics. Test sets imported from Garak and tests with attached files can't be moved.
 
 ## Holdout
 

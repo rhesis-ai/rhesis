@@ -4,6 +4,7 @@ import logging
 from typing import TYPE_CHECKING, List, Literal, Optional, Tuple, Union, overload
 from uuid import UUID
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.models.test import Test
@@ -138,7 +139,9 @@ def get_test_metrics(
     1. Execution-time metrics from test_configuration.attributes["metrics"]
        (highest priority - completely overrides other levels)
     2. Test set metrics - if test_set has associated metrics; a run given versions of a
-       test set kept as a file takes the metrics among those
+       test set kept as a file takes the metrics among those. A file can also give metrics
+       to one requirement, which judge its tests besides the test set's. The source is then
+       "requirement", since the metrics differ between requirements
     3. Requirement metrics - fallback to metrics defined on the test's requirement
 
     This hierarchy allows:
@@ -219,7 +222,11 @@ def get_test_metrics(
     # Queried by ID rather than via test_set.metrics -- callers don't guarantee
     # that many-to-many relationship is eager-loaded on the passed-in test_set.
     if test_set:
-        from rhesis.backend.app.services.test_set import run_versions
+        from rhesis.backend.app.services.test_set import (
+            REQUIREMENTS_KEY,
+            requirement_metric_ids,
+            run_versions,
+        )
 
         versions = run_versions(getattr(test_configuration, "attributes", None))
         belongs = (
@@ -227,6 +234,12 @@ def get_test_metrics(
             if versions is None
             else Metric.id.in_(versions["metrics"])
         )
+        in_file = test_set.file_source if versions is None else versions
+        source: MetricSource = "test_set"
+        if requirement_metric_ids(in_file):
+            source = "requirement"
+            own = in_file[REQUIREMENTS_KEY].get(str(test.requirement_id)) or []
+            belongs = or_(belongs, Metric.id.in_(own))
         ts_metrics = db.query(Metric).filter(belongs).all()
         if ts_metrics:
             metrics = [metric for metric in ts_metrics if metric.class_name]
@@ -241,7 +254,7 @@ def get_test_metrics(
                         f"Filtered out {invalid_count} test set metrics without class_name "
                         f"for test {test.id}"
                     )
-                return (metrics, "test_set") if return_source else metrics
+                return (metrics, source) if return_source else metrics
 
     # Priority 3: Fall back to requirement metrics
     # Queried by ID rather than via test.requirement.metrics for the same reason.

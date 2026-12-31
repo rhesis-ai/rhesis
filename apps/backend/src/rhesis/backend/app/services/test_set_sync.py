@@ -7,9 +7,14 @@ lists (``utils/hidden_rows.py``).
 
 A test set made on the platform can become a file's (``_pull``). It keeps its rows, and shows
 what it did until the default branch has the file.
+
+A file can define requirements too: their description, and metrics for their tests. A
+requirement is one row that other test sets share, so only the default branch changes it; what
+a branch says about its metrics is kept with its versions.
 """
 
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -17,6 +22,7 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app import models, schemas
 from rhesis.backend.app.constants import EntityType, TestSetType
 from rhesis.backend.app.crud import metric as metric_crud
+from rhesis.backend.app.crud import requirement as requirement_crud
 from rhesis.backend.app.crud import test as test_crud
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.crud.file import entity_ids_with_files
@@ -26,6 +32,8 @@ from rhesis.backend.app.schemas.test_set import (
     OtherFile,
     PulledTestSet,
     SyncedMetricVersion,
+    SyncedRequirement,
+    SyncedRequirementVersion,
     SyncedTest,
     SyncedTestVersion,
 )
@@ -41,6 +49,7 @@ from rhesis.backend.app.services.test import (
 )
 from rhesis.backend.app.services.test_set import (
     HOLDOUT_KEY,
+    REQUIREMENTS_KEY,
     create_test_set_row,
     set_type_id,
     update_test_set_attributes,
@@ -48,6 +57,20 @@ from rhesis.backend.app.services.test_set import (
 from rhesis.backend.app.utils.crud_utils import revive_item
 from rhesis.backend.app.utils.user_model_utils import check_metric_model_fits
 from rhesis.dev_cycle import normalise_remote
+
+#: What a file says its requirements mean, by requirement id, in its ``file_source``.
+DESCRIPTIONS_KEY = "requirement_descriptions"
+
+
+@dataclass
+class _Requirement:
+    """A requirement the file defines, its row, and the metrics the file gives it."""
+
+    said: SyncedRequirement
+    row: models.Requirement
+    metrics: List[models.Metric]
+    # Its tests' other requirement, renamed on Rhesis since: only the shown file moves them.
+    other_ids: Set[UUID] = field(default_factory=set)
 
 
 def sync_test_set(
@@ -61,27 +84,47 @@ def sync_test_set(
         _pull(db, data, data.pulled_from, project_id, organization_id)
     test_set, created, was_deleted = _test_set(db, data, project_id, organization_id, user_id)
     shown = created or was_deleted or _takes_over(test_set, data.source)
-    metrics, new_metric_ids, warnings = _metrics(
+    (metrics, *of_requirements), new_metric_ids, warnings = _metrics(
         db, data, shown, project_id, organization_id, user_id
     )
+    cache = _BulkEntityCache()
+    requirements = [
+        _Requirement(
+            said, _requirement_row(db, said.name, cache, project_id, organization_id, user_id), own
+        )
+        for said, own in zip(data.requirements, of_requirements, strict=True)
+    ]
     if data.pulled_from:
-        _check_metrics_are_the_sets(db, test_set, metrics, organization_id)
-    tests = _tests(db, data, test_set, shown, organization_id, user_id)
+        _check_metrics_are_the_sets(db, test_set, metrics, requirements, organization_id)
+    tests = _tests(db, data, test_set, requirements, shown, organization_id, user_id)
     if shown:
-        _show(db, data, test_set, tests, metrics, organization_id, user_id)
+        _show(
+            db, data, test_set, tests, metrics, requirements, project_id, organization_id, user_id
+        )
     db.flush()
-    others = _other_files(db, test_set, project_id) if data.source.on_default_branch else []
+
+    def versions(rows: List[models.Metric]) -> List[SyncedMetricVersion]:
+        return [
+            SyncedMetricVersion(name=m.name, id=m.id, created=m.id in new_metric_ids) for m in rows
+        ]
+
+    others = []
+    if data.source.on_default_branch:
+        others = _other_files(db, test_set, project_id)
+        warnings += _defined_differently(db, test_set, requirements, organization_id)
     return schemas.TestSetSyncResponse(
         id=test_set.id,
         key=data.key,
         name=test_set.name,
         created=created,
-        shown=shown or _shows_the_same(db, data, test_set, tests, metrics),
+        shown=shown or _shows_the_same(db, data, test_set, tests, metrics, requirements),
         shown_branch=(test_set.file_source or {}).get("branch"),
         tests=tests,
-        metrics=[
-            SyncedMetricVersion(name=m.name, id=m.id, created=m.id in new_metric_ids)
-            for m in metrics
+        metrics=versions(metrics),
+        requirements=[
+            SyncedRequirementVersion(name=r.row.name, id=i, metrics=versions(r.metrics))
+            for r in requirements
+            for i in (r.row.id, *r.other_ids)
         ],
         holdout=data.holdout,
         other_files=others,
@@ -119,6 +162,7 @@ def _shows_the_same(
     test_set: models.TestSet,
     tests: List[SyncedTestVersion],
     metrics: List[models.Metric],
+    requirements: List[_Requirement],
 ) -> bool:
     """Whether the test set, showing another branch's file, already says what this one does."""
     source = test_set.file_source
@@ -128,6 +172,8 @@ def _shows_the_same(
         and source.get(HOLDOUT_KEY) == data.holdout
         and test_set_crud.get_linked_test_ids(db, test_set.id) == {test.id for test in tests}
         and test_set_crud.get_linked_metric_ids(db, test_set.id) == {m.id for m in metrics}
+        and (source.get(REQUIREMENTS_KEY) or {}) == _metrics_by_requirement(requirements)
+        and all(r.said.description in (None, r.row.description) for r in requirements)
     )
 
 
@@ -175,6 +221,8 @@ def _show(
     test_set: models.TestSet,
     tests: List[SyncedTestVersion],
     metrics: List[models.Metric],
+    requirements: List[_Requirement],
+    project_id: UUID,
     organization_id: str,
     user_id: str,
 ) -> None:
@@ -186,7 +234,13 @@ def _show(
     test_set.test_set_type_id = set_type_id(
         db, TestSetType.get_value(data.test_set_type), organization_id, user_id
     )
-    test_set.file_source = _file_source(data)
+    test_set.file_source = {
+        **_file_source(data),
+        REQUIREMENTS_KEY: _metrics_by_requirement(requirements),
+        DESCRIPTIONS_KEY: _descriptions(requirements),
+    }
+    if data.source.on_default_branch:
+        _show_requirements(db, requirements, project_id, organization_id, user_id)
 
     wanted = {test.id for test in tests}
     linked = test_set_crud.get_linked_test_ids(db, test_set.id)
@@ -285,12 +339,21 @@ def _says_the_same(test: SyncedTest, row: models.Test) -> bool:
 
 
 def _check_metrics_are_the_sets(
-    db: Session, test_set: models.TestSet, metrics: List[models.Metric], organization_id: str
+    db: Session,
+    test_set: models.TestSet,
+    metrics: List[models.Metric],
+    requirements: List[_Requirement],
+    organization_id: str,
 ) -> None:
     """A file names its metrics, and another metric may have the same name."""
-    found = {metric.id for metric in metrics}
-    linked = metric_crud.get_test_set_metrics(db, test_set.id, organization_id)
-    if missed := [metric.name for metric in linked if metric.id not in found]:
+    pairs = [(metric_crud.get_test_set_metrics(db, test_set.id, organization_id), metrics)]
+    pairs += [
+        (metric_crud.get_all_requirement_metrics(db, r.row.id), r.metrics)
+        for r in requirements
+        if r.metrics
+    ]
+    missed = sorted({m.name for linked, found in pairs for m in linked if m not in found})
+    if missed:
         raise ValueError(
             f"Can't pull this test set. The file would not find its metrics {', '.join(missed)}: "
             "another metric may have the same name. Rename one of them first"
@@ -304,6 +367,7 @@ def _tests(
     db: Session,
     data: schemas.TestSetSync,
     test_set: models.TestSet,
+    requirements: List[_Requirement],
     shown: bool,
     organization_id: str,
     user_id: str,
@@ -318,6 +382,7 @@ def _tests(
     ids: Dict[str, Any] = {}
     missing = []
     cache = _BulkEntityCache()
+    defined = {_lowered(r.said.name): r for r in requirements}
     for test, content_hash in versions:
         row = stored.get((test.key, content_hash))
         if row is None:
@@ -327,6 +392,12 @@ def _tests(
         if row.deleted_at is not None:
             revive_item(db, row, organization_id)
         _repair_requirement(db, row, test.requirement, cache, organization_id, user_id)
+        requirement = defined.get(_lowered(test.requirement or ""))
+        if requirement and row.requirement_id != requirement.row.id:
+            if shown:
+                row.requirement_id = requirement.row.id
+            else:
+                requirement.other_ids.add(row.requirement_id)
         if shown:
             _set_topic(db, row, test.topic, cache, organization_id, user_id)
     new_ids = bulk_create_tests(
@@ -381,6 +452,10 @@ def _repair_requirement(
         )
 
 
+def _lowered(name: str) -> str:
+    return name.strip().lower()
+
+
 def _live(row: Any) -> bool:
     return row is not None and row.deleted_at is None
 
@@ -407,6 +482,92 @@ def _named(
     ).id
 
 
+# --- Its requirements --------------------------------------------------------------------
+
+
+def _requirement_row(
+    db: Session,
+    name: str,
+    cache: _BulkEntityCache,
+    project_id: UUID,
+    organization_id: str,
+    user_id: str,
+) -> models.Requirement:
+    """The requirement with this name. A deleted one comes back, so earlier runs keep it."""
+    deleted = requirement_crud.get_deleted_requirement(db, project_id, name)
+    if deleted is not None:
+        revive_item(db, deleted, organization_id)
+    return cache.get_or_create_requirement(db, name, load_defaults(), organization_id, user_id)
+
+
+def _metrics_by_requirement(requirements: List[_Requirement]) -> Dict[str, List[str]]:
+    return {str(r.row.id): sorted(str(metric.id) for metric in r.metrics) for r in requirements}
+
+
+def _descriptions(requirements: List[_Requirement]) -> Dict[str, str]:
+    return {str(r.row.id): r.said.description for r in requirements if r.said.description}
+
+
+def _defined_differently(
+    db: Session, test_set: models.TestSet, requirements: List[_Requirement], organization_id: str
+) -> List[str]:
+    """What to say about requirements that another repository, or a push from code, defines in
+    another way. Of the files in one repository, ``rhesis sync`` refuses that itself."""
+    if not requirements:
+        return []
+    metrics, descriptions = _metrics_by_requirement(requirements), _descriptions(requirements)
+    own = _file_place(test_set.file_source)
+    warnings = []
+    for file in test_set_crud.get_files_with_requirements(db, organization_id, test_set.id):
+        repo, path = _file_place(file)
+        if repo == own[0] and path and own[1]:
+            continue
+        where = " in ".join(filter(None, [path or "code", repo]))
+        for requirement in requirements:
+            i = str(requirement.row.id)
+            theirs = file[REQUIREMENTS_KEY].get(i)
+            described = (file.get(DESCRIPTIONS_KEY) or {}).get(i)
+            if theirs is not None and (theirs, described) != (metrics[i], descriptions.get(i)):
+                warnings.append(
+                    f"requirement {requirement.row.name!r} is defined differently in {where}. "
+                    "Rhesis shows the description synced last and links the metrics of both. "
+                    "Make the two the same, or rename one"
+                )
+    return warnings
+
+
+def _file_place(source: Dict[str, Any]) -> Tuple[Optional[str], Optional[str]]:
+    return source.get("repo"), source.get("path")
+
+
+def _show_requirements(
+    db: Session,
+    requirements: List[_Requirement],
+    project_id: UUID,
+    organization_id: str,
+    user_id: str,
+) -> None:
+    """Make the shared requirements what the files say. Links made on Rhesis stay."""
+    for requirement in requirements:
+        if requirement.said.description is not None:
+            requirement.row.description = requirement.said.description
+        for metric in requirement.metrics:
+            metric_crud.add_requirement_to_metric(
+                db,
+                metric.id,
+                requirement.row.id,
+                UUID(user_id),
+                UUID(organization_id),
+                from_file=True,
+            )
+    db.flush()  # the files read below include this one, as it is now
+    given: Dict[str, Set[str]] = {}
+    for file in test_set_crud.get_files_with_requirements(db, organization_id):
+        for requirement_id, metric_ids in file[REQUIREMENTS_KEY].items():
+            given.setdefault(requirement_id, set()).update(metric_ids)
+    metric_crud.unlink_metrics_no_file_gives(db, project_id, given)
+
+
 # --- Its metrics -------------------------------------------------------------------------
 
 
@@ -417,21 +578,48 @@ def _metrics(
     project_id: UUID,
     organization_id: str,
     user_id: str,
-) -> Tuple[List[models.Metric], set, List[str]]:
-    """The saved metrics the file names and the versions of those it defines, which of them
-    are new, and what the platform noticed about the new ones."""
-    names = [metric for metric in data.metrics if isinstance(metric, str)]
-    defined = {hash_metric(m): m for m in data.metrics if not isinstance(m, str)}
-    metrics = resolve_judges(db, names, organization_id, user_id)
-    stored = {
+) -> Tuple[List[List[models.Metric]], set, List[str]]:
+    """The metrics of the test set and then of each requirement: the saved ones the file names
+    and the versions of those it defines. Then which are new, and what the platform noticed
+    about the new ones."""
+    lists = [data.metrics, *(requirement.metrics for requirement in data.requirements)]
+    # Hashed once: saving a metric fills in more of it.
+    hashed = [{hash_metric(m): m for m in entries if not isinstance(m, str)} for entries in lists]
+    defined = {key: metric for metrics in hashed for key, metric in metrics.items()}
+    by_name = {_lowered(metric.name): key for key, metric in defined.items()}
+    rows, new_ids, warnings = _defined_metrics(
+        db, defined, shown, project_id, organization_id, user_id
+    )
+    found = []
+    for entries, own in zip(lists, hashed, strict=True):
+        names = [entry for entry in entries if isinstance(entry, str)]
+        saved = [name for name in names if _lowered(name) not in by_name]
+        # A name the file defines means that metric, whichever list defines it.
+        here = [*own, *(by_name[_lowered(name)] for name in names if _lowered(name) in by_name)]
+        metrics = resolve_judges(db, saved, organization_id, user_id) + [rows[key] for key in here]
+        found.append(list({metric.id: metric for metric in metrics}.values()))
+    return found, new_ids, warnings
+
+
+def _defined_metrics(
+    db: Session,
+    defined: Dict[str, schemas.MetricCreate],
+    shown: bool,
+    project_id: UUID,
+    organization_id: str,
+    user_id: str,
+) -> Tuple[Dict[str, models.Metric], set, List[str]]:
+    """The row of each metric the file defines, by its hash; the missing ones are created."""
+    rows = {
         row.content_hash: row
         for row in metric_crud.get_metric_versions(db, project_id, list(defined))
     }
     new_ids, warnings = set(), []
     for content_hash, metric in defined.items():
-        row = stored.get(content_hash)
+        row = rows.get(content_hash)
         if row is None:
             row = _create_metric(db, metric, content_hash, project_id, organization_id, user_id)
+            rows[content_hash] = row
             new_ids.add(row.id)
             found = target_key_warnings(db, organization_id, str(project_id), row.config)
             warnings += [f"metric {metric.name!r}: {warning}" for warning in found]
@@ -439,9 +627,7 @@ def _metrics(
             revive_item(db, row, organization_id)
         if shown:  # not part of the version
             row.description, row.explanation = metric.description, metric.explanation
-        metrics.append(row)
-    unique = {metric.id: metric for metric in metrics}
-    return list(unique.values()), new_ids, warnings
+    return rows, new_ids, warnings
 
 
 def _create_metric(

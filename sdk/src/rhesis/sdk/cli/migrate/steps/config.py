@@ -161,7 +161,8 @@ def requirement_metric_links(m: Migration) -> None:
             m.post_link(f"/requirements/{rid}/metrics/{mid}", exists)
         if m.prune:
             wanted = {m.metric_target(x) for x in r.get("metrics") or []}
-            for extra in sorted(have - wanted):
+            in_file = set(dst_reqs.get(rid, {}).get("file_metric_ids") or [])
+            for extra in sorted(have - wanted - in_file):
                 m.unlink(
                     "requirement-metric link",
                     "DELETE",

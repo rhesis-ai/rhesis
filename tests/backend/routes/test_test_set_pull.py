@@ -6,6 +6,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from rhesis.backend.app import models
 from rhesis.backend.app.crud.test_set import get_linked_metric_ids, get_linked_test_ids
@@ -44,10 +46,24 @@ def api(authenticated_client, project, test_db, tmp_path):
         row = test_db.get(models.TestSet, test_set_id)
         return {"id": str(row.id), "name": row.name, "description": row.description}
 
+    in_other_files = set()
+
+    def read_requirement(path):
+        with_metrics = [selectinload(models.Requirement.metrics)]
+        row = test_db.get(models.Requirement, uuid.UUID(path.split("/")[2]), options=with_metrics)
+        if row.deleted_at is not None:
+            raise CliError("Requirement has been deleted", status=410)
+        metrics = [{"name": metric.name} for metric in row.metrics]
+        kept = {"path": "other.yaml"} if row.name in in_other_files else None
+        said = {"name": row.name, "description": row.description, "kept_in_file": kept}
+        return {**said, "metrics": metrics}
+
     def request(method, path, json_body=None):
         # A real request has a session of its own, without the rows an earlier one loaded.
         test_db.flush()
         test_db.expunge_all()
+        if method == "GET" and path.startswith("/requirements/"):
+            return read_requirement(path)
         if method == "GET" and not path.split("?")[0].endswith(("/test_sets/", "/tests")):
             return read(path)
         response = authenticated_client.request(method, path, json=json_body, headers=headers)
@@ -55,7 +71,11 @@ def api(authenticated_client, project, test_db, tmp_path):
             raise CliError(str(response.json()["detail"]), status=response.status_code)
         return response.json()
 
-    return SimpleNamespace(request=request, settings=SimpleNamespace(repo_root=str(tmp_path)))
+    return SimpleNamespace(
+        request=request,
+        in_other_files=in_other_files,
+        settings=SimpleNamespace(repo_root=str(tmp_path)),
+    )
 
 
 @pytest.fixture
@@ -230,3 +250,66 @@ def test_a_set_that_changed_meanwhile_is_refused(api, branch, make, test_db, cha
     with pytest.raises(CliError, match="Pull it again|are not what the file says"):
         pull_command.pull(api, made)
     assert test_db.get(models.TestSet, uuid.UUID(made)).key is None
+
+
+@pytest.fixture
+def knows(api, make, test_db):
+    """A test set, and the id of the requirement "Knows" of one of its tests."""
+
+    def _make(description=None, metric=None, **fields):
+        made = make(**fields)
+        requirement_id = test_db.scalar(
+            select(models.Requirement.id)
+            .join(models.Test, models.Test.requirement_id == models.Requirement.id)
+            .where(models.Test.id.in_(get_linked_test_ids(test_db, uuid.UUID(made))))
+            .where(models.Requirement.name == "Knows")
+        )
+        path = f"/requirements/{requirement_id}"
+        if description:
+            api.request("PUT", path, {"description": description})
+        if metric:
+            api.request("POST", f"{path}/metrics/{metric}")
+        return made, path
+
+    return _make
+
+
+@pytest.fixture
+def right(api):
+    metric = {"name": "Knows it", "evaluation_prompt": "Right?", "score_type": "numeric"}
+    return lambda: api.request(
+        "POST", "/metrics/", {**metric, "min_score": 0, "max_score": 1, "threshold": 1}
+    )["id"]
+
+
+def test_the_requirements_go_into_the_file(api, branch, knows, right):
+    metric = right()
+    made, _ = knows("What we know", metric)
+    path, saved = pull_command.pull(api, made)
+    text = path.read_text()
+    assert "- name: Knows\n    description: What we know\n    metrics:\n      - Knows it" in text
+    [given] = [r["metrics"] for r in saved["requirements"] if r["name"] == "Knows"]
+    assert [m["id"] for m in given] == [metric]
+
+
+def test_beside_a_test_sets_own_metrics_only_the_description_goes_in(api, branch, knows, right):
+    made, _ = knows("What we know", right(), metrics=["Matches the expected answer"])
+    text = pull_command.pull(api, made)[0].read_text()
+    assert "- name: Knows\n    description: What we know\ntests:" in text
+
+
+def test_a_requirement_of_another_file_or_a_deleted_one_stays_out(api, branch, knows):
+    api.in_other_files.add("Knows")
+    made, path = knows("What we know")
+    assert "requirements:" not in pull_command.pull(api, made)[0].read_text()
+    api.in_other_files.clear()
+    made, path = knows("Something", name="Others")
+    api.request("DELETE", path)
+    assert "requirements:" not in pull_command.pull(api, made)[0].read_text()
+
+
+def test_a_requirements_metric_the_file_would_not_find(api, branch, knows, right):
+    _, newer = right(), right()
+    made, _ = knows(metric=newer)
+    with pytest.raises(CliError, match="would not find its metrics Knows it"):
+        pull_command.pull(api, made)

@@ -5,6 +5,7 @@ from pydantic import UUID4, BaseModel, ConfigDict, Field, model_validator
 
 from rhesis.backend.app.schemas.annotation import AnnotationDetail, AnnotationTuningCase
 from rhesis.backend.app.schemas.base import Base, ServerIdentity
+from rhesis.backend.app.schemas.kept_in_file import KeptInFile
 from rhesis.backend.app.schemas.metric_types import ScoreType
 from rhesis.backend.app.schemas.tag import Tag, TagRead
 from rhesis.backend.app.schemas.user import UserReference
@@ -142,3 +143,6 @@ class RequirementDetail(Requirement):
     id: UUID4
     name: Optional[str] = None
     tags: Optional[List[TagRead]] = None
+    # Of one that a repository's file defines: the file, and the metrics it gives.
+    kept_in_file: Optional[KeptInFile] = None
+    file_metric_ids: List[UUID4] = Field(default_factory=list)

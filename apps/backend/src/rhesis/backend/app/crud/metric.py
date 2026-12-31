@@ -7,10 +7,10 @@ Import the functions directly::
 
 import logging
 import uuid
-from typing import Any, Callable, Dict, List, Optional, Sequence, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Union
 from uuid import UUID
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select, tuple_
 from sqlalchemy.orm import Query, Session
 
 from rhesis.backend.app import models, schemas
@@ -394,7 +394,12 @@ def delete_metric(
 
 
 def add_requirement_to_metric(
-    db: Session, metric_id: UUID, requirement_id: UUID, user_id: UUID, organization_id: UUID
+    db: Session,
+    metric_id: UUID,
+    requirement_id: UUID,
+    user_id: UUID,
+    organization_id: UUID,
+    from_file: bool = False,
 ) -> bool:
     """Add a requirement to a metric.
 
@@ -439,6 +444,7 @@ def add_requirement_to_metric(
             requirement_id=requirement_id,
             user_id=user_id,
             organization_id=organization_id,
+            from_file=from_file,
         )
     )
 
@@ -483,6 +489,30 @@ def remove_requirement_from_metric(
 
     # Transaction commit is handled by the session context manager
     return len(removed) > 0
+
+
+def get_all_requirement_metrics(db: Session, requirement_id: UUID) -> List[models.Metric]:
+    links = models.requirement_metric_association
+    return (
+        db.query(models.Metric)
+        .join(links, links.c.metric_id == models.Metric.id)
+        .filter(links.c.requirement_id == requirement_id)
+        .all()
+    )
+
+
+def unlink_metrics_no_file_gives(db: Session, project_id: UUID, given: Dict[str, Set[str]]) -> None:
+    """Take back the links that syncs made for the project's requirements, besides *given*: the
+    metrics each requirement gets from the files there are now."""
+    links = models.requirement_metric_association
+    made = db.execute(
+        select(links.c.requirement_id, links.c.metric_id)
+        .join(models.Requirement, models.Requirement.id == links.c.requirement_id)
+        .where(links.c.from_file, models.Requirement.project_id == project_id)
+    )
+    gone = [row for row in made if str(row.metric_id) not in given.get(str(row.requirement_id), ())]
+    if gone:
+        db.execute(delete(links).where(tuple_(links.c.requirement_id, links.c.metric_id).in_(gone)))
 
 
 def get_metric_requirements(
