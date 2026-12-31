@@ -829,3 +829,18 @@ def test_versions_on_a_copy_another_user_owns_are_reported(world):
     report = world.run(snap)
     assert any("Prompt tuning" in n and "HTTP 403" in n for n in report.notes)
     assert_in_sync_except_experiments(world, snap)
+
+
+def test_a_code_review_is_never_copied_or_compared(world):
+    snap = world.snapshot()
+    tone = next(m for m in snap["metrics"] if m["name"] == "Tone")
+    tone["config"] = {**tone["config"], "code_review": {"verdict": "ok", "by": "source"}}
+    world.run(snap)
+    copied = by_name(world, "metrics", "Tone")
+    assert "code_review" not in copied["config"]
+
+    # The target reviews the code itself; that alone is no change to copy.
+    copied["config"] = {**copied["config"], "code_review": {"verdict": "ok", "by": "target"}}
+    writes = world.dst.writes
+    world.run(snap)
+    assert world.dst.writes == writes
