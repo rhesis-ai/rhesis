@@ -230,6 +230,7 @@ run_scenarios() {
     [ -d "$SCRIPT_DIR/apps/frontend/node_modules/@playwright/test" ] \
         || die "Playwright is not installed" "Run: cd apps/frontend && npm ci"
 
+    [ -f "$SCRIPT_DIR/apps/backend/.env" ] || die "No apps/backend/.env in this checkout" "Run: ./rh dev init"
     write_stack_settings
     case $? in
         0) ;;
@@ -273,7 +274,8 @@ run_scenarios() {
     seed_phase links runs traffic
 
     # A backend or worker started before the settings block still mails elsewhere.
-    local probe="sc-probe-$(date +%s)@local.dev"
+    local probe
+    probe="sc-probe-$(date +%s)@local.dev"
     curl -sf -o /dev/null -H 'Content-Type: application/json' -d "{\"email\": \"$probe\"}" "$BACKEND_URL/auth/magic-link"
     for _ in $(seq 1 30); do
         curl -sf "$MAIL_URL/messages?to=$probe" | grep -q '"subject"' && break

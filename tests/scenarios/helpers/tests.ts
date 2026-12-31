@@ -6,7 +6,7 @@ import fs from 'fs';
 import path from 'path';
 import { Scenario, rows, clean, sleep, BACKEND, ADMIN_TOKEN, REPO } from '../fixture';
 import { findSet, promptOf, testsInSet } from './common';
-import { choose } from './ui';
+import { choose, escaped } from './ui';
 
 export type QuestionSpec = { input: string; category: string; topic: string; requirement: string; expected?: string };
 export type ConversationSpec = {
@@ -225,7 +225,7 @@ export async function playgroundChat(sc: Scenario, endpoint: string, messages: s
   await page.goto('/playground');
   await page.getByRole('button', { name: 'Select endpoint' }).click();
   await page.getByRole('combobox', { name: /Select Endpoint/ }).click();
-  await page.getByRole('option', { name: new RegExp(endpoint.replace(/[()]/g, '\\$&')) }).first().click();
+  await page.getByRole('option', { name: new RegExp(escaped(endpoint)) }).first().click();
   await page.getByRole('button', { name: 'Select', exact: true }).click();
   const input = page.getByRole('textbox', { name: 'Type your message...' });
   for (const m of messages) {

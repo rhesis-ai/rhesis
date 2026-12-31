@@ -67,3 +67,6 @@ export async function filterBy(page: Page, section: string, chip: string) {
 
 /** Name textbox on the new-metric form (the first one; the builder has its own). */
 export const nameBox = (page: Page) => page.getByRole('textbox', { name: 'Name', exact: true }).first();
+
+/** `text` for a RegExp that matches it as written. */
+export const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

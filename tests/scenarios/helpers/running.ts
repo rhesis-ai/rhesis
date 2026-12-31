@@ -4,6 +4,7 @@ import { execFileSync } from 'child_process';
 import path from 'path';
 import { Scenario, clean, sleep, REPO } from '../fixture';
 import { allResults, testKey } from './common';
+import { escaped } from './ui';
 
 export type RunSpec = { endpoint: string; metrics?: string[]; preflight?: boolean };
 
@@ -25,17 +26,21 @@ export async function runDrawerSetup(page: Page, opts: { endpoint?: string; metr
     await openSection(page, 'Run against', ep);
     await ep.click();
     await ep.fill(opts.endpoint);
-    await page.getByRole('option', { name: new RegExp('^' + opts.endpoint.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) }).first().click();
+    await page.getByRole('option', { name: new RegExp('^' + escaped(opts.endpoint)) }).first().click();
   }
   if (opts.metrics) {
     const src = dlg.getByRole('combobox', { name: /^Metrics Source/ });
     await openSection(page, 'Scoring', src);
     // The option click sometimes lands while the menu is still opening; retry until it sticks.
+    // A retry can reopen the menu just as the first click takes effect, so it starts closed.
+    const menu = page.getByRole('listbox');
     await expect(async () => {
+      if (await menu.isVisible()) await page.keyboard.press('Escape');
       if (!/Custom Metrics/.test((await src.innerText().catch(() => '')) ?? '')) {
         await src.click();
         await page.getByRole('option', { name: /^Custom Metrics/ }).click({ timeout: 5000 });
       }
+      await expect(menu).toBeHidden({ timeout: 3000 });
       await expect(page.getByRole('button', { name: 'Add metric' })).toBeVisible({ timeout: 3000 });
     }).toPass({ timeout: 30_000 });
     for (const m of opts.metrics) {

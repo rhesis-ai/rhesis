@@ -15,7 +15,7 @@ import secrets
 import time
 import uuid
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import jwt
 import uvicorn
@@ -53,6 +53,8 @@ KEY = signing_key()
 # Named after the key, so a backend that cached another one fetches again.
 KID = f"scenarios-{KEY.public_key().public_numbers().n % 16**8:08x}"
 
+# Only the app under test on this machine signs in here.
+LOCAL_HOSTS = {"localhost", "127.0.0.1"}
 app = FastAPI()
 next_login: dict = {}
 codes: dict[str, dict] = {}
@@ -103,6 +105,8 @@ def set_next_login(login: Login):
 def authorize(client_id: str, redirect_uri: str, state: str, nonce: str = ""):
     if not next_login:
         raise HTTPException(400, "no login set: POST /next-login first")
+    if urlsplit(redirect_uri).hostname not in LOCAL_HOSTS:
+        raise HTTPException(400, "redirect_uri must be on this machine")
     code = secrets.token_urlsafe(16)
     codes[code] = {"client_id": client_id, "nonce": nonce, **next_login}
     return RedirectResponse(f"{redirect_uri}?{urlencode({'code': code, 'state': state})}")

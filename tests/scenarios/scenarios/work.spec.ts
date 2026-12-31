@@ -94,7 +94,7 @@ test('W4 create a task, assign it, comment and complete it', core, async ({ sc }
     await page.getByRole('button', { name: 'New Task' }).click();
     await page.getByLabel('Task Title').fill(title);
     await page.getByRole('combobox', { name: 'Assignee' }).click();
-    await page.getByRole('option', { name: new RegExp(assignee.replace(/[.+]/g, '\\$&')) }).first().click();
+    await page.getByRole('option', { name: new RegExp(h.escaped(assignee)) }).first().click();
     await page.getByRole('button', { name: 'Create Task' }).click();
     await expect(page.getByText(title).first()).toBeVisible({ timeout: 30_000 });
   });
