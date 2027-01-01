@@ -42,7 +42,7 @@ READERS = {
     "cat", "tac", "less", "more", "head", "tail", "nl", "bat", "batcat", "strings",
     "xxd", "od", "hexdump", "base64", "cut", "sort", "uniq", "awk", "gawk", "sed",
     "grep", "egrep", "fgrep", "rg", "ag", "ack", "jq", "yq", "diff", "source", ".",
-    "dotenv", "column", "paste", "tr", "openssl",
+    "column", "paste", "tr", "openssl",
 }  # fmt: skip
 ENV_PRINTERS = {"env", "printenv", "export", "declare", "typeset", "set"}
 # The first argument of these is what to look for or do, not a file, unless `-e` or `-f` gives it.
@@ -54,7 +54,32 @@ PATTERN_FLAG = re.compile(r"-[a-zA-Z]*[ef]|--(regexp|file|from-file|expression)(
 NOT_READ = {"--exclude", "-out", "-keyout"}
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 # Words that can stand before a command.
-PREFIXES = {"sudo", "then", "do", "else", "!", "{", "time"}
+PREFIXES = {
+    "if", "elif", "while", "until", "then", "do", "else", "!", "{", "time", "command",
+    "builtin", "exec", "nohup",
+}  # fmt: skip
+# Commands that run another one: their options that take a value, and how many words of
+# their own come before it, such as the seconds of `timeout` or the container of `exec`.
+RUNNERS = {
+    "sudo": ({"-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U"}, 0),
+    "env": ({"-u", "-C", "-S", "-P", "--unset", "--chdir"}, 0),
+    "dotenv": ({"-e", "-f", "-c", "-v"}, 0),
+    "nice": ({"-n"}, 0),
+    "xargs": ({"-a", "-d", "-E", "-I", "-J", "-L", "-n", "-P", "-R", "-s"}, 0),
+    "timeout": ({"-k", "-s"}, 1),
+    "ssh": (set("-" + flag for flag in "BbcDEeFIiJLlmOoPpQRSWw"), 1),
+    "exec": (
+        {"-c", "-e", "-n", "-u", "-w", "--env", "--env-file", "--index", "--user", "--workdir"}, 1,
+    ),
+}  # fmt: skip
+CONTAINER_TOOLS = {"docker", "docker-compose", "podman", "kubectl"}
+# Options of a search whose value is not what it looks for.
+SEARCH_VALUE = {
+    "rg": re.compile(r"-[a-zA-Z]*[ABCdgjmMrtT]|--(glob|iglob|type|type-not|max-count|context)"),
+    "jq": re.compile(r"--(indent|tab)"),
+}
+GREP_VALUE = re.compile(r"-[a-zA-Z]*[ABCdDm]|--(include|exclude-dir|max-count|context)")
+JQ_NAMED_VALUE = {"--arg", "--argjson", "--slurpfile", "--rawfile"}
 HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^'\n]+)'|\"([^\"\n]+)\"|\\?([^\s;&|<>()'\"]+))")
 ANSI_QUOTED = re.compile(r"\$'(?:\\.|[^'\\])*'", re.S)
 WORD = re.compile(r"""[ \t]*((?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s;&|<>()'"\\])*)""", re.S)
@@ -81,6 +106,15 @@ def is_secret_file(path: str) -> bool:
     return lower in KEY_NAMES or lower.endswith(KEY_EXTENSIONS)
 
 
+def _may_read_secret(arg: str) -> bool:
+    """Also for what the shell expands, such as `.env*` or `{.env,.env.local}`."""
+    braces = re.search(r"\{([^{}]*,[^{}]*)\}", arg)
+    if braces:
+        before, after = arg[: braces.start()], arg[braces.end() :]
+        return any(_may_read_secret(before + part + after) for part in braces[1].split(","))
+    return is_secret_file(re.sub(r"[*?]", "", arg).rstrip("."))
+
+
 class Shell:
     """Splits a command line into the simple commands that the shell would run.
 
@@ -104,7 +138,6 @@ class Shell:
             if char == end:
                 i += 1
                 break
-            in_test = "[[ " in command and "]]" not in command  # `[[ $x =~ ^(env|set)$ ]]`
             if char == "\\":
                 command += "" if pair == "\\\n" else pair
                 i += 2
@@ -141,7 +174,10 @@ class Shell:
                     inputs.append(target)
             elif pair == "&>":
                 i += 1
-            elif char in "|;&\n()" and not (in_test and char in "|()"):
+            elif char in "|;&\n()" and not (char in "|()" and _in_test(command)):
+                if text[i : i + 2] == "()":  # a function named `env`
+                    command, i = "", i + 2
+                    continue
                 if char == "(" and command.endswith("="):  # `names=(env set)`
                     count = len(self.commands)
                     i = self._read(i + 1, ")")
@@ -203,6 +239,11 @@ class Shell:
         return i
 
 
+def _in_test(command: str) -> bool:
+    """Inside `[[ $x =~ ^(env|set)$ ]]`."""
+    return "[[ " in command and "]]" not in command
+
+
 def _words(segment: str) -> list[str]:
     try:
         return shlex.split(segment)
@@ -211,7 +252,7 @@ def _words(segment: str) -> list[str]:
 
 
 def _command_word(words: list[str]) -> tuple[str, list[str]]:
-    """The command a segment runs, after `sudo`, `VAR=value` prefixes and paths."""
+    """The command a segment runs, after `VAR=value` and `if`, without its folder."""
     rest = list(words)
     while rest and (rest[0] in PREFIXES or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", rest[0])):
         rest = rest[1:]
@@ -221,20 +262,70 @@ def _command_word(words: list[str]) -> tuple[str, list[str]]:
 
 
 def bash_reason(command: str) -> str | None:
+    before: list[str] = []
     for segment, inputs in Shell(command).commands:
-        name, args = _command_word(_words(segment))
-        files = list(inputs)
-        if name in READERS and not _prints_nothing(name, args):
-            files += _files_read(name, args)
-        for file in files:
-            if is_secret_file(file):
-                return f"`{os.path.basename(file)}`"
-        if name in ENV_PRINTERS and _prints_environment(name, args):
-            return "the environment"
-        for script in _inner_scripts(name, args):
-            if reason := bash_reason(script):
-                return reason
+        words = _words(segment)
+        if reason := _reason(words, inputs, before):
+            return reason
+        before = words
     return None
+
+
+def _reason(words: list[str], inputs: list[str], before: list[str]) -> str | None:
+    """Why these words may not run. *before* is the command ahead of them, for `xargs`."""
+    name, args = _command_word(words)
+    files = list(inputs)
+    if name in READERS and not _prints_nothing(name, args):
+        files += _files_read(name, args)
+    if name == "dotenv" and {"list", "get"} & set(args):
+        files.append(".env")
+    for file in files:
+        if _may_read_secret(file):
+            return f"`{os.path.basename(file)}`"
+    if name in ENV_PRINTERS and _prints_environment(name, args):
+        return "the environment"
+    for script in _inner_scripts(name, args):
+        if reason := bash_reason(script):
+            return reason
+    inner = _inner_command(name, args)
+    if name == "xargs" and before and before[0] in ("find", "ls", "echo", "printf"):
+        inner = inner + _found(before[1:])
+    return _reason(inner, [], []) if inner else None
+
+
+def _inner_command(name: str, args: list[str]) -> list[str]:
+    """What `sudo`, `timeout 5`, `docker exec app` or `find ... -exec` runs."""
+    if name == "find":
+        run = next((i for i, a in enumerate(args) if a in ("-exec", "-execdir", "-ok")), None)
+        return [] if run is None else args[run + 1 :] + _found(args[:run])
+    if name in CONTAINER_TOOLS:
+        if "exec" not in args:
+            return []
+        name, args = "exec", args[args.index("exec") + 1 :]
+    if name not in RUNNERS or name == "ssh":
+        return []
+    return _after_options(name, args)
+
+
+def _after_options(name: str, args: list[str]) -> list[str]:
+    value_flags, own_words = RUNNERS[name]
+    i = 0
+    while i < len(args):
+        if args[i].startswith("-"):
+            i += 2 if args[i] in value_flags else 1
+        elif name == "env" and "=" in args[i]:
+            i += 1
+        elif own_words:
+            own_words -= 1
+            i += 1
+        else:
+            break
+    return args[i:]
+
+
+def _found(args: list[str]) -> list[str]:
+    """The names `find` or `ls` passes on, without those after `-not -name`."""
+    return [a for i, a in enumerate(args) if i < 2 or args[i - 2] not in ("!", "-not")]
 
 
 def _inner_scripts(name: str, args: list[str]) -> list[str]:
@@ -242,22 +333,40 @@ def _inner_scripts(name: str, args: list[str]) -> list[str]:
     if name == "eval":
         return [" ".join(args)]
     if name == "ssh":
-        return [" ".join(args[i:]) for i in range(1, len(args))]
-    words = [name, *args]
-    return [
-        words[i + 2]
-        for i in range(len(words) - 2)
-        if os.path.basename(words[i]) in SHELLS and re.fullmatch(r"-[a-z]*c", words[i + 1])
-    ]
+        return [" ".join(_after_options(name, args))]
+    scripts, words = [], [name, *args]
+    for i, word in enumerate(words):
+        if os.path.basename(word) not in SHELLS:
+            continue
+        i += 1
+        while i < len(words) and re.match(r"-[a-zA-Z-]", words[i]):
+            if re.fullmatch(r"-[a-z]*c", words[i]):
+                scripts += words[i + 1 : i + 2]
+                break
+            i += 2 if words[i] == "-o" else 1
+    return scripts
 
 
 def _files_read(name: str, args: list[str]) -> list[str]:
     files, pattern_due = [], name in PATTERN_FIRST
     if any(PATTERN_FLAG.fullmatch(a) for a in args):
         pattern_due = False
-    previous = ""
+    takes_value = SEARCH_VALUE.get(name, GREP_VALUE) if name not in ("sed", "awk", "gawk") else None
+    previous, skip = "", 0
     for arg in args:
-        is_pattern = pattern_due and not arg.startswith("-")
+        if skip:
+            skip -= 1
+            # `--slurpfile name file` reads the file; `--arg name value` only names a value.
+            if not skip and previous in ("--slurpfile", "--rawfile"):
+                files.append(arg)
+            continue
+        if name == "jq" and arg in JQ_NAMED_VALUE:
+            previous, skip = arg, 2
+            continue
+        if name == "yq" and pattern_due and arg in ("e", "ea", "eval", "eval-all"):
+            continue
+        option_value = bool(pattern_due and takes_value and takes_value.fullmatch(previous))
+        is_pattern = pattern_due and not option_value and not arg.startswith("-")
         gives_pattern = name in PATTERN_FIRST and re.fullmatch(r"-[a-zA-Z]*e", previous)
         skipped = previous in NOT_READ or arg.startswith(("!", "--exclude="))
         if is_pattern:
@@ -269,13 +378,16 @@ def _files_read(name: str, args: list[str]) -> list[str]:
 
 
 def _prints_nothing(name: str, args: list[str]) -> bool:
-    """`grep -q KEY .env` only answers yes or no, and `sed -i` only changes the file."""
+    """`grep -q KEY .env` answers yes or no, `grep -l` names the file, `sed -i` changes it."""
     flags = [a for a in args if re.match(r"-[A-Za-z]|--", a)]
     if name in ("grep", "egrep", "fgrep", "rg"):
         return any(
-            f in ("--quiet", "--count") or re.fullmatch(r"-[a-zA-Z]*[qc][a-zA-Z]*", f)
+            f in ("--quiet", "--count", "--files-with-matches")
+            or re.fullmatch(r"-[a-zA-Z]*[qcl][a-zA-Z]*", f)
             for f in flags
         )
+    if name == "openssl":  # a certificate is public
+        return args[:1] == ["x509"] or ("-noout" in args and "-text" not in args)
     return name == "sed" and any(re.match(r"-[nErsz]*i|--in-place", f) for f in flags)
 
 
