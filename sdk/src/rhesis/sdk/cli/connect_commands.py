@@ -90,12 +90,8 @@ def choose_env_file(requested: Path) -> Path:
 def _new_enrollment(otlp: bool) -> dict:
     """Ask for a one-use code, so a signed-in shell needs nothing else. With ``otlp`` the
     answer also carries the bridge for an agent not written in Python."""
-    api = Api()
-    headers = {}
-    if api.settings.project_id:
-        headers["X-Project-Id"] = api.settings.project_id
     path = "/connector/enrollments" + ("?runtime=other" if otlp else "")
-    return api.request("POST", path, headers=headers)
+    return Api().request("POST", path)
 
 
 def write_bridge(folder: Path, bridge: dict | None) -> str | None:

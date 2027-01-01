@@ -41,6 +41,31 @@ def test_outside_a_checkout_no_context_is_sent(api, api_key, tmp_path, monkeypat
     assert not {"x-rhesis-checkout", "x-rhesis-branch", "x-rhesis-remote"} & set(headers)
 
 
+def test_every_call_names_the_saved_project(api, api_key):
+    api.route("GET", "/test_runs/r-1/summary", Reply(200, {"run": {"status": "completed"}}))
+    api.route("POST", "/mcp/", Reply(200, {"jsonrpc": "2.0", "id": 1, "result": {"tools": []}}))
+
+    assert main(["summary", "r-1"]) == 0
+    assert main(["init", "--project", "p-1"]) == 0
+    assert main(["summary", "r-1"]) == 0
+    assert main(["tool"]) == 0
+
+    before, after = api.calls("GET", "/test_runs/r-1/summary")
+    assert "x-project-id" not in _headers(before)
+    assert _headers(after)["x-project-id"] == "p-1"
+    assert _headers(api.calls("POST", "/mcp/")[0])["x-project-id"] == "p-1"
+
+
+def test_a_saved_project_that_cannot_be_opened_says_where_it_is_set(api, api_key, capsys):
+    main(["init", "--project", "p-1"])
+    refused = Reply(403, {"detail": "User is not a member of project p-1"})
+    api.route("GET", "/test_runs/r-1/summary", refused)
+
+    assert main(["summary", "r-1"]) == 1
+
+    assert "Fix: This repo names that project in RHESIS_PROJECT_ID" in capsys.readouterr().err
+
+
 DISCARD = "/dev_work/discard"
 PREVIEW = "/dev_work/discard/preview"
 DISCARDED = {"branch": "fix", "deleted": {"Requirement": 2, "TestSet": 1}, "kept": {"Tag": 1}}
