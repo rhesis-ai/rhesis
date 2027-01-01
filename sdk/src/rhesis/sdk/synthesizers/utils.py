@@ -1,5 +1,6 @@
 """Utility functions for common synthesizer operations."""
 
+import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -8,6 +9,8 @@ from jinja2 import Environment, FileSystemLoader, Template
 from rhesis.sdk.entities.test_set import TestSet
 from rhesis.sdk.enums import TestType
 from rhesis.sdk.models.base import BaseLLM
+
+logger = logging.getLogger(__name__)
 
 
 def load_prompt_template(prompt_template_file: str) -> "Template":
@@ -42,7 +45,15 @@ def create_test_set(tests: List[Dict], model: BaseLLM, **metadata_kwargs) -> "Te
         short_description="",
         test_set_type=TestType.SINGLE_TURN,
     )
-    test_set.set_properties(model)
+    try:
+        test_set.set_properties(model)
+    except Exception as e:
+        # A name is not worth losing the tests for.
+        logger.warning("Could not name the test set, using a fallback: %s", e)
+        test_set._set_fallback_properties(
+            {t["category"] for t in tests if t.get("category")},
+            {t["topic"] for t in tests if t.get("topic")},
+        )
     return test_set
 
 

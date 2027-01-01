@@ -12,7 +12,11 @@ from rhesis.sdk.entities.test_set import TestSet
 from rhesis.sdk.enums import TestType
 from rhesis.sdk.models import get_model
 from rhesis.sdk.models.base import BaseLLM, ModelCallRefused
-from rhesis.sdk.synthesizers.source_grounding import SourceGrounding, TestGenerationError
+from rhesis.sdk.synthesizers.source_grounding import (
+    SourceGrounding,
+    TestGenerationError,
+    fails_every_call,
+)
 from rhesis.sdk.synthesizers.utils import (
     canonical_requirement,
     create_test_set,
@@ -184,7 +188,14 @@ class MultiTurnSynthesizer(SourceGrounding):
                 }
             )
 
+        # Kept as the reason if every batch ends up empty.
+        if unsavable:
+            self.last_error = f"tests could not be saved: {', '.join(sorted(set(unsavable)))}"
         if dropped:
+            self.last_error = (
+                f"tests named requirements outside {', '.join(self.config.requirements or [])}: "
+                f"{', '.join(sorted(set(dropped)))}"
+            )
             logger.warning(
                 "[MultiTurnSynthesizer] Dropped %d test(s) with a requirement outside "
                 "the requested set %s: %s",
@@ -276,16 +287,17 @@ class MultiTurnSynthesizer(SourceGrounding):
             # drops tests whose requirement was never requested, and accepting the
             # gap would silently return fewer tests than the caller asked for.
             batch_tests: List[dict] = []
+            stop = False
             for attempt in range(1, _MAX_BATCH_RETRIES + 1):
                 try:
                     batch_tests.extend(self._generate_batch(batch_size, source))
-                except ModelCallRefused as e:
-                    # Asking again gets the same answer.
-                    self.last_error, self.last_exception = str(e), e
-                    break
                 except Exception as e:
                     self.last_error, self.last_exception = str(e), e
                     logger.exception("[MultiTurnSynthesizer] Batch %d failed", batch_index + 1)
+                    stop = fails_every_call(e)
+                    # A throttled call already waited and tried again.
+                    if stop or isinstance(e, ModelCallRefused):
+                        break
                 if len(batch_tests) >= batch_size:
                     break
                 logger.warning(
@@ -302,12 +314,11 @@ class MultiTurnSynthesizer(SourceGrounding):
             all_tests.extend(batch_tests[:batch_size])
             if on_progress:
                 on_progress(len(all_tests), num_tests)
+            if stop:
+                break
 
         if not all_tests:
-            # Only the cause if no later batch failed for another reason.
-            if self.last_exception is not None and str(self.last_exception) == self.last_error:
-                raise TestGenerationError(self.last_error) from self.last_exception
-            raise TestGenerationError(self.last_error, reason=self.last_error)
+            raise self._no_tests_error()
         return all_tests
 
     def generate(
@@ -315,6 +326,7 @@ class MultiTurnSynthesizer(SourceGrounding):
         num_tests: int = 5,
         on_progress: Optional[Callable[[int, int], None]] = None,
     ) -> TestSet:
+        self.last_error = self.last_exception = None
         source_metadata: Dict[str, Any] = {}
         try:
             if not self.sources:

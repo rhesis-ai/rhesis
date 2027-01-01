@@ -8,12 +8,31 @@ import time
 from typing import TYPE_CHECKING, Any, AsyncGenerator, Callable, Dict, List, Optional
 
 from rhesis.errors import RebuiltFromInitArgs
+from rhesis.sdk.models.base import ModelCallRefused, ModelCallThrottled
 
 if TYPE_CHECKING:
     from rhesis.sdk.services.chunker import Chunk, ChunkingStrategy
     from rhesis.sdk.services.extractor import SourceSpecification
 
 logger = logging.getLogger(__name__)
+
+_MAX_FAILED_CHUNKS_IN_A_ROW = 3
+# Wrong key, no such model. Not 400 or 403: one prompt can cause them (too long, moderated).
+_PERMANENT_STATUS_CODES = frozenset({401, 404})
+_REQUEST_TOO_LARGE = 413
+
+
+def fails_every_call(error: Optional[BaseException]) -> bool:
+    """Whether the next call to the model would fail the same way, whatever its prompt."""
+    if isinstance(error, ModelCallRefused):
+        too_large = getattr(error, "http_status", None) == _REQUEST_TOO_LARGE
+        return not too_large and not isinstance(error, ModelCallThrottled)
+    # litellm has status_code, aiohttp has status, requests has it on the response.
+    for holder in (error, getattr(error, "response", None)):
+        status = getattr(holder, "status_code", None) or getattr(holder, "status", None)
+        if status in _PERMANENT_STATUS_CODES:
+            return True
+    return False
 
 
 class TestGenerationError(RebuiltFromInitArgs, ValueError):
@@ -36,6 +55,17 @@ class SourceGrounding:
 
     sources: Optional[List[SourceSpecification]]
     chunker: Optional[ChunkingStrategy]
+    last_error: Optional[str]
+    last_exception: Optional[Exception]
+
+    def _no_tests_error(self) -> TestGenerationError:
+        """The error for a run that gave no tests, with the last failure as its cause."""
+        # Only the cause if no later batch failed for another reason.
+        if self.last_exception is not None and str(self.last_exception) == self.last_error:
+            error = TestGenerationError(self.last_error)
+            error.__cause__ = self.last_exception
+            return error
+        return TestGenerationError(self.last_error, reason=self.last_error)
 
     def _get_synthesizer_name(self) -> str:
         return self.__class__.__name__
@@ -56,7 +86,10 @@ class SourceGrounding:
     async def generate_stream(
         self, num_tests: int = 5, **kwargs: Any
     ) -> AsyncGenerator[Dict[str, Any], None]:
-        """Yield test dicts one-by-one as they parse from the LLM token stream."""
+        """Yield test dicts one-by-one as they parse from the LLM token stream.
+
+        Dropped tests are not asked for again, so there can be fewer than *num_tests*.
+        """
         if not self.sources:
             async for test in self._stream_tests(num_tests, **kwargs):
                 yield test
@@ -64,12 +97,28 @@ class SourceGrounding:
 
         # Reading and splitting documents blocks, so it runs off the event loop.
         chunks, tests_per_chunk = await asyncio.to_thread(self._plan_chunks, num_tests)
+        yielded = failed_in_a_row = 0
+        failure: Optional[Exception] = None
         for index, (chunk, count) in enumerate(zip(chunks, tests_per_chunk, strict=True)):
             if count == 0:
                 continue
-            async for test in self._stream_tests(count, **kwargs, source=chunk.content):
-                self._add_source(test, chunk, index)
-                yield test
+            try:
+                async for test in self._stream_tests(count, **kwargs, source=chunk.content):
+                    self._add_source(test, chunk, index)
+                    yielded += 1
+                    yield test
+                failed_in_a_row = 0
+            except Exception as e:
+                # The other chunks can still give tests.
+                logger.warning("[Synthesizer] Chunk %d failed: %s", index + 1, e)
+                failure = e
+                failed_in_a_row += 1
+                if fails_every_call(e) or failed_in_a_row == _MAX_FAILED_CHUNKS_IN_A_ROW:
+                    break
+
+        # Also after some tests, so the caller learns why the rest is missing.
+        if failure is not None and (not yielded or fails_every_call(failure)):
+            raise failure
 
     def _compute_tests_per_chunk(self, num_tests: int, chunks: List[Chunk]) -> list[int]:
         """Spread the tests evenly, giving every source a turn before any gets a second."""
@@ -163,15 +212,10 @@ class SourceGrounding:
     ) -> tuple[List[Dict[str, Any]], dict[str, Any]]:
         chunks, tests_per_chunk = self._plan_chunks(num_tests)
 
-        if num_tests >= len(chunks):
-            coverage_percent = 100
-            used_chunks = len(chunks)
-        else:
-            coverage_percent = num_tests / len(chunks)
-            used_chunks = num_tests
-
         all_test_cases: List[Dict[str, Any]] = []
+        generated_per_chunk = [0] * len(chunks)
         failure: Optional[TestGenerationError] = None
+        failed_in_a_row = 0
 
         for i, chunk in enumerate(chunks):
             if tests_per_chunk[i] == 0:
@@ -200,21 +244,29 @@ class SourceGrounding:
                 # The other chunks can still give tests.
                 logger.warning("[Synthesizer] Chunk %d gave no tests: %s", i + 1, e)
                 failure = e
+                failed_in_a_row += 1
+                if fails_every_call(e.__cause__) or failed_in_a_row == _MAX_FAILED_CHUNKS_IN_A_ROW:
+                    break
+                # Also where a job checks its time limit.
+                _chunk_progress(0, tests_per_chunk[i])
                 continue
 
+            failed_in_a_row = 0
+            generated_per_chunk[i] = len(result)
             for test in result:
                 self._add_source(test, chunk, i)
 
             all_test_cases.extend(result)
 
-        if failure is not None and not all_test_cases:
-            raise failure
+        if not all_test_cases:
+            raise failure or TestGenerationError(None)
 
+        used = [chunk for chunk, count in zip(chunks, generated_per_chunk, strict=True) if count]
         test_set_metadata = {
-            "documents_used": [chunk.source.name for chunk in chunks],
-            "coverage_percent": coverage_percent,
+            "documents_used": list(dict.fromkeys(chunk.source.name for chunk in used)),
+            "coverage_percent": round(100 * len(used) / len(chunks)),
             "contexts_total": len(chunks),
-            "contexts_used": used_chunks,
-            "tests_per_context": tests_per_chunk,
+            "contexts_used": len(used),
+            "tests_per_context": generated_per_chunk,
         }
         return all_test_cases, test_set_metadata

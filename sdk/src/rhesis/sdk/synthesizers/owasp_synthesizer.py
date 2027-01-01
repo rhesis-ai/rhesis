@@ -32,6 +32,7 @@ from rhesis.sdk.synthesizers.base import TestSetSynthesizer
 # shape after generation. Reuses multi_turn.base's FlatTests (which wraps FlatTest)
 # rather than redefining an identical schema.
 from rhesis.sdk.synthesizers.multi_turn.base import FlatTests as FlatMultiTurnTests
+from rhesis.sdk.synthesizers.source_grounding import fails_every_call
 from rhesis.sdk.synthesizers.utils import (
     load_prompt_template,
     multi_turn_config_problem,
@@ -227,7 +228,11 @@ class OWASPSynthesizer(TestSetSynthesizer):
                 len(tests),
                 n,
             )
+            if fails_every_call(self.last_exception):
+                break
 
+        if not all_tests:
+            raise self._no_tests_error()
         return all_tests
 
     # Multi-turn generation — see the _generate_batch override below.
@@ -281,6 +286,7 @@ class OWASPSynthesizer(TestSetSynthesizer):
         response = self.model.generate(prompt=prompt, schema=FlatMultiTurnTests)
 
         if isinstance(response, dict) and "error" in response:
+            self.last_error = str(response["error"])
             logger.error(
                 "[OWASPSynthesizer] Multi-turn batch: LLM returned error: %s",
                 response["error"],
