@@ -136,14 +136,14 @@ def requirement_descriptions_in_project(
         return requirement_descriptions(db, requirements)
 
 
-def _prepare_test_generation(
+def _prepare_generation(
     db: Session,
     user: User,
     sources: Optional[List[SourceData]],
     model_id: Optional[str],
     requirements: Optional[List[str]],
 ) -> Tuple[Any, List[SourceSpecification], Optional[Dict[str, str]]]:
-    """Every database read ``generate_tests`` needs, in one worker-thread call.
+    """Every database read a generator needs, in one worker-thread call.
 
     Source content is copied into plain ``SourceSpecification`` objects here, so
     nothing downstream lazy-loads back on the event loop.
@@ -159,14 +159,6 @@ def _prepare_test_generation(
 
     model = resolve_model(db, user, "generation", override=model_id)
     return model, source_specifications, requirement_descriptions(db, requirements)
-
-
-def _prepare_generation(
-    db: Session, user: User, model_id: Optional[str], requirements: Optional[List[str]]
-) -> Tuple[Any, Optional[Dict[str, str]]]:
-    """The generation model and the requirement descriptions, in one worker-thread call."""
-    model = resolve_model(db, user, "generation", override=model_id)
-    return model, requirement_descriptions(db, requirements)
 
 
 def _multiturn_requirements(config: Dict) -> Optional[List[str]]:
@@ -204,7 +196,7 @@ async def generate_tests(
     # One hop off the loop for the model override check, the source content and
     # the model resolution -- all of it is psycopg work behind an async handler.
     model, source_specifications, descriptions = await anyio.to_thread.run_sync(
-        _prepare_test_generation, db, user, sources, model_id, config.requirements
+        _prepare_generation, db, user, sources, model_id, config.requirements
     )
     config = config.model_copy(update={"requirement_descriptions": descriptions})
 
@@ -235,8 +227,8 @@ async def generate_tests_stream(
     model_id: Optional[str] = None,
 ) -> AsyncGenerator[Dict[str, Any], None]:
     """Yield test dicts one-by-one as they parse from the LLM token stream."""
-    model, descriptions = await anyio.to_thread.run_sync(
-        _prepare_generation, db, user, model_id, config.requirements
+    model, _, descriptions = await anyio.to_thread.run_sync(
+        _prepare_generation, db, user, None, model_id, config.requirements
     )
     config = config.model_copy(update={"requirement_descriptions": descriptions})
     synthesizer = ConfigSynthesizer(config=config, model=model)
@@ -249,6 +241,7 @@ async def generate_multiturn_tests_stream(
     user: User,
     config: Dict,
     num_tests: int = 5,
+    sources: Optional[List[SourceData]] = None,
     model_id: Optional[str] = None,
 ) -> AsyncGenerator[Dict[str, Any], None]:
     """Yield multi-turn test dicts one-by-one as they parse from the LLM."""
@@ -257,11 +250,13 @@ async def generate_multiturn_tests_stream(
         MultiTurnSynthesizer,
     )
 
-    model, descriptions = await anyio.to_thread.run_sync(
-        _prepare_generation, db, user, model_id, _multiturn_requirements(config)
+    model, source_specifications, descriptions = await anyio.to_thread.run_sync(
+        _prepare_generation, db, user, sources, model_id, _multiturn_requirements(config)
     )
     generation_config = GenerationConfig(**{**config, "requirement_descriptions": descriptions})
-    synthesizer = MultiTurnSynthesizer(config=generation_config, model=model)
+    synthesizer = MultiTurnSynthesizer(
+        config=generation_config, model=model, sources=source_specifications or None
+    )
     async for test in synthesizer.generate_stream(num_tests=num_tests):
         yield test
 
@@ -271,6 +266,7 @@ async def generate_multiturn_tests(
     user: User,
     config: Dict,
     num_tests: int = 5,
+    sources: Optional[List[SourceData]] = None,
     model_id: Optional[str] = None,
 ) -> Dict:
     """
@@ -287,6 +283,7 @@ async def generate_multiturn_tests(
             - category (str, optional): Category (e.g., "Harmful", "Harmless")
             - topic (str, optional): Specific topic
         num_tests: Number of test cases to generate (default: 5)
+        sources: Optional list of sources with database IDs
         model_id: Optional model UUID to override the user's default generation model
 
     Returns:
@@ -297,14 +294,16 @@ async def generate_multiturn_tests(
     """
     from rhesis.sdk.synthesizers.multi_turn.base import GenerationConfig, MultiTurnSynthesizer
 
-    model, descriptions = await anyio.to_thread.run_sync(
-        _prepare_generation, db, user, model_id, _multiturn_requirements(config)
+    model, source_specifications, descriptions = await anyio.to_thread.run_sync(
+        _prepare_generation, db, user, sources, model_id, _multiturn_requirements(config)
     )
 
     # Create configuration for multi-turn synthesizer from dict
     generation_config = GenerationConfig(**{**config, "requirement_descriptions": descriptions})
 
-    synthesizer = MultiTurnSynthesizer(config=generation_config, model=model)
+    synthesizer = MultiTurnSynthesizer(
+        config=generation_config, model=model, sources=source_specifications or None
+    )
 
     # Run the potentially blocking operation in a separate thread
     # to avoid blocking the event loop
