@@ -12,6 +12,7 @@ from rhesis.sdk.entities.test_set import TestSet
 from rhesis.sdk.enums import TestType
 from rhesis.sdk.models import get_model
 from rhesis.sdk.models.base import BaseLLM
+from rhesis.sdk.synthesizers.source_grounding import SourceGrounding
 from rhesis.sdk.synthesizers.utils import (
     canonical_requirement,
     create_test_set,
@@ -59,7 +60,7 @@ class TestGenerationError(RebuiltFromInitArgs, ValueError):
         super().__init__(f"Failed to generate any valid test cases{detail}")
 
 
-class TestSetSynthesizer(ABC):
+class TestSetSynthesizer(SourceGrounding, ABC):
     """Base class for all test set synthesizers."""
 
     prompt_template_file: str
@@ -95,7 +96,7 @@ class TestSetSynthesizer(ABC):
         self.last_error: Optional[str] = None
         # The last exception a batch raised.
         self.last_exception: Optional[Exception] = None
-        # Default RecursiveChunker is applied in _generate_with_sources (lazy import).
+        # Default RecursiveChunker is applied in _plan_chunks (lazy import).
         self.chunker = chunking_strategy
 
         if isinstance(model, str) or model is None:
@@ -130,138 +131,6 @@ class TestSetSynthesizer(ABC):
             str: The synthesizer name (e.g., "PromptSynthesizer", "ConfigSynthesizer")
         """
         return self.__class__.__name__
-
-    def _compute_tests_per_chunk(self, num_tests: int, num_chunks: int) -> list[int]:
-        tests_per_chunk = [(num_tests + i) // num_chunks for i in range(num_chunks)]
-        tests_per_chunk.reverse()
-        return tests_per_chunk
-
-    def _generate_with_sources(
-        self,
-        num_tests: int,
-        on_progress: Optional[Callable[[int, int], None]] = None,
-        **kwargs: Any,
-    ) -> tuple[List[Dict[str, Any]], dict[str, Any]]:
-        from rhesis.sdk.services.chunker import (
-            ChunkingService,
-            ChunkingStrategy,
-            RecursiveChunker,
-        )
-        from rhesis.sdk.services.extractor import ExtractionService, SourceSpecification
-
-        if self.chunker is None:
-            self.chunker = RecursiveChunker(chunk_size=1500)
-
-        # Process documents with source tracking
-        if not isinstance(self.sources, list) or not all(
-            isinstance(source, SourceSpecification) for source in self.sources
-        ):
-            raise ValueError("sources must be a list of SourceBase objects")
-
-        if not isinstance(self.chunker, ChunkingStrategy):
-            raise ValueError("chunker must be a ChunkingStrategy object")
-
-        logger.info(
-            "[Synthesizer] _generate_with_sources: extracting %d sources",
-            len(self.sources),
-        )
-        extract_start = time.time()
-        processed_sources = ExtractionService.extract(self.sources)
-        logger.info(
-            "[Synthesizer] Extraction completed in %.1fs",
-            time.time() - extract_start,
-        )
-
-        chunk_start = time.time()
-        chunks = ChunkingService(processed_sources, strategy=self.chunker).chunk()
-        logger.info(
-            "[Synthesizer] Chunking completed in %.1fs: %d chunks from %d sources",
-            time.time() - chunk_start,
-            len(chunks),
-            len(processed_sources),
-        )
-
-        tests_per_chunk = self._compute_tests_per_chunk(num_tests, len(chunks))
-        if num_tests < len(chunks):
-            logger.warning(
-                "[Synthesizer] num_tests (%d) < num_chunks (%d), some chunks will be skipped",
-                num_tests,
-                len(chunks),
-            )
-        else:
-            logger.info(
-                "[Synthesizer] Generating %d tests across %d chunks",
-                num_tests,
-                len(chunks),
-            )
-
-        if num_tests >= len(chunks):
-            coverage_percent = 100
-            used_chunks = len(chunks)
-        else:
-            coverage_percent = num_tests / len(chunks)
-            used_chunks = num_tests
-
-        all_test_cases = []
-
-        # Generate tests for each chunk
-        for i, chunk in enumerate(chunks):
-            if tests_per_chunk[i] == 0:
-                continue
-            logger.info(
-                "[Synthesizer] Chunk %d/%d: generating %d tests (%d chars content, source=%s)",
-                i + 1,
-                min(num_tests, len(chunks)),
-                tests_per_chunk[i],
-                len(chunk.content),
-                chunk.source.name,
-            )
-
-            def _chunk_progress(current: int, total: int) -> None:
-                if on_progress:
-                    on_progress(len(all_test_cases) + current, num_tests)
-
-            result = self._generate_without_sources(
-                num_tests=tests_per_chunk[i],
-                on_progress=_chunk_progress,
-                **kwargs,
-                source=chunk.content,
-            )
-
-            # Add context and document mapping to each test
-            for test in result:
-                # Ensure test_type is set (should already be set by _generate_batch)
-                if "test_type" not in test:
-                    test["test_type"] = TestType.SINGLE_TURN.value
-
-                test["metadata"] = {
-                    **(test.get("metadata") or {}),
-                    "sources": [
-                        {
-                            "source": chunk.source.name,
-                            "name": chunk.source.name,
-                            "description": chunk.source.description,
-                            "content": chunk.content,
-                        }
-                    ],
-                    "generated_by": self._get_synthesizer_name(),
-                    "context_index": i,
-                    "context_length": len(chunk.content),
-                }
-
-            all_test_cases.extend(result)
-
-        # Get document names for TestSet metadata
-
-        source_names = [chunk.source.name for chunk in chunks]
-        test_set_metadata = {
-            "documents_used": source_names,
-            "coverage_percent": coverage_percent,
-            "contexts_total": len(chunks),
-            "contexts_used": used_chunks,
-            "tests_per_context": tests_per_chunk,
-        }
-        return all_test_cases, test_set_metadata
 
     def _process_batch_response(
         self,

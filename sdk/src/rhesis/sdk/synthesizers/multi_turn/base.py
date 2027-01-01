@@ -1,6 +1,9 @@
+from __future__ import annotations
+
+import asyncio
 import logging
 from pathlib import Path
-from typing import Any, AsyncGenerator, Callable, Dict, List, Optional, Union
+from typing import TYPE_CHECKING, Any, AsyncGenerator, Callable, Dict, List, Optional, Union
 
 from jinja2 import Environment, FileSystemLoader, Template
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
@@ -11,12 +14,17 @@ from rhesis.sdk.enums import TestType
 from rhesis.sdk.models import get_model
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.synthesizers.base import TestGenerationError
+from rhesis.sdk.synthesizers.source_grounding import SourceGrounding
 from rhesis.sdk.synthesizers.utils import (
     canonical_requirement,
     create_test_set,
     multi_turn_config_problem,
     stamp_multi_turn,
 )
+
+if TYPE_CHECKING:
+    from rhesis.sdk.services.chunker import ChunkingStrategy
+    from rhesis.sdk.services.extractor import SourceSpecification
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +91,7 @@ class FlatTests(BaseModel):
     tests: List[FlatTest]
 
 
-class MultiTurnSynthesizer:
+class MultiTurnSynthesizer(SourceGrounding):
     prompt_template_file: str = "base.jinja"
 
     def __init__(
@@ -92,8 +100,21 @@ class MultiTurnSynthesizer:
         model: Optional[Union[str, BaseLLM]] = None,
         batch_size: int = 10,
         harmful: bool = False,
+        sources: Optional[List[SourceSpecification]] = None,
+        chunking_strategy: Optional[ChunkingStrategy] = None,
     ):
+        """
+        Args:
+            config: What to generate.
+            model: The model to use for generation.
+            batch_size: Maximum number of tests to generate in a single LLM call.
+            harmful: If True, generate adversarial tests.
+            sources: Optional documents to base the tests on.
+            chunking_strategy: How to split ``sources`` (default: RecursiveChunker).
+        """
         self.config = config
+        self.sources = sources
+        self.chunker = chunking_strategy
         self.batch_size = batch_size
         self.harmful = harmful
         self.last_error: Optional[str] = None
@@ -174,7 +195,19 @@ class MultiTurnSynthesizer:
             )
         return tests
 
-    def _generate_batch(self) -> List[dict]:
+    def _render_prompt(self, num_tests: int, source: Optional[str] = None) -> str:
+        return self.load_prompt_template(self.prompt_template_file).render(
+            {
+                "num_tests": num_tests,
+                "harmful": self.harmful,
+                "source": source,
+                **self.config.model_dump(),
+            }
+        )
+
+    def _generate_batch(
+        self, num_tests: Optional[int] = None, source: Optional[str] = None
+    ) -> List[dict]:
         """Generate a single batch of tests.
 
         Returns an empty list (rather than raising) when the model's
@@ -183,13 +216,7 @@ class MultiTurnSynthesizer:
         scaling up from zero -- can be retried by the caller instead of
         crashing the whole generation run with a raw ``KeyError``.
         """
-        prompt_template = self.load_prompt_template(self.prompt_template_file)
-        template_context = {
-            "num_tests": self.batch_size,
-            "harmful": self.harmful,
-            **self.config.model_dump(),
-        }
-        prompt = prompt_template.render(template_context)
+        prompt = self._render_prompt(num_tests or self.batch_size, source)
 
         # Use flat schema for LLM (easier to generate), then repack to nested
         response = self.model.generate(prompt, schema=FlatTests)
@@ -212,58 +239,87 @@ class MultiTurnSynthesizer:
 
     async def generate_stream(self, num_tests: int = 5) -> AsyncGenerator[Dict[str, Any], None]:
         """Yield multi-turn test dicts one-by-one as they parse from the LLM."""
+        if self.sources is None:
+            async for test in self._stream_tests(num_tests):
+                yield test
+            return
+
+        # Reading and splitting documents blocks, so it runs off the event loop.
+        chunks, tests_per_chunk = await asyncio.to_thread(self._plan_chunks, num_tests)
+        for index, (chunk, count) in enumerate(zip(chunks, tests_per_chunk, strict=True)):
+            if count == 0:
+                continue
+            async for test in self._stream_tests(count, chunk.content):
+                self._add_source(test, chunk, index)
+                yield test
+
+    async def _stream_tests(
+        self, num_tests: int, source: Optional[str] = None
+    ) -> AsyncGenerator[Dict[str, Any], None]:
+        """Yield at most *num_tests* tests from one prompt."""
         from rhesis.sdk.synthesizers.streaming import IncrementalJsonArrayParser
 
-        prompt_template = self.load_prompt_template(self.prompt_template_file)
-        template_context = {
-            "num_tests": num_tests,
-            "harmful": self.harmful,
-            **self.config.model_dump(),
-        }
-        prompt = prompt_template.render(template_context)
         parser = IncrementalJsonArrayParser()
-
-        token_stream = self.model.generate_stream(prompt=prompt, schema=FlatTests)
-        async for chunk in token_stream:
+        yielded = 0
+        # Read to the end even when there are enough tests: usage comes last.
+        async for chunk in self.model.generate_stream(
+            prompt=self._render_prompt(num_tests, source), schema=FlatTests
+        ):
             for flat in parser.feed(chunk):
                 for test in self._validated_tests([flat]):
-                    yield test
+                    if yielded < num_tests:
+                        yielded += 1
+                        yield test
+
+    def _generate_without_sources(
+        self,
+        num_tests: int = 5,
+        on_progress: Optional[Callable[[int, int], None]] = None,
+        source: Optional[str] = None,
+        **kwargs: Any,
+    ) -> List[Dict[str, Any]]:
+        """Generate tests in batches, returning fewer when a batch keeps failing."""
+        full_batches, rest = divmod(num_tests, self.batch_size)
+        batch_sizes = [self.batch_size] * full_batches + ([rest] if rest else [])
+
+        all_tests: List[dict] = []
+        for batch_index, batch_size in enumerate(batch_sizes):
+            # Retry while the batch is short, not only when it is empty: validation
+            # drops tests whose requirement was never requested, and accepting the
+            # gap would silently return fewer tests than the caller asked for.
+            batch_tests: List[dict] = []
+            for attempt in range(1, _MAX_BATCH_RETRIES + 1):
+                batch_tests.extend(self._generate_batch(batch_size, source))
+                if len(batch_tests) >= batch_size:
+                    break
+                logger.warning(
+                    "[MultiTurnSynthesizer] Batch %d/%d attempt %d/%d produced %d of "
+                    "%d usable tests (%s), retrying",
+                    batch_index + 1,
+                    len(batch_sizes),
+                    attempt,
+                    _MAX_BATCH_RETRIES,
+                    len(batch_tests),
+                    batch_size,
+                    self.last_error,
+                )
+            all_tests.extend(batch_tests[:batch_size])
+            if on_progress:
+                on_progress(len(all_tests), num_tests)
+        return all_tests
 
     def generate(
         self,
         num_tests: int = 5,
         on_progress: Optional[Callable[[int, int], None]] = None,
     ) -> TestSet:
-        num_batches = num_tests // self.batch_size
-
-        if num_batches == 0:
-            num_batches = 1
-            self.batch_size = num_tests
-
-        all_tests: List[dict] = []
-        for batch_index in range(num_batches):
-            # Retry while the batch is short, not only when it is empty: validation
-            # drops tests whose requirement was never requested, and accepting the
-            # gap would silently return fewer tests than the caller asked for.
-            batch_tests: List[dict] = []
-            for attempt in range(1, _MAX_BATCH_RETRIES + 1):
-                batch_tests.extend(self._generate_batch())
-                if len(batch_tests) >= self.batch_size:
-                    break
-                logger.warning(
-                    "[MultiTurnSynthesizer] Batch %d/%d attempt %d/%d produced %d of "
-                    "%d usable tests (%s), retrying",
-                    batch_index + 1,
-                    num_batches,
-                    attempt,
-                    _MAX_BATCH_RETRIES,
-                    len(batch_tests),
-                    self.batch_size,
-                    self.last_error,
-                )
-            all_tests.extend(batch_tests[: self.batch_size])
-            if on_progress:
-                on_progress(len(all_tests), num_tests)
+        source_metadata: Dict[str, Any] = {}
+        if self.sources is None:
+            all_tests = self._generate_without_sources(num_tests, on_progress=on_progress)
+        else:
+            all_tests, source_metadata = self._generate_with_sources(
+                num_tests, on_progress=on_progress
+            )
 
         if len(all_tests) < num_tests:
             logger.warning(
@@ -280,11 +336,12 @@ class MultiTurnSynthesizer:
         test_set = create_test_set(
             tests=all_tests,
             model=self.model,
-            synthesizer_name="MultiTurnSynthesizer",
+            synthesizer_name=self._get_synthesizer_name(),
             batch_size=self.batch_size,
             num_tests=len(all_tests),
             requested_tests=num_tests,
             generation_prompt=self.config.generation_prompt,
+            **source_metadata,
         )
 
         return stamp_multi_turn(test_set)
