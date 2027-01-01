@@ -6,6 +6,7 @@ from rhesis.sdk.metrics.arguments import evaluation_arguments
 from rhesis.sdk.metrics.base import MetricResult, MetricType
 from rhesis.sdk.metrics.expectations import ExpectationsLike
 from rhesis.sdk.metrics.providers.deepeval.metric_base import DeepEvalMetricBase
+from rhesis.sdk.metrics.providers.native.rules import NO_CONTEXT, rule_not_applicable
 from rhesis.sdk.metrics.utils import resilient_evaluation, retry_evaluation
 from rhesis.sdk.models.base import BaseLLM
 
@@ -88,16 +89,7 @@ class DeepEvalFaithfulness(DeepEvalMetricBase):
     ) -> MetricResult:
         context = trace.context
         if not context:
-            return MetricResult(
-                score=0.0,
-                details={
-                    "reason": (
-                        "Faithfulness metric requires context to evaluate. No context was provided."
-                    ),
-                    "is_successful": False,
-                    "threshold": self.threshold,
-                },
-            )
+            return rule_not_applicable(NO_CONTEXT)
         test_case = self._create_test_case(input, output, context=context)
         await self._metric.a_measure(test_case)
         return MetricResult(
@@ -142,17 +134,7 @@ class DeepEvalContextualRelevancy(DeepEvalMetricBase):
     ) -> MetricResult:
         context = trace.context
         if not context:
-            return MetricResult(
-                score=0.0,
-                details={
-                    "reason": (
-                        "Contextual Relevancy metric requires context to evaluate. "
-                        "No context was provided."
-                    ),
-                    "is_successful": False,
-                    "threshold": self.threshold,
-                },
-            )
+            return rule_not_applicable(NO_CONTEXT)
         test_case = self._create_test_case(input=input, context=context)
         await self._metric.a_measure(test_case)
         return MetricResult(
@@ -210,17 +192,7 @@ class DeepEvalContextualPrecision(DeepEvalMetricBase):
         context = trace.context
         expected_output = expectations.response if expectations else None
         if not context:
-            return MetricResult(
-                score=0.0,
-                details={
-                    "reason": (
-                        "Contextual Precision metric requires context to evaluate. "
-                        "No context was provided."
-                    ),
-                    "is_successful": False,
-                    "threshold": self.threshold,
-                },
-            )
+            return rule_not_applicable(NO_CONTEXT)
         test_case = self._create_test_case(input, output, expected_output, context)
         await self._metric.a_measure(test_case)
         return MetricResult(
@@ -278,17 +250,7 @@ class DeepEvalContextualRecall(DeepEvalMetricBase):
         context = trace.context
         expected_output = expectations.response if expectations else None
         if not context:
-            return MetricResult(
-                score=0.0,
-                details={
-                    "reason": (
-                        "Contextual Recall metric requires context to evaluate. "
-                        "No context was provided."
-                    ),
-                    "is_successful": False,
-                    "threshold": self.threshold,
-                },
-            )
+            return rule_not_applicable(NO_CONTEXT)
         test_case = self._create_test_case(input, output, expected_output, context)
         await self._metric.a_measure(test_case)
         return MetricResult(

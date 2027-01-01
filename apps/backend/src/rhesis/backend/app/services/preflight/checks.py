@@ -70,7 +70,12 @@ from rhesis.backend.app.utils.model_errors import (
     ModelNotConfiguredError,
     describe_model_error,
 )
-from rhesis.backend.metrics.applicability import fits, misfit_reason, required_expectations
+from rhesis.backend.metrics.applicability import (
+    TOOL_CALLS_CLASS_NAMES,
+    fits,
+    misfit_reason,
+    required_expectations,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -808,9 +813,6 @@ async def _validate_metrics_loadable(
     )
 
 
-TOOL_CALLS_CLASS_NAMES = {"DeepEvalToolUse"}
-
-
 def _check_metric_endpoint_issues(
     metrics: List[Metric],
     capabilities: EndpointCapabilities,
@@ -823,7 +825,8 @@ def _check_metric_endpoint_issues(
         name = m.name or m.class_name or "Unknown"
         if m.context_required and MappedField.CONTEXT not in capabilities.mapped:
             issues.append(
-                f"{name} requires context but endpoint response mapping has no context field"
+                f"{name} needs retrieved context, and the endpoint's response mapping has no "
+                "context field. It is not applicable to replies without traced retrievals."
             )
         if missing_ground_truth_count > 0 and "response" in required_expectations(m):
             issues.append(
@@ -833,7 +836,8 @@ def _check_metric_endpoint_issues(
         tool_calls = MappedField.TOOL_CALLS in capabilities.mapped
         if m.class_name in TOOL_CALLS_CLASS_NAMES and not tool_calls:
             issues.append(
-                f"{name} requires tool_calls but endpoint response mapping has no tool_calls field"
+                f"{name} needs tool calls, and the endpoint's response mapping has no tool_calls "
+                "field. It is not applicable unless the endpoint's tool calls are traced."
             )
     return issues
 

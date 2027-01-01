@@ -53,14 +53,6 @@ def test_validate_evaluate_inputs(metric):
             "input", "output", expected_output=None, context=["context"]
         )
 
-    # Missing context when required
-    with pytest.raises(ValueError):
-        metric._validate_evaluate_inputs("input", "output", "expected_output", context=None)
-
-    # Empty context when required
-    with pytest.raises(ValueError):
-        metric._validate_evaluate_inputs("input", "output", "expected_output", context=[])
-
 
 def test_get_base_details(metric):
     metric.score_type = ScoreType.NUMERIC

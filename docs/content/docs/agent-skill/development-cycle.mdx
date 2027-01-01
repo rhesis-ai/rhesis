@@ -83,7 +83,7 @@ The commands come with `rhesis-sdk`. In a Python project that uses it (`uv add r
 | Discard this branch's work | `rhesis discard` |
 | Any MCP tool, such as `create_metric` | `rhesis tool <name> --args '<json>'` (`rhesis tool` lists them) |
 
-`rhesis run` takes the only file in `.rhesis/test-sets/`. Without files, it takes the test set this branch's work created after its last run, else the one that run used. Without `<module:function>` it runs the only function the checkout already serves, such as with `rhesis serve`; it asks for `--test-set` or `--function` only when there is more than one, and `--no-wait` returns before the run has ended. For use in CI, see [GitHub Actions](/docs/github-actions) and [exit codes](/docs/test-sets/test-set-files#in-ci). To compare a run with a baseline you choose, call the `compare_runs` tool.
+`rhesis run` takes the only file in `.rhesis/test-sets/`. Without files, it takes the test set this branch's work created after its last run, else the one that run used. To run a test set made on Rhesis, give its name or id with `--test-set`. Without `<module:function>` it runs the only function the checkout already serves, such as with `rhesis serve`; it asks for `--test-set` or `--function` only when there is more than one, and `--no-wait` returns before the run has ended. For use in CI, see [GitHub Actions](/docs/github-actions) and [exit codes](/docs/test-sets/test-set-files#in-ci). To compare a run with a baseline you choose, call the `compare_runs` tool.
 
 ### Development runs
 

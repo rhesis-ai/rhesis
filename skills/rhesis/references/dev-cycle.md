@@ -117,7 +117,7 @@ Look for tests that are already there, and reuse them:
 - A file in `.rhesis/test-sets/` that covers the flow: run it on the current code first, and that
   run is the baseline. Add tests to it for what it misses.
 - A test set made on Rhesis (`rhesis tool list_test_sets --args '{"$select": "id,name"}'`): run it
-  as it is with `--test-set <id>` (step 6 says when to add `--dev`). When its tests need changes, `rhesis pull "<name>"`
+  as it is with `--test-set "<name or id>"` (step 6 says when to add `--dev`). When its tests need changes, `rhesis pull "<name>"`
   first writes it to a file; it keeps its runs. Its tests can then only be edited in the file, so
   tell the developer.
 

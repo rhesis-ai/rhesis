@@ -1588,7 +1588,10 @@ tools:
       context_required:
         description: >
           Set true only when the metric needs retrieved context to score
-          the response. Defaults to false.
+          the response. Defaults to false. Without retrieved context such a
+          metric is not applicable: neither a pass nor a fail. A tool
+          call has none unless a retrieval was traced inside it, so avoid
+          combining it with the "tool_call" target.
       evaluation_examples:
         description: >
           Optional worked examples showing how to score borderline cases.

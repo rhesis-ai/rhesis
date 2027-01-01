@@ -46,6 +46,12 @@ logger = logging.getLogger(__name__)
 # never two different verdicts in the same tuning set.
 BINARY_VERDICTS = ("pass", "fail")
 
+# The metric's own reason says to map the endpoint's context, which doesn't help a case.
+NO_CONTEXT_IN_A_CASE = (
+    "This metric needs retrieved context, and a tuning case has no field for it, so it "
+    "can't be tuned."
+)
+
 
 class MetricModelNotConfigured(Exception):
     """Neither the metric nor the evaluation settings name a model to judge with."""
@@ -259,6 +265,7 @@ def invoke_metric_on_case(
     from rhesis.backend.metrics.evaluator import MetricEvaluator
     from rhesis.backend.metrics.inputs import ResponseTrace
     from rhesis.sdk.metrics import Expectations
+    from rhesis.sdk.metrics.providers.native.rules import NO_CONTEXT
 
     try:
         evaluator = MetricEvaluator(model=model, db=db, organization_id=organization_id)
@@ -287,6 +294,8 @@ def invoke_metric_on_case(
         return _error_result(failure)
     # The metric names a value the case doesn't hold, so it judged nothing.
     if result.get("not_applicable"):
+        if result.get("reason") == NO_CONTEXT:
+            return _error_result(NO_CONTEXT_IN_A_CASE)
         return _error_result(result.get("reason") or "The metric does not apply to this case.")
 
     return MetricTuningCaseResult(

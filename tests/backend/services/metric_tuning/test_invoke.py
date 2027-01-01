@@ -8,10 +8,17 @@ Run with: python -m pytest tests/backend/services/metric_tuning/test_invoke.py -
 """
 
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
-from rhesis.backend.app.services.metric_tuning.invoke import verdict_from_score
+from rhesis.backend.app.services.metric_tuning.invoke import (
+    NO_CONTEXT_IN_A_CASE,
+    invoke_metric_on_case,
+    verdict_from_score,
+)
+from rhesis.backend.app.services.metric_tuning.payload import CasePayload
+from rhesis.sdk.metrics.providers.native.rules import NO_CONTEXT
 
 
 def _metric(score_type: str) -> SimpleNamespace:
@@ -78,3 +85,17 @@ class TestNoScore:
     def test_no_score_is_no_verdict(self):
         """A failed call has no verdict — and must not be given a default one."""
         assert verdict_from_score(_metric("binary"), None) is None
+
+
+class TestNotApplicable:
+    def test_a_metric_that_needs_context_says_it_cannot_be_tuned(self):
+        """The metric's own reason points at the endpoint, which a case doesn't have."""
+        metric = _metric("numeric")
+        metric.id = "m"
+        answer = {"score": None, "not_applicable": True, "reason": NO_CONTEXT}
+        with patch("rhesis.backend.metrics.evaluator.MetricEvaluator") as evaluator:
+            evaluator.return_value.evaluate.return_value = {"m": answer}
+            result = invoke_metric_on_case(None, metric, CasePayload(input="a"), "org", object())
+
+        assert result.verdict is None
+        assert result.error == NO_CONTEXT_IN_A_CASE
