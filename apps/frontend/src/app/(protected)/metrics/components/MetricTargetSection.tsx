@@ -116,18 +116,12 @@ export default function MetricTargetSection({
 
   const handleSave = React.useCallback(
     async (draft: TargetDraft) => {
-      const problem = draftProblem(draft, allTargets, operators ?? []);
-      if (problem) {
+      // The builder shows what is wrong, so a save waits without a toast.
+      if (draftProblem(draft, allTargets, operators ?? [])) {
         setShowErrors(true);
-        notifications.show(problem, { severity: 'error' });
         return false;
       }
-      if (targetRefusal) {
-        notifications.show(`Fix the target first: ${targetRefusal.message}`, {
-          severity: 'error',
-        });
-        return false;
-      }
+      if (targetRefusal) return false;
       const metricsClient = new ApiClientFactory().getMetricsClient();
       try {
         // A PUT replaces the whole config, so the class settings go back too.
@@ -151,14 +145,14 @@ export default function MetricTargetSection({
         return true;
       } catch (error) {
         const refusal = targetApiError(error);
-        // A refused target is shown on the condition it names, not only in a toast.
+        // A refused target is shown in the builder, on the condition it names.
         setSaveError(refusal);
-        notifications.show(
-          refusal
-            ? `The target was refused: ${refusal.message}`
-            : getApiErrorMessage(error, 'Failed to update target'),
-          { severity: 'error' }
-        );
+        if (!refusal) {
+          notifications.show(
+            getApiErrorMessage(error, 'Failed to update target'),
+            { severity: 'error' }
+          );
+        }
         return false;
       }
     },
