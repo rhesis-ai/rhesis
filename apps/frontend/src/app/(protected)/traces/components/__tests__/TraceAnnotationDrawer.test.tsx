@@ -64,6 +64,23 @@ describe('TraceAnnotationDrawer', () => {
     );
   });
 
+  it.each([
+    [{ is_successful: false, override: { original_value: true } }, 'Passed'],
+    [{ is_successful: true, override: { original_value: false } }, 'Failed'],
+    [
+      { is_successful: true, override: { original_value: null } },
+      'Inconclusive',
+    ],
+  ])("shows the metrics' own verdict, not the person's", (Tone, label) => {
+    renderDrawer({
+      execution: 'ok',
+      verdict: Tone.is_successful ? 'pass' : 'fail',
+      trace_metrics: { turn_metrics: { metrics: { Tone } } },
+    } as unknown as Partial<SpanNode>);
+
+    expect(screen.getByTestId('status-chip')).toHaveTextContent(label);
+  });
+
   it('shows the metric count when metrics ran', () => {
     renderDrawer({
       execution: 'ok',

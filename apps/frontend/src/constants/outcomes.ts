@@ -81,6 +81,9 @@ export const STATUS_LABEL: Record<TestResultStatus, string> = {
   Inconclusive: 'Inconclusive',
 };
 
+/** What a metric, or a result, with nothing to judge says instead of a verdict. */
+export const NOT_APPLICABLE_LABEL = 'Not applicable';
+
 /**
  * "Every metric passed", for the one case the backend genuinely cannot
  * answer: a single **turn** within a multi-turn trace. A turn is finer than
@@ -154,6 +157,18 @@ export function automatedVerdicts(
   return Object.values(automatedMetrics(metrics)).map(
     metric => metric?.is_successful ?? null
   );
+}
+
+/**
+ * What verdicts add up to, like the backend's `classify_metrics`: a failure
+ * wins, then a metric that reached no verdict, then a pass. Null without any.
+ */
+export function statusOfVerdicts(
+  verdicts: (boolean | null)[]
+): TestResultStatus | null {
+  if (verdicts.length === 0) return null;
+  if (verdicts.includes(false)) return 'Fail';
+  return verdicts.includes(null) ? 'Inconclusive' : 'Pass';
 }
 
 // ---------------------------------------------------------------------------

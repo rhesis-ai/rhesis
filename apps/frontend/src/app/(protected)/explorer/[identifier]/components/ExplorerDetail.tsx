@@ -88,6 +88,15 @@ import { TEST_TYPES } from '@/constants/test-types';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import { rem } from '@/styles/theme-constants';
 
+// A Chip drops the outline, but these open their reasons on focus.
+const SCORE_CHIP_FOCUS = {
+  '&:focus-visible': {
+    outline: '2px solid',
+    outlineColor: 'primary.main',
+    outlineOffset: 2,
+  },
+};
+
 const GENERATE_PROGRESS_NOTIFICATION_KEY = 'explorer-generate-progress';
 const EVALUATE_PROGRESS_NOTIFICATION_KEY = 'explorer-evaluate-progress';
 
@@ -1745,6 +1754,7 @@ function TestsList({
               size="small"
               variant="outlined"
               tabIndex={row.metrics ? 0 : undefined}
+              sx={SCORE_CHIP_FOCUS}
             />
           );
           // Evaluated, but no metric had anything to judge: the reasons say why.
@@ -1760,6 +1770,7 @@ function TestsList({
           <ScoreMetricsTooltip metrics={row.metrics}>
             <Chip
               tabIndex={0}
+              sx={SCORE_CHIP_FOCUS}
               label={score != null ? score.toFixed(2) : 'N/A'}
               size="small"
               color={getLabelColor(label)}

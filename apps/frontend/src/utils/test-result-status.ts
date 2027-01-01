@@ -10,6 +10,7 @@ import { Status } from './api-client/interfaces/status';
 import {
   applicableMetrics,
   automatedVerdicts,
+  statusOfVerdicts,
   displayStatusOf,
   STATUS_LABEL,
   type TestResultStatus,
@@ -209,13 +210,14 @@ export function isPassedStatusName(statusName: string): boolean {
  */
 export function hasConflictingAnnotation(test: TestResultDetail): boolean {
   const metrics = test.test_metrics?.metrics ?? {};
-  // No metric had anything to judge, so a person's verdict disagrees with nothing.
-  const nothingJudged =
-    Object.keys(metrics).length > 0 && automatedVerdicts(metrics).length === 0;
+  // Without an automated pass or fail, a person's verdict disagrees with nothing.
+  const automated = statusOfVerdicts(automatedVerdicts(metrics));
+  const undecided =
+    Object.keys(metrics).length > 0 &&
+    automated !== 'Pass' &&
+    automated !== 'Fail';
   return (
-    !nothingJudged &&
-    !!test.last_annotation &&
-    test.matches_annotation === false
+    !undecided && !!test.last_annotation && test.matches_annotation === false
   );
 }
 

@@ -1,7 +1,7 @@
 import {
   automatedVerdicts,
   STATUS_LABEL,
-  type TestResultStatus,
+  statusOfVerdicts,
 } from '@/constants/outcomes';
 import { RESULT_LEVEL, RESULT_VERDICT } from '@/constants/metric-results';
 import type { SpanNode } from '@/utils/api-client/interfaces/telemetry';
@@ -63,14 +63,13 @@ function spanVerdicts(
  */
 export function automatedVerdictFor(span: SpanNode, rootSpans: SpanNode[]) {
   const verdicts = spanVerdicts(span, rootSpans);
+  const status = statusOfVerdicts(verdicts);
   // Nothing judged the span, so there is no automated verdict to show or to conflict with.
-  if (verdicts.length === 0) return null;
+  if (!status) return null;
 
   const passed = verdicts.filter(v => v === true).length;
   const failed = verdicts.filter(v => v === false).length;
   const decided = passed + failed;
-  const status: TestResultStatus =
-    failed > 0 ? 'Fail' : decided < verdicts.length ? 'Inconclusive' : 'Pass';
   return {
     status,
     passed: status === 'Pass',

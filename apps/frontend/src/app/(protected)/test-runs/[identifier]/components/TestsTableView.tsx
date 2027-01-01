@@ -56,9 +56,9 @@ import {
   getFailedMetricNames,
   getGoalContent,
   getTestResultDisplayStatus,
-  NOT_APPLICABLE_LABEL,
   truncateText,
 } from './test-run-results-grid-utils';
+import { NOT_APPLICABLE_LABEL, STATUS_LABEL } from '@/constants/outcomes';
 import { resultHasAnyHumanAnnotation } from './result-annotations';
 import { EntityType } from '@/types/entity-type';
 import { rem } from '@/styles/theme-constants';
@@ -555,10 +555,10 @@ export default function TestsTableView({
                 title={
                   status.hasExecutionError
                     ? 'Execution Error: Test could not be executed'
-                    : status.nothingJudged
+                    : !status.automatedStatus
                       ? `Automated: ${NOT_APPLICABLE_LABEL}`
                       : `Automated: ${
-                          status.automatedPassed ? 'Passed' : 'Failed'
+                          STATUS_LABEL[status.automatedStatus]
                         } (${status.count})${
                           failedMetrics.length > 0
                             ? ` - Failed: ${failedMetrics.join(', ')}`
@@ -571,11 +571,12 @@ export default function TestsTableView({
                     <ErrorOutlineIcon
                       sx={{ fontSize: rem(20), color: 'warning.main' }}
                     />
-                  ) : status.nothingJudged ? (
+                  ) : !status.automatedStatus ||
+                    status.automatedStatus === 'Inconclusive' ? (
                     <RemoveIcon
                       sx={{ fontSize: rem(20), color: 'text.secondary' }}
                     />
-                  ) : status.automatedPassed ? (
+                  ) : status.automatedStatus === 'Pass' ? (
                     <CheckIcon
                       sx={{
                         fontSize: rem(20),

@@ -46,7 +46,7 @@ describe('getTestResultDisplayStatus', () => {
       false
     );
 
-    expect(status.nothingJudged).toBe(true);
+    expect(status.automatedStatus).toBeNull();
     expect(status.hasConflict).toBe(false);
     expect(status.passed).toBe(false);
   });
@@ -82,8 +82,23 @@ describe('getTestResultDisplayStatus', () => {
     const status = getTestResultDisplayStatus(judged, true);
 
     expect(status.count).toBe('1/1');
-    expect(status.automatedPassed).toBe(true);
+    expect(status.automatedStatus).toBe('Pass');
     expect(getFailedMetricNames(judged)).toEqual([]);
+  });
+
+  it('calls an undecided metric inconclusive, not failed, after a person passed it', () => {
+    const status = getTestResultDisplayStatus(
+      {
+        ...result({
+          Tone: { is_successful: true, override: { original_value: null } },
+        }),
+        last_annotation: { status: { name: 'Pass' } },
+      } as unknown as TestResultDetail,
+      false
+    );
+
+    expect(status.automatedStatus).toBe('Inconclusive');
+    expect(status.hasConflict).toBe(false);
   });
 
   it('renders the Not applicable badge accessibly', async () => {

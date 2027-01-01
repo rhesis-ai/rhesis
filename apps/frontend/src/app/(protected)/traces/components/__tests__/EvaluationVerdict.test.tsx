@@ -44,6 +44,13 @@ beforeEach(() => {
   ]);
 });
 
+// The real one shows a conflict by its colour alone.
+jest.mock('@/components/annotations/AnnotationIndicator', () => ({
+  __esModule: true,
+  default: ({ hasConflict }: { hasConflict?: boolean }) =>
+    hasConflict ? <span>in conflict</span> : null,
+}));
+
 describe('EvaluationVerdict', () => {
   it('shows the result and tally next to an empty human verdict', () => {
     render(
@@ -103,6 +110,32 @@ describe('EvaluationVerdict', () => {
 
     expect(screen.queryByRole('button', { name: /agree/i })).toBeNull();
     expect(screen.getByText('Human:')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['Fail', true],
+    [null, false],
+  ] as const)('with an automated %s, conflict is %s', (status, conflict) => {
+    render(
+      <EvaluationVerdict
+        span={
+          {
+            ...failingSpan,
+            matches_annotation: false,
+            last_annotation: {
+              target_type: 'trace',
+              status: { name: 'Pass' },
+              user: { name: 'Sam' },
+            },
+          } as unknown as SpanNode
+        }
+        status={status}
+        summary={null}
+        onChanged={jest.fn()}
+      />
+    );
+
+    expect(!!screen.queryByText('in conflict')).toBe(conflict);
   });
 
   it('offers no Agree when nothing was evaluated', () => {

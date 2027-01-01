@@ -6,9 +6,10 @@ import TrackChangesIcon from '@mui/icons-material/TrackChanges';
 import StatusChip from '@/components/common/StatusChip';
 import AnnotationDrawer from '@/components/annotations/AnnotationDrawer';
 import {
-  allMetricsPassed,
-  automatedMetrics,
-  displayStatusOf,
+  automatedVerdicts,
+  NOT_APPLICABLE_LABEL,
+  STATUS_LABEL,
+  statusOfVerdicts,
 } from '@/constants/outcomes';
 import {
   ANNOTATION_ENTITY_TYPES,
@@ -32,12 +33,6 @@ interface TraceAnnotationDrawerProps {
   mentionableMetrics?: MentionOption[];
   mentionableTurns?: MentionOption[];
 }
-
-const AUTOMATED_LABELS = {
-  passed: 'Passed',
-  failed: 'Failed',
-  not_applicable: 'Not applicable',
-} as const;
 
 interface MetricEntry {
   is_successful?: boolean | null;
@@ -92,45 +87,26 @@ export default function TraceAnnotationDrawer({
     [selectedSpan]
   );
 
-  const judged = automatedMetrics(metrics);
-  const metricValues = Object.values(judged);
-  const passedCount = metricValues.filter(m => m.is_successful).length;
+  const verdicts = automatedVerdicts(metrics);
+  const passedCount = verdicts.filter(Boolean).length;
   const hasMetrics = Object.keys(metrics).length > 0;
 
-  /** The automated verdict for one target, which is what an annotation argues with. */
-  const automatedStatusFor = (
-    target: InferredTarget
-  ): 'passed' | 'failed' | 'not_applicable' => {
-    if (!selectedSpan) return 'failed';
-
+  /**
+   * The automated verdict for one target, which is what an annotation argues
+   * with; null when it had nothing to judge.
+   */
+  const automatedStatusFor = (target: InferredTarget) => {
+    let targeted = metrics;
     if (target.type === 'turn') {
-      const traceMetrics = selectedSpan.trace_metrics as
+      const traceMetrics = selectedSpan?.trace_metrics as
         | Record<string, unknown>
         | undefined;
-      const stored = sectionMetrics(traceMetrics?.turn_metrics);
-      const turnMetrics = automatedMetrics(stored);
-      if (Object.keys(stored).length > 0 && !Object.keys(turnMetrics).length) {
-        return 'not_applicable';
-      }
-      // Per-turn: finer than anything the backend records an outcome for.
-      return Object.keys(turnMetrics).length > 0
-        ? allMetricsPassed(Object.values(turnMetrics))
-          ? 'passed'
-          : 'failed'
-        : 'failed';
+      targeted = sectionMetrics(traceMetrics?.turn_metrics);
+    } else if (target.type === 'metric' && target.reference) {
+      const metric = metrics[target.reference];
+      targeted = metric ? { [target.reference]: metric } : {};
     }
-
-    if (target.type === 'metric' && target.reference) {
-      const metric = judged[target.reference];
-      if (!metric && metrics[target.reference]) return 'not_applicable';
-      return metric?.is_successful ? 'passed' : 'failed';
-    }
-
-    if (hasMetrics && metricValues.length === 0) return 'not_applicable';
-
-    // Whole-span target: the backend has already classified this span, so
-    // there is nothing to re-derive.
-    return displayStatusOf(selectedSpan) === 'Pass' ? 'passed' : 'failed';
+    return statusOfVerdicts(automatedVerdicts(targeted));
   };
 
   const renderContext = (target: InferredTarget) => {
@@ -180,30 +156,28 @@ export default function TraceAnnotationDrawer({
           ) : (
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1 }}>
               <StatusChip
-                passed={automated === 'passed'}
-                status={
-                  automated === 'not_applicable' ? 'Inconclusive' : undefined
+                status={automated ?? 'Inconclusive'}
+                label={
+                  automated ? STATUS_LABEL[automated] : NOT_APPLICABLE_LABEL
                 }
-                label={AUTOMATED_LABELS[automated]}
                 size="small"
                 variant="filled"
               />
               {target.type === 'trace' && (
                 <Typography variant="body2" color="text.secondary">
-                  {passedCount}/{metricValues.length} metrics passed
+                  {passedCount}/{verdicts.length} metrics passed
                 </Typography>
               )}
               {target.type === 'metric' && target.reference && (
                 <Typography variant="body2" color="text.secondary">
-                  {automated === 'not_applicable'
-                    ? metrics[target.reference]?.reason
-                    : `Score: ${metrics[target.reference]?.score ?? 'N/A'}`}
+                  {automated
+                    ? `Score: ${metrics[target.reference]?.score ?? 'N/A'}`
+                    : metrics[target.reference]?.reason}
                 </Typography>
               )}
               {target.type === 'turn' && (
                 <Typography variant="body2" color="text.secondary">
-                  Based on turn metrics ({passedCount}/{metricValues.length}{' '}
-                  passed)
+                  Based on turn metrics ({passedCount}/{verdicts.length} passed)
                 </Typography>
               )}
             </Box>

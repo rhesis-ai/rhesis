@@ -115,7 +115,7 @@ export default function EvaluationVerdict({
       {human?.status?.name && (
         <AnnotationIndicator
           verdict={isPassedStatusName(human.status.name) ? 'passed' : 'failed'}
-          hasConflict={span.matches_annotation === false}
+          hasConflict={agreeable && span.matches_annotation === false}
           annotator={human.user?.name}
           comment={human.comments}
         />

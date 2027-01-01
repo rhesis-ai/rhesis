@@ -11,8 +11,12 @@ import {
   automatedMetricsPassed,
   hasConflictingAnnotation,
 } from '@/utils/test-result-status';
-import { automatedVerdicts } from '@/constants/outcomes';
-import { NOT_APPLICABLE_LABEL } from './test-run-results-grid-utils';
+import {
+  automatedVerdicts,
+  NOT_APPLICABLE_LABEL,
+  STATUS_LABEL,
+  statusOfVerdicts,
+} from '@/constants/outcomes';
 import type { MentionOption } from '@/components/common/MentionTextInput';
 import AnnotationDrawer from '@/components/annotations/AnnotationDrawer';
 
@@ -76,10 +80,11 @@ export default function TestDetailAnnotationsTab({
         label: NOT_APPLICABLE_LABEL,
       };
     }
-    const allPassed = total > 0 && passed === total;
+    const status = statusOfVerdicts(verdicts) ?? 'Fail';
     return {
-      passed: allPassed,
-      label: allPassed ? 'Passed' : 'Failed',
+      passed: status === 'Pass',
+      status,
+      label: STATUS_LABEL[status],
       count: `${passed}/${total}`,
     };
   }, [test]);

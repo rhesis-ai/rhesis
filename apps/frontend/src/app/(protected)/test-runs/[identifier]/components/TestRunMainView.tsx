@@ -50,6 +50,7 @@ import {
   getTestEvaluationDetails,
   getTestEvaluationSummary,
   getEffectiveTestResultStatus,
+  hasConflictingAnnotation,
   matchesStatusFilter,
 } from '@/utils/test-result-status';
 import { TAB_KEYS, TAB_LABELS, tabIndexFromKey } from '../utils/tab-key';
@@ -278,11 +279,10 @@ export default function TestRunMainView({
     if (filter.overruleFilter !== 'all') {
       filtered = filtered.filter(test => {
         const hasAnnotation = !!test.last_annotation;
-        const hasConflict = !test.matches_annotation;
         if (filter.overruleFilter === 'overruled') return hasAnnotation;
         if (filter.overruleFilter === 'original') return !hasAnnotation;
         if (filter.overruleFilter === 'conflicting')
-          return hasAnnotation && hasConflict;
+          return hasConflictingAnnotation(test);
         return true;
       });
     }
