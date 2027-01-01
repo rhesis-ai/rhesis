@@ -331,8 +331,8 @@ Don't change how the agent behaves before the first run has measured it, also wh
 obvious. If you can't get that run, say what is missing and stop: an unmeasured fix is a guess.
 
 **Keep a way back.** Before your first change, copy the files you are about to change to a folder
-outside the repository. To run the original code again, put the copies in place, run, and bring your
-version back. Don't use `git stash` or an older commit for it: they take `@endpoint` and the tests
+outside the repository. To run the original code again, put the copies in place, move files you
+added away, run, and bring your version back. Don't use `git stash` or an older commit for it: they take `@endpoint` and the tests
 away too.
 
 Fix the problem with the smallest change. Never give the agent a new power, such as a tool that pays

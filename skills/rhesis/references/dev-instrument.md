@@ -97,7 +97,8 @@ checks read them.
 `@endpoint` and `@observe` spans carry their code location (`code.file.path`,
 `code.line.number`, `code.function.name`), so a failure points at a file and function.
 
-- **LangGraph, LangChain, Pydantic AI, AutoGen, Google ADK, Haystack, OpenAI Agents SDK:**
+- **LangGraph, LangChain, Pydantic AI, Google ADK, Haystack, OpenAI Agents SDK, Microsoft Agent
+  Framework:**
   `from rhesis.sdk.telemetry import auto_instrument` then `auto_instrument()` before the graph or
   agent is built. Tool, model and agent spans then come by themselves.
 - **CrewAI, plain Python:** decorate the tool functions with
