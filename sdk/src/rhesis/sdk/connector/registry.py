@@ -92,6 +92,19 @@ class FunctionRegistry:
             )
         return metadata_list
 
+    def unknown_arguments(self, name: str) -> list[str]:
+        """The arguments the request mapping fills in that the function doesn't take, so that
+        every call would fail."""
+        func = self._functions.get(name)
+        mapping = self._metadata.get(name, {}).get("request_mapping")
+        if func is None or not isinstance(mapping, dict):
+            return []
+        parameters = inspect.signature(func).parameters
+        if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values()):
+            return []
+        # Rhesis keeps `system_prompt` for itself.
+        return [key for key in mapping if key not in parameters and key != "system_prompt"]
+
     def count(self) -> int:
         """
         Get count of registered functions.

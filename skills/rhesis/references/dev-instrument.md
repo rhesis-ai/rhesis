@@ -2,14 +2,14 @@
 
 Show every change to the developer as a diff. Keep it to a few lines in the agent's own code, and
 keep its functions as they are: their callers stay unchanged. The agent needs `rhesis-sdk` in its
-own dependencies (`uv add rhesis-sdk`); `rhesis serve` then connects and starts it
+own dependencies (`uv add rhesis-sdk`); `rhesis run` then connects and starts it
 (`dev-cycle.md` step 5).
 
 ## An agent inside a service
 
 An agent that runs inside a web app or a worker (a chat route, a Celery task) is connected the
 same way: put `@endpoint` on a function that runs one turn in-process (often one already exists
-next to the task) and serve that module with `rhesis serve`. A web app that should keep running
+next to the task) and name that function in `rhesis run`. A web app that should keep running
 as it is creates `client = RhesisClient.from_environment()` at module level and calls
 `client.start_connector()` from its startup (`lifespan`) instead. Probes read the service's
 database the same way.
@@ -47,11 +47,11 @@ def refunds(ctx: ProbeContext) -> dict:
   `request_mapping`; a function that already takes `input` and `session_id` needs no mapping.
   It may return a string (the reply) or a dict with `output`; a dict with the reply elsewhere
   takes `response_mapping` (`{"output": "$.answer"}`).
-- `rhesis serve` loads the env file and this checkout's environment (`local-<checkout id>`), so
+- `rhesis run` loads the env file and this checkout's environment (`local-<checkout id>`), so
   the module loads nothing itself and creates no client: `@endpoint` and `@probe` make one from
   the environment. Started some other way, the SDK still finds that environment from
-  `.rhesis/settings.local.json`; the key must then be in the environment (`RHESIS_API_KEY`), or
-  importing the module fails. Tell the developer when the agent also runs somewhere without it.
+  `.rhesis/settings.local.json`. Without `RHESIS_API_KEY` in the environment the decorators do
+  nothing, and the agent runs as usual.
 - A probe returns a JSON object of the state it read. Rhesis reads it before and after each
   test, and each changed key becomes an effect a rule can check (`{"on": "effect", "name":
   "refunds"}`, field `attributes.ai.effect.delta`).
@@ -59,6 +59,30 @@ def refunds(ctx: ProbeContext) -> dict:
   Otherwise leave it out: the run then plays one test at a time.
 - `current_test().tag` is the same string as `ctx.tag`. Write it next to whatever the agent
   changes, so the probe finds this test's writes and nothing else.
+
+When the agent keeps its data in a file, give each test its own copy instead of a tag column. In a
+test, connect to the copy; everywhere else, to the file the agent uses today. Keep how it finds that
+file, such as an environment variable, or the deployed agent opens another database:
+
+```python
+def agents_database() -> Path:
+    return Path(os.environ.get("APP_DB", DEFAULT_DB))  # the agent's own code, unchanged
+
+
+def database_path(tag: str | None = None) -> Path:
+    test = current_test()
+    tag = tag or (test.tag if test else None)
+    if tag is None:
+        return agents_database()
+    copy = Path(tempfile.gettempdir()) / "agent-tests" / f"{tag.replace(':', '_')}.db"
+    with _lock:  # a threading.Lock(): tools run in threads
+        if not copy.exists():
+            copy.parent.mkdir(exist_ok=True)
+            shutil.copy(agents_database(), copy)
+    return copy
+```
+
+The probe reads `database_path(ctx.tag)` and is `partitioned=True`.
 
 ## Steps inside the agent
 

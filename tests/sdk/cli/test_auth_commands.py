@@ -10,7 +10,7 @@ import pytest
 import requests
 
 from rhesis.sdk import credentials
-from rhesis.sdk.cli import main
+from rhesis.sdk.cli import auth_commands, main
 from rhesis.sdk.cli.auth_commands import login
 from rhesis.sdk.cli.common import CliError
 from tests.sdk.cli.conftest import Reply, add_oauth_routes, store_session
@@ -114,7 +114,7 @@ def test_login_denied(api):
 
 def test_login_ignores_a_callback_with_the_wrong_state(api):
     FakeAuthServer(api, state_override="forged")
-    with pytest.raises(CliError, match="timed out"):
+    with pytest.raises(CliError, match="Nobody approved"):
         login(api.url, browser([]), timeout_s=1)
     assert credentials.get_entry(api.url) is None
 
@@ -134,10 +134,13 @@ def test_a_forged_callback_does_not_end_the_login(api):
     assert credentials.get_entry(api.url)["access_token"] == "at-secret"
 
 
-def test_login_times_out(api):
+def test_login_says_it_still_waits_and_what_to_do_when_nobody_approves(api, capsys, monkeypatch):
+    monkeypatch.setattr(auth_commands, "STILL_WAITING_S", 0.05)
     FakeAuthServer(api)
-    with pytest.raises(CliError, match="timed out"):
+    with pytest.raises(CliError, match="Nobody approved") as raised:
         login(api.url, None, timeout_s=0.2)
+    assert "Stop here and ask the developer" in raised.value.fix
+    assert "Still waiting for the sign-in" in capsys.readouterr().err
 
 
 def test_login_without_discovery(api, capsys):

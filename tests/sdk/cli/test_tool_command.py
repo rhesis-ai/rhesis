@@ -38,7 +38,7 @@ def test_reads_an_event_stream_and_reports_a_tool_error(api, api_key, repo, caps
 
     assert main(["tool", "get_project", "--args", '{"project_id": "p"}']) == 1
 
-    [call] = api.calls("POST", "/mcp/")
+    call = api.calls("POST", "/mcp/")[0]
     assert "session_id" not in call.json["params"]["arguments"]
     assert capsys.readouterr().out.strip() == "Not found"
 
@@ -132,3 +132,17 @@ def test_an_event_stream_splits_lines_only_at_cr_and_lf(api, api_key, repo, caps
 
     assert main(["tool", "get_metric"]) == 0
     assert capsys.readouterr().out == text + "\n"
+
+
+def test_a_wrong_tool_name_gets_the_closest_ones(api, api_key, repo, capsys):
+    def answer(request):
+        if request.json["method"] == "tools/list":
+            return _answer({"tools": [{"name": "list_test_runs"}, {"name": "get_project"}]})
+        return _answer({"isError": True, "content": [{"type": "text", "text": "Unknown tool"}]})
+
+    api.route("POST", "/mcp/", answer)
+
+    assert main(["tool", "list_runs"]) == 1
+
+    err = capsys.readouterr().err
+    assert "No tool named list_runs." in err and "Did you mean list_test_runs?" in err

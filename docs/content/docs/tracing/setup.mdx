@@ -25,7 +25,7 @@ client = RhesisClient(
 )`}
 </CodeBlock>
 
-**Note:** The `@observe` decorator requires `RhesisClient` to be initialized. Without initialization, a `RuntimeError` is raised.
+**Note:** The `@observe` decorator requires `RhesisClient` to be initialized. With `RHESIS_API_KEY` set but no client, a `RuntimeError` is raised. Without a key, the decorator does nothing.
 
 ## Environment Variables
 

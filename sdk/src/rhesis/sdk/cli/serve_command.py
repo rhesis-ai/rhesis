@@ -10,6 +10,7 @@ the connector from their own startup (`client.start_connector()`) don't need it.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -35,6 +36,8 @@ from rhesis.sdk.repo_settings import (
 
 LOG_FILE = "serve.log"
 PID_FILE = "serve.pid"
+TARGET_FILE = "serve.target"  # the module:function being served
+RUN_FILE = "serve.run"  # the pid of the `rhesis run` that started the agent and stops it
 EXIT_FILE = "serve.exit"  # the agent's exit code, while it is down
 SEEN_FILE = "serve.seen"  # the source files the agent was last started on
 EXITED = "The agent exited with"
@@ -50,12 +53,32 @@ RECONNECT_SECONDS = 15  # how long a running agent gets to come back after a los
 # the connection open.
 RUNNER = """
 import importlib, sys
-importlib.import_module(sys.argv[1].partition(":")[0])
+module, _, function = sys.argv[1].partition(":")
+importlib.import_module(module)
 from rhesis.sdk.decorators import get_default_client
 client = get_default_client()
 if client is None:
     sys.exit("The module registered nothing: put @endpoint from rhesis.sdk on the function.")
+# An older SDK in the agent's environment can't tell, and a disabled client says None.
+registered = getattr(client, "endpoint_names", lambda: None)()
+if function and registered is not None and function not in registered:
+    names = ", ".join(registered) or "none"
+    sys.exit(f"{module} has no @endpoint function named {function}. Registered: {names}.")
+unknown = getattr(client, "unknown_arguments", lambda name: None)(function)
+if unknown:
+    names = ", ".join(unknown)
+    sys.exit(
+        f"The request_mapping of {function} names arguments it doesn't take: {names}. The keys are "
+        "the function's own arguments; the values are {{ input }} and {{ session_id }}."
+    )
 client.connect()
+"""
+# Not `-m`: this module is imported by the package already, and Python warns about that.
+SUPERVISOR = """
+import sys
+from pathlib import Path
+from rhesis.sdk.cli.serve_command import supervise
+supervise(Path.cwd(), sys.argv[1], Path(sys.argv[2]))
 """
 
 
@@ -167,45 +190,69 @@ def supervise(root: Path, target: str, env_file: Path) -> None:
     signal.signal(signal.SIGTERM, lambda *_: stopping.append(True))
     while not stopping:
         time.sleep(POLL_SECONDS)
-        supervisor.tick()
+        # `--stop` ends the agent too, which is no crash to report.
+        if not stopping:
+            supervisor.tick()
     supervisor.stop_child()
 
 
 def _state_dir(root: Path) -> Path:
     folder = root / SETTINGS_DIR
     folder.mkdir(exist_ok=True)
-    for name in (LOG_FILE, PID_FILE, EXIT_FILE, SEEN_FILE):
+    for name in (LOG_FILE, PID_FILE, TARGET_FILE, RUN_FILE, EXIT_FILE, SEEN_FILE):
         ensure_git_excluded(root, folder / name)
     return folder
 
 
-def _supervisor_pid(root: Path) -> int | None:
+def _pid_in(root: Path, name: str) -> int | None:
     try:
-        return int((root / SETTINGS_DIR / PID_FILE).read_text().strip())
+        return int((root / SETTINGS_DIR / name).read_text().strip())
     except (OSError, ValueError):
         return None
 
 
 def stop(root: Path) -> bool:
     """Stop this checkout's supervisor and its agent. False when none was running."""
-    pid = _supervisor_pid(root)
+    pid = _pid_in(root, PID_FILE)
     if pid is None:
         return False
-    (root / SETTINGS_DIR / PID_FILE).unlink(missing_ok=True)
+    for name in (PID_FILE, RUN_FILE):
+        (root / SETTINGS_DIR / name).unlink(missing_ok=True)
     try:
         os.killpg(pid, signal.SIGTERM)
     except (ProcessLookupError, PermissionError):
         return False
+    if not _gone_within(pid, STOP_SECONDS + 2 * POLL_SECONDS):
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(pid, signal.SIGKILL)
+        _gone_within(pid, STOP_SECONDS)
     return True
+
+
+def _gone_within(pid: int, seconds: float) -> bool:
+    """Wait until the supervisor and its agent have ended, so the next one never meets the old
+    agent, still connected."""
+    deadline = time.monotonic() + seconds
+    while True:
+        with contextlib.suppress(ChildProcessError):
+            os.waitpid(pid, os.WNOHANG)  # `rhesis run` started it itself
+        try:
+            os.killpg(pid, 0)
+        except (ProcessLookupError, PermissionError):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
 
 
 def _connect_if_needed(root: Path, requested: str) -> Path:
     found = env_file_for(root, requested)
     if found is not None:
         return found
-    cmd_connect(
-        argparse.Namespace(env_file=str(root / requested), code=None, otlp=False, json=False)
-    )
+    with contextlib.redirect_stdout(sys.stderr):  # so `--json` stays JSON
+        cmd_connect(
+            argparse.Namespace(env_file=str(root / requested), code=None, otlp=False, json=False)
+        )
     found = env_file_for(root, requested)
     if found is None:
         raise CliError("rhesis connect wrote no key.", "Run `rhesis connect` and read its error.")
@@ -236,7 +283,7 @@ def _agent_crashed(
     exit_file: Path,
     log: Path,
     log_start: int = 0,
-    then: str = "then run `rhesis serve` again",
+    then: str = "then run the command again",
 ) -> CliError | None:
     try:
         code = exit_file.read_text().strip()
@@ -270,7 +317,7 @@ def _wait_until_registered(
 
 
 def _is_running(root: Path) -> bool:
-    pid = _supervisor_pid(root)
+    pid = _pid_in(root, PID_FILE)
     if pid is None:
         return False
     try:
@@ -288,6 +335,12 @@ def _on_current_code(root: Path) -> bool:
     except OSError:
         return True
     return seen == _digest(snapshot(root))
+
+
+def crashed_during_a_run(root: Path) -> CliError | None:
+    """Why the agent `rhesis run` started is gone. Nothing restarts it, so the run can't finish."""
+    folder = root / SETTINGS_DIR
+    return _agent_crashed(folder / EXIT_FILE, folder / LOG_FILE)
 
 
 RECONNECTING = "Waiting for the agent to connect."
@@ -361,11 +414,20 @@ def _answers(api: Api, function: str | None) -> bool:
 
 def start_supervisor(root: Path, target: str, env_file: Path, log: Path) -> subprocess.Popen:
     """The supervisor in its own process group, so `--stop` ends it and its agent together."""
-    command = [sys.executable, "-m", "rhesis.sdk.cli.serve_command", target, str(env_file)]
+    # -P: a module of the agent, such as its own secrets.py, never replaces a standard one.
+    command = [sys.executable, "-P", "-c", SUPERVISOR, target, str(env_file)]
     with open(log, "a") as sink:
         return subprocess.Popen(
             command, cwd=root, stdout=sink, stderr=subprocess.STDOUT, start_new_session=True
         )
+
+
+def as_module(target: str) -> str:
+    """``agents/bot.py:ask`` means ``agents.bot:ask``."""
+    path, colon, function = target.partition(":")
+    if path.endswith(".py"):
+        path = path.removesuffix(".py").removeprefix("./").replace("/", ".")
+    return f"{path}{colon}{function}"
 
 
 def cmd_serve(args: argparse.Namespace) -> None:
@@ -376,17 +438,8 @@ def cmd_serve(args: argparse.Namespace) -> None:
         return
     if not args.target:
         raise CliError("Name the agent's module.", "Run `rhesis serve package.module:function`.")
-    env_file = _connect_if_needed(root, args.env_file)
-    stop(root)
-    folder = _state_dir(root)
-    log = folder / LOG_FILE
-    for name in (EXIT_FILE, SEEN_FILE):
-        (folder / name).unlink(missing_ok=True)
-    log_start = log.stat().st_size if log.exists() else 0
-    process = start_supervisor(root, args.target, env_file, log)
-    (folder / PID_FILE).write_text(str(process.pid))
-    function = args.target.partition(":")[2] or None
-    _wait_until_registered(Api(), function, process, log, log_start)
+    args.target = as_module(args.target)
+    process, log, function = start_agent(root, args.target, args.env_file)
     shown = os.path.relpath(log)
     output(
         args,
@@ -396,6 +449,91 @@ def cmd_serve(args: argparse.Namespace) -> None:
     )
 
 
+def start_agent(
+    root: Path, target: str, requested_env_file: str, run_pid: int | None = None
+) -> tuple[subprocess.Popen, Path, str | None]:
+    """Start the agent in the background and return once its function is registered. *run_pid*
+    is the `rhesis run` it belongs to."""
+    env_file = _connect_if_needed(root, requested_env_file)
+    stop(root)
+    folder = _state_dir(root)
+    log = folder / LOG_FILE
+    for name in (EXIT_FILE, SEEN_FILE, RUN_FILE):
+        (folder / name).unlink(missing_ok=True)
+    (folder / TARGET_FILE).write_text(target)
+    if run_pid is not None:
+        (folder / RUN_FILE).write_text(str(run_pid))
+    log_start = log.stat().st_size if log.exists() else 0
+    process = start_supervisor(root, target, env_file, log)
+    (folder / PID_FILE).write_text(str(process.pid))
+    function = target.partition(":")[2] or None
+    _wait_until_registered(Api(), function, process, log, log_start)
+    return process, log, function
+
+
+def _served_already(root: Path, target: str | None, say: Callable[[str], None]) -> bool:
+    """Whether a run uses the agent that `rhesis serve` runs here, or none is running."""
+    if not _is_running(root):
+        return False
+    owner = _pid_in(root, RUN_FILE)
+    if owner is not None:
+        if _alive(owner):
+            raise CliError(
+                "Another `rhesis run` is using the agent of this checkout.",
+                "Wait until it has ended, then run again.",
+            )
+        return target is None  # a run that was killed left it behind
+    try:
+        served = (root / SETTINGS_DIR / TARGET_FILE).read_text()
+    except OSError:
+        served = None
+    if target is not None and served != target:
+        raise CliError(
+            f"`rhesis serve` is running {served or 'an agent'} here, not {target}.",
+            "Stop it with `rhesis serve --stop`, then run again.",
+        )
+    say("Using the agent that `rhesis serve` runs.")
+    return True
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+@contextlib.contextmanager
+def agent_for_a_run(
+    target: str | None, env_file: str, say: Callable[[str], None]
+) -> Iterator[bool]:
+    """The agent while a run needs it. Starts and stops *target*, unless `rhesis serve` already
+    runs it here. Yields whether it started one."""
+    root = Path(resolve().repo_root)
+    if _served_already(root, target, say) or target is None:
+        yield False
+        return
+    # Ending this command, or closing its terminal, must not leave the agent running.
+    # `nohup` ignores the closing on purpose.
+    before = {end: signal.getsignal(end) for end in (signal.SIGTERM, signal.SIGHUP)}
+    for end, handler in before.items():
+        if handler != signal.SIG_IGN:
+            signal.signal(end, lambda number, _: sys.exit(128 + number))
+    try:
+        say(f"Starting {target}. Log: {os.path.relpath(root / SETTINGS_DIR / LOG_FILE)}")
+        start_agent(root, target, env_file, run_pid=os.getpid())
+        yield True
+    finally:
+        # Not when `rhesis serve` has started its own in the meantime.
+        if _pid_in(root, RUN_FILE) == os.getpid():
+            stop(root)
+        for end, handler in before.items():
+            signal.signal(end, handler)
+
+
 def register(sub: argparse._SubParsersAction) -> None:
     p = sub.add_parser("serve", help="start your agent for Rhesis and restart it on changes")
     p.add_argument("target", nargs="?", help="the agent's module, as package.module:function")
@@ -403,7 +541,3 @@ def register(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--stop", action="store_true", help="stop the agent this checkout serves")
     p.add_argument("--json", action="store_true", help="print the answer as JSON")
     p.set_defaults(func=cmd_serve)
-
-
-if __name__ == "__main__":
-    supervise(Path.cwd(), sys.argv[1], Path(sys.argv[2]))

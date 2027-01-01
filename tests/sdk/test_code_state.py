@@ -95,6 +95,19 @@ def test_an_agents_own_log_is_not_a_code_change(repo):
     assert before["dirty"] is False
 
 
+def test_the_agents_database_is_not_a_code_change(repo):
+    (repo / "shop.db").write_text("one refund")
+    _git(repo, "add", "shop.db")
+    _git(repo, "commit", "-q", "-m", "data")
+    before = read_code_state(repo)
+    code_state.clear_cache()
+    (repo / "shop.db").write_text("two refunds")
+    (repo / "copy.sqlite3-wal").write_text("a test's copy")
+
+    assert read_code_state(repo) == before
+    assert before["dirty"] is False
+
+
 def test_files_for_rhesis_are_not_a_code_change(repo):
     before = read_code_state(repo)
     (repo / "agent" / ".rhesis" / "test-sets").mkdir(parents=True)

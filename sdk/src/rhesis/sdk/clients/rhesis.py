@@ -373,6 +373,16 @@ class RhesisClient:
         connector = self._ensure_connector()
         connector.register_function(name, func, metadata)
 
+    def endpoint_names(self) -> list[str]:
+        """The names of the functions registered with ``@endpoint``."""
+        connector = self._connector_manager
+        return connector.endpoint_names() if connector is not None else []
+
+    def unknown_arguments(self, name: str) -> list[str]:
+        """The arguments an endpoint's ``request_mapping`` names that its function doesn't take."""
+        connector = self._connector_manager
+        return connector.unknown_arguments(name) if connector is not None else []
+
     def register_metric(self, name: str, func, metadata: dict) -> None:
         """
         Register a function as an SDK-side metric.

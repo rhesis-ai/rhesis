@@ -27,7 +27,8 @@ def auto_instrument(*frameworks: str) -> List[str]:
                      If empty, auto-detects all installed frameworks.
 
     Returns:
-        List of successfully instrumented frameworks
+        List of successfully instrumented frameworks. Empty without a RhesisClient and without
+        RHESIS_API_KEY, when nothing is recorded.
 
     Examples:
         # Auto-detect and instrument (most common)
@@ -58,7 +59,11 @@ def auto_instrument(*frameworks: str) -> List[str]:
         # OpenAI Agents SDK
         auto_instrument("openai_agents")
     """
+    from rhesis.sdk.decorators._state import instrumentation_client
     from rhesis.sdk.telemetry.integrations import get_all_integrations
+
+    if instrumentation_client() is None:
+        return []
 
     available = get_all_integrations()
 

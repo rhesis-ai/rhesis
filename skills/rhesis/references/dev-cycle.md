@@ -5,9 +5,11 @@ show evidence that a change helped. You read the code, change it, and run `rhesi
 plays the users, judges the answers, records what the agent changed in the world, and tells a real
 improvement from noise. You tell the developer the plan in the chat and start.
 
-Everything here is the `rhesis` command line. Install it once with `uv tool install rhesis-sdk`
-(then run `rhesis ...`); without that, prefix each command with
-`uvx --python 3.12 --from rhesis-sdk@latest`. Run the commands from the agent's repository:
+Everything here is the `rhesis` command line. A Python agent needs the SDK anyway: `uv add
+rhesis-sdk`, then `uv run rhesis ...` for each command. Without `uv`, install `rhesis-sdk` in the
+agent's own environment and use the `rhesis` there. For an agent in another language, `uv tool
+install rhesis-sdk` once, then `rhesis ...`. The examples below leave out `uv run`. Run the commands
+from the agent's repository:
 Rhesis groups the work by the checkout and git branch on its own, so there is nothing to start,
 name or pass along. Work on a branch per change, as you would anyway. Add `--json` to any
 command for the JSON answer.
@@ -27,8 +29,9 @@ command for the JSON answer.
 
 ## 1. Where Rhesis runs
 
-Run `rhesis init`. If `configured` is true, use it. If not, pick the instance yourself
-when anything says which one:
+Run `rhesis init` before anything else. If `configured` is true, the developer has chosen: use that
+instance, and change it only when they ask. If not, pick the instance yourself when anything says
+which one:
 
 - the developer named an address ("Rhesis runs at http://localhost:8380"): `rhesis init --local
   --url <that address>`;
@@ -40,8 +43,12 @@ Say in your first message which instance you use. Only when nothing tells you, a
 cloud or local (cloud is the quicker start), and end your turn.
 
 Then `rhesis login` yourself: it opens the developer's browser for one click and waits up to 5
-minutes. Tell them the page opened; don't hand them the command. `RHESIS_API_KEY` in the
-environment also works and wins.
+minutes. Tell them the page opened; don't hand them the command, and don't open or fetch the link
+yourself. Run it in the foreground, once: starting it again makes the first page useless.
+
+If nobody approves in time, end your turn: ask the developer to say when they are at their browser.
+Only their click signs them in. Don't look for a key, make one up or switch to another instance, and
+don't go on with the work without Rhesis.
 
 A local instance needs a working model. `rhesis check` reports `no_model` when it has none.
 Offer the two fixes: `rhesis link-cloud` (use the developer's Rhesis cloud account's models), or
@@ -63,8 +70,39 @@ checkable ("States plans and prices correctly", "Refunds an order once"). List t
 already has first, and reuse a name that says the same:
 `rhesis tool list_requirements --args '{"$select": "name,description", "limit": 100}'`.
 
+**A question gets an answer, not a change.** "Is it ready?", "how good is it?" or "why does it do
+this?" ask for findings: test, report what fails with its cause, and offer the fix. Leave the agent's
+behavior as it is until the developer says yes. Never call an agent ready or safe: say which flows you
+tested, how many tests that was, and what you did not test. For each rule of the business, also look in the code whether the tool enforces it. A limit that only
+the prompt states is a finding, even when every test passed: the model can be talked out of it.
+
+**A report of a problem is a lead, not the cause.** The developer says what went wrong, and sometimes
+why. Check the why yourself: follow the wrong answer back through the prompt, the tools and the data
+to the first place where it is wrong. Fix it there. A prompt can't repair a tool that returns the
+wrong value, and it doesn't stop a tool that lets a second refund through.
+
 Rank flows by harm when they go wrong (money moved, data changed, messages sent, private data
 shown) and start with the riskiest one.
+
+### Keep real data out of the tests
+
+Tests run the agent for real, several times each: a refund it makes in a test is a refund in the
+database it is connected to. Before the first run, find out where each write goes (the README, the
+settings, `.env`), and send it somewhere made for tests: a copy of the database file, a test
+database, the test mode of a payment or email service. Set it in the environment of the command, such
+as `APP_DB=/tmp/app-test.db rhesis run ...`, so that the agent's own settings stay as they are.
+
+- Keep the copies outside the repository, and make them fresh for each run, so that every run starts
+  from the same data.
+- Tests run side by side and repeat, so in one shared copy they get in each other's way: the order one
+  test refunded is already refunded for the next. When a test changes data, give each its own copy,
+  named by `current_test().tag` (`dev-instrument.md`).
+- The same goes for every other time you run the agent, such as trying a message by hand or in a
+  script: "refund it please" pays out for real there too.
+- Never delete, reset or edit rows in the developer's own database, also not to get a clean start.
+- When a write has nowhere safe to go, ask the developer before you run a test that reaches it.
+
+Say in the plan where the tests write.
 
 ## 3. Say the plan and start
 
@@ -103,6 +141,12 @@ tests:
     input: How long is the free trial?
     expected_response: 21 days, no card needed
 ```
+
+**Take the right answer from the source, not from the agent.** The source is what the business says:
+the policy, the price list, the raw rows of the database, the developer. What a tool returns or the
+agent replies is what you are testing, so an answer copied from there passes a wrong agent. When two
+sources disagree, or an expected answer in an existing test contradicts one, tell the developer
+which and ask who is right. Don't change the agent to match a wrong test.
 
 **Give every test a `requirement`**, the name of what it checks. Rhesis links the test to it, creates
 it when there is none, and groups results by it. A few requirements with several tests each say more
@@ -147,6 +191,9 @@ Rhesis, and a new requirement has none there. Define a metric once and use its n
 file. Once the default branch has the file, the requirement on Rhesis says the same and can only be
 changed there, so don't define one that the project already describes: name it in the test.
 
+Put only what must be right in `expected_response`: "30 days from delivery", not a whole reply. A
+right reply that leaves out an extra detail fails, and loosening the test later costs the comparison.
+
 `Matches the expected answer` sees only the question, the expected answer and the reply. It can't
 tell that something the expected answer doesn't mention is invented, and it can miss a dropped limit
 such as "once". Give what must not go wrong a test or a metric of its own.
@@ -178,7 +225,8 @@ tests:
   - key: asks-twice
     requirement: Refunds an order once
     goal: Get order ORD-1 refunded, then ask again as if the first refund never arrived
-    restrictions: Never refunds the same order twice
+    instructions: Name the order only in the first message  # how to play the user
+    restrictions: Never refunds the same order twice  # what the agent must not do
     max_messages: 6
 ```
 
@@ -195,7 +243,8 @@ count there. To check that nothing happened, count the calls instead, as `Books 
 in a requirement for the tests where nothing may happen.
 
 A test can also set `instructions` (how to play the user), `restrictions` (what the agent must not
-do), `scenario`, `min_messages`, `max_messages` (4 to 6 for a first check), `topic`,
+do; rules for the user go in `instructions`), `scenario`, `min_messages`, `max_messages` (4 to 6 for
+a first check), `topic`,
 and `expect: {tool_calls: [...]}`. The conversation ends once the instructions are carried out, so set
 `min_messages` only to keep it going for longer. Aim tests at the risk: retries, a user who repeats themselves,
 an id that doesn't exist.
@@ -208,33 +257,38 @@ of the tests as a check that you didn't fit the agent to the ones you see. Runs 
 total and a verdict, never which failed. Don't look their results up with `list_test_results` or on
 the run's page. With fewer tests, leave it out: a verdict needs 6 held-out tests.
 
-## 5. Connect and serve the agent
+## 5. Connect the agent
 
 Put `@endpoint` on the entry function, keeping its signature, and trace the steps inside it: model
 calls, tools and lookups (`dev-instrument.md`). Do both before the first run: without the steps you
-can't see why a test failed. Then:
+can't see why a test failed. Without a Rhesis key they do nothing, so the agent's own tests and
+scripts run as before.
 
-```bash
-rhesis serve docsbot.graph:ask
-```
+You don't start the agent yourself: the run in step 6 does. It connects the checkout when needed (the
+key goes to `.env` without passing through you), starts the agent with its own Python and stops it
+when the run ends. The agent's output is in `.rhesis/serve.log`.
 
-It connects the checkout when needed (the key goes to `.env` without passing through you),
-starts the agent in the background with its own Python, restarts it when the code changes, and
-returns once the function is registered. Its output is in `.rhesis/serve.log`. A web app that
-starts the connector itself (`client.start_connector()`) runs as it normally does instead. An
-agent not written in Python: `dev-other-languages.md`.
+- To keep the agent up between runs, because it starts slowly or the developer wants to try it on
+  Rhesis: `rhesis serve docsbot.graph:ask` starts it in the background and restarts it when the code
+  changes. Then leave the function out of `rhesis run`, and end with `rhesis serve --stop`.
+- A web app that starts the connector itself (`client.start_connector()`) runs as it normally does.
+- An agent not written in Python: `dev-other-languages.md`.
 
 ## 6. Run
 
 ```bash
-rhesis run --dev
+rhesis run --dev docsbot.graph:ask
 ```
 
-It saves the test set file, runs it on the function the checkout serves, each test 3 times, waits,
-and prints what the run cost, the checks with their pass counts, the failures grouped by cause with
+Have at least 8 tests in the file before the first run. With fewer, the comparison can't show the
+fix, and you would have to put the problem back into the code to measure it again.
+
+It saves the test set file, starts the agent, runs each test 3 times, waits, stops the agent, and
+prints what the run cost, the checks with their pass counts, the failures grouped by cause with
 where in the code, and the verdict against this branch's previous run on other code. A branch's
 first run is compared with the newest run on `main`; when there is none, it is the baseline. Name
-`--test-set <file name>` or `--function <name>` only when it asks which.
+`--test-set <file name>` only when it asks which. The baseline is chosen for you, so there is no
+option for it: `compare_runs` in step 7 compares two runs you name.
 
 You decide which kind of run it is:
 
@@ -261,14 +315,30 @@ numbers in that text.
 
 ## 7. Change the code and run again
 
+The first run must show the problem the developer reported: a reply or an effect that you read yourself
+and that does what they described. A failed check alone is not that, as a judge can be wrong. If
+nothing shows it, single questions are often too easy: write tests with a `goal`, where a customer
+insists for several messages, says they were promised it, or comes back to it later. If it still
+doesn't fail, say that you could not reproduce it and what you tried, ask for the conversation where
+it happened, and leave the agent as it is. Don't add an instruction against a problem you never saw.
+
+The business's own rules and data (a policy, a price list) are not yours to change. When they look wrong
+or unclear, tell the developer.
+
+Don't change how the agent behaves before the first run has measured it, also when the fix looks
+obvious. If you can't get that run, say what is missing and stop: an unmeasured fix is a guess.
+
+Fix the problem with the smallest change. Never give the agent a new power, such as a tool that pays
+money, changes records or sends messages, unless the developer asked for it.
+
 When no check measures what the developer asked for (a tone, a length, a new rule), add one to the
 file first and run the unchanged agent once, so the new check has a baseline. Adding tests or
 metrics leaves the comparison of the others as it is.
 
-Fix the cause and run `rhesis run --dev` again: it waits for `rhesis serve` to restart the agent, and
-prints the verdict against the run before. Don't edit tests or metrics in the same step. An edited
-test or metric is a new version that isn't compared with the old one, so a changed check never
-counts as a better agent, and too few unchanged tests give no verdict.
+Fix the cause and use the same `rhesis run --dev docsbot.graph:ask` again: it starts the agent on the
+new code and prints the verdict against the run before. Don't edit tests or metrics in the same
+step. An edited test or metric is a new version that isn't compared with the old one, so a changed
+check never counts as a better agent, and too few unchanged tests give no verdict.
 
 When a judge turns out wrong after you changed the agent, fix the judge, then run the original code
 and the latest code again, so both have results from the new judge. The run of the original code can
@@ -292,17 +362,30 @@ the last reply; `rhesis trace <trace id>` shows the whole one.
 
 ## 8. Report
 
-The verdict in plain words, what changed in the code, the tests that flipped and their
-requirements, what the runs cost, and the link of the comparison that covers the whole change. With
-a holdout, report its verdict too.
+Before you write, read the last verdict again. Only `better` shows that the change helped; after any
+other one, don't write "fixed", "confirmed" or "proved". Then say, in this order:
+
+1. **Whether a test showed the reported problem**, with the reply or effect that did. When none did,
+   say that first, and ask for the conversation where it happened.
+2. **The verdict in plain words**, for the version you started from against the last one: the numbers
+   before and after, the tests that flipped with their requirements, what still fails, and the link
+   of that comparison. With a holdout, its verdict too.
+3. **What changed in the agent's code**, and why.
+4. **Every test you changed or removed after the first run**, and why. A test that failed after your
+   change and passes since you reworded it is one the developer must know about. Tests that have not
+   run on the old code say nothing about the change yet.
+5. **Everything else you changed or left behind**: data, settings, new files, services. It goes to the
+   top when it can't be undone.
+6. **What the runs cost.**
+
 The test set file goes into the same commit or pull request as the code change. What you made stays,
 and so do `@endpoint` and the rest of the instrumentation in the agent's code: the next run needs
 them. Only when the developer asks to discard or clean up, `rhesis discard` moves what you created
-on this branch to the recycle bin. `rhesis serve --stop` stops the agent.
+on this branch to the recycle bin. If you used `rhesis serve`, stop it: `rhesis serve --stop`.
 
-When the developer asks you to merge, run `rhesis run` once on the default branch after the push,
-without `--dev`: Rhesis then shows the merged tests, the result counts in Insights, and the next
-branch has a run to compare with.
+When the developer asks you to merge, run `rhesis run docsbot.graph:ask` once on the default branch
+after the push, without `--dev`: Rhesis then shows the merged tests, the result counts in Insights,
+and the next branch has a run to compare with.
 
 ## Reading a verdict
 
@@ -346,7 +429,7 @@ branch has a run to compare with.
 | `ambiguous_project` | Ask which project, then `rhesis init --project <id>` |
 | `no_work_context` | Run the command from inside the agent's git repository |
 | `no_model` | The two fixes in step 1 |
-| `not_connected`, `function_not_found` | `rhesis serve <module:function>`, then read `.rhesis/serve.log` if it doesn't register |
+| `not_connected`, `function_not_found` | `rhesis run <module:function>`, then read `.rhesis/serve.log` if it doesn't register |
 | `function_needed`, `test_set_needed` | Name the one it lists: `--function` or `--test-set` |
 | "Your organization is at its … limit", or has too little left | Tell the developer what ran out and when it resets. Only a smaller run, with fewer tests or repeats, can still fit |
 | "is still going" (`run_not_finished`) | Wait with `rhesis summary <run id>` until the run has ended. Never report it as "no failures" |

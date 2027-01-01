@@ -1,6 +1,7 @@
 """Internal module for managing the default client state."""
 
 import contextvars
+import logging
 import os
 import threading
 import warnings
@@ -10,9 +11,14 @@ if TYPE_CHECKING:
     from rhesis.sdk.clients import Client
     from rhesis.sdk.models.parameters import ResolvedParameters
 
+logger = logging.getLogger(__name__)
+
+API_KEY_ENV = "RHESIS_API_KEY"
+
 # Module-level default client (managed transparently)
 _default_client: Optional["Client"] = None
 _create_lock = threading.Lock()
+_no_key_said = False
 _parameters_context: contextvars.ContextVar[Optional["ResolvedParameters"]] = (
     contextvars.ContextVar("rhesis_parameters", default=None)
 )
@@ -66,34 +72,60 @@ def get_default_client() -> Optional["Client"]:
     return _default_client
 
 
-def require_default_client(decorator: str) -> "Client":
-    """The default client, made once from the environment when the code created none.
-
-    Same as the code calling ``RhesisClient.from_environment()`` itself before the decorator.
-
-    Raises:
-        RuntimeError: No client exists and RHESIS_API_KEY is not set.
-    """
-    with _create_lock:
-        if _default_client is None:
-            _client_from_environment(decorator)
-    assert _default_client is not None
-    return _default_client
+def decorator_client(decorator: str) -> Optional["Client"]:
+    """The client a decorator registers with, made once from the environment when the code
+    created none. None when the connector is disabled or there is no key: the decorator then
+    leaves the function as it is, so an agent with Rhesis decorators runs anywhere."""
+    return _client_or_none(f"@{decorator}")
 
 
-def _client_from_environment(decorator: str) -> None:
+def _client_or_none(what: str) -> Optional["Client"]:
     from rhesis.sdk.clients.rhesis import CONNECTOR_DISABLED, RhesisClient
 
-    # from_environment() quietly returns a no-op client without a key; a decorator would
-    # then register nothing, so say what is missing instead.
-    if not CONNECTOR_DISABLED and not os.getenv("RHESIS_API_KEY"):
+    with _create_lock:
+        if _default_client is None:
+            if not CONNECTOR_DISABLED and not os.getenv(API_KEY_ENV):
+                _say_no_key(what)
+                return None
+            RhesisClient.from_environment()  # registers itself as the default
+    return None if is_client_disabled() else _default_client
+
+
+def instrumentation_client() -> Optional["Client"]:
+    """The client ``auto_instrument`` sends its spans with; made like a decorator's."""
+    return _client_or_none("auto_instrument()")
+
+
+def _say_no_key(what: str) -> None:
+    """Once per process: a missing key is normal in the agent's own tests, and a mistake in a
+    service that Rhesis should reach."""
+    global _no_key_said
+    if _no_key_said:
+        return
+    _no_key_said = True
+    logger.warning(
+        "RHESIS_API_KEY is not set, so %s and the Rhesis decorators do nothing here. "
+        "`rhesis run module:function` and `rhesis serve module:function` set it. "
+        "Elsewhere, set it, or create a RhesisClient before the first decorator.",
+        what,
+    )
+
+
+def tracing_client() -> Optional["Client"]:
+    """The client @observe records with, or None without a key, when nothing is recorded.
+
+    Raises:
+        RuntimeError: There is a key, but the code created no client.
+    """
+    if _default_client is None and os.getenv(API_KEY_ENV):
         raise RuntimeError(
-            f"@{decorator} needs a Rhesis client, and RHESIS_API_KEY is not set. "
-            "Run `rhesis connect` to write the key to .env and start the agent with "
-            "`rhesis serve module:function`, or set RHESIS_API_KEY (and RHESIS_BASE_URL "
-            "for a server other than localhost:8080), or create a RhesisClient first."
+            "RhesisClient not initialized. Create a RhesisClient instance "
+            "before using @observe decorator.\n\n"
+            "Example:\n"
+            "    from rhesis.sdk import RhesisClient\n"
+            "    client = RhesisClient(api_key='...')\n"
         )
-    RhesisClient.from_environment()  # registers itself as the default
+    return _default_client
 
 
 def is_client_disabled() -> bool:
@@ -106,8 +138,8 @@ def is_client_disabled() -> bool:
     Accepts: true, 1, yes, on (case-insensitive)
 
     Returns:
-        True if client is disabled or not initialized, False otherwise
+        True if the client is disabled, False otherwise or without one
     """
     if _default_client is None:
-        return False  # No client means we'll raise an error elsewhere
+        return False
     return getattr(_default_client, "is_disabled", False)

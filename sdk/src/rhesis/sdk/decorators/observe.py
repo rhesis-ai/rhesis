@@ -5,7 +5,7 @@ from collections.abc import Callable
 from functools import wraps
 from typing import Optional
 
-from ._state import get_default_client, is_client_disabled
+from ._state import is_client_disabled, tracing_client
 
 
 class ObserveDecorator:
@@ -75,18 +75,12 @@ class ObserveDecorator:
 
                 @wraps(func)
                 async def async_wrapper(*args, **kwargs):
-                    _default_client = get_default_client()
-                    if _default_client is None:
-                        raise RuntimeError(
-                            "RhesisClient not initialized. Create a RhesisClient instance "
-                            "before using @observe decorator.\n\n"
-                            "Example:\n"
-                            "    from rhesis.sdk import RhesisClient\n"
-                            "    client = RhesisClient(api_key='...')\n"
-                        )
+                    client = tracing_client()
+                    if client is None:
+                        return await func(*args, **kwargs)
 
                     # Use tracer.trace_execution_async() for consistent I/O capture
-                    return await _default_client._tracer.trace_execution_async(
+                    return await client._tracer.trace_execution_async(
                         func_name, func, args, kwargs, final_span_name, attributes
                     )
 
@@ -97,19 +91,13 @@ class ObserveDecorator:
 
                 @wraps(func)
                 def generator_wrapper(*args, **kwargs):
-                    _default_client = get_default_client()
-                    if _default_client is None:
-                        raise RuntimeError(
-                            "RhesisClient not initialized. Create a RhesisClient instance "
-                            "before using @observe decorator.\n\n"
-                            "Example:\n"
-                            "    from rhesis.sdk import RhesisClient\n"
-                            "    client = RhesisClient(api_key='...')\n"
-                        )
+                    client = tracing_client()
+                    if client is None:
+                        return func(*args, **kwargs)
 
                     # Use tracer.trace_execution() which handles generators via _wrap_generator()
                     # This ensures consistent I/O capture for generators
-                    return _default_client._tracer.trace_execution(
+                    return client._tracer.trace_execution(
                         func_name, func, args, kwargs, final_span_name, attributes
                     )
 
@@ -120,18 +108,12 @@ class ObserveDecorator:
 
                 @wraps(func)
                 def sync_wrapper(*args, **kwargs):
-                    _default_client = get_default_client()
-                    if _default_client is None:
-                        raise RuntimeError(
-                            "RhesisClient not initialized. Create a RhesisClient instance "
-                            "before using @observe decorator.\n\n"
-                            "Example:\n"
-                            "    from rhesis.sdk import RhesisClient\n"
-                            "    client = RhesisClient(api_key='...')\n"
-                        )
+                    client = tracing_client()
+                    if client is None:
+                        return func(*args, **kwargs)
 
                     # Use tracer.trace_execution() for consistent I/O capture
-                    return _default_client._tracer.trace_execution(
+                    return client._tracer.trace_execution(
                         func_name, func, args, kwargs, final_span_name, attributes
                     )
 

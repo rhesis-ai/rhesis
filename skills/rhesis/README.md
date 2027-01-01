@@ -160,7 +160,7 @@ For an endpoint on the platform, the skill guides the full workflow:
 
 For an agent whose code is in the repo, the skill runs the whole development cycle with the
 `rhesis` CLI: it reads the code, tells you the checks it plans and starts, writes the tests to
-`.rhesis/test-sets/` in your repo, serves the agent on your machine (`rhesis serve`), runs the tests (`rhesis run` prints the failures and the verdict
+`.rhesis/test-sets/` in your repo, runs the tests on your machine (`rhesis run` starts the agent, stops it afterwards and prints the failures and the verdict
 against the last run), changes the code and runs again. There is nothing to approve or name. It
 tells you what each run costs as it goes.
 

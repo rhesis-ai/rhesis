@@ -33,8 +33,8 @@ substitute.
 - The developer signs in through `/mcp` in Claude Code, which opens their browser for one click.
   Other agents sign in through their own MCP client, or with `rhesis login` for `rhesis mcp`.
 - The development cycle (test, fix and measure an agent from its code) runs on the `rhesis`
-  CLI in every agent, with or without MCP: `uv tool install rhesis-sdk` once, or
-  `uvx --python 3.12 --from rhesis-sdk@latest rhesis ...`. See `references/dev-cycle.md`.
+  CLI in every agent, with or without MCP: `uv add rhesis-sdk` and `uv run rhesis ...` in a Python
+  agent, else `uv tool install rhesis-sdk` once. See `references/dev-cycle.md`.
 - When the MCP server is not connected, a `rhesis` command these references name doesn't exist,
   or Rhesis refuses an old SDK or connector, run the `rhesis-update` skill (`/rhesis-update`)
   before anything else.
@@ -79,13 +79,17 @@ Before showing the menu, detect intent:
 | OpenAPI or a hosted endpoint only | Quick exploration of implied endpoint |
 | Otherwise | Menu below |
 
-On the development cycle, four rules hold even if nothing else is read:
+On the development cycle, five rules hold even if nothing else is read:
 - Pick cloud or local from what you're told (an address in the request, `RHESIS_BASE_URL`, the
   plugin's address) and say which; ask only when nothing tells you.
 - Run with `rhesis run --dev` while you are changing the agent or its tests, including the baseline
   before the change. Use plain `rhesis run` when you change nothing and the developer only wants the
   tests run, in CI, and after a merge.
-- Tell the developer the cost `rhesis run` prints as part of your report.
+- Tests run the agent's tools for real. Point its writes at a copy or a test service before the first
+  run, and never delete or change rows in the developer's own database.
+- End with an honest report: the last verdict of every test set you ran, with what still fails, the
+  link and the cost. Only `better` means the change helped. After any other verdict say "not shown
+  yet", never "fixed" or "verified".
 - Never print a `.env` file, the environment (`env`, `printenv`) or a key, never source a
   `.env` into your shell, and never pull a key out of a database.
 
