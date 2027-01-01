@@ -321,9 +321,8 @@ tools:
           [{"id": "<source-uuid>"}]. The backend fetches the source content
           by ID automatically and injects it into the synthesizer — do NOT
           attempt to load or pass source content yourself. Use list_sources
-          to discover available sources and pass their IDs here.
-          LIMITATION: only Single-Turn test generation uses sources.
-          Multi-Turn tests currently ignore this parameter.
+          to discover available sources and pass their IDs here. Works for
+          Single-Turn and Multi-Turn tests.
 
   - name: execute_test_set
     label: Running test set
@@ -3457,7 +3456,7 @@ tools:
       $filter=contains(tolower(title), 'keyword'). The agent should
       NEVER fetch source content — pass IDs directly to generate_test_set
       and the backend handles content injection. CHAIN: if no match,
-      create_source then pass new id to generate_test_set (Single-Turn only).
+      create_source then pass new id to generate_test_set.
     parameters:
       filter:
         description: >
@@ -3473,7 +3472,7 @@ tools:
       Create a knowledge source for grounding test generation. ENTITY: Source.
       PREREQUISITES: copy source_type_id from list_sources (same type) or
       from an existing source of that type. CHAIN: after create, pass
-      [{"id": "<uuid>"}] to generate_test_set sources (Single-Turn only).
+      [{"id": "<uuid>"}] to generate_test_set sources.
       For pasted text: title + content (Manual type). For URLs: title + url
       (Website type). NEVER fetch or pass raw content to generate_test_set —
       only the ID. File uploads require the UI (POST /sources/upload not

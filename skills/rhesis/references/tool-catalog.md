@@ -471,7 +471,7 @@ Generate a test set using the Rhesis synthesizer. An LLM creates diverse test pr
   - `topics` (optional list of strings)
 - `num_tests` — integer, default 5, typical range 3–20
 - `test_type` — `"Single-Turn"` (default) or `"Multi-Turn"`. Take this from the plan's test set and pass it explicitly. Omitting it produces Single-Turn tests no matter what the test set is called.
-- `sources` — optional list of knowledge source objects to ground tests in real content. Each object must contain only the `id` field: `[{"id": "<source-uuid>"}]`. The backend fetches and injects source content automatically — do NOT fetch or pass content yourself. Use `list_sources` to discover available sources. Only works with Single-Turn; ignored for Multi-Turn.
+- `sources` — optional list of knowledge source objects to ground tests in real content. Each object must contain only the `id` field: `[{"id": "<source-uuid>"}]`. The backend fetches and injects source content automatically — do NOT fetch or pass content yourself. Use `list_sources` to discover available sources. Works for Single-Turn and Multi-Turn.
 
 `project_id` is resolved from the request scope — omit it.
 
@@ -1249,7 +1249,7 @@ Update an existing endpoint's configuration. Send **only** the fields you want t
 ---
 
 ### `create_source`
-Create a knowledge source for grounding Single-Turn `generate_test_set`.
+Create a knowledge source for grounding `generate_test_set`.
 
 **Patterns:**
 - Pasted text: `title` + `content` (Manual type — copy `source_type_id` from `list_sources`)

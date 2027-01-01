@@ -54,9 +54,7 @@ Just reference the document by name in your message:
 
 Architect looks up the matching source in your platform knowledge library, passes its ID to the synthesizer, and the generated tests are grounded in that content automatically.
 
-<Callout type="warning">
-  Knowledge source grounding only applies to **single-turn** test sets. Multi-turn test generation does not consume sources.
-</Callout>
+This works for single-turn and multi-turn test sets. In a multi-turn test, the facts from the source are written into the goal and the restrictions, so the conversation is judged against them.
 
 ## Metric targets
 

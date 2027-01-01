@@ -226,6 +226,28 @@ synthesizer = PromptSynthesizer(
 test_set = synthesizer.generate(num_tests=50)`}
 </CodeBlock>
 
+### Multi-turn tests from sources
+
+`MultiTurnSynthesizer` takes `sources` and `chunking_strategy` too. The facts a test relies on are written into its goal and restrictions, so the conversation is judged against them.
+
+<CodeBlock filename="multi_turn_sources.py" language="python">
+{`from rhesis.sdk.services.extractor import SourceSpecification, SourceType
+from rhesis.sdk.synthesizers import MultiTurnSynthesizer
+from rhesis.sdk.synthesizers.multi_turn.base import GenerationConfig
+
+synthesizer = MultiTurnSynthesizer(
+    config=GenerationConfig(generation_prompt="A support assistant for an online shop"),
+    sources=[
+        SourceSpecification(
+            type=SourceType.DOCUMENT,
+            name="Refund policy",
+            metadata={"path": "./refund_policy.pdf"},
+        ),
+    ],
+)
+test_set = synthesizer.generate(num_tests=10)`}
+</CodeBlock>
+
 ### Image sources
 
 `SourceType.IMAGE` supports local image paths and image URLs. Without a vision-capable model, extraction falls back to metadata available through MarkItDown. Pass a model to enable vision-based image descriptions.
