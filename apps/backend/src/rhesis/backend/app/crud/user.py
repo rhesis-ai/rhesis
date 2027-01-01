@@ -144,6 +144,28 @@ def replace_password_hash(db: Session, user_id: uuid.UUID, old_hash: str, new_ha
     )
 
 
+def detach_from_organization(db: Session, db_user: models.User) -> None:
+    """Take a user out of their organization and its projects. The caller commits."""
+    with bypass_tenant_filter():
+        memberships = (
+            db.query(ProjectMembership)
+            .filter_by(user_id=db_user.id, organization_id=db_user.organization_id)
+            .all()
+        )
+        for m in memberships:
+            db.delete(m)
+
+    # It names a project of the organization they are no longer in.
+    if db_user.settings.default_project is not None:
+        settings = db_user.settings.raw.copy()
+        settings.pop("default_project", None)
+        db_user.user_settings = settings
+        flag_modified(db_user, "user_settings")
+
+    # Last: the membership query above reads it.
+    db_user.organization_id = None
+
+
 def delete_user(
     db: Session, target_user_id: uuid.UUID, organization_id: str, user_id: str
 ) -> Optional[models.User]:
@@ -189,26 +211,7 @@ def delete_user(
     if db_user is None:
         return None
 
-    # Drop all project memberships within this org before nulling organization_id,
-    # while we can still identify them via the org FK.
-    with bypass_tenant_filter():
-        memberships = (
-            db.query(ProjectMembership)
-            .filter_by(user_id=target_user_id, organization_id=organization_id)
-            .all()
-        )
-        for m in memberships:
-            db.delete(m)
-
-    # Clear default_project — it's org-scoped so it would be stale after removal.
-    if db_user.settings.default_project is not None:
-        settings = db_user.settings.raw.copy()
-        settings.pop("default_project", None)
-        db_user.user_settings = settings
-        flag_modified(db_user, "user_settings")
-
-    # Null the org FK last so the membership query above can still use it.
-    db_user.organization_id = None
+    detach_from_organization(db, db_user)
 
     db.commit()
     db.refresh(db_user)
