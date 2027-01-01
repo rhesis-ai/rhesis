@@ -7,6 +7,7 @@ import type { FeaturesResponse } from '@/utils/api-client/features-client';
 
 let mockPathname = '/tests';
 let mockOrganizationId: string | null = 'org-1';
+let mockProjects = [{ id: 'p1' }];
 
 jest.mock('@/components/auth/SessionExpiryWarning', () => ({
   __esModule: true,
@@ -47,7 +48,7 @@ jest.mock('@/contexts/NotificationsContext', () => ({
   NotificationsProvider: mockPassthrough,
 }));
 jest.mock('@/contexts/ActiveProjectContext', () => ({
-  useActiveProject: () => ({ projects: [{ id: 'p1' }], loading: false }),
+  useActiveProject: () => ({ projects: mockProjects, loading: false }),
 }));
 jest.mock('@/components/layout/AppShell', () => ({
   AppShell: ({ children }: { children: React.ReactNode }) => (
@@ -73,7 +74,7 @@ jest.mock('@/components/auth/TermsAcceptanceGate', () => ({
 }));
 jest.mock('@/components/common/NoProjectAccess', () => ({
   __esModule: true,
-  default: () => null,
+  default: () => <div data-testid="no-project-access" />,
 }));
 jest.mock('@/components/onboarding/ProfileSurveyDialog', () => ({
   __esModule: true,
@@ -107,6 +108,37 @@ function renderLayout(models_ready: boolean) {
 beforeEach(() => {
   mockPathname = '/tests';
   mockOrganizationId = 'org-1';
+  mockProjects = [{ id: 'p1' }];
+});
+
+describe('ProtectedLayoutClient without a project', () => {
+  beforeEach(() => {
+    mockProjects = [];
+  });
+
+  it.each(['/tests', '/projects', '/settings-of-something-else'])(
+    'says there is no project on %s',
+    pathname => {
+      mockPathname = pathname;
+      renderLayout(true);
+
+      expect(screen.getByTestId('no-project-access')).toBeInTheDocument();
+      expect(screen.queryByTestId('page')).not.toBeInTheDocument();
+    }
+  );
+
+  it.each([
+    '/organizations/settings',
+    '/organizations/usage',
+    '/settings',
+    '/projects/create-new',
+  ])('opens %s, which needs none', pathname => {
+    mockPathname = pathname;
+    renderLayout(true);
+
+    expect(screen.getByTestId('page')).toBeInTheDocument();
+    expect(screen.queryByTestId('no-project-access')).not.toBeInTheDocument();
+  });
 });
 
 describe('ProtectedLayoutClient model setup gate', () => {
