@@ -6,6 +6,7 @@ resources:
   # The root Application manages itself so selfHeal corrects manual targetRevision drift.
   - base.yaml
   - argocd/argocd-application.yaml
+  - argocd/gitops-repo-external-secret.yaml
   - argocd/argocd-ingress.yaml
   # Image-tag writes from k8s-deploy.yml (deploy-ci-stg, keyless)
   - argocd/rhesis-deployer-rbac.yaml
