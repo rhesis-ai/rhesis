@@ -318,3 +318,33 @@ async def test_a_result_that_json_cannot_hold_still_reaches_the_caller(spans, st
     functions = {"sync": lambda m: result, "async": work, "returns_coroutine": lambda m: work(m)}
     reply = endpoint(name=style)(functions[style])("hi")
     assert (reply if style == "sync" else await reply) is result
+
+
+@pytest.mark.parametrize("read_to_the_end", [True, False])
+@pytest.mark.asyncio
+async def test_a_span_kept_open_while_a_stream_yields_keeps_its_steps(spans, read_to_the_end):
+    tracer = _tracer["steps"]
+
+    @endpoint()
+    async def agent(message):
+        with tracer.start_as_current_span("agent run"):
+            try:
+                for chunk in "ab":
+                    with tracer.start_as_current_span(STEP):
+                        pass
+                    yield chunk
+            finally:
+                with tracer.start_as_current_span(STEP):
+                    pass
+
+    reply = agent("hi")
+    async for _ in reply:
+        assert not trace.get_current_span().get_span_context().is_valid
+        if not read_to_the_end:
+            break
+    await reply.aclose()
+    done = {s.name: s for s in spans.get_finished_spans()}
+    steps = [s for s in spans.get_finished_spans() if s.name == STEP]
+    assert len(steps) == (3 if read_to_the_end else 2)
+    assert {s.parent.span_id for s in steps} == {done["agent run"].context.span_id}
+    assert done["agent run"].parent.span_id == done["function.agent"].context.span_id

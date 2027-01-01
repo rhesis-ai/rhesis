@@ -61,6 +61,15 @@ def _probe_state(state: Any) -> dict[str, Any]:
     return json.loads(text)
 
 
+def _as_json(value: Any) -> Any:
+    return json.loads(json.dumps(value, default=_plain))
+
+
+def _plain(value: Any) -> str:
+    """A value inside a result that JSON has no form for: a date, a UUID."""
+    return value.isoformat() if hasattr(value, "isoformat") else str(value)
+
+
 class TestExecutor:
     """Handles execution of remote test requests with automatic type serialization."""
 
@@ -179,8 +188,12 @@ class TestExecutor:
 
         Returns:
             Serialized result (JSON-compatible)
+
+        Raises:
+            TypeError: When JSON can't hold the result. Raised here, the test gets this error;
+                the connection could only drop the message.
         """
-        return serializer.dump(result)
+        return _as_json(serializer.dump(result))
 
     async def execute(
         self,
@@ -378,8 +391,8 @@ class TestExecutor:
 
             return {
                 "status": TestStatus.SUCCESS,
-                "score": score,
-                "details": details,
+                "score": _as_json(score),
+                "details": _as_json(details),
                 "error": None,
                 "duration_ms": duration_ms,
             }

@@ -13,9 +13,18 @@ from typing import Any
 from rhesis.sdk.connector.run_sync import agent_loop, share_loop
 from rhesis.telemetry.context import get_root_trace_id, set_root_trace_id
 
-# Python's own size for a loop's default pool. Not that pool itself: with `run_sync` these threads
-# wait for work on the loop, which may need a thread too (a DNS lookup, say) and never get one.
-_THREADS = ThreadPoolExecutor(min(32, (os.cpu_count() or 1) + 4), thread_name_prefix="rhesis-agent")
+_threads: ThreadPoolExecutor | None = None
+
+
+def _pool(loop: asyncio.AbstractEventLoop) -> ThreadPoolExecutor:
+    """As large as the loop's default pool, but not that one: with `run_sync` these threads wait
+    for work on the loop, which may need a thread too (a DNS lookup, say) and never get one."""
+    global _threads
+    size = min(32, (os.cpu_count() or 1) + 4)  # Python's own default
+    size = max(size, getattr(getattr(loop, "_default_executor", None), "_max_workers", 0))
+    if _threads is None or _threads._max_workers < size:
+        _threads = ThreadPoolExecutor(size, thread_name_prefix="rhesis-agent")
+    return _threads
 
 
 async def call(func: Callable, *args: Any, **kwargs: Any) -> Any:
@@ -36,7 +45,7 @@ async def _call_sync(func: Callable, args: tuple, kwargs: dict) -> Any:
     context = contextvars.copy_context()
     context.run(agent_loop.set, loop)
     result, trace_id = await loop.run_in_executor(
-        _THREADS, partial(context.run, _on_thread, func, args, kwargs)
+        _pool(loop), partial(context.run, _on_thread, func, args, kwargs)
     )
     # A wrapped async function, or an object with an async __call__, looks sync until now. What
     # it set in the context belongs to the rest of its work.

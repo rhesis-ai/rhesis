@@ -9,9 +9,12 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
+from datetime import datetime
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
+from pydantic import BaseModel
 
 from rhesis.sdk.connector import agent_calls, run_sync
 from rhesis.sdk.connector.executor import TestExecutor as Executor
@@ -83,7 +86,7 @@ async def test_more_calls_than_threads_do_not_lock_up():
     def agent(message):
         return Framework(work).run_sync(message)
 
-    count = agent_calls._THREADS._max_workers * 2
+    count = agent_calls._pool(asyncio.get_running_loop())._max_workers * 2
     assert await asyncio.wait_for(_run(agent, count), 20) == list(range(count))
 
 
@@ -340,3 +343,63 @@ async def test_stopping_the_connector_cancels_a_call(style):
     call.cancel()
     with pytest.raises(asyncio.CancelledError):
         await call
+
+
+@pytest.mark.asyncio
+async def test_a_result_with_a_date_reaches_the_platform():
+    class Reply(BaseModel):
+        output: str
+        at: datetime
+
+    def agent(message):
+        return Reply(output="hi", at=datetime(2026, 1, 2))
+
+    assert await _run(agent) == [{"output": "hi", "at": "2026-01-02T00:00:00"}]
+
+
+@pytest.mark.asyncio
+async def test_a_result_that_json_cannot_hold_is_an_error_not_silence():
+    assert "keys must be str" in await _run(lambda message: {("a", "b"): 1})
+
+
+@pytest.mark.asyncio
+async def test_a_metric_with_a_date_in_its_details_reaches_the_platform():
+    def metric(input, output):
+        return {"score": 1.0, "details": {"at": datetime(2026, 1, 2)}}
+
+    inputs = {"input": "a", "output": "b"}
+    result = await Executor().execute_metric(metric, "metric", inputs, list(inputs))
+    assert result["details"] == {"at": "2026-01-02T00:00:00"}
+
+
+def test_importing_a_framework_from_a_zip_leaves_its_loader_alone(tmp_path):
+    """All modules in a zip share one loader."""
+    with ZipFile(tmp_path / "app.zip", "w") as app:
+        app.writestr("zipped_framework.py", "import zipped_helper\n\n\nclass Agent: ...\n")
+        app.writestr("zipped_helper.py", "")
+        app.writestr("zipped_later.py", "")
+    code = (
+        "import sys\n"
+        "from rhesis.sdk.connector import run_sync\n"
+        f"sys.path.insert(0, {str(tmp_path / 'app.zip')!r})\n"
+        "run_sync._FRAMEWORKS['zipped_framework'] = 'Agent'\n"
+        "run_sync.share_loop()\n"
+        "import zipped_framework, zipped_later\n"
+        "print(type(zipped_framework.__loader__).__name__)"
+    )
+    assert _python(code) == "zipimporter"
+
+
+@pytest.mark.asyncio
+async def test_a_larger_thread_pool_of_the_app_counts(monkeypatch):
+    monkeypatch.setattr(agent_calls, "_threads", None)
+    loop = asyncio.get_running_loop()
+    usual = agent_calls._pool(loop)._max_workers
+    loop.set_default_executor(ThreadPoolExecutor(usual + 20))
+    together = threading.Barrier(usual + 20, timeout=5)
+
+    def agent(message):
+        together.wait()
+        return message
+
+    assert await _run(agent, usual + 20) == list(range(usual + 20))

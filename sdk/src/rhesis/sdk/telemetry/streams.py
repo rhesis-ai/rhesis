@@ -1,7 +1,7 @@
 """Wrapping a stream without changing it."""
 
 from collections.abc import AsyncGenerator, Callable
-from contextlib import AbstractContextManager, aclosing
+from contextlib import AbstractContextManager
 from typing import Any
 
 
@@ -14,7 +14,7 @@ async def relay(
     """*stream* as its reader sees it, sent values and thrown exceptions included, which an
     ``async for`` would lose. *whole* surrounds all of it, *step* only the stream's own code."""
     with whole:
-        async with aclosing(stream):
+        try:
             turn: Any = stream.asend(None)
             while True:
                 with step():
@@ -31,3 +31,6 @@ async def relay(
                     turn = stream.athrow(exc)
                 else:
                     turn = stream.asend(sent)
+        finally:
+            with step():
+                await stream.aclose()

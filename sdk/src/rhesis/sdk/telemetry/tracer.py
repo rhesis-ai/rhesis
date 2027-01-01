@@ -11,6 +11,7 @@ from contextvars import ContextVar
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any, Optional
 
+from opentelemetry import context as otel_context
 from opentelemetry import trace
 
 from rhesis.sdk.telemetry.code_location import code_attributes
@@ -747,10 +748,24 @@ class Tracer:
         self, span: trace.Span, generator: AsyncGenerator, root_trace_id: Optional[str]
     ) -> AsyncGenerator:
         chunks = itertools.count(1)
+        inside = trace.set_span_in_context(span)
+
+        @contextmanager
+        def step() -> Generator[None, None, None]:
+            # A span that the function keeps open across a `yield` is current again afterwards.
+            nonlocal inside
+            with self._current(span, root_trace_id):
+                token = otel_context.attach(inside)
+                try:
+                    yield
+                finally:
+                    inside = otel_context.get_current()
+                    otel_context.detach(token)
+
         return relay(
             generator,
             whole=self._ending(span),
-            step=lambda: self._current(span, root_trace_id),
+            step=step,
             on_item=lambda: span.set_attribute(AIAttributes.FUNCTION_OUTPUT_CHUNKS, next(chunks)),
         )
 

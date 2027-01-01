@@ -46,14 +46,23 @@ class _WhenImported(MetaPathFinder):
         others = (f for f in sys.meta_path if f is not self and hasattr(f, "find_spec"))
         spec = next(filter(None, (f.find_spec(fullname, path, target) for f in others)), None)
         if spec is not None and hasattr(spec.loader, "exec_module"):
-            load = spec.loader.exec_module
-
-            def exec_module(module: ModuleType) -> None:
-                load(module)
-                _prepare(module)
-
-            spec.loader.exec_module = exec_module  # type: ignore[method-assign]
+            spec.loader = _Loader(spec.loader)
         return spec
+
+
+class _Loader:
+    """The framework's own loader, which other modules may share, and then `_prepare`."""
+
+    def __init__(self, loader: Any):
+        self._loader = loader
+
+    def create_module(self, spec: Any) -> Any:
+        return self._loader.create_module(spec)
+
+    def exec_module(self, module: Any) -> None:
+        module.__loader__ = module.__spec__.loader = self._loader
+        self._loader.exec_module(module)
+        _prepare(module)
 
 
 _when_imported = _WhenImported()
