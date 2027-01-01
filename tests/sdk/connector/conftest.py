@@ -35,5 +35,5 @@ class Framework:
 
 @pytest.fixture
 def framework(monkeypatch):
-    monkeypatch.setattr(run_sync, "_FRAMEWORKS", ((__name__, "Framework"),))
+    monkeypatch.setitem(run_sync._FRAMEWORKS, __name__, "Framework")
     monkeypatch.setattr(Framework, "run_sync", Framework.run_sync)  # restored afterwards

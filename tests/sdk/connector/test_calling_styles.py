@@ -5,6 +5,7 @@ import asyncio
 import functools
 import gc
 import time
+from datetime import datetime
 from unittest.mock import patch
 
 import pytest
@@ -304,3 +305,16 @@ async def test_calls_made_while_a_stream_is_read_are_traces_of_their_own(spans):
 def test_an_endpoint_without_a_name_of_its_own_needs_one(spans):
     with pytest.raises(ValueError, match="Give this endpoint a name"):
         endpoint()(functools.partial(print, "small"))
+
+
+@pytest.mark.parametrize("style", ["sync", "async", "returns_coroutine"])
+@pytest.mark.asyncio
+async def test_a_result_that_json_cannot_hold_still_reaches_the_caller(spans, style):
+    result = {"at": datetime(2026, 1, 1), ("a", "b"): 1}
+
+    async def work(message):
+        return result
+
+    functions = {"sync": lambda m: result, "async": work, "returns_coroutine": lambda m: work(m)}
+    reply = endpoint(name=style)(functions[style])("hi")
+    assert (reply if style == "sync" else await reply) is result

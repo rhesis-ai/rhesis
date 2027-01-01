@@ -358,12 +358,13 @@ class Tracer:
         """
         if not content_capture_enabled():
             return
-        serialized_result = self._serialize_arg_for_trace(result)
-        result_str = (
-            json.dumps(serialized_result)
-            if not isinstance(serialized_result, str)
-            else serialized_result
-        )
+        try:
+            serialized = self._serialize_arg_for_trace(result)
+            result_str = (
+                serialized if isinstance(serialized, str) else json.dumps(serialized, default=str)
+            )
+        except Exception:  # the caller still gets its result
+            result_str = f"<{type(result).__name__}>"
         if len(result_str) <= 2000:
             # Store full result if it fits
             span.set_attribute(AIAttributes.FUNCTION_RESULT, result_str)

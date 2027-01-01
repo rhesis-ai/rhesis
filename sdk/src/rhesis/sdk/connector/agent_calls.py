@@ -20,34 +20,28 @@ _THREADS = ThreadPoolExecutor(min(32, (os.cpu_count() or 1) + 4), thread_name_pr
 
 async def call(func: Callable, *args: Any, **kwargs: Any) -> Any:
     """*func*'s result: awaited, or read to its end, when it isn't finished yet."""
-    loop = asyncio.get_running_loop()
-    share_loop()
-    token = agent_loop.set(loop)
-    try:
-        if inspect.iscoroutinefunction(func):
-            result = await _finish(func(*args, **kwargs))
-        else:
-            result = await _call_sync(loop, func, args, kwargs)
-        if inspect.isgenerator(result):
-            result = await _call_sync(loop, _join, (result,), {})
-        return result
-    finally:
-        agent_loop.reset(token)
+    if inspect.iscoroutinefunction(func):
+        result = await _finish(func(*args, **kwargs))
+    else:
+        share_loop()
+        result = await _call_sync(func, args, kwargs)
+    return await _call_sync(_join, (result,), {}) if inspect.isgenerator(result) else result
 
 
-async def _call_sync(
-    loop: asyncio.AbstractEventLoop, func: Callable, args: tuple, kwargs: dict
-) -> Any:
+async def _call_sync(func: Callable, args: tuple, kwargs: dict) -> Any:
     """On a thread, so a long call (an LLM, say) doesn't block the WebSocket's pings. The thread
     gets a copy of the context, so contextvars such as the test execution context reach the
     function and the tracer."""
+    loop = asyncio.get_running_loop()
     context = contextvars.copy_context()
+    context.run(agent_loop.set, loop)
     result, trace_id = await loop.run_in_executor(
         _THREADS, partial(context.run, _on_thread, func, args, kwargs)
     )
     # A wrapped async function, or an object with an async __call__, looks sync until now. What
     # it set in the context belongs to the rest of its work.
     if inspect.isawaitable(result) or inspect.isasyncgen(result):
+        context.run(agent_loop.set, None)
         result = await loop.create_task(_finish(result), context=context)
         trace_id = context.run(get_root_trace_id)
     if trace_id:

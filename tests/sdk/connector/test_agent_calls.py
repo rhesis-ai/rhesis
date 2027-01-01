@@ -3,12 +3,17 @@
 import asyncio
 import contextvars
 import inspect
+import os
+import subprocess
+import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, wait
+from pathlib import Path
 
 import pytest
 
-from rhesis.sdk.connector import agent_calls
+from rhesis.sdk.connector import agent_calls, run_sync
 from rhesis.sdk.connector.executor import TestExecutor as Executor
 from tests.sdk.connector.conftest import Framework
 
@@ -113,18 +118,99 @@ async def test_run_sync_outside_of_a_call_stays_on_its_own_loop():
     assert await asyncio.to_thread(agent.run_sync, "") is not app_loop
 
 
+async def _blocks_on_a_thread(message):
+    """Async code that holds up the loop while a thread runs another agent."""
+
+    async def reply(message):
+        return message
+
+    with ThreadPoolExecutor(1) as pool:
+        context = contextvars.copy_context()
+        return pool.submit(context.run, Framework(reply).run_sync, message).result()
+
+
+def _returns_it(message):
+    return _blocks_on_a_thread(message)
+
+
+def _runs_it(message):
+    return Framework(_blocks_on_a_thread).run_sync(message)
+
+
+@pytest.mark.parametrize("agent", [_blocks_on_a_thread, _returns_it, _runs_it])
+def test_a_loop_that_waits_for_a_thread_is_not_waited_for(agent):
+    """In a process of its own: if this hangs, nothing inside it can stop it."""
+    code = (
+        "import asyncio\n"
+        "from rhesis.sdk.connector import run_sync\n"
+        f"from {__name__} import {agent.__name__} as agent, _run\n"
+        "run_sync._FRAMEWORKS['tests.sdk.connector.conftest'] = 'Framework'\n"
+        "print(asyncio.run(_run(agent, 3)))"
+    )
+    assert _python(code) == "[0, 1, 2]"
+
+
+def test_a_loop_that_stops_without_being_closed_lets_the_process_end():
+    code = (
+        "import asyncio\n"
+        "from rhesis.sdk.connector import agent_calls, run_sync\n"
+        "from tests.sdk.connector.conftest import Framework\n"
+        "run_sync._FRAMEWORKS['tests.sdk.connector.conftest'] = 'Framework'\n"
+        "loop = asyncio.new_event_loop()\n"
+        "agent = Framework(asyncio.sleep)\n"
+        "call = agent_calls.call(lambda: agent.run_sync(60))\n"
+        "task = loop.create_task(call)\n"
+        "loop.run_until_complete(asyncio.sleep(0.2))\n"
+        "print('stopped')"
+    )
+    assert _python(code) == "stopped"
+
+
+def _python(code):
+    root = Path(__file__).parents[3]
+    path = os.pathsep.join([str(root), *filter(None, sys.path)])
+    done = subprocess.run(
+        [sys.executable, "-c", code],
+        env={**os.environ, "PYTHONPATH": path},
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    return done.stdout.strip()
+
+
 @pytest.mark.asyncio
-async def test_an_agent_that_a_tool_runs_shares_the_loop_too():
+async def test_a_reply_that_comes_as_the_wait_runs_out_is_not_lost(monkeypatch):
+    def late(futures, timeout):
+        waited = wait(futures, timeout=0)
+        wait(futures)
+        return waited
+
+    monkeypatch.setattr(run_sync, "wait", late)
+    agent = Framework(lambda message: asyncio.sleep(0.01, message))
+    assert await _run(lambda message: agent.run_sync(message), 5) == list(range(5))
+
+
+@pytest.mark.asyncio
+async def test_a_framework_imported_by_the_function_is_prepared_too(monkeypatch, tmp_path):
+    (tmp_path / "late_framework.py").write_text(
+        "from tests.sdk.connector.conftest import Framework\n\n\nclass Agent(Framework):\n"
+        "    run = Framework.run\n    run_sync = Framework.run_sync.__wrapped__\n"
+    )
+    monkeypatch.syspath_prepend(tmp_path)
+    monkeypatch.setitem(run_sync._FRAMEWORKS, "late_framework", "Agent")
+    run_sync.share_loop()
     client = LoopBoundClient()
 
-    def tool(message):
-        return Framework(client.ask).run_sync(message)
+    def agent(message):
+        from late_framework import Agent
 
-    async def agent(message):
-        await client.ask(message)
-        return await asyncio.to_thread(tool, message)
+        return Agent(client.ask).run_sync(message)
 
-    assert await _run(agent, 10) == list(range(10))
+    try:
+        assert await _run(agent, 10) == list(range(10))
+    finally:
+        sys.modules.pop("late_framework", None)
 
 
 def _pydantic_agent(reply):
