@@ -11,9 +11,9 @@ import {
 } from '@/utils/test-result-status';
 import {
   automatedMetrics,
+  automatedStatusOf,
   automatedVerdicts,
   NOT_APPLICABLE_LABEL,
-  statusOfVerdicts,
   type TestResultStatus,
 } from '@/constants/outcomes';
 import { getEndpointFailure } from '@/utils/endpoint-failure';
@@ -81,8 +81,20 @@ export function getEvaluationContent(test: TestResultDetail): string {
 export function getFailedMetricNames(test: TestResultDetail): string[] {
   const metrics = automatedMetrics(test.test_metrics?.metrics);
   return Object.entries(metrics)
-    .filter(([_, metric]) => !metric.is_successful)
+    .filter(([_, metric]) => metric.is_successful === false)
     .map(([name]) => name);
+}
+
+/** Who gave the verdict shown, and whether it changed what the metrics said. */
+export function annotationTitle(
+  { hasConflict, automatedStatus }: TestResultDisplayStatus,
+  { newStatus, annotator }: { newStatus: string; annotator: string }
+): string {
+  const verdict = newStatus === 'passed' ? 'Pass' : 'Fail';
+  if (hasConflict) return `Changed to ${verdict} by ${annotator}`;
+  return automatedStatus === 'Pass' || automatedStatus === 'Fail'
+    ? `Confirmed by ${annotator}`
+    : `Set to ${verdict} by ${annotator}`;
 }
 
 export function getTestResultDisplayStatus(
@@ -104,7 +116,7 @@ export function getTestResultDisplayStatus(
         )?.length || 0;
 
     const automatedStatus = hasTestMetrics
-      ? statusOfVerdicts(automatedVerdicts(allMetrics))
+      ? automatedStatusOf(test.test_metrics?.metrics)
       : test.test_output.goal_evaluation.all_criteria_met === true
         ? 'Pass'
         : 'Fail';
@@ -208,7 +220,7 @@ export function getTestResultDisplayStatus(
     };
   }
 
-  const automatedStatus = statusOfVerdicts(verdicts);
+  const automatedStatus = automatedStatusOf(allMetrics);
   const lastAnnotation = test.last_annotation;
   const latestPartAnnotation = getLatestPartAnnotationForResult(test);
 

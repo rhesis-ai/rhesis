@@ -85,6 +85,19 @@ def get_test_statistics(test_run: TestRun, db) -> Tuple[int, int, int, int, int]
     return total_tests, tests_passed, tests_failed, execution_errors, tests_cancelled
 
 
+def count_not_applicable_tests(test_run: TestRun, db) -> int:
+    """The run's inconclusive tests that no metric applied to."""
+    from rhesis.backend.app import models
+    from rhesis.backend.app.outcomes import Execution, Verdict, nothing_applied
+
+    rows = db.query(models.TestResult.test_metrics).filter(
+        models.TestResult.test_run_id == test_run.id,
+        models.TestResult.execution == Execution.OK.value,
+        models.TestResult.verdict == Verdict.INCONCLUSIVE.value,
+    )
+    return sum(nothing_applied((metrics or {}).get("metrics")) for (metrics,) in rows)
+
+
 def get_test_statistics_for_runs(
     db,
     test_run_ids,
@@ -450,7 +463,11 @@ def update_test_run_status(
 
 
 def format_status_details(
-    tests_passed: int, tests_failed: int, execution_errors: int, tests_not_judged: int = 0
+    tests_passed: int,
+    tests_failed: int,
+    execution_errors: int,
+    tests_not_applicable: int = 0,
+    tests_inconclusive: int = 0,
 ) -> str:
     """
     Format status details for email display.
@@ -459,7 +476,8 @@ def format_status_details(
         tests_passed: Number of passed tests
         tests_failed: Number of failed tests
         execution_errors: Number of tests with execution errors
-        tests_not_judged: Number of tests that ran and got no verdict
+        tests_not_applicable: Number of tests no metric applied to
+        tests_inconclusive: Number of other tests that reached no verdict
 
     Returns:
         Formatted status details string
@@ -474,10 +492,12 @@ def format_status_details(
             f"{execution_errors} test{'s' if execution_errors != 1 else ''} had execution errors"
         )
 
-    if tests_not_judged > 0:
-        status_details.append(
-            f"{tests_not_judged} test{'s' if tests_not_judged != 1 else ''} could not be judged"
-        )
+    for count, label in (
+        (tests_not_applicable, "not applicable"),
+        (tests_inconclusive, "inconclusive"),
+    ):
+        if count > 0:
+            status_details.append(f"{count} test{'s' if count != 1 else ''} {label}")
 
     return ", ".join(status_details) if status_details else "No tests executed"
 
@@ -497,6 +517,7 @@ def build_summary_data(
     project_name: str,
     completion_time: datetime,
     tests_cancelled: int = 0,
+    tests_not_applicable: int = 0,
 ) -> Dict[str, Any]:
     """
     Build the summary data dictionary to return from the task.
@@ -516,12 +537,13 @@ def build_summary_data(
         project_name: Name of the project
         completion_time: Completion timestamp
         tests_cancelled: How many of execution_errors were cancelled rather than errored
+        tests_not_applicable: How many tests no metric applied to
 
     Returns:
         Dictionary containing test execution summary
     """
-    # Inconclusive: no metric applied, or none gave a verdict.
-    tests_not_judged = max(total_tests - tests_passed - tests_failed - execution_errors, 0)
+    counted = tests_passed + tests_failed + execution_errors + tests_not_applicable
+    tests_inconclusive = max(total_tests - counted, 0)
     return {
         "test_run_id": test_run_id,
         "status": email_status,
@@ -531,13 +553,18 @@ def build_summary_data(
         "tests_failed": tests_failed,
         "execution_errors": execution_errors,
         "tests_cancelled": tests_cancelled,
-        "tests_not_judged": tests_not_judged,
+        "tests_not_applicable": tests_not_applicable,
+        "tests_inconclusive": tests_inconclusive,
         # The errors the pass rate counts as failed: execution_errors without the
         # cancelled tests, worked out here where both counts come from one query.
         "tests_errored": execution_errors - tests_cancelled,
         "execution_time": execution_time,
         "status_details": format_status_details(
-            tests_passed, tests_failed, execution_errors, tests_not_judged
+            tests_passed,
+            tests_failed,
+            execution_errors,
+            tests_not_applicable,
+            tests_inconclusive,
         ),
         "test_set_name": test_set_name,
         "endpoint_name": endpoint_name,
@@ -654,4 +681,5 @@ class TestRunProcessor:
             project_name,
             completion_time,
             tests_cancelled=tests_cancelled,
+            tests_not_applicable=count_not_applicable_tests(test_run, db),
         )

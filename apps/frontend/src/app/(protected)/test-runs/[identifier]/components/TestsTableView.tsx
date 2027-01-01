@@ -51,6 +51,7 @@ import {
   hasVerdict,
 } from '@/utils/test-result-status';
 import {
+  annotationTitle,
   getEvaluationContent,
   getExecutionErrorTooltip,
   getFailedMetricNames,
@@ -424,12 +425,7 @@ export default function TestsTableView({
             );
           }
           if (status.isOverruled && status.annotationData) {
-            const who = status.annotationData.annotator;
-            const what =
-              status.annotationData.newStatus === 'passed' ? 'Pass' : 'Fail';
-            const title = status.hasConflict
-              ? `Changed to ${what} by ${who}`
-              : `Confirmed by ${who}`;
+            const title = annotationTitle(status, status.annotationData);
             return (
               <Tooltip title={title} enterDelay={500}>
                 <Box component="span" sx={{ display: 'inline-flex' }}>
@@ -567,7 +563,8 @@ export default function TestsTableView({
                 }
               >
                 <Box role="img" sx={{ display: 'flex', alignItems: 'center' }}>
-                  {status.hasExecutionError ? (
+                  {status.hasExecutionError ||
+                  status.automatedStatus === 'Error' ? (
                     <ErrorOutlineIcon
                       sx={{ fontSize: rem(20), color: 'warning.main' }}
                     />

@@ -63,7 +63,7 @@ export function describeUnjudged(progress: MetricProgress): string {
   return (
     (error ? `, ${error} errored` : '') +
     (notApplicable ? `, ${notApplicable} not applicable` : '') +
-    (noVerdict ? `, ${noVerdict} no verdict` : '')
+    (noVerdict ? `, ${noVerdict} inconclusive` : '')
   );
 }
 

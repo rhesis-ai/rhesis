@@ -82,6 +82,12 @@ def outcome_of(execution: Execution, verdict: Optional[Verdict] = None) -> Outco
     return Outcome.PENDING  # NOT_RUN, RUNNING
 
 
+def nothing_applied(metrics: Optional[Dict[str, Any]]) -> bool:
+    """Whether metrics ran and every one of them was not applicable."""
+    valid = [m for m in (metrics or {}).values() if isinstance(m, dict)]
+    return bool(valid) and all(m.get("not_applicable") for m in valid)
+
+
 def classify_metrics(
     metrics: Optional[Dict[str, Any]],
     *,
@@ -127,12 +133,14 @@ def classify_metrics(
     if endpoint_error:
         return Execution.ERROR, None
 
-    valid = {k: v for k, v in (metrics or {}).items() if isinstance(v, dict)}
-    # A metric whose target matched nothing in the trace was evaluated and has no say.
-    applied = {k: v for k, v in valid.items() if not v.get("not_applicable")}
-    if valid and not applied:
+    if nothing_applied(metrics):
         return Execution.OK, Verdict.INCONCLUSIVE
-    valid = applied
+    # A metric whose target matched nothing in the trace was evaluated and has no say.
+    valid = {
+        k: v
+        for k, v in (metrics or {}).items()
+        if isinstance(v, dict) and not v.get("not_applicable")
+    }
     if not valid:
         if no_metrics_applied:
             return Execution.OK, Verdict.INCONCLUSIVE

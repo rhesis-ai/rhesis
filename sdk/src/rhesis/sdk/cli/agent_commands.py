@@ -190,7 +190,7 @@ def _summary_lines(summary: dict[str, Any]) -> list[str]:
         lines.append(f"  {metric['name']}: {metric['passed']} of {metric['of']}{rest}")
     for metric in summary.get("never_applied", []):
         lines.append(
-            f"  {metric['name']}: judged nothing, not applicable to "
+            f"  {metric['name']}: not applicable to any of "
             f"{counted(metric['count'], 'conversation')}. {metric['reason']}"
         )
     for group in summary.get("failures", []):

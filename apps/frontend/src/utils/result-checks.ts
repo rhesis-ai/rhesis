@@ -14,13 +14,17 @@ import {
   resultVerdictOf,
   type ResultVerdict,
 } from '@/constants/metric-results';
+import {
+  NOT_APPLICABLE_LABEL,
+  STATUS_LABEL,
+  type TestResultStatus,
+} from '@/constants/outcomes';
 import { METRIC_TARGET } from '@/utils/metric-targets';
 import {
   MetricsSource,
   getMetricsSourceLabel,
 } from '@/utils/api-client/interfaces/test-configuration';
 import { isGoalMetricName } from '@/utils/test-result-status';
-import type { TestResultStatus } from '@/constants/outcomes';
 
 /**
  * One pass/fail statement about a test result: a Goal Achievement criterion, or a whole
@@ -74,7 +78,8 @@ export function isNotApplicable(check: ResultCheck): boolean {
 
 /** How a check with no verdict is labelled. */
 export function noVerdictLabel(check: ResultCheck): string {
-  return isNotApplicable(check) ? 'Not applicable' : 'Not scored';
+  if (isNotApplicable(check)) return NOT_APPLICABLE_LABEL;
+  return check.result?.error ? STATUS_LABEL.Error : STATUS_LABEL.Inconclusive;
 }
 
 export interface ResultCheckGroup {
@@ -445,7 +450,7 @@ function unitTurnCheck(
     reason: reason ?? '',
     relevantTurns: [turn],
     metric,
-    // Keeps "Not applicable" apart from "Not scored" on the turn's row.
+    // Keeps "Not applicable" apart from "Inconclusive" on the turn's row.
     result:
       verdict === RESULT_VERDICT.NOT_APPLICABLE
         ? ({ not_applicable: true } as MetricResult)

@@ -163,6 +163,22 @@ VARIANTS: list[tuple[str, EmailTemplate, dict]] = [
         },
     ),
     (
+        "test_execution_summary__undecided",
+        EmailTemplate.TEST_EXECUTION_SUMMARY,
+        {
+            **FIXTURES[EmailTemplate.TEST_EXECUTION_SUMMARY],
+            "status": "success",
+            "execution_status": "Complete",
+            "total_tests": 248,
+            "tests_passed": 240,
+            "tests_failed": 0,
+            "execution_errors": 0,
+            "tests_not_applicable": 6,
+            "tests_inconclusive": 2,
+            "status_details": "240 tests passed, 6 tests not applicable, 2 tests inconclusive",
+        },
+    ),
+    (
         "test_execution_summary__failed",
         EmailTemplate.TEST_EXECUTION_SUMMARY,
         {

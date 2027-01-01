@@ -6,10 +6,10 @@ import TrackChangesIcon from '@mui/icons-material/TrackChanges';
 import StatusChip from '@/components/common/StatusChip';
 import AnnotationDrawer from '@/components/annotations/AnnotationDrawer';
 import {
+  automatedStatusOf,
   automatedVerdicts,
   NOT_APPLICABLE_LABEL,
   STATUS_LABEL,
-  statusOfVerdicts,
 } from '@/constants/outcomes';
 import {
   ANNOTATION_ENTITY_TYPES,
@@ -39,6 +39,7 @@ interface MetricEntry {
   score?: number | null;
   reason?: string;
   not_applicable?: boolean;
+  error?: string;
   override?: OverrideMarker;
 }
 
@@ -106,7 +107,7 @@ export default function TraceAnnotationDrawer({
       const metric = metrics[target.reference];
       targeted = metric ? { [target.reference]: metric } : {};
     }
-    return statusOfVerdicts(automatedVerdicts(targeted));
+    return automatedStatusOf(targeted);
   };
 
   const renderContext = (target: InferredTarget) => {

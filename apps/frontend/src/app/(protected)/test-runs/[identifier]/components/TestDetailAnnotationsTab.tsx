@@ -12,10 +12,10 @@ import {
   hasConflictingAnnotation,
 } from '@/utils/test-result-status';
 import {
+  automatedStatusOf,
   automatedVerdicts,
   NOT_APPLICABLE_LABEL,
   STATUS_LABEL,
-  statusOfVerdicts,
 } from '@/constants/outcomes';
 import type { MentionOption } from '@/components/common/MentionTextInput';
 import AnnotationDrawer from '@/components/annotations/AnnotationDrawer';
@@ -80,7 +80,7 @@ export default function TestDetailAnnotationsTab({
         label: NOT_APPLICABLE_LABEL,
       };
     }
-    const status = statusOfVerdicts(verdicts) ?? 'Fail';
+    const status = automatedStatusOf(test.test_metrics?.metrics) ?? 'Fail';
     return {
       passed: status === 'Pass',
       status,

@@ -13,6 +13,8 @@ export interface OverrideMarker {
   original_value: boolean | null;
   /** Set when the metric had nothing to judge before a person gave a verdict. */
   original_not_applicable?: boolean;
+  /** The metric's error, when it crashed before a person gave a verdict. */
+  original_error?: string;
 }
 
 // Metric interfaces

@@ -55,6 +55,7 @@ import { PageLayout } from '@/components/layout/PageLayout';
 import { Fab, FabGroup } from '@/components/common/Fab';
 import { DeleteModal } from '@/components/common/DeleteModal';
 import { Can } from '@/components/common/Can';
+import { NOT_APPLICABLE_LABEL } from '@/constants/outcomes';
 import { Capability } from '@/constants/capabilities';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
@@ -1750,7 +1751,7 @@ function TestsList({
         if (!label) {
           const unjudged = (
             <Chip
-              label="N/A"
+              label={row.metrics ? NOT_APPLICABLE_LABEL : 'N/A'}
               size="small"
               variant="outlined"
               tabIndex={row.metrics ? 0 : undefined}

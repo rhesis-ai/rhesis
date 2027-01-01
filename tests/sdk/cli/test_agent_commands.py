@@ -470,5 +470,5 @@ def test_the_summary_names_the_metrics_that_judged_nothing():
 
     assert "  Refund policy: 4 of 4 (not applicable to 2 more)" in out
     assert (
-        "  Faithfulness: judged nothing, not applicable to 6 conversations. No retrieved context."
+        "  Faithfulness: not applicable to any of 6 conversations. No retrieved context."
     ) in out

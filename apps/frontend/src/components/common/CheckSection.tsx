@@ -12,6 +12,7 @@ import {
   type ResultCheck,
   type UnitCheck,
 } from '@/utils/result-checks';
+import { STATUS_LABEL } from '@/constants/outcomes';
 import CheckUnits from '@/components/common/CheckUnits';
 import CheckCitations from '@/components/common/CheckCitations';
 
@@ -24,7 +25,7 @@ const overlineSx = (theme: Theme) => ({
 
 function VerdictIcon({
   passed,
-  noVerdict = 'Not scored',
+  noVerdict = STATUS_LABEL.Inconclusive,
 }: {
   passed: boolean | null;
   noVerdict?: string;

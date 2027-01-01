@@ -606,7 +606,7 @@ describe('RequirementTable', () => {
     // Not "Scored" -- a metric with no pass/fail threshold is a permanent
     // outcome, not a provisional one, and "Scored" reads as if every other
     // result weren't also a score.
-    expect(screen.getByText('No verdict')).toBeInTheDocument();
+    expect(screen.getByText('Inconclusive')).toBeInTheDocument();
     expect(screen.queryByText('Scored')).not.toBeInTheDocument();
   });
 
@@ -632,7 +632,7 @@ describe('RequirementTable', () => {
     ).toBeInTheDocument();
   });
 
-  it('colors the "No verdict" legend swatch differently from the in-flight states', () => {
+  it('colors the "Inconclusive" legend swatch differently from the in-flight states', () => {
     renderWithClock(
       <RequirementTable
         matrix={makeMatrix()}
@@ -643,9 +643,9 @@ describe('RequirementTable', () => {
     );
 
     // Permanent (no verdict) and temporary (in-flight) states must not share
-    // a colour family, or a finished run's "No verdict" cells read as if
+    // a colour family, or a finished run's "Inconclusive" cells read as if
     // they were still being judged.
-    const noVerdictSwatch = screen.getByText('No verdict').previousSibling;
+    const noVerdictSwatch = screen.getByText('Inconclusive').previousSibling;
     const generatingSwatch = screen.getByText('Generating').previousSibling;
     expect(noVerdictSwatch).toHaveStyle({
       backgroundColor: lightTheme.palette.info.main,
@@ -665,7 +665,7 @@ describe('RequirementTable', () => {
       />
     );
 
-    for (const label of ['N/A', 'Error']) {
+    for (const label of ['Not applicable', 'Error']) {
       expect(screen.getByText(label).previousSibling).toHaveStyle({
         backgroundColor: 'rgba(0, 0, 0, 0)',
         borderStyle: 'solid',

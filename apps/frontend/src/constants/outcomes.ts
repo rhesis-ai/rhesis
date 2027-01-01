@@ -85,29 +85,6 @@ export const STATUS_LABEL: Record<TestResultStatus, string> = {
 export const NOT_APPLICABLE_LABEL = 'Not applicable';
 
 /**
- * "Every metric passed", for the one case the backend genuinely cannot
- * answer: a single **turn** within a multi-turn trace. A turn is finer than
- * anything the server stores an outcome for (a Trace row carries the
- * combined turn + conversation verdict, not a per-turn one), so this rule
- * has to live on the client.
- *
- * Use this ONLY for per-turn or per-metric-group summaries. For anything
- * that has an `execution`/`verdict` pair -- a test result, a trace -- use
- * `displayStatusOf` instead; re-deriving there is what this whole module
- * exists to prevent.
- *
- * Note this is deliberately weaker than the backend's `classify_metrics`:
- * it has no notion of a crashed metric or an inconclusive one, because a
- * turn summary has nowhere to render those. Empty means false, not "pass
- * by default".
- */
-export function allMetricsPassed(
-  metrics: Array<{ is_successful?: boolean | null }>
-): boolean {
-  return metrics.length > 0 && metrics.every(m => m.is_successful === true);
-}
-
-/**
  * A metric results map without the metrics whose target matched nothing in
  * the trace. Like the backend's `classify_metrics`, nothing counts them as
  * passed or failed.
@@ -125,7 +102,9 @@ export function applicableMetrics<T extends { not_applicable?: boolean }>(
 interface JudgedMetric {
   is_successful?: boolean | null;
   not_applicable?: boolean;
+  error?: string | boolean | null;
   override?: {
+    original_error?: string;
     original_value?: boolean | null;
     original_not_applicable?: boolean;
   };
@@ -160,8 +139,8 @@ export function automatedVerdicts(
 }
 
 /**
- * What verdicts add up to, like the backend's `classify_metrics`: a failure
- * wins, then a metric that reached no verdict, then a pass. Null without any.
+ * What verdicts add up to: a failure wins, then a metric that reached no
+ * verdict, then a pass. Null without any.
  */
 export function statusOfVerdicts(
   verdicts: (boolean | null)[]
@@ -169,6 +148,24 @@ export function statusOfVerdicts(
   if (verdicts.length === 0) return null;
   if (verdicts.includes(false)) return 'Fail';
   return verdicts.includes(null) ? 'Inconclusive' : 'Pass';
+}
+
+/**
+ * What a result's metrics said before any person, like the backend's
+ * `classify_metrics`: a metric that crashed makes it an error unless another
+ * one failed. Null when none had anything to judge.
+ */
+export function automatedStatusOf(
+  metrics: Record<string, JudgedMetric> | null | undefined
+): TestResultStatus | null {
+  const scored = Object.entries(automatedMetrics(metrics));
+  const judged = scored.filter(
+    ([, m]) => !(m?.override ? m.override.original_error : m?.error)
+  );
+  const status = statusOfVerdicts(
+    judged.map(([, m]) => m?.is_successful ?? null)
+  );
+  return status !== 'Fail' && judged.length < scored.length ? 'Error' : status;
 }
 
 // ---------------------------------------------------------------------------

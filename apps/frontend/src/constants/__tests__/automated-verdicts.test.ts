@@ -1,4 +1,4 @@
-import { automatedVerdicts } from '../outcomes';
+import { automatedStatusOf, automatedVerdicts } from '../outcomes';
 import {
   automatedMetricsPassed,
   hasConflictingAnnotation,
@@ -59,5 +59,28 @@ describe('a result with a metric that had nothing to judge', () => {
         result({ skipped }, { execution: 'ok', verdict: 'inconclusive' })
       )
     ).toBe(false);
+  });
+});
+
+describe('automatedStatusOf', () => {
+  const crashed = { is_successful: false, error: 'rate limited' };
+
+  it.each([
+    [{ skipped }, null],
+    [{ crashed }, 'Error'],
+    [{ crashed, failed: { is_successful: false } }, 'Fail'],
+    [{ undecidedThenPassed }, 'Inconclusive'],
+    [{ skipped, passed: { is_successful: true } }, 'Pass'],
+    [
+      {
+        judged: {
+          is_successful: true,
+          override: { original_value: null, original_error: 'rate limited' },
+        },
+      },
+      'Error',
+    ],
+  ])('of %j is %s', (metrics, status) => {
+    expect(automatedStatusOf(metrics as never)).toBe(status);
   });
 });

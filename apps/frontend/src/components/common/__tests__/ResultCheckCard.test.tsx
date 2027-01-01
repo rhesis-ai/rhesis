@@ -34,13 +34,13 @@ describe('ResultCheckCard', () => {
 
     expect(screen.getByText('Not applicable')).toBeInTheDocument();
     expect(screen.getByLabelText('Not applicable')).toBeInTheDocument();
-    expect(screen.queryByText('Not scored')).not.toBeInTheDocument();
+    expect(screen.queryByText('Inconclusive')).not.toBeInTheDocument();
   });
 
-  it('labels a check that could not reach a verdict as not scored', () => {
+  it('labels a check that could not reach a verdict as inconclusive', () => {
     render(<ResultCheckCard group={group(false)} />);
 
-    expect(screen.getByText('Not scored')).toBeInTheDocument();
+    expect(screen.getByText('Inconclusive')).toBeInTheDocument();
   });
 });
 

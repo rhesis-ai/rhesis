@@ -23,6 +23,7 @@ import type { CellState } from './verdict-model';
 import { cellHeight, isOutlined } from './verdict-strip-render';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { useRunClock } from './RunClockProvider';
+import { NOT_APPLICABLE_LABEL, STATUS_LABEL } from '@/constants/outcomes';
 import type { VerdictMatrix } from '@/utils/api-client/interfaces/test-run';
 
 interface RequirementTableProps {
@@ -272,9 +273,9 @@ function VerdictLegend() {
     { state: 'pending', label: 'Pending' },
     { state: 'generating', label: 'Generating' },
     { state: 'evaluating', label: 'Evaluating' },
-    { state: 'scored', label: 'No verdict' },
+    { state: 'scored', label: STATUS_LABEL.Inconclusive },
     { state: 'error', label: 'Error' },
-    { state: 'na', label: 'N/A' },
+    { state: 'na', label: NOT_APPLICABLE_LABEL },
   ];
 
   return (
@@ -348,11 +349,14 @@ function LegendExplainer() {
     ['Generating', 'The model is producing a response for the whole test.'],
     ['Evaluating', "Generation is done; this metric's judge is scoring it."],
     [
-      'No verdict',
+      STATUS_LABEL.Inconclusive,
       'The metric produced a score but has no pass/fail threshold -- permanent, not provisional.',
     ],
     ['Error', 'Execution failed for this test; not scored.'],
-    ['N/A', "This test isn't scoped to the requirement."],
+    [
+      NOT_APPLICABLE_LABEL,
+      "The metric had nothing to judge, or this test isn't scoped to the requirement.",
+    ],
   ];
 
   return (

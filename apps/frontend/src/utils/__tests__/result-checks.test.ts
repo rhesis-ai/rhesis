@@ -126,7 +126,7 @@ describe('noVerdictLabel', () => {
     expect(rule.reason).toBe(
       'The span has no timing; send traces to measure it.'
     );
-    expect(noVerdictLabel(judge)).toBe('Not scored');
+    expect(noVerdictLabel(judge)).toBe('Inconclusive');
     expect(countChecks(group.checks)).toEqual({ passed: 0, total: 0 });
   });
 });
