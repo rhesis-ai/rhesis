@@ -63,7 +63,20 @@ Say this too: the tests run the agent's tools for real, so writes belong on a te
 check makes the number of tests times 3 conversations.
 
 To check the files only, without a key, use `rhesis-ai/rhesis-action/validate@v2` after the checkout.
-More workflows, such as nightly runs: https://docs.rhesis.ai/docs/github-actions
+
+Two more actions take the same inputs and the same steps before them. Offer one when the developer
+asks for it or describes the problem it solves. Put each in its own workflow file and keep
+`rhesis.yml`: `drift` compares with its run on the default branch.
+
+| The developer wants | Action | What differs from the workflow above |
+|---|---|---|
+| To notice when a model provider changes something | `rhesis-ai/rhesis-action/drift@v2` | Runs on a `schedule`. The job needs `issues: write`, because it opens an issue when the agent got worse. No `fail-on`, no `comment` |
+| To know whether the agent can be tricked | `rhesis-ai/rhesis-action/red-team@v2` | Runs on a `schedule` or before a release, never on `pull_request`. Needs `purpose`, one sentence on what the agent does, or a `test-set` of the developer's own attacks. `fail-on` is `worse` or `any`. No `comment` |
+
+`red-team` sends real attacks to the agent. Before adding it, check which tools the agent can call and
+tell the developer if one of them sends, pays or deletes something outside a test copy.
+
+Complete workflows: https://docs.rhesis.ai/docs/github-actions
 
 ## Other CI systems
 

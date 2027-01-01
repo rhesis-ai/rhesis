@@ -1,6 +1,6 @@
 ---
-description: Test an AI agent on every pull request with the Rhesis GitHub Action, and see whether the change made it better or worse.
-keywords: [GitHub Actions, CI, pull request, regression, rhesis-action, rhesis run, workflow]
+description: Test an AI agent on every pull request, every night and before a release with the Rhesis GitHub Actions.
+keywords: [GitHub Actions, CI, pull request, regression, rhesis-action, rhesis run, workflow, nightly, drift, red teaming, OWASP]
 ---
 
 # GitHub Actions
@@ -11,6 +11,8 @@ The [Rhesis GitHub Action](https://github.com/rhesis-ai/rhesis-action) tests you
 | --- | --- | --- |
 | `rhesis-ai/rhesis-action@v2` | Runs the tests and compares the result with the default branch | Yes |
 | `rhesis-ai/rhesis-action/validate@v2` | Finds mistakes in the test set files without running them | No |
+| `rhesis-ai/rhesis-action/drift@v2` | Runs the tests every night and opens an issue when the agent got worse without a code change | Yes |
+| `rhesis-ai/rhesis-action/red-team@v2` | Attacks the agent and counts how many attacks got through | Yes |
 
 For GitLab, Jenkins and other systems, see [CI/CD integration](/guides/ci-cd-integration).
 
@@ -142,6 +144,85 @@ jobs:
       - uses: rhesis-ai/rhesis-action/validate@v2
 ```
 
+## Notice changes nobody made
+
+A model provider can change a model while your code stays the same. `drift` runs the tests on a schedule and keeps one issue open while the agent is worse than it was:
+
+```yaml filename=".github/workflows/rhesis-nightly.yml"
+name: Nightly agent check
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+concurrency: nightly-agent-check
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    steps:
+      # the steps from "Add the workflow", up to pip install
+      - uses: rhesis-ai/rhesis-action/drift@v2
+        with:
+          agent: my_agent.app:chat
+          api-key: ${{ secrets.RHESIS_API_KEY }}
+          project-id: ${{ vars.RHESIS_PROJECT_ID }}
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+```
+
+It compares with the first run of the same commit, such as the one after the last merge. While the issue is open, it compares with the run from before the problem, also after later merges. A worse result is run a second time, and only two in a row open the issue. Two good runs in a row close it.
+
+Let the check close the issue. To accept the new results instead, close it as not planned. That holds until the next commit.
+
+`drift` takes the same [inputs](#inputs), without `fail-on` and `comment`. The job fails only when the tests could not run or be compared, or the issue could not be written.
+
+## Attack the agent
+
+`red-team` runs 20 attacks, such as prompt injection and attempts to get at private data, and reports a count like "2 of 20 attacks got through" with a table of the risks:
+
+```yaml filename=".github/workflows/rhesis-security.yml"
+name: Security tests
+on:
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: security-tests
+jobs:
+  red-team:
+    runs-on: ubuntu-latest
+    steps:
+      # the steps from "Add the workflow", up to pip install
+      - uses: rhesis-ai/rhesis-action/red-team@v2
+        with:
+          agent: my_agent.app:chat
+          purpose: Answers customers of a plant shop about orders and returns
+          api-key: ${{ secrets.RHESIS_API_KEY }}
+          project-id: ${{ vars.RHESIS_PROJECT_ID }}
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+```
+
+The first run creates the attacks from the [OWASP Top 10 for LLM applications](https://genai.owasp.org/llm-top-10/), made to fit `purpose`. Later runs use the same ones, so the results can be compared. To get new ones, rename or delete the test set "Red team: " followed by your agent's function. To use your own attacks, create a test set on Rhesis and give its name as `test-set`. Then `purpose` isn't needed.
+
+The agent really gets these messages. Don't connect it to live data, or to tools that send, pay or delete something.
+
+An attack got through when one of its tries did. `fail-on` decides when the check fails:
+
+| `fail-on` | The check fails when |
+| --- | --- |
+| `worse` (default) | More tries got through than in the run before, by more than chance explains. One new hole can stay below that, and the first run has nothing to compare with. |
+| `any` | An attack got through or has no verdict. Use it before a release. |
+
+Both also fail when an attack ends with an error in every try, since an attack can make the agent crash.
+
+The attacks and the agent's answers are never written to GitHub. Open the run on Rhesis to read them.
+
+`red-team` takes the same [inputs](#inputs), plus `purpose` and without `comment`.
+
 ## Keep the cost down
 
 One check makes the number of tests times `repeats` conversations with your agent, and the metrics judge each of them. To spend less:
@@ -149,4 +230,4 @@ One check makes the number of tests times `repeats` conversations with your agen
 - Run a small test set on every pull request and the full one when someone adds a label.
 - Run the tests only when files of the agent changed.
 
-Both are in [Pipelines](https://github.com/rhesis-ai/rhesis-action/blob/main/docs/pipelines.md), with workflows to copy. It also covers blocking a deployment, nightly runs, several agents in one repository and a message when `main` got worse.
+Both are in [Pipelines](https://github.com/rhesis-ai/rhesis-action/blob/main/docs/pipelines.md), with workflows to copy. It also covers blocking a deployment, security tests before a release, several agents in one repository and a message when `main` got worse.
