@@ -643,6 +643,9 @@ def get_verdict_matrix(
                     # A reviewer's verdict wins over "not applicable" and over an error.
                     if effective_success is None and unjudged == MetricEntryKey.NOT_APPLICABLE:
                         chars.append(NOT_APPLICABLE_CHAR)
+                        # Known only now: there was no verdict to give.
+                        verdicts_planned -= 1
+                        verdicts_resolved -= 1
                     elif effective_success is None and unjudged == MetricEntryKey.ERROR:
                         chars.append(VERDICT_CHAR[Outcome.ERROR])
                     elif effective_success is True:

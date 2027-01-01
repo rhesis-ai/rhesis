@@ -449,7 +449,11 @@ class TestGetVerdictMatrix:
         test_db.commit()
         test_db.refresh(test_run)
 
-        row = get_verdict_matrix(test_db, test_run).rows[0]
+        matrix = get_verdict_matrix(test_db, test_run)
+        row = matrix.rows[0]
+        # A metric with nothing to judge gives no verdict, so none is counted or awaited.
+        expected = 1 if cell == "X" else 2
+        assert (matrix.kpis.verdicts_resolved, matrix.kpis.verdicts_planned) == (expected,) * 2
 
         index_b = plan["test_order"].index(str(setup["test_b"].id))
         assert row.verdicts[index_b] == cell
