@@ -6,6 +6,7 @@ import json
 import logging
 import time
 from collections.abc import Callable
+from decimal import Decimal
 from functools import partial
 from typing import Any
 
@@ -65,9 +66,14 @@ def _as_json(value: Any) -> Any:
     return json.loads(json.dumps(value, default=_plain))
 
 
-def _plain(value: Any) -> str:
-    """A value inside a result that JSON has no form for: a date, a UUID."""
-    return value.isoformat() if hasattr(value, "isoformat") else str(value)
+def _plain(value: Any) -> Any:
+    """A value inside a result that JSON has no form for: a date, a UUID, a number of numpy's."""
+    if isinstance(value, Decimal):
+        return float(value)
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    # numpy's and torch's scalars and arrays; as text, a score would be read as a category.
+    return value.tolist() if hasattr(value, "tolist") else str(value)
 
 
 class TestExecutor:

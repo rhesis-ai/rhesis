@@ -1,10 +1,12 @@
 """Sync agents that share an async HTTP client, called side by side on loops of their own."""
 
 import asyncio
+import gc
 import importlib
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from weakref import WeakSet
 
 import pytest
 
@@ -129,14 +131,32 @@ async def test_a_client_closed_in_the_agent_closes_its_connections(url, client):
     assert [connection.is_closed() for connection in seen] == [True]
 
 
+@pytest.mark.parametrize("closes", [True, False])
 @pytest.mark.asyncio
-async def test_connections_of_finished_loops_are_not_kept(url, client):
+async def test_connections_go_away_with_their_loop(url, client, closes):
+    loops = WeakSet()
+
+    def agent(message):
+        loop = asyncio.new_event_loop()
+        loops.add(loop)
+        reply = loop.run_until_complete(client.get(f"{url}/{message}"))
+        if closes:
+            loop.close()
+        return reply.text
+
+    assert await _run(agent, 10) == [str(i) for i in range(10)]
+    gc.collect()
+    assert len(loops) == 0
+
+
+@pytest.mark.asyncio
+async def test_async_functions_can_hand_sync_agents_to_threads(url, client):
     async def ask(message):
         return (await client.get(f"{url}/{message}")).text
 
-    def agent(message):
-        return asyncio.run(ask(message))
+    async def agent(message):
+        return await asyncio.to_thread(Framework(ask).run_sync, message)
 
-    await _run(agent, 10)
-    await _run(agent, 1)
-    assert len(connections._pools[client._transport._pool]) == 1
+    expected = [str(i) for i in range(20)]
+    tests, *own = await asyncio.gather(_run(agent, 20), *[ask(i) for i in range(20)])
+    assert (tests, own) == (expected, expected)

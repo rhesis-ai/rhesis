@@ -14,10 +14,11 @@ from rhesis.telemetry.context import get_root_trace_id, set_root_trace_id
 
 async def call(func: Callable, *args: Any, **kwargs: Any) -> Any:
     """*func*'s result: awaited, or read to its end, when it isn't finished yet."""
+    separate_loops()
+    app_loop.set(asyncio.get_running_loop())
     if inspect.iscoroutinefunction(func):
         result = await _finish(func(*args, **kwargs))
     else:
-        separate_loops()
         result = await _call_sync(func, args, kwargs)
     return await _call_sync(_join, (result,), {}) if inspect.isgenerator(result) else result
 
@@ -28,7 +29,6 @@ async def _call_sync(func: Callable, args: tuple, kwargs: dict) -> Any:
     function and the tracer."""
     loop = asyncio.get_running_loop()
     context = contextvars.copy_context()
-    context.run(app_loop.set, loop)
     result, trace_id = await loop.run_in_executor(
         None, partial(context.run, _on_thread, func, args, kwargs)
     )

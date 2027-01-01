@@ -228,7 +228,7 @@ bot = SupportBot()
 ask = endpoint(name="support_bot")(bot.ask)
 ```
 
-Tests call the function side by side. An `async` function runs on your app's event loop, and a sync one on a thread. A sync function can call an agent's `run_sync` or `asyncio.run`, and can share the agent and its HTTP client with the rest of your app.
+Tests call the function side by side. An `async` function runs on your app's event loop, and a sync one on a thread. A sync function can call an agent's `run_sync` or `asyncio.run`, and can share the agent and its HTTP client with the rest of your app. This also works when an `async` function hands such a call to `asyncio.to_thread`. In threads that you start in another way, give each one its own async client.
 
 Avoid blocking calls inside an `async` function, such as `time.sleep` or `requests.get`. They hold up your app's event loop, so tests wait for each other, and in a web app your other requests wait too. If you can't avoid them, write the function as a sync one.
 

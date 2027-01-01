@@ -9,6 +9,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -216,3 +217,15 @@ async def test_a_metric_with_a_date_in_its_details_reaches_the_platform():
     inputs = {"input": "a", "output": "b"}
     result = await Executor().execute_metric(metric, "metric", inputs, list(inputs))
     assert result["details"] == {"at": "2026-01-02T00:00:00"}
+
+
+@pytest.mark.asyncio
+async def test_a_score_that_is_not_a_plain_number_stays_a_number():
+    numpy = pytest.importorskip("numpy")
+
+    def metric(input, output):
+        return {"score": numpy.float32(0.5), "details": {"n": numpy.int64(3), "d": Decimal("0.5")}}
+
+    inputs = {"input": "a", "output": "b"}
+    result = await Executor().execute_metric(metric, "metric", inputs, list(inputs))
+    assert (result["score"], result["details"]) == (0.5, {"n": 3, "d": 0.5})
