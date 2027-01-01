@@ -109,8 +109,6 @@ async function passMappingTest(user: User) {
 }
 
 describe('Endpoint create drawer — mapping test errors', () => {
-  jest.setTimeout(15000);
-
   beforeEach(() => mockTestEndpoint.mockReset());
 
   it('shows why the target could not be reached', async () => {
@@ -176,8 +174,6 @@ describe('Endpoint create drawer — mapping test errors', () => {
 });
 
 describe('Endpoint create drawer — steps and submit', () => {
-  jest.setTimeout(20000);
-
   beforeEach(() => {
     mockTestEndpoint.mockReset();
     mockTestEndpoint.mockResolvedValue({ raw_response: { text: 'hi' } });

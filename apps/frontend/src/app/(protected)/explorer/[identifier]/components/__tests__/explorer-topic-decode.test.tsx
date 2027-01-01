@@ -76,8 +76,6 @@ const withoutDialogAnimation = (outer: Theme) =>
     components: { MuiDialog: { defaultProps: { transitionDuration: 0 } } },
   });
 
-jest.setTimeout(15000);
-
 describe('ExplorerDetail topic URI decoding', () => {
   it('renders topics with literal percent signs without throwing URIError', async () => {
     const topics: Topic[] = [

@@ -112,11 +112,6 @@ const addATest = async (input: string) => {
   return user;
 };
 
-// ExplorerDetail is large and these tests drive whole journeys through it, so
-// a CI runner takes several times longer than a laptop. The endpoint form
-// tests raise the 5s default for the same reason.
-jest.setTimeout(15000);
-
 describe('adding a test', () => {
   it('names the box\u2019s button apart from the one that opens the form', () => {
     renderDetail();

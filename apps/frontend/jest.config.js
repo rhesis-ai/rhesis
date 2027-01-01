@@ -10,6 +10,9 @@ const customJestConfig = {
   setupFiles: ['<rootDir>/jest.polyfills.js'],
   setupFilesAfterEnv: ['<rootDir>/jest.setup.js'],
   testEnvironment: 'jsdom',
+  // A busy CI runner takes several times longer than a laptop, above all for
+  // accessibility checks and whole form journeys.
+  testTimeout: 20000,
   // Tell Jest which directory trees to scan for tests. Default is
   // <rootDir>; we add ee/frontend/src so EE feature tests under
   // ee/frontend/src/<feature>/__tests__/ are discovered alongside
