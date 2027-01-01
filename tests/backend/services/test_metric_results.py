@@ -409,11 +409,11 @@ class TestOverridesOfErroredMetrics:
 
     @pytest.mark.parametrize("passed", [True, False], ids=["pass", "fail"])
     def test_on_a_trace(self, passed):
-        from rhesis.backend.app.services.annotation_override.trace import _override_entry
+        from rhesis.backend.app.services.annotation_override.entry import override_entry
 
         entry = dict(RATE_LIMITED)
         for verdict in (not passed, passed):
-            _override_entry(entry, verdict, "ann", "user", "now")
+            override_entry(entry, verdict, "ann", "user", "now")
 
         assert entry["is_successful"] is passed and "error" not in entry
         assert entry["override"]["original_error"] == "rate limited"

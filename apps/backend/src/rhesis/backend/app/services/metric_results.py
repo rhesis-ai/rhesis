@@ -64,6 +64,7 @@ TURN_TARGET = "turn"
 OVERRIDE_KEY = "override"
 ORIGINAL_VALUE_KEY = "original_value"
 ORIGINAL_ERROR_KEY = "original_error"
+ORIGINAL_NOT_APPLICABLE_KEY = "original_not_applicable"
 #: Key of the metrics dict inside ``test_result.test_metrics``.
 METRICS_KEY = "metrics"
 #: Longest span id a row stores (OpenTelemetry span ids are 16 hex characters).
@@ -144,10 +145,10 @@ def _as_bool(value: Any) -> Optional[bool]:
 
 def override_state(entry: Mapping[str, Any]) -> Tuple[Optional[bool], bool]:
     """``(automated_success, has_override)`` of a stored entry, as ``v_metric_stats`` read it.
-    A metric that errored has no automated verdict."""
+    A metric that errored, or had nothing to judge, has no automated verdict."""
     override = entry.get(OVERRIDE_KEY)
     has_override = isinstance(override, dict) and bool(override)
-    if entry_error(entry):
+    if entry_error(entry) or (has_override and override.get(ORIGINAL_NOT_APPLICABLE_KEY)):
         return None, has_override
     automated = _verdict(entry.get(MetricEntryKey.IS_SUCCESSFUL))
     if has_override and ORIGINAL_VALUE_KEY in override:
@@ -461,6 +462,7 @@ def mirror_override(
         effective_verdict(entry),
         automated,
         has_override,
+        entry.get(MetricEntryKey.NOT_APPLICABLE) is True,
     )
 
 

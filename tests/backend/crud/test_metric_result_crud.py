@@ -202,7 +202,7 @@ class TestReads:
             ],
         )
 
-        set_metric_override(test_db, key, "m", True, False, True)
+        set_metric_override(test_db, key, "m", True, False, True, False)
 
         rows = {r.level: r for r in stored(test_db, test_result_id=result.id)}
         metric = rows[MetricResultLevel.METRIC.value]
