@@ -7,7 +7,7 @@ import StatusChip from '@/components/common/StatusChip';
 import AnnotationDrawer from '@/components/annotations/AnnotationDrawer';
 import {
   allMetricsPassed,
-  applicableMetrics,
+  automatedMetrics,
   displayStatusOf,
 } from '@/constants/outcomes';
 import {
@@ -16,6 +16,7 @@ import {
   type AnnotationTargetType,
 } from '@/utils/api-client/interfaces/annotation';
 import type { SpanNode } from '@/utils/api-client/interfaces/telemetry';
+import type { OverrideMarker } from '@/utils/api-client/interfaces/test-results';
 import type {
   InferredTarget,
   MentionOption,
@@ -43,6 +44,7 @@ interface MetricEntry {
   score?: number | null;
   reason?: string;
   not_applicable?: boolean;
+  override?: OverrideMarker;
 }
 
 function sectionMetrics(section: unknown): Record<string, MetricEntry> {
@@ -90,7 +92,8 @@ export default function TraceAnnotationDrawer({
     [selectedSpan]
   );
 
-  const metricValues = Object.values(applicableMetrics(metrics));
+  const judged = automatedMetrics(metrics);
+  const metricValues = Object.values(judged);
   const passedCount = metricValues.filter(m => m.is_successful).length;
   const hasMetrics = Object.keys(metrics).length > 0;
 
@@ -105,7 +108,7 @@ export default function TraceAnnotationDrawer({
         | Record<string, unknown>
         | undefined;
       const stored = sectionMetrics(traceMetrics?.turn_metrics);
-      const turnMetrics = applicableMetrics(stored);
+      const turnMetrics = automatedMetrics(stored);
       if (Object.keys(stored).length > 0 && !Object.keys(turnMetrics).length) {
         return 'not_applicable';
       }
@@ -118,8 +121,8 @@ export default function TraceAnnotationDrawer({
     }
 
     if (target.type === 'metric' && target.reference) {
-      const metric = metrics[target.reference];
-      if (metric?.not_applicable) return 'not_applicable';
+      const metric = judged[target.reference];
+      if (!metric && metrics[target.reference]) return 'not_applicable';
       return metric?.is_successful ? 'passed' : 'failed';
     }
 

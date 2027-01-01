@@ -1739,7 +1739,14 @@ function TestsList({
         const label = row.label;
         const score = params.value;
         if (!label) {
-          const unjudged = <Chip label="N/A" size="small" variant="outlined" />;
+          const unjudged = (
+            <Chip
+              label="N/A"
+              size="small"
+              variant="outlined"
+              tabIndex={row.metrics ? 0 : undefined}
+            />
+          );
           // Evaluated, but no metric had anything to judge: the reasons say why.
           return row.metrics ? (
             <ScoreMetricsTooltip metrics={row.metrics}>
@@ -1752,6 +1759,7 @@ function TestsList({
         return (
           <ScoreMetricsTooltip metrics={row.metrics}>
             <Chip
+              tabIndex={0}
               label={score != null ? score.toFixed(2) : 'N/A'}
               size="small"
               color={getLabelColor(label)}

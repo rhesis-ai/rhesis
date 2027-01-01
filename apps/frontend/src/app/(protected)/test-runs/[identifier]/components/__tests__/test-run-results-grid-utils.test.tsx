@@ -3,6 +3,7 @@ import { render } from '@/test-utils';
 import { axe } from 'jest-axe';
 import GridBadge from '@/components/common/GridBadge';
 import {
+  getFailedMetricNames,
   getPromptContent,
   getTestResultDisplayStatus,
 } from '../test-run-results-grid-utils';
@@ -63,7 +64,26 @@ describe('getTestResultDisplayStatus', () => {
     );
 
     expect(status.count).toBe('1/1');
-    expect(status.automatedPassed ?? true).toBe(true);
+    expect(status.passed).toBe(true);
+  });
+
+  it('reads a multi-turn row and the failed names as the metrics scored', () => {
+    const judged = {
+      ...result({
+        Refund: {
+          is_successful: false,
+          override: { original_value: null, original_not_applicable: true },
+        },
+        Politeness: { is_successful: true },
+      }),
+      test_output: { goal_evaluation: {} },
+      last_annotation: { status: { name: 'Pass' } },
+    } as unknown as TestResultDetail;
+    const status = getTestResultDisplayStatus(judged, true);
+
+    expect(status.count).toBe('1/1');
+    expect(status.automatedPassed).toBe(true);
+    expect(getFailedMetricNames(judged)).toEqual([]);
   });
 
   it('renders the Not applicable badge accessibly', async () => {

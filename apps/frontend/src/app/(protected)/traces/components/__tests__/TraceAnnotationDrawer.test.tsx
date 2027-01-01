@@ -42,13 +42,19 @@ describe('TraceAnnotationDrawer', () => {
     expect(screen.queryByTestId('status-chip')).not.toBeInTheDocument();
   });
 
-  it('says Not applicable, not Failed, when no metric had anything to judge', () => {
+  it.each([
+    { is_successful: null, not_applicable: true },
+    {
+      is_successful: false,
+      override: { original_value: null, original_not_applicable: true },
+    },
+  ])('says Not applicable, not Failed, when nothing was judged', Tone => {
     renderDrawer({
       execution: 'ok',
       verdict: 'inconclusive',
       trace_metrics: {
         turn_metrics: {
-          metrics: { Tone: { is_successful: null, not_applicable: true } },
+          metrics: { Tone },
         },
       },
     } as unknown as Partial<SpanNode>);

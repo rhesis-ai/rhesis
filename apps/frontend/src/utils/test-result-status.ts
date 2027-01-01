@@ -208,7 +208,15 @@ export function isPassedStatusName(statusName: string): boolean {
  * @returns True if there's a conflicting annotation, false otherwise
  */
 export function hasConflictingAnnotation(test: TestResultDetail): boolean {
-  return !!test.last_annotation && test.matches_annotation === false;
+  const metrics = test.test_metrics?.metrics ?? {};
+  // No metric had anything to judge, so a person's verdict disagrees with nothing.
+  const nothingJudged =
+    Object.keys(metrics).length > 0 && automatedVerdicts(metrics).length === 0;
+  return (
+    !nothingJudged &&
+    !!test.last_annotation &&
+    test.matches_annotation === false
+  );
 }
 
 export function isGoalMetricName(name: string): boolean {

@@ -129,17 +129,31 @@ interface JudgedMetric {
 }
 
 /**
- * Each metric's own verdict, before any person's; null when it gave none. A
- * metric that had nothing to judge is left out, whatever a person said since.
+ * The metrics as they scored, before any person's verdict. One that had nothing
+ * to judge is left out, whatever a person said since.
  */
+export function automatedMetrics<T extends JudgedMetric>(
+  metrics: Record<string, T> | null | undefined
+): Record<string, T> {
+  return Object.fromEntries(
+    Object.entries(applicableMetrics(metrics))
+      .filter(([, metric]) => !metric?.override?.original_not_applicable)
+      .map(([name, metric]) => [
+        name,
+        metric?.override
+          ? { ...metric, is_successful: metric.override.original_value ?? null }
+          : metric,
+      ])
+  );
+}
+
+/** Each metric's own verdict, before any person's; null when it gave none. */
 export function automatedVerdicts(
   metrics: Record<string, JudgedMetric> | null | undefined
 ): (boolean | null)[] {
-  return Object.values(applicableMetrics(metrics))
-    .filter(metric => !metric.override?.original_not_applicable)
-    .map(
-      metric => metric.override?.original_value ?? metric.is_successful ?? null
-    );
+  return Object.values(automatedMetrics(metrics)).map(
+    metric => metric?.is_successful ?? null
+  );
 }
 
 // ---------------------------------------------------------------------------

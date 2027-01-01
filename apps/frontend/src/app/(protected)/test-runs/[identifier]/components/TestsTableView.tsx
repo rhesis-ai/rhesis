@@ -566,7 +566,7 @@ export default function TestsTableView({
                         }`
                 }
               >
-                <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                <Box role="img" sx={{ display: 'flex', alignItems: 'center' }}>
                   {status.hasExecutionError ? (
                     <ErrorOutlineIcon
                       sx={{ fontSize: rem(20), color: 'warning.main' }}
