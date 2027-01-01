@@ -47,11 +47,18 @@ def test_validate_evaluate_inputs(metric):
     with pytest.raises(ValueError):
         metric._validate_evaluate_inputs("input", 1, "expected_output", ["context"])
 
-    # Missing ground truth when required
-    with pytest.raises(ValueError):
-        metric._validate_evaluate_inputs(
-            "input", "output", expected_output=None, context=["context"]
-        )
+
+def test_nothing_to_judge_without_what_the_metric_requires(metric):
+    assert metric._nothing_to_judge("expected", ["context"]) is None
+    for expected, context, missing in (
+        (None, ["context"], "expected response"),
+        (" ", ["context"], "expected response"),
+        ("expected", None, "retrieved context"),
+        ("expected", ["", "  "], "retrieved context"),
+    ):
+        result = metric._nothing_to_judge(expected, context)
+        assert result.details["not_applicable"] is True
+        assert missing in result.details["reason"]
 
 
 def test_get_base_details(metric):

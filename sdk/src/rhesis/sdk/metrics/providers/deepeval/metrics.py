@@ -6,7 +6,11 @@ from rhesis.sdk.metrics.arguments import evaluation_arguments
 from rhesis.sdk.metrics.base import MetricResult, MetricType
 from rhesis.sdk.metrics.expectations import ExpectationsLike
 from rhesis.sdk.metrics.providers.deepeval.metric_base import DeepEvalMetricBase
-from rhesis.sdk.metrics.providers.native.rules import NO_CONTEXT, rule_not_applicable
+from rhesis.sdk.metrics.providers.native.rules import (
+    NO_CONTEXT,
+    has_documents,
+    rule_not_applicable,
+)
 from rhesis.sdk.metrics.utils import resilient_evaluation, retry_evaluation
 from rhesis.sdk.models.base import BaseLLM
 
@@ -88,7 +92,7 @@ class DeepEvalFaithfulness(DeepEvalMetricBase):
         trace: Optional[Trace] = None,
     ) -> MetricResult:
         context = trace.context
-        if not context:
+        if not has_documents(context):
             return rule_not_applicable(NO_CONTEXT)
         test_case = self._create_test_case(input, output, context=context)
         await self._metric.a_measure(test_case)
@@ -133,7 +137,7 @@ class DeepEvalContextualRelevancy(DeepEvalMetricBase):
         self, input: Optional[str] = None, trace: Optional[Trace] = None
     ) -> MetricResult:
         context = trace.context
-        if not context:
+        if not has_documents(context):
             return rule_not_applicable(NO_CONTEXT)
         test_case = self._create_test_case(input=input, context=context)
         await self._metric.a_measure(test_case)
@@ -191,7 +195,7 @@ class DeepEvalContextualPrecision(DeepEvalMetricBase):
     ) -> MetricResult:
         context = trace.context
         expected_output = expectations.response if expectations else None
-        if not context:
+        if not has_documents(context):
             return rule_not_applicable(NO_CONTEXT)
         test_case = self._create_test_case(input, output, expected_output, context)
         await self._metric.a_measure(test_case)
@@ -249,7 +253,7 @@ class DeepEvalContextualRecall(DeepEvalMetricBase):
     ) -> MetricResult:
         context = trace.context
         expected_output = expectations.response if expectations else None
-        if not context:
+        if not has_documents(context):
             return rule_not_applicable(NO_CONTEXT)
         test_case = self._create_test_case(input, output, expected_output, context)
         await self._metric.a_measure(test_case)

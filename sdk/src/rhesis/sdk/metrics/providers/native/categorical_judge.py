@@ -10,7 +10,7 @@ from rhesis.sdk.metrics.mentions import missing
 from rhesis.sdk.metrics.providers.native.base import JudgeBase
 from rhesis.sdk.metrics.providers.native.categorical_scorers import Evidence, scorer_for
 from rhesis.sdk.metrics.providers.native.configs import CategoricalJudgeConfig, JudgeInput
-from rhesis.sdk.metrics.providers.native.rules import NO_CONTEXT, rule_not_applicable
+from rhesis.sdk.metrics.providers.native.rules import rule_not_applicable
 from rhesis.sdk.metrics.providers.native.span_references import with_citations
 from rhesis.sdk.models.base import BaseDecisionModel, BaseLLM
 
@@ -216,8 +216,8 @@ class CategoricalJudge(JudgeBase):
         input, output, template_vars, rendered = self._judge_vars(trace, input, output)
         context = template_vars["context"]
         self._validate_evaluate_inputs(input, output, expected, context)
-        if self.requires_context and not context:
-            return rule_not_applicable(NO_CONTEXT)
+        if skipped := self._nothing_to_judge(expected, context):
+            return skipped
 
         scorer = scorer_for(self)
         request = scorer.prepare(

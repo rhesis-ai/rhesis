@@ -115,7 +115,8 @@ A run in a few hundred tokens. Poll it until `run.status` is no longer `"queued"
 
 **Returns:** while running `run` (`id`, `status`, `done`, `of`) and `url`; when done `run`
 (`code`, `tests`, `repeats`, `minutes`, `cost_usd`), `verdict`, `metrics` (`name`, `passed`,
-`of`), `failures` (the top 5 groups as in `list_failure_groups`, one `sample` each),
+`of`, and `not_applicable` when it could not judge some conversations), `never_applied` (`name`,
+`count`, `reason`: metrics that judged nothing in this run, so tell the user), `failures` (the top 5 groups as in `list_failure_groups`, one `sample` each),
 `held_out` (`tests`, `passed`, `of`: the tests a test set file holds out, left out of everything
 else here), `effects` (`probe`, `tests_changed`, `keys_changed`), `errors`, `not_judged`, `warnings`
 (`code`, `count`, `fix`; `probe_failed` also names the `probe` and its `error`), `url`.
@@ -278,7 +279,8 @@ Get full details of a specific test result. Use this to drill into individual fa
 **Key fields in the response:**
 - `test_output.output` — the endpoint's actual response text
 - `test_metrics.metrics` — dict of metric name → evaluation result, each containing:
-  - `is_successful` — whether this metric passed
+  - `is_successful` — whether this metric passed; null when it gave no verdict, which is not a fail
+  - `not_applicable` — true when the metric had nothing to judge; `reason` says what was missing
   - `score` — the numeric or categorical score
   - `reason` — the evaluator's explanation of why this score was given (most useful for failure analysis)
   - `threshold` — the pass/fail threshold (numeric metrics)

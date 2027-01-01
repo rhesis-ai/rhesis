@@ -13,7 +13,7 @@ from rhesis.sdk.metrics.mentions import missing
 from rhesis.sdk.metrics.providers.native.base import JudgeBase
 from rhesis.sdk.metrics.providers.native.configs import JudgeInput, NumericJudgeConfig
 from rhesis.sdk.metrics.providers.native.evaluation_patterns import NumericEvaluationMixin
-from rhesis.sdk.metrics.providers.native.rules import NO_CONTEXT, rule_not_applicable
+from rhesis.sdk.metrics.providers.native.rules import rule_not_applicable
 from rhesis.sdk.metrics.providers.native.span_references import (
     SPAN_REFERENCE_INSTRUCTION,
     SpanReferences,
@@ -254,8 +254,8 @@ class NumericJudge(JudgeBase, NumericEvaluationMixin):
             else self._goal_place(trace)
         )
         self._validate_evaluate_inputs(input, output, expected, context)
-        if self.requires_context and not context:
-            return rule_not_applicable(NO_CONTEXT)
+        if skipped := self._nothing_to_judge(expected, context):
+            return skipped
 
         prompt = self._get_prompt_template(input, output, expected or "", context, **template_vars)
 
