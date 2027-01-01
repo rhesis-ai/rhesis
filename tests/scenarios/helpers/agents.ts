@@ -1,6 +1,6 @@
 /* Agents and tools (G1-G8, I7): a sandbox project, the Architect, project migration, the command line. */
 import { expect } from '@playwright/test';
-import { execFileSync, spawn, spawnSync } from 'child_process';
+import { execFileSync, spawn, spawnSync, type ChildProcess } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -166,9 +166,11 @@ export function cliHome(sc: Scenario, folder: string) {
     fs.appendFileSync(path.join(sc.dir, 'cli.log'), `$ rhesis ${args.join(' ')}\n${out}\n`);
     return { rc: r.status ?? 1, out };
   };
-  /** Start a command that waits for something else. */
+  const started: ChildProcess[] = [];
+  /** Start a command that waits for something else. `remove` ends it if it still waits. */
   const start = (args: string[]) => {
     const child = spawn(rhesis, args, { cwd: dir, env: full, stdio: ['ignore', 'pipe', 'pipe'] });
+    started.push(child);
     let text = '';
     child.stdout.on('data', d => (text += d));
     child.stderr.on('data', d => (text += d));
@@ -186,7 +188,11 @@ export function cliHome(sc: Scenario, folder: string) {
   git('init', '-q', '-b', 'main');
   const made = run(['init', '--local', '--url', BACKEND]);
   if (made.rc !== 0) throw new Error(`rhesis init: ${made.out}`);
-  return { dir, git, run, start, remove: () => fs.rmSync(home, { recursive: true, force: true }) };
+  const remove = () => {
+    started.forEach(child => child.kill());
+    fs.rmSync(home, { recursive: true, force: true });
+  };
+  return { dir, git, run, start, remove };
 }
 
 /** `rhesis login`, allowed in the browser as the local admin. */

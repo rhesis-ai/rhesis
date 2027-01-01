@@ -191,9 +191,11 @@ def release_conversation(state, P):
     goal = seed.conversation("Get a refund for ORD-123456", 3, tool_calls=seed.REFUND_CALLS)
     ts = seed.new_set(P, "Release conversation", [goal])
     play_with(state["judge_model"])
-    run = seed.execute(P, ts, state["endpoints"]["E1"])
-    print("release conversation run", seed.wait_run(P, run), flush=True)
-    play_with(None)
+    try:
+        run = seed.execute(P, ts, state["endpoints"]["E1"])
+        print("release conversation run", seed.wait_run(P, run), flush=True)
+    finally:
+        play_with(None)
     res = next(r for r in seed.results(P, run) if r.get("test_output"))
     statuses = {s["name"]: s["id"] for s in rows(req("GET", "/statuses/?limit=100"))}
     fail = statuses.get("Fail") or statuses["Failed"]

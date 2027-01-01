@@ -39,11 +39,11 @@ the seed signs an enterprise licence with. The pair only works on this local sta
 
 `./rh scenarios` checks the backend and frontend answer, starts the helpers (mock judge, support
 stub, mail catcher, mock identity provider, code runner, connector app, and in the full tier the
-travel agent), seeds when needed, runs Playwright one scenario at a time and prints a pass/fail summary with the outcome file, video and trace of each
-failure. It stops the helpers when it ends. It seeds again by itself when the database was reset
-since the last seed. All ports come from `scripts/rh/ports.sh`, so two worktrees can run the
-suite at once. A helper that already answers its health check is reused; anything else on its
-port stops the run.
+travel agent), seeds when needed, runs Playwright one scenario at a time and prints a pass/fail
+summary with the outcome file, video and trace of each failure. It stops the helpers when it ends.
+It seeds again by itself when the database was reset since the last seed. All ports come from
+`scripts/rh/ports.sh`, so two worktrees can run the suite at once. A helper that already answers its
+health check is reused; anything else on its port stops the run.
 
 | Tier        | Needs                                                                                                                                                                    | Takes            |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------- |
