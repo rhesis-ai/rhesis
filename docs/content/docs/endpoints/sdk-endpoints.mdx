@@ -258,6 +258,8 @@ Calling `run_sync` or `asyncio.run` inside an `async` function fails in any Pyth
 
 - **Auto-reconnect**: The SDK reconnects automatically with exponential backoff
   if the connection is lost.
+- **Long calls**: The connection runs on a thread of its own, so it stays open while a
+  function blocks your app's event loop.
 - **Re-registration**: Functions are re-registered on reconnect.
 - **Status sync**: Adding or modifying functions updates endpoints automatically.
   Removing a function marks its endpoint as `Inactive`.
