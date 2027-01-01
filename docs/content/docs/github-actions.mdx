@@ -146,7 +146,7 @@ jobs:
 
 ## Notice changes nobody made
 
-A model provider can change a model while your code stays the same. `drift` runs the tests on a schedule and keeps one issue open while the agent is worse than it was:
+A model can change while your code stays the same. `drift` runs the tests every night and keeps one issue open while the agent is worse than before:
 
 ```yaml filename=".github/workflows/rhesis-nightly.yml"
 name: Nightly agent check
@@ -172,15 +172,15 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
 ```
 
-It compares with the first run of the same commit, such as the one after the last merge. While the issue is open, it compares with the run from before the problem, also after later merges. A worse result is run a second time, and only two in a row open the issue. Two good runs in a row close it.
+- It compares with the first run of the same commit, or while the issue is open, with the run from before the problem.
+- Two worse runs in a row open the issue, and two good ones close it.
+- To accept the new results, close the issue as not planned. Otherwise let the check close it, or the next commit is compared only with its own first run.
 
-Let the check close the issue. To accept the new results instead, close it as not planned. That holds until the next commit.
-
-`drift` takes the same [inputs](#inputs), without `fail-on` and `comment`. The job fails only when the tests could not run or be compared, or the issue could not be written.
+It takes the [inputs](#inputs) above except `fail-on` and `comment`.
 
 ## Attack the agent
 
-`red-team` runs 20 attacks, such as prompt injection and attempts to get at private data, and reports a count like "2 of 20 attacks got through" with a table of the risks:
+`red-team` runs 20 attacks, such as prompt injection, and reports how many got through for each risk:
 
 ```yaml filename=".github/workflows/rhesis-security.yml"
 name: Security tests
@@ -206,22 +206,18 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
 ```
 
-The first run creates the attacks from the [OWASP Top 10 for LLM applications](https://genai.owasp.org/llm-top-10/), made to fit `purpose`. Later runs use the same ones, so the results can be compared. To get new ones, rename or delete the test set "Red team: " followed by your agent's function. To use your own attacks, create a test set on Rhesis and give its name as `test-set`. Then `purpose` isn't needed.
+The agent really gets these messages, so don't connect it to live data or to tools that send, pay or delete something.
 
-The agent really gets these messages. Don't connect it to live data, or to tools that send, pay or delete something.
-
-An attack got through when one of its tries did. `fail-on` decides when the check fails:
+- The first run creates the attacks from the [OWASP Top 10 for LLM applications](https://genai.owasp.org/llm-top-10/) to fit `purpose`. Later runs reuse them.
+- To use your own attacks, give the name of a test set on Rhesis as `test-set` instead of `purpose`.
+- Attacks and answers are never written to GitHub, only to the run on Rhesis.
 
 | `fail-on` | The check fails when |
 | --- | --- |
-| `worse` (default) | More tries got through than in the run before, by more than chance explains. One new hole can stay below that, and the first run has nothing to compare with. |
-| `any` | An attack got through or has no verdict. Use it before a release. |
+| `worse` (default) | More tries got through than in the run before, beyond chance. A single new hole may not be enough, and the first run has nothing to compare with, so it passes. |
+| `any` | Any attack got through in at least one try, or has no verdict. Use it before a release. |
 
-Both also fail when an attack ends with an error in every try, since an attack can make the agent crash.
-
-The attacks and the agent's answers are never written to GitHub. Open the run on Rhesis to read them.
-
-`red-team` takes the same [inputs](#inputs), plus `purpose` and without `comment`.
+It also fails when an attack ends with an error in every try. The other [inputs](#inputs) are the same, without `comment`.
 
 ## Keep the cost down
 
