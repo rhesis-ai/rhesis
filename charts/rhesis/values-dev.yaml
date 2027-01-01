@@ -1,3 +1,4 @@
+# Not used any more: dev reads its values from rhesis-gitops. Change them there.
 # Dev environment overrides for charts/rhesis/values.yaml
 # Merged on top of values.yaml by ArgoCD.
 

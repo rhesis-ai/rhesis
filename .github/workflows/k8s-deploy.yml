@@ -1,5 +1,8 @@
 name: "[Deploy] K8s via ArgoCD (reusable)"
 
+# dev: asks the Deploy workflow in rhesis-gitops, which commits the tags there
+# (.github/scripts/request-deploy.sh). stg and prd work as described below.
+#
 # Sets image tags on the ArgoCD Application, then syncs it and waits for health.
 # The logic lives in .github/scripts/argocd-set-image-tags.sh (atomic tag write
 # through the Kubernetes API) and .github/scripts/argocd-sync.sh.
@@ -17,6 +20,7 @@ name: "[Deploy] K8s via ArgoCD (reusable)"
 #   DEPLOY_CI_GATEWAY_<ENV>      terraform output deploy_ci_gateway_server
 #   ARGOCD_SERVER_<ENV>          ArgoCD hostname, without scheme (sync and wait)
 #   ARGOCD_AUTH_TOKEN_<ENV>      ArgoCD API token (sync and wait)
+#   GITOPS_DEPLOY_APP_PRIVATE_KEY  GitHub App that may start that workflow (dev)
 
 on:
   workflow_call:
@@ -54,7 +58,36 @@ permissions:
   contents: read
 
 jobs:
+  request:
+    if: inputs.environment == 'dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+
+      - name: Generate a token
+        id: token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.GITOPS_DEPLOY_APP_ID }}
+          private-key: ${{ secrets.GITOPS_DEPLOY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: rhesis-gitops
+
+      - name: Deploy and wait
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          TAG: ${{ inputs.tag }}
+          SERVICE: ${{ inputs.service }}
+          EVENT: ${{ github.event_name }}
+        run: .github/scripts/request-deploy.sh
+
   deploy:
+    if: inputs.environment != 'dev'
     # Self-hosted runner inside the target cluster's VPC so ArgoCD's internal
     # hostname (e.g. dev-argocd.rhesis.ai) resolves via kube-dns. Build/push
     # jobs stay on ubuntu-latest because Artifact Registry is public.
