@@ -86,8 +86,6 @@ async function goToConnection(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('Endpoint create drawer — auto-configure', () => {
-  jest.setTimeout(10000);
-
   it('opens auto-configure from the Connection step', async () => {
     const user = userEvent.setup({ delay: null });
     renderDrawer();
