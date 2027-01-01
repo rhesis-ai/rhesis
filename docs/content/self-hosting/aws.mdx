@@ -2,10 +2,9 @@ import { CodeBlock } from '@/components/CodeBlock'
 
 # AWS (ECS Fargate)
 
-This guide runs Rhesis on AWS managed services: ECS Fargate for the containers, RDS for PostgreSQL,
-ElastiCache for Redis and S3 for files. There are no servers or Kubernetes clusters to look after.
-It covers what to create and the settings Rhesis needs on each service. Create the resources with
-the tool you already use, such as Terraform, CloudFormation or the console.
+Run Rhesis on AWS managed services: ECS Fargate for the containers, RDS for PostgreSQL, ElastiCache
+for Redis and S3 for files. This page lists what to create and the settings Rhesis needs. Use any
+tool to create it, such as Terraform, CloudFormation or the console.
 
 ## Architecture
 
@@ -43,8 +42,7 @@ flowchart TB
     nat --> external
 ```
 
-All four services use public images, built for both ARM64 and x86. Worker and beat share one image.
-These sizes are a starting point:
+The images are public and run on ARM64 and x86. These sizes are a starting point:
 
 | Service | Image | CPU / memory | Tasks | Container health check |
 |---|---|---|---|---|
@@ -56,16 +54,13 @@ These sizes are a starting point:
 Pin every image to the same [release](https://github.com/rhesis-ai/rhesis/releases), such as
 `0.24.0`. Image tags have no `v` prefix.
 
-## Before you start
-
-You need a domain with two host names. This guide uses `app.example.com` for the app and
-`api.example.com` for the SDK and other API clients.
+You also need two host names. This page uses `app.example.com` for the app and `api.example.com` for
+the SDK and other API clients.
 
 ## 1. Network
 
-Create a VPC with public and private subnets in two Availability Zones, and a NAT gateway so the
-private subnets can reach the image registry and your model provider. Then create one security group
-per layer:
+Create a VPC with public and private subnets in two Availability Zones, a NAT gateway for outbound
+traffic, and these security groups:
 
 | Security group | Allow inbound from | Ports |
 |---|---|---|
@@ -76,22 +71,23 @@ per layer:
 | Redis | ECS tasks | 6379 |
 
 Create a private DNS namespace in AWS Cloud Map, such as `apps.internal`, with a service named
-`backend`. The frontend uses it to call the backend inside the VPC.
+`backend`. The frontend calls the backend through it.
 
 ## 2. Data stores
 
-- **RDS for PostgreSQL 16**, in private subnets, with encryption, automated backups and deletion
-  protection on. `db.t4g.medium` with 20 GB of storage is enough to start.
-- **ElastiCache for Redis 7**, in private subnets, with encryption in transit and an auth token. Use
-  only letters and digits in the token, because it goes into a URL. `cache.t4g.small` is enough to
-  start.
+Create these, with RDS and ElastiCache in private subnets:
+
+- **RDS for PostgreSQL 16**, with encryption, automated backups and deletion protection. Start with
+  `db.t4g.medium` and 20 GB.
+- **ElastiCache for Redis 7**, with encryption in transit and an auth token. Use only letters and
+  digits in the token, because it goes into a URL. Start with `cache.t4g.small`.
 - **An S3 bucket** with public access blocked.
 
 ### Create the database and its roles
 
-Rhesis uses one role that owns the tables and runs migrations, and one runtime role that row-level
-security applies to. Connect to the `postgres` database as the RDS master user from inside the VPC,
-for example from a one-off ECS task, and run:
+Rhesis uses two roles: `rhesis-admin` owns the tables and runs migrations, and `rhesis-app` is what
+the services run as. From inside the VPC, for example in a one-off ECS task, connect to the
+`postgres` database as the RDS master user and run:
 
 <CodeBlock filename="psql" language="sql">
 {`CREATE ROLE "rhesis-admin" LOGIN PASSWORD 'your-admin-password';
@@ -111,25 +107,24 @@ ALTER DEFAULT PRIVILEGES FOR ROLE "rhesis-admin" IN SCHEMA public
   GRANT USAGE, SELECT ON SEQUENCES TO "rhesis-app";`}
 </CodeBlock>
 
-The database name is fixed, and RDS can't create it for you because of the hyphen. Don't install
-other extensions in `public` before the first start: migrations can fail on views they don't own.
+Keep the name `rhesis-db`, which Rhesis requires. Don't install other extensions in `public` before
+the first start, because migrations can fail on views they don't own.
 
 ## 3. Secrets
 
-Store these in Secrets Manager. The
-[environment variable reference](/self-hosting/environment-variables#required) has the command that
-generates each key.
+Store these in Secrets Manager. The environment variable reference shows how to generate the
+[required keys](/self-hosting/environment-variables#required) and the
+[two enterprise keys](/self-hosting/environment-variables#enterprise-features), `SSO_ENCRYPTION_KEY`
+and `AUDIT_HASH_KEY`.
 
 | Secret | Used by |
 |---|---|
-| `DB_ENCRYPTION_KEY`, `JWT_SECRET_KEY`, `SESSION_SECRET_KEY` | Backend, worker, beat |
-| `SSO_ENCRYPTION_KEY`, `AUDIT_HASH_KEY` | Backend, worker, beat |
-| `APP_DB_PASS` | Backend, worker, beat |
-| `BROKER_URL`, `CELERY_RESULT_BACKEND` | Backend, worker, beat |
+| `DB_ENCRYPTION_KEY`, `JWT_SECRET_KEY`, `SESSION_SECRET_KEY`, `SSO_ENCRYPTION_KEY`, `AUDIT_HASH_KEY` | Backend, worker, beat |
+| `APP_DB_PASS`, `BROKER_URL`, `CELERY_RESULT_BACKEND` | Backend, worker, beat |
 | `ADMIN_DB_PASS` | Backend |
 | `NEXTAUTH_SECRET` | Frontend |
 
-The Redis URLs use `rediss://` for TLS:
+For Redis over TLS, use `rediss://` and `ssl_cert_reqs=required`. The value `CERT_REQUIRED` fails.
 
 <CodeBlock filename="Redis URLs" language="bash">
 {`BROKER_URL=rediss://:your-auth-token@your-redis-endpoint:6379/0?ssl_cert_reqs=required
@@ -137,18 +132,17 @@ CELERY_RESULT_BACKEND=rediss://:your-auth-token@your-redis-endpoint:6379/1?ssl_c
 </CodeBlock>
 
 <Callout type="warning">
-Never change `DB_ENCRYPTION_KEY` or `SSO_ENCRYPTION_KEY` after the first start. The data they
-encrypt can't be read with a new key.
+Never change `DB_ENCRYPTION_KEY` or `SSO_ENCRYPTION_KEY` after the first start, or the data they
+encrypt becomes unreadable.
 </Callout>
 
 ## 4. Load balancer
 
-Request an ACM certificate for both host names, in the same region as the load balancer, and add its
-validation records to your DNS. Create an internet-facing Application Load Balancer in the public
-subnets, and point both host names at it with a CNAME or a Route 53 alias.
+Create an internet-facing Application Load Balancer in the public subnets, and point both host names
+at it with a CNAME or a Route 53 alias. In the same region, request an ACM certificate for both names
+and add its validation records to your DNS.
 
-Redirect port 80 to HTTPS. On port 443, add these rules, with the `/ws` path first so it wins
-over the rest of the app host:
+Redirect port 80 to HTTPS. On port 443, add these rules, with `/ws` first:
 
 ```mermaid
 flowchart LR
@@ -159,12 +153,10 @@ flowchart LR
     host -->|"any other host"| notfound["404"]
 ```
 
-- Use target type `ip`, which Fargate requires.
-- Raise the idle timeout from its 60-second default. API clients that call a slow endpoint through
-  Rhesis wait on an open connection, and the load balancer allows up to 4000 seconds.
-
-Use HTTPS from the first sign-up. Over plain HTTP, sign-up can fail with "Cross-site request
-rejected".
+- Set the target type to `ip`, which Fargate requires.
+- Raise the idle timeout above its 60-second default, up to 4000 seconds. API clients that call a slow
+  endpoint through Rhesis keep a connection open until it answers.
+- Don't sign up over plain HTTP. It can fail with "Cross-site request rejected".
 
 ## 5. ECS services
 
@@ -174,7 +166,7 @@ rejected".
   `secretsmanager:GetSecretValue` on your secrets.
 - **Task role** for backend, worker and beat: `s3:ListBucket` and `s3:GetBucketLocation` on the
   bucket, and `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` and `s3:AbortMultipartUpload` on its
-  objects. Rhesis uses this role for S3, so it needs no access keys.
+  objects. Rhesis then needs no S3 access keys.
 
 ### Environment
 
@@ -194,8 +186,7 @@ STORAGE_SERVICE_URI=s3://your-bucket
 STORAGE_SERVICE_REGION=your-region`}
 </CodeBlock>
 
-Also set `ADMIN_DB_USER=rhesis-admin` on the backend, which runs the migrations. The frontend takes
-its own settings:
+On the backend, also set `ADMIN_DB_USER=rhesis-admin`. On the frontend, set:
 
 <CodeBlock filename="Frontend" language="bash">
 {`FRONTEND_ENV=production
@@ -206,12 +197,13 @@ API_BASE_URL=https://api.example.com
 BACKEND_URL=http://backend.apps.internal:8080`}
 </CodeBlock>
 
-`BACKEND_URL` is the private address from Cloud Map, not the public API host. `HOSTNAME` makes the
-frontend listen on every interface, so the container health check on `localhost` passes.
+`BACKEND_URL` is the private address from Cloud Map, not the public API host. Without `HOSTNAME`, the
+container health check can fail and ECS keeps replacing the task.
 
 ### Task definition
 
-This is the backend. The other services follow the same shape.
+This is a shortened backend example. Add the remaining variables and secrets from above, and use the
+same structure for the other services.
 
 <CodeBlock filename="backend-task.json" language="json">
 {`{
@@ -255,20 +247,18 @@ This is the backend. The other services follow the same shape.
 }`}
 </CodeBlock>
 
-Add the rest of the environment and secrets from the lists above. The `valueFrom` suffix
-`:DB_ENCRYPTION_KEY::` picks one key out of a secret stored as JSON.
+The suffix `:DB_ENCRYPTION_KEY::` in `valueFrom` selects one key from a secret stored as JSON.
 
 ### Create the services
 
-Run each service in the private subnets without a public IP. Start with the backend and wait until
-it is healthy, then create the other three.
+Run the services in the private subnets without public IPs. Create the backend first, and the others
+once it is healthy.
 
-- **Backend**: set the health check grace period to 15 minutes. The first start runs every database
-  migration. Register the service in Cloud Map as well as in its target group.
-- **Worker**: set `stopTimeout` to 120, the most Fargate allows.
-- **Beat**: override the command as below. Keep the desired count at 1, with a minimum healthy
-  percent of 0 and a maximum of 100, so a deployment stops the old task before it starts the new
-  one. Two beat tasks would queue every scheduled job twice.
+- **Backend**: set the health check grace period to 15 minutes, because the first start runs every
+  migration. Register the service in Cloud Map and in its target group.
+- **Worker**: set `stopTimeout` to 120 seconds, the most Fargate allows.
+- **Beat**: run one task, because two would queue every scheduled job twice. Set the minimum healthy
+  percent to 0 and the maximum to 100, so a deployment stops the old task first. Override the command:
 
 <CodeBlock filename="Beat container definition" language="json">
 {`"command": [
@@ -284,20 +274,18 @@ it is healthy, then create the other three.
 curl https://api.example.com/ready        # backend and database`}
 </CodeBlock>
 
-Check that all four ECS deployments show **Completed**, not only that the load balancer targets are
-healthy. Then open `https://app.example.com`, sign up, and
+Check that all four ECS deployments show **Completed**. Healthy load balancer targets can still be
+old tasks. Then open `https://app.example.com`, sign up, and
 [connect a model](/self-hosting/quick-start#connect-a-model).
 
 Anyone who can reach the app can sign up. Once your first admin has an account, set
-`AUTH_REGISTRATION_ENABLED=false` on the backend to make the install invite-only. To keep the app
-off the public internet, limit the load balancer's security group to your own networks.
+`AUTH_REGISTRATION_ENABLED=false` on the backend to allow only invited users.
 
 ## Optional: email with SES
 
-Invitations and magic links need email. Verify your domain in SES, request production access (new
-accounts can only send to verified addresses), and create SMTP credentials. SES SMTP credentials
-belong to an IAM user, so the task role can't replace them. Set these on the backend, worker and
-beat, with the user and password from Secrets Manager:
+Rhesis sends invitations and magic links by email. In SES, verify your domain, create SMTP
+credentials and request production access, because new accounts can only send to verified addresses.
+Then set these, with the user and password from Secrets Manager:
 
 <CodeBlock filename="Backend, worker and beat" language="bash">
 {`SMTP_HOST=email-smtp.your-region.amazonaws.com
@@ -307,13 +295,13 @@ SMTP_PASSWORD=your-ses-smtp-password
 FROM_EMAIL=noreply@example.com`}
 </CodeBlock>
 
-Also set `EMAIL_IMPRINT` to your company's legal details. Without it, every email says that no imprint
-is configured.
+Also set [`EMAIL_IMPRINT`](/self-hosting/environment-variables#smtp-and-email) to your company's legal
+details. Without it, emails show a "No imprint configured" notice.
 
 ## Optional: models on Amazon Bedrock
 
-Rhesis signs in to Bedrock with a Bedrock API key, not the task role. Set the key and your region on
-the backend, worker and beat, and point the default models at Bedrock:
+Rhesis authenticates with a Bedrock API key, not the task role. Store the key in Secrets Manager and
+set:
 
 <CodeBlock filename="Backend, worker and beat" language="bash">
 {`AWS_BEARER_TOKEN_BEDROCK=your-bedrock-api-key
@@ -323,31 +311,30 @@ DEFAULT_EVALUATION_MODEL=bedrock/your-model-or-inference-profile-id
 DEFAULT_EXECUTION_MODEL=bedrock/your-model-or-inference-profile-id`}
 </CodeBlock>
 
-First call the model once from your account. Access depends on the model's agreement, its quota in
-Service Quotas, which can be 0, and any policy your AWS organization sets. An inference profile can
-send requests to other regions, so a policy that limits regions can block it.
+Before you deploy this, call the model once from your account. If the call is refused, check:
+
+- the model's agreement is accepted
+- its quota in Service Quotas is above 0; raising it from 0 can need an AWS support case
+- your AWS organization's policies allow it, including the other regions an inference profile uses
 
 ## Running it
 
-- **Upgrades**: take an RDS snapshot, then change the image tag on all four services. See
+- **Upgrades**: Take an RDS snapshot, then change the image tag on all four services. See
   [Upgrading](/self-hosting/upgrading).
-- **Long test runs**: Fargate stops a task at most 120 seconds after asking it to, so a deployment
-  cuts off a test run that needs longer. Deploy the worker when no runs are active.
-- **Slow test runs**: add worker tasks, or raise `CELERY_WORKER_CONCURRENCY` along with the worker's
+- **Deployments**: Deploy the worker when no test runs are active. A deployment cuts off any run that
+  needs more than 120 seconds to finish.
+- **Slow test runs**: Add worker tasks, or raise `CELERY_WORKER_CONCURRENCY` along with the worker's
   CPU and memory.
-- **Availability**: turn on Multi-AZ for RDS and add a Redis replica. With a single instance of
-  each, an outage in its zone stops the app.
-- **Code metrics**: the [code runner](/self-hosting/code-runner) doesn't run on Fargate. It refuses
-  to start in a container that has a network, and every Fargate task has one.
+- **Availability**: Turn on Multi-AZ for RDS and add a Redis replica. Otherwise an outage in one zone
+  can stop the app.
+- **Code metrics**: Not available on Fargate. The [code runner](/self-hosting/code-runner) only starts
+  without a network, and every Fargate task has one.
 
 ## Troubleshooting
 
 | Symptom | What to do |
 |---|---|
-| A task stops at once and has no logs | Read its stopped reason in ECS. Often a secret is missing a key that the task definition names, or the execution role can't read it. |
-| Frontend tasks are replaced every few minutes | The container health check fails. Set `HOSTNAME=0.0.0.0`. |
-| "Failed to load authentication options" | The frontend can't reach the backend. Check `BACKEND_URL`, the Cloud Map service, and that the ECS security group allows 8080 from itself. |
-| "Invalid SSL Certificate Requirements Flag" | Use `ssl_cert_reqs=required` in the Redis URLs, not `CERT_REQUIRED`. |
-| Exit code 137 | The task ran out of memory. Give it more. |
+| A task stops at once and has no logs | Read the stopped reason in ECS. Often a secret lacks a key that the task definition names, or the execution role can't read it. |
+| "Failed to load authentication options" | The frontend can't reach the backend. Check `BACKEND_URL`, the Cloud Map service and the ECS security group's rule for 8080 from itself. |
+| Exit code 137 | The task ran out of memory. Increase it. |
 | A changed secret has no effect | ECS reads secrets when a task starts. Force a new deployment. |
-| Bedrock: "not available for this account" | Check the model's agreement and that its quota is above 0. Raising a quota from 0 can need an AWS support case. |
