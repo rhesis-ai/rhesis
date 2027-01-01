@@ -26,6 +26,8 @@ from rhesis.backend.app.auth.refresh_token_utils import create_refresh_token
 from rhesis.backend.app.auth.token_utils import create_session_token
 from rhesis.backend.app.auth.url_utils import (
     DEFAULT_RETURN_TO,
+    SSO_ORG_COOKIE_MAX_AGE_SECONDS,
+    SSO_ORG_COOKIE_NAME,
     build_redirect_url,
     oauth_callback_base,
     require_bff,
@@ -393,7 +395,17 @@ async def _finish_sso_login(
         )
 
         redirect_url = await build_redirect_url(request, session_token, refresh_tok)
-        return RedirectResponse(url=redirect_url, status_code=302)
+        response = RedirectResponse(url=redirect_url, status_code=302)
+        # httpOnly, so that signing out, which clears what scripts can reach, keeps it.
+        response.set_cookie(
+            SSO_ORG_COOKIE_NAME,
+            str(org.id),  # not the slug, which can change hands
+            max_age=SSO_ORG_COOKIE_MAX_AGE_SECONDS,
+            httponly=True,
+            samesite="lax",
+            secure=get_frontend_settings().secure_cookies,
+        )
+        return response
 
     except Exception:
         logger.exception(

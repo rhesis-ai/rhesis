@@ -359,6 +359,14 @@ class TestSSOCallbackHandshake:
         assert callback_env.request.session == {}
 
     @pytest.mark.asyncio
+    async def test_the_browser_remembers_the_organization(self, callback_env):
+        resp = await self._run(callback_env)
+
+        cookie = resp.headers["set-cookie"]
+        assert cookie.startswith(f"rhesis-sso-org={callback_env.org.id};")
+        assert "httponly" in cookie.lower() and "samesite=lax" in cookie.lower()
+
+    @pytest.mark.asyncio
     async def test_session_is_emptied_after_a_rejected_sign_in(self, callback_env, monkeypatch):
         from rhesis.backend.ee.sso import router as sso_router
         from rhesis.backend.ee.sso.user_utils import SSOLoginError
@@ -368,9 +376,10 @@ class TestSSOCallbackHandshake:
 
         monkeypatch.setattr(sso_router, "find_or_create_sso_user", _reject)
 
-        await self._run(callback_env)
+        resp = await self._run(callback_env)
 
         assert callback_env.request.session == {}
+        assert "set-cookie" not in resp.headers
 
     @pytest.mark.asyncio
     async def test_direct_hit_on_the_api_host_is_refused(self, callback_env):
