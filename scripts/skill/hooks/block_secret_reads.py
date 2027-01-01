@@ -68,11 +68,11 @@ RUNNERS = {
     "xargs": ({"-a", "-d", "-E", "-I", "-J", "-L", "-n", "-P", "-R", "-s"}, 0),
     "timeout": ({"-k", "-s"}, 1),
     "ssh": (set("-" + flag for flag in "BbcDEeFIiJLlmOoPpQRSWw"), 1),
-    "exec": (
+    "docker exec": (
         {"-c", "-e", "-n", "-u", "-w", "--env", "--env-file", "--index", "--user", "--workdir",
          "--container", "--namespace"}, 1,
     ),
-    "run": (
+    "docker run": (
         {"-e", "-l", "-p", "-u", "-v", "-w", "--entrypoint", "--env", "--env-file", "--mount",
          "--name", "--network", "--platform", "--user", "--volume", "--workdir"}, 1,
     ),
@@ -308,10 +308,13 @@ def _inner_command(name: str, args: list[str]) -> list[str]:
         start = next((i for i, a in enumerate(args) if a in ("exec", "run")), None)
         if start is None:
             return []
-        name, args = args[start], args[start + 1 :]
+        name, args = f"docker {args[start]}", args[start + 1 :]
     if name not in RUNNERS or name == "ssh":
         return []
-    return _after_options(name, args)
+    inner = _after_options(name, args)
+    if name == "dotenv" and inner[:1] == ["run"]:
+        inner = _after_options(name, inner[1:])
+    return inner
 
 
 def _after_options(name: str, args: list[str]) -> list[str]:
