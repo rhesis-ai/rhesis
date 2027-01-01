@@ -700,12 +700,10 @@ def get_providers(
 
     effective_org = org if org is not None else get_auth_settings().default_sso_organization
     remembered_org = request.cookies.get(SSO_ORG_COOKIE_NAME)
-    if effective_org:
-        providers = apply_enrichers(providers, _organization_or_none(db, effective_org))
-    elif org is None and remembered_org:
+    organization = _organization_or_none(db, effective_org) if effective_org else None
+    providers = apply_enrichers(providers, organization)
+    if org is None and not effective_org and remembered_org:
         providers = providers + _remembered_providers(db, providers, remembered_org)
-    else:
-        providers = apply_enrichers(providers, None)
 
     return ProvidersResponse(
         providers=[ProviderInfo(**p) for p in providers],
