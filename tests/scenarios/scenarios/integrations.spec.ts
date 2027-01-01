@@ -1,4 +1,5 @@
-/* Integrations and sign-in: I1-I7. Mail goes to the mail catcher, SSO to the mock IdP. */
+/* Integrations and sign-in: I1-I8. Mail goes to the mail catcher, SSO to the mock IdP. */
+import type { Page } from '@playwright/test';
 import { test, core, expect, seed, named, clean, rows, IDP, BACKEND, STAMP } from '../fixture';
 import * as h from '../helpers';
 
@@ -288,4 +289,48 @@ test('I7 rhesis login is approved in the browser, and signing the app out ends i
   } finally {
     cli.remove();
   }
+});
+
+test('I8 rhesis login finishes after signing in with a mailed link and through SSO', core, async ({ sc, browser }) => {
+  const acc = await h.accountWithOrg(sc, 'back', { edition: 'enterprise' });
+  const slug = `sc-back-${STAMP}`;
+  await sc.must('PUT', `/organizations/${acc.orgId}/sso`, {
+    enabled: true, provider_type: 'oidc', issuer_url: IDP, client_id: 'rhesis-scenarios', client_secret: 'scenario-secret',
+    scopes: 'openid email profile', auto_provision_users: false, slug,
+  }, { project: null, token: acc.token });
+
+  const login = async (label: string, signIn: (page: Page) => Promise<void>) => {
+    const cli = h.cliHome(sc, `i8-${label}`);
+    const { context, page } = await h.freshBrowser(sc, browser, label);
+    try {
+      // Quick Start would sign the local admin in instead of showing the form.
+      await page.route('**/auth/local-login', route => route.abort());
+      const done = await h.signInCli(sc, cli, page, async target => {
+        await page.goto(`/?${new URLSearchParams({ org: slug, return_to: target, switch_account: 'true' })}`);
+        await signIn(page);
+      });
+      return { rc: done.rc, signed_in: done.out.includes(`as ${acc.email}`) };
+    } finally {
+      await context.close();
+      cli.remove();
+    }
+  };
+
+  const mailed = await sc.step('Sign in with a link from the mail', () => login('mail', async page => {
+    await page.getByRole('button', { name: 'Continue with email' }).click();
+    await page.getByText('Email me a link', { exact: true }).first().click();
+    await page.getByLabel('Email').fill(acc.email);
+    await page.getByRole('button', { name: 'Email me a link' }).click();
+    await h.follow(page, h.linkIn(await h.mailTo(acc.email, /^Sign in to /), '/auth/magic-link'));
+  }));
+  expect.soft(sc.fact('after_mailed_link', mailed)).toEqual({ rc: 0, signed_in: true });
+
+  const sso = await sc.step('Sign in through SSO', () => login('sso', async page => {
+    await fetch(`${IDP}/next-login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: acc.email }) });
+    const asked = page.waitForRequest(r => r.url().startsWith(`${IDP}/authorize`));
+    await page.getByRole('button', { name: 'Continue with SSO' }).click();
+    sc.fact('sso_prompt', new URL((await asked).url()).searchParams.get('prompt'));
+  }));
+  expect.soft(sc.fact('after_sso', sso)).toEqual({ rc: 0, signed_in: true });
+  expect.soft(sc.facts.sso_prompt, 'another account can be chosen').toBe('login');
 });

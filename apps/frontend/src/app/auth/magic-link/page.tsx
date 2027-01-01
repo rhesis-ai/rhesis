@@ -6,6 +6,7 @@ import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import { useSearchParams } from 'next/navigation';
 import { signIn } from 'next-auth/react';
 import { getBaseUrl } from '@/utils/url-resolver';
+import { ONBOARDING_PATH } from '@/constants/paths';
 import AuthPageShell from '@/components/auth/AuthPageShell';
 import { useAuthStyles } from '@/components/auth/useAuthStyles';
 import { RETURN_TO_PARAM, goToReturnTo, withReturnTo } from '@/utils/return-to';
@@ -52,8 +53,10 @@ export default function MagicLinkPage() {
             throw new Error(result.error);
           }
 
-          // Someone without an organization is sent through onboarding first.
-          goToReturnTo(returnTo);
+          // With a destination, a new account still passes through onboarding first.
+          goToReturnTo(
+            returnTo ?? (data.user?.organization_id ? null : ONBOARDING_PATH)
+          );
           return;
         }
 

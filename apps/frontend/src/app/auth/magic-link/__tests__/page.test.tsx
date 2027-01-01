@@ -38,17 +38,28 @@ describe('MagicLinkPage', () => {
     mockQuery = new URLSearchParams({ token: 'magic-token' });
   });
 
-  it('goes to where the person was heading', async () => {
-    mockQuery.set('return_to', CONSENT);
+  it.each([
+    ['where the person was heading', CONSENT, 'org', CONSENT],
+    ['there too for a new account', CONSENT, null, CONSENT],
+    ['onboarding for a new account without one', null, null, '/onboarding'],
+    ['the default page otherwise', null, 'org', null],
+  ])('goes to %s', async (_name, returnTo, organizationId, expected) => {
+    if (returnTo) mockQuery.set('return_to', returnTo);
     (signIn as jest.Mock).mockResolvedValue({});
     (global.fetch as jest.Mock) = jest.fn().mockResolvedValue({
       ok: true,
-      json: () => Promise.resolve({ auth_code: 'code' }),
+      json: () =>
+        Promise.resolve({
+          auth_code: 'code',
+          user: { organization_id: organizationId },
+        }),
     } as unknown as Response);
 
     render(<MagicLinkPage />);
 
-    await waitFor(() => expect(mockGoToReturnTo).toHaveBeenCalledWith(CONSENT));
+    await waitFor(() =>
+      expect(mockGoToReturnTo).toHaveBeenCalledWith(expected)
+    );
   });
 
   it('keeps the destination when the link has expired', async () => {

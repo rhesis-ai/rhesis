@@ -1,5 +1,5 @@
 /* Agents and tools (G1-G8, I7): a sandbox project, the Architect, project migration, the command line. */
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'child_process';
 import fs from 'fs';
 import os from 'os';
@@ -195,13 +195,19 @@ export function cliHome(sc: Scenario, folder: string) {
   return { dir, git, run, start, remove };
 }
 
-/** `rhesis login`, allowed in the browser as the local admin. */
-export async function signInCli(sc: Scenario, cli: ReturnType<typeof cliHome>) {
+/** `rhesis login`, allowed in the browser: as the local admin, or in `page` by whoever `open`
+ *  signs in on the way to the approval page. */
+export async function signInCli(
+  sc: Scenario,
+  cli: ReturnType<typeof cliHome>,
+  page: Page = sc.page,
+  open: (target: string) => Promise<unknown> = target => page.goto(target),
+) {
   const login = cli.start(['login', '--no-browser']);
   const url = new URL(await login.waitFor(/https?:\S+\/oauth\/authorize\?\S+/));
-  await sc.page.goto(`${url.pathname}${url.search}`);
-  await expect(sc.page.getByRole('heading', { name: /wants to use your account/ })).toBeVisible({ timeout: 60_000 });
+  await open(`${url.pathname}${url.search}`);
+  await expect(page.getByRole('heading', { name: /wants to use your account/ })).toBeVisible({ timeout: 60_000 });
   await sc.checkpoint('approval');
-  await sc.page.getByRole('button', { name: 'Allow', exact: true }).click();
+  await page.getByRole('button', { name: 'Allow', exact: true }).click();
   return { rc: await login.ended, out: login.output() };
 }

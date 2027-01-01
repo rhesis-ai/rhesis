@@ -181,6 +181,7 @@ test), never text.
 | I5  | core | Sign up with a password, verify the address from the mail, sign in; a wrong password is refused; reset it from the mail                                                                                                                                                                                                         |
 | I6  | core | Set up SSO on the SSO tab with the mock identity provider; a member signs in through it, an unknown address doesn't                                                                                                                                                                                                             |
 | I7  | core | `rhesis login` is allowed in the browser; signing the app out on the API tokens page ends it                                                                                                                                                                                                                                    |
+| I8  | core | `rhesis login` finishes when the person signs in with a mailed link, and through SSO asking for another account                                                                                                                                                                                                                 |
 
 Ids follow the original scenario list. R11 is R3's real-agent half, split out so R3 stays
 deterministic. Not carried over:
