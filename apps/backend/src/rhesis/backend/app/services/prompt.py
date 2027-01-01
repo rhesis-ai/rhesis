@@ -14,6 +14,7 @@ from rhesis.backend.app.utils.csv_safety import neutralize_formula
 def get_prompts_for_test_set(
     db: Session, test_set_id: uuid.UUID, organization_id: str | None = None
 ) -> List[dict]:
+    """A row for every test in the set, also when tests share a prompt."""
     # First check if test set exists AND belongs to organization (SECURITY CRITICAL).
     # Raises ItemDeletedException for a soft-deleted test set; the sole caller
     # (download_test_set_prompts) already lets that through to its 410 response.
@@ -52,27 +53,19 @@ def get_prompts_for_test_set(
         .all()
     )
 
-    # Process results and avoid duplicates based on prompt ID
-    seen_prompts = set()
-    prompts_data = []
-
-    for prompt, test in results:
-        if prompt.id not in seen_prompts:
-            seen_prompts.add(prompt.id)
-            prompts_data.append(
-                {
-                    "content": prompt.content,
-                    "category": test.category.name if test.category else None,  # From Test
-                    "topic": test.topic.name if test.topic else None,  # From Test
-                    "language_code": prompt.language_code,
-                    "requirement": test.requirement.name if test.requirement else None,  # From Test
-                    "expected_response": prompt.expected_response,
-                    "source": prompt.source.title if prompt.source else None,
-                    "status": prompt.status.name if prompt.status else None,
-                }
-            )
-
-    return prompts_data
+    return [
+        {
+            "content": prompt.content,
+            "category": test.category.name if test.category else None,
+            "topic": test.topic.name if test.topic else None,
+            "language_code": prompt.language_code,
+            "requirement": test.requirement.name if test.requirement else None,
+            "expected_response": prompt.expected_response,
+            "source": prompt.source.title if prompt.source else None,
+            "status": prompt.status.name if prompt.status else None,
+        }
+        for prompt, test in results
+    ]
 
 
 def prompts_to_csv(prompts):
