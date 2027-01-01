@@ -40,6 +40,7 @@ from rhesis.sdk.cli.sync_command import (
     test_set_files,
 )
 from rhesis.sdk.entities.test_run import RunStatus
+from rhesis.sdk.work_context import default_branch
 
 POLL_SECONDS = 5
 #: Coding agents stop a command that prints nothing for a few minutes.
@@ -59,6 +60,7 @@ COMPLETED = RunStatus.COMPLETED.value.lower()
 BASELINES = {"previous": "auto", "default-branch": "default_branch"}
 #: Rhesis's answer when no earlier run on this branch can be the baseline.
 NO_BASELINE = "no_baseline"
+RUN_NOT_FOUND = "run_not_found"
 TEST_SET_NOT_FOUND = "test_set_not_found"
 DECIDED = {"better", "worse"}
 #: What to do after a first run, which has nothing to compare with. Coding agents do what the last
@@ -73,6 +75,10 @@ BASELINE = (
     "first: `rhesis failures {run_id}`. If you were asked to fix it, change the code and run the "
     "same tests again. If you were asked how good the agent is, report this and leave the code as "
     "it is."
+)
+NO_DEFAULT_BRANCH_RUN = (
+    "No run on the default branch to compare with. Run the same tests there once, such as after "
+    "each merge; then every branch is compared with it."
 )
 NOTHING_TO_IMPROVE = (
     "Every test passed, so these tests can't show any more improvement. Add tests "
@@ -225,11 +231,20 @@ def _wait(api: Api, run_id: str, started_agent: bool = False) -> dict[str, Any]:
 def _compare(api: Api, run_id: str, baseline: str) -> tuple[list[str], dict[str, Any] | None]:
     """The comparison with an earlier run, or why there is none yet, and its result: empty when
     this run is the first, None when Rhesis could not compare."""
+    asked = {"baseline": baseline}
+    against_default = baseline == BASELINES["default-branch"]
+    if against_default and (branch := default_branch(Path(api.settings.repo_root))):
+        asked["default_branch"] = branch
     try:
-        result = api.request("POST", f"/test_runs/{run_id}/comparisons", {"baseline": baseline})
+        result = api.request("POST", f"/test_runs/{run_id}/comparisons", asked)
     except CliError as error:
         if error.code == NO_BASELINE:
-            return [BASELINE.format(run_id=run_id)], {}
+            return [
+                NO_DEFAULT_BRANCH_RUN if against_default else BASELINE.format(run_id=run_id)
+            ], {}
+        # A Rhesis that doesn't know the option refuses the request or takes it for a run's id.
+        if against_default and (error.code == RUN_NOT_FOUND or error.status == 422):
+            return ["No comparison: this Rhesis is too old for --baseline default-branch."], None
         return [f"No comparison: {error.message}"], None
     return comparison_lines(result), result
 
@@ -267,7 +282,7 @@ def _exit_code(fail_on: str | None, completed: bool, comparison: dict[str, Any] 
 def _test_set_to_run(api: Api, args: argparse.Namespace) -> dict[str, Any]:
     """The test set part of a run. When it is a file, every file is synced first and the run
     plays exactly what the sync saved."""
-    files = test_set_files(api)
+    files = test_set_files(api.settings)
     key = file_to_run(files, args.test_set)
     if key is None:
         return {"test_set_id": args.test_set} if args.test_set else {}
@@ -282,7 +297,7 @@ def _start(api: Api, body: dict[str, Any]) -> dict[str, Any]:
     try:
         return api.request("POST", "/dev_work/runs", body)
     except CliError as error:
-        files = test_set_files(api) if error.code == TEST_SET_NOT_FOUND else {}
+        files = test_set_files(api.settings) if error.code == TEST_SET_NOT_FOUND else {}
         if not files:
             raise
         raise CliError(
@@ -352,7 +367,7 @@ def _run(args: argparse.Namespace, say: Callable[[str], None], started_agent: bo
     comparison: dict[str, Any] | None = None
     if completed:
         lines, comparison = _compare(api, result["test_run_id"], BASELINES[args.baseline])
-        if _all_passed(summary) and comparison == {}:
+        if _all_passed(summary) and comparison == {} and lines != [NO_DEFAULT_BRANCH_RUN]:
             lines = [NO_PROBLEM_SHOWN]
         elif _all_passed(summary) and (comparison or {}).get("verdict") not in DECIDED:
             lines.append(NOTHING_TO_IMPROVE)
@@ -440,7 +455,8 @@ def register(sub: argparse._SubParsersAction) -> None:
         parents=parents,
         help="run a test set on your local agent, wait, and compare with the last run",
         description="Run a test set on your local agent, wait, and compare with this branch's "
-        "last run on other code. To compare two other runs, use `rhesis tool compare_runs`.",
+        "last run on other code, or with what --baseline names. To compare two other "
+        "runs, use `rhesis tool compare_runs`.",
     )
     p.add_argument(
         "target",

@@ -97,7 +97,7 @@ def _new_file(api: Api, name: str, wanted: str | None) -> Path:
             f"{key!r} can't be the file's name." if key else f"{name!r} gives no file name.",
             f"Pass --as <name>: {KEY_HINT}.",
         )
-    if key in (files := test_set_files(api)):
+    if key in (files := test_set_files(api.settings)):
         raise CliError(f"{TEST_SETS_DIR}/{files[key].name} is there already.", "Pass --as <name>.")
     return Path(api.settings.repo_root) / TEST_SETS_DIR / f"{key}.yaml"
 

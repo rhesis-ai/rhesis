@@ -166,9 +166,25 @@ def test_a_pull_request_is_named_after_its_branch(ci_clone, monkeypatch):
     assert work_branch(folder) == "fix/refunds"
     source = file_source(path)
     assert (source["branch"], source["on_default_branch"]) == ("fix/refunds", False)
-    # A fork's branch may have the default branch's name.
+
+
+@pytest.mark.parametrize("source", ["develop", "main", "master"])
+def test_a_pull_request_never_gets_a_default_branchs_name(ci_clone, monkeypatch, source):
+    """From a fork's own develop, or a release from main into it."""
+    folder, _ = ci_clone
+    git(folder, "checkout", "--detach")
+    git(folder, "commit", "--allow-empty", "-m", "the merge")
+    monkeypatch.setenv("GITHUB_HEAD_REF", source)
+    assert work_branch(folder) != source
+
+
+def test_a_pull_request_keeps_its_commit_when_the_default_branch_is_unknown(ci_clone, monkeypatch):
+    """The branch could be the default one."""
+    folder, _ = ci_clone
+    git(folder, "remote", "set-url", "origin", str(folder / "gone.git"))
+    git(folder, "checkout", "--detach")
     monkeypatch.setenv("GITHUB_HEAD_REF", "develop")
-    assert work_branch(folder) not in ("develop", "fix/refunds")
+    assert work_branch(folder) != "develop"
 
 
 def test_outside_a_checkout_only_the_name_is_known(tmp_path):

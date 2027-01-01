@@ -22,6 +22,8 @@ from rhesis.sdk.repo_settings import ensure_checkout_id, run_git
 
 #: How long the remote's answer is good for: a sync asks once per file.
 REMOTE_CACHE_SECONDS = 30.0
+#: What Rhesis takes for the default branch when nothing says which one it is.
+USUAL_DEFAULT_BRANCHES = ("main", "master")
 _remote_commits: dict[tuple[str, str], tuple[float, str | None]] = {}
 
 
@@ -46,7 +48,7 @@ def current_branch(root: Path) -> str:
     )
 
 
-def _default_branch(root: Path) -> str | None:
+def default_branch(root: Path) -> str | None:
     """The remote's default branch if known. A CI checkout often doesn't, so it asks there."""
     head = _git(root, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
     if head:
@@ -61,12 +63,12 @@ def work_branch(root: Path) -> str:
     """The branch checked out. A CI job checks out a commit, which is the default branch when
     the remote's is at it, and a pull request's branch when GitHub names one."""
     if os.environ.get("CI") and _git(root, "branch", "--show-current") is None:
-        default = _default_branch(root)
+        default = default_branch(root)
         if default and _remote_commit(root, default) == _git(root, "rev-parse", "HEAD"):
             return default
         source = os.environ.get("GITHUB_HEAD_REF")
-        # A fork's own main is not this repository's.
-        if source and source not in ([default] if default else ["main", "master"]):
+        # Never one that Rhesis could take for the default branch, such as a fork's own main.
+        if source and default and source not in (default, *USUAL_DEFAULT_BRANCHES):
             return source
     return current_branch(root)
 
@@ -112,10 +114,10 @@ def file_source(path: Path | None) -> dict[str, Any]:
     top = _git(folder, "rev-parse", "--show-toplevel")
     if top is None:
         return {"path": path.name} if path else {}
-    default = _default_branch(folder)
+    default = default_branch(folder)
     branch = work_branch(folder)
     remote = _git(folder, "config", "--get", "remote.origin.url")
-    on_default = branch == default if default else branch in ("main", "master")
+    on_default = branch == default if default else branch in USUAL_DEFAULT_BRANCHES
     source = {
         "remote_url": remote_without_credentials(remote) if remote else None,
         "path": path.resolve().relative_to(Path(top).resolve()).as_posix() if path else None,

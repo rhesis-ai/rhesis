@@ -354,13 +354,42 @@ def test_run_json_says_why_there_is_no_comparison(
     assert answer["not_compared"]["code"] == code and answer["not_compared"]["message"]
 
 
-def test_a_run_can_ask_for_the_default_branch_as_its_baseline(api, api_key, monkeypatch):
+@pytest.mark.parametrize("known", ["develop", None])
+def test_a_run_can_ask_for_the_default_branch_as_its_baseline(api, api_key, monkeypatch, known):
     _finished(api, monkeypatch)
+    monkeypatch.setattr(agent_commands, "default_branch", lambda root: known)
 
     assert main(["run", "--baseline", "default-branch"]) == 0
 
     [asked] = api.calls("POST", "/test_runs/r-1/comparisons")
-    assert asked.json == {"baseline": "default_branch"}
+    named = {"default_branch": known} if known else {}
+    assert asked.json == {"baseline": "default_branch", **named}
+
+
+def test_without_a_run_on_the_default_branch_it_says_to_make_one(api, api_key, capsys, monkeypatch):
+    """This branch's run never becomes the baseline, so running again would not help."""
+    _finished(api, monkeypatch, compare=NO_BASELINE)
+
+    assert main(["run", "--baseline", "default-branch", "--fail-on", "worse"]) == 0
+
+    out = capsys.readouterr().out
+    assert "No run on the default branch" in out and "this one is the baseline" not in out
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        Reply(404, {"detail": {"code": "run_not_found", "message": "No baseline run."}}),
+        Reply(422, {"detail": [{"loc": ["body", "default_branch"], "msg": "Extra inputs"}]}),
+    ],
+)
+def test_an_older_rhesis_says_it_does_not_know_the_option(
+    api, api_key, capsys, monkeypatch, answer
+):
+    _finished(api, monkeypatch, compare=answer)
+    args = ["run", "--baseline", "default-branch", "--fail-on", "worse"]
+    assert main(args) == agent_commands.RUN_FAILED
+    assert "too old for --baseline" in capsys.readouterr().out
 
 
 def test_summary_splits_the_cost_into_the_agent_and_rhesis(api, api_key, capsys):

@@ -133,7 +133,7 @@ def test_one_broken_file_saves_nothing(platform, add_file, capsys):
     assert synced(platform) == []
 
 
-def test_check_reads_the_files_without_a_sign_in(api, add_file, capsys):
+def test_check_reads_the_files_without_a_sign_in(api, repo, add_file, capsys):
     """A pull request from a fork has no key."""
     add_file("refunds.yaml")
     assert main(["sync", "--check"]) == 0
@@ -143,6 +143,7 @@ def test_check_reads_the_files_without_a_sign_in(api, add_file, capsys):
     error = capsys.readouterr().err
     assert "broken.yaml: test 1: unknown field 'expected'" in error
     assert api.requests == []
+    assert not (repo / ".rhesis" / "settings.local.json").exists()
 
 
 def test_sync_needs_a_file(platform, capsys):

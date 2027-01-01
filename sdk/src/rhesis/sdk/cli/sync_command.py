@@ -13,14 +13,14 @@ from rhesis.sdk.cli.common import Api, CliError, api_parent, counted, output
 from rhesis.sdk.config import TEST_SET_SYNC_TIMEOUT
 from rhesis.sdk.entities.test_set import TOO_OLD_FOR_FILES, TestSet, synced_versions
 from rhesis.sdk.entities.test_set_yaml import TestSetFileError, requirement_definitions
-from rhesis.sdk.repo_settings import SETTINGS_DIR, run_git
+from rhesis.sdk.repo_settings import SETTINGS_DIR, RepoSettings, resolve, run_git
 
 TEST_SETS_DIR = f"{SETTINGS_DIR}/test-sets"
 
 
-def test_set_files(api: Api) -> dict[str, Path]:
+def test_set_files(settings: RepoSettings) -> dict[str, Path]:
     """The repository's test set files by key, which is the file's name."""
-    folder = Path(api.settings.repo_root) / TEST_SETS_DIR
+    folder = Path(settings.repo_root) / TEST_SETS_DIR
     files: dict[str, Path] = {}
     for path in sorted([*folder.glob("*.yaml"), *folder.glob("*.yml")]):
         if path.stem in files:
@@ -181,8 +181,8 @@ def _file_named(files: dict[str, Path], wanted: str) -> str | None:
 
 
 def cmd_sync(args: argparse.Namespace) -> None:
-    api = Api(require_auth=not args.check)
-    files = test_set_files(api)
+    settings = resolve()
+    files = test_set_files(settings)
     if not files:
         raise CliError(
             f"No test sets in {TEST_SETS_DIR}/.", "Add one as a YAML file, such as refunds.yaml."
@@ -198,6 +198,7 @@ def cmd_sync(args: argparse.Namespace) -> None:
             ),
         )
         return
+    api = Api(settings)
     synced = list(sync_files(api, files).values())
     lines = [synced_line(saved, api.branch) for saved in synced]
     output(args, synced, *lines, *left_over_lines(api, synced))
