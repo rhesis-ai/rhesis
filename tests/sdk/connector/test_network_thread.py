@@ -13,6 +13,7 @@ from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
 
 from rhesis.sdk.connector.connection import WebSocketConnection
+from rhesis.sdk.connector.network_thread import NetworkThread
 from rhesis.sdk.connector.types import ConnectionState
 
 
@@ -239,7 +240,6 @@ async def test_a_late_message_is_known_to_come_from_the_earlier_socket(platform)
         seen.append((message["n"], connection.received_on is connection.websocket))
 
     connection = _connection(platform, handler)
-    connection._retry_delay = 0
     await connection.connect()
     end = time.monotonic() + 8
     while platform.connections < 1 and time.monotonic() < end:
@@ -251,4 +251,111 @@ async def test_a_late_message_is_known_to_come_from_the_earlier_socket(platform)
     time.sleep(0.1)
     await _until(lambda: len(seen) == 2)
     assert seen == [(1, False), (2, True)]
+    await connection.disconnect()
+
+
+@pytest.mark.asyncio
+async def test_a_call_made_as_the_thread_ends_does_not_wait_forever():
+    """The thread's loop has done its last step but is not closed yet."""
+    last_step, go_on = threading.Event(), threading.Event()
+
+    async def work():
+        await asyncio.sleep(0.02)
+
+    async def close(for_good):
+        pass
+
+    async def call():
+        return 1
+
+    thread = NetworkThread()
+    running = asyncio.create_task(thread.run(work, close))
+    await asyncio.sleep(0)
+    really_close = thread._loop.close
+
+    def paused_close():
+        last_step.set()
+        go_on.wait(5)
+        really_close()
+
+    thread._loop.close = paused_close
+    await _until(last_step.is_set)
+    calling = asyncio.create_task(thread.call(call()))
+    await asyncio.sleep(0.02)
+    go_on.set()
+    with pytest.raises(ConnectionError):
+        await asyncio.wait_for(calling, 5)
+    await running
+    with pytest.raises(ConnectionError):
+        await thread.call(call())
+
+
+@pytest.mark.asyncio
+async def test_connecting_again_from_a_handler(platform):
+    async def handler(message):
+        if message["n"] == 1:
+            await connection.disconnect()
+            await connection.connect()
+
+    connection = _connection(platform, handler)
+    await connection.connect()
+    await _until(lambda: platform.connections == 2)
+    await _until(lambda: connection.state == ConnectionState.CONNECTED)
+    await asyncio.sleep(0.05)
+    assert (connection.state, platform.closed) == (ConnectionState.CONNECTED, [1000])
+    await connection.disconnect()
+
+
+@pytest.mark.asyncio
+async def test_disconnect_does_not_wait_for_a_slow_address_lookup(monkeypatch):
+    looking_up = threading.Event()
+
+    def slow_lookup(*args, **kwargs):
+        looking_up.set()
+        time.sleep(2)
+        raise OSError("no such host")
+
+    async def handler(message):
+        pass
+
+    monkeypatch.setattr("socket.getaddrinfo", slow_lookup)
+    connection = WebSocketConnection(url="ws://slow.invalid", headers={}, on_message=handler)
+    await connection.connect()
+    await _until(looking_up.is_set)
+    start = time.monotonic()
+    await connection.disconnect()
+    assert time.monotonic() - start < 1
+
+
+def test_an_app_whose_loop_stands_still_is_not_shown_as_connected(platform, monkeypatch):
+    monkeypatch.setattr(NetworkThread, "APP_IDLE_SECONDS", 0.2)
+    monkeypatch.setattr(NetworkThread, "APP_CHECK_SECONDS", 0.05)
+
+    async def handler(message):
+        pass
+
+    connection = _connection(platform, handler)
+    loop = asyncio.new_event_loop()
+    loop.run_until_complete(connection.connect())
+    loop.run_until_complete(_until(lambda: connection.state == ConnectionState.CONNECTED))
+    time.sleep(0.8)
+    assert (platform.connections, platform.closed) == (1, [1000])
+
+    # It comes back with the loop.
+    loop.run_until_complete(_until(lambda: platform.connections == 2))
+    loop.run_until_complete(connection.disconnect())
+    loop.close()
+
+
+@pytest.mark.asyncio
+async def test_an_unexpected_error_is_logged(caplog):
+    async def handler(message):
+        pass
+
+    connection = WebSocketConnection(
+        url="ws://127.0.0.1:1", headers={}, on_message=handler, max_retries=None
+    )
+    await connection.connect()
+    await _until(lambda: "The connection to Rhesis ended" in caplog.text)
+    assert "TypeError" in caplog.text
     await connection.disconnect()

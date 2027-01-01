@@ -279,6 +279,9 @@ class WebSocketConnection:
             return
 
         self._log_state_change(ConnectionState.CONNECTING, "initiating connection")
+        if self._thread:
+            await self._thread.end()  # the last steps of an earlier connection
+            self._log_state_change(ConnectionState.CONNECTING, "initiating connection")
         self._should_reconnect = True
 
         self._thread = NetworkThread()
@@ -299,13 +302,13 @@ class WebSocketConnection:
                 # Ignore all exceptions from connection task
                 pass
             self._connection_task = None
-        self.websocket = None
         # The thread may have reported on its last steps meanwhile.
         self._log_state_change(ConnectionState.CLOSED, "disconnected")
 
-    async def _close_socket(self) -> None:
+    async def _close_socket(self, for_good: bool) -> None:
         """Say goodbye properly, so that what is still being sent arrives."""
-        self._should_reconnect = False
+        if for_good:
+            self._should_reconnect = False
         if self.websocket:
             try:
                 await self.websocket.close()
@@ -319,13 +322,14 @@ class WebSocketConnection:
         Args:
             message: Message dictionary to send
         """
-        if not self.websocket or self.state != ConnectionState.CONNECTED:
+        websocket = self.websocket  # the thread can replace it at any moment
+        if not websocket or self.state != ConnectionState.CONNECTED:
             logger.error(f"Cannot send message: not connected (state={self.state.value})")
             raise RuntimeError("WebSocket not connected")
 
         try:
             message_type = message.get("type", "unknown")
-            sending = self.websocket.send(json.dumps(message))
+            sending = websocket.send(json.dumps(message))
             await (self._thread.call(sending) if self._thread else sending)
             logger.debug(f"Message sent successfully: type={message_type}")
         except Exception as e:
@@ -459,6 +463,8 @@ class WebSocketConnection:
 
     async def _attempt_single_connection(self) -> None:
         """Attempt a single WebSocket connection."""
+        if self._thread:
+            await self._thread.app_running()
         logger.debug(f"Attempting WebSocket connection to {self.url}")
         # Omit the kwarg entirely when the default store works, so healthy machines keep
         # websockets' own context untouched.
