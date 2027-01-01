@@ -47,6 +47,9 @@ def refunds(ctx: ProbeContext) -> dict:
   `request_mapping`; a function that already takes `input` and `session_id` needs no mapping.
   It may return a string (the reply) or a dict with `output`; a dict with the reply elsewhere
   takes `response_mapping` (`{"output": "$.answer"}`).
+- The function can be sync, `async`, or stream its reply with `yield`. Leave it as it is: tests
+  call it side by side either way. For a method, decorate it on the object, not in the class:
+  `ask = endpoint(name="support_bot")(bot.ask)`.
 - `rhesis run` loads the env file and this checkout's environment (`local-<checkout id>`), so
   the module loads nothing itself and creates no client: `@endpoint` and `@probe` make one from
   the environment. Started some other way, the SDK still finds that environment from
