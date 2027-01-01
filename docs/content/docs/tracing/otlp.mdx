@@ -73,6 +73,10 @@ OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer <token>,X-Project-Id=<pr
 OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=http/protobuf`}
 </CodeBlock>
 
+### Mastra
+
+[Mastra](https://mastra.ai) agents, written in TypeScript, export these conventions through `@mastra/otel-exporter`. The [Mastra example](https://github.com/rhesis-ai/rhesis/tree/main/examples/telemetry/mastra) has the full setup, including conversations.
+
 ## Check the connection
 
 Send one model call as OTLP JSON. Set `RHESIS_API_URL` to the API host, for example `https://api.rhesis.ai`:
