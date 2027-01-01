@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent } from '@/test-utils';
+import { render, screen, fireEvent, within } from '@/test-utils';
 import '@testing-library/jest-dom';
 import TestRunFilterBar, {
   type FilterState,
@@ -20,17 +20,11 @@ function makeFilter(statusFilter: StatusFilter = 'all'): FilterState {
   };
 }
 
-function renderBar(
-  props: {
-    statusFilter?: StatusFilter;
-    hasInconclusive?: boolean;
-    hasNotApplicable?: boolean;
-  } = {}
-) {
+function renderBar(statusFilter?: StatusFilter) {
   const onFilterChange = jest.fn();
   render(
     <TestRunFilterBar
-      filter={makeFilter(props.statusFilter)}
+      filter={makeFilter(statusFilter)}
       onFilterChange={onFilterChange}
       availableRequirements={[]}
       availableMetrics={[]}
@@ -40,45 +34,39 @@ function renderBar(
       filteredTests={0}
       variant="linkedEntities"
       hideViewModeToggle
-      hasInconclusive={props.hasInconclusive}
-      hasNotApplicable={props.hasNotApplicable}
     />
   );
   return onFilterChange;
 }
 
+/** Opens the drawer, picks a chip of its first section and applies. */
+function chooseInDrawer(label: string) {
+  fireEvent.click(screen.getByRole('button', { name: /filter/i }));
+  const drawer = within(screen.getByRole('dialog'));
+  fireEvent.click(drawer.getAllByRole('button', { name: label })[0]);
+  fireEvent.click(drawer.getByRole('button', { name: /apply/i }));
+}
+
 describe('TestRunFilterBar status filter', () => {
-  it('offers Not applicable on its own when the run has some', () => {
-    const onFilterChange = renderBar({ hasNotApplicable: true });
-    expect(screen.queryByText('Inconclusive')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByText('Not applicable'));
-    expect(onFilterChange).toHaveBeenCalledWith(
-      expect.objectContaining({ statusFilter: 'not_applicable' })
-    );
-  });
-
-  it('keeps Not applicable while it is the active filter', () => {
-    renderBar({ statusFilter: 'not_applicable' });
-    expect(screen.getByText('Not applicable')).toBeInTheDocument();
-  });
-
-  it('hides Inconclusive and Not applicable when the run has none', () => {
+  it('keeps the rarely used filters out of the bar', () => {
     renderBar();
-    expect(screen.queryByText('Not applicable')).not.toBeInTheDocument();
     expect(screen.getByText('Failed')).toBeInTheDocument();
-    expect(screen.queryByText('Inconclusive')).not.toBeInTheDocument();
+    // By role, because the closed drawer stays mounted but hidden.
+    for (const name of ['Inconclusive', 'Not applicable']) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    }
   });
 
-  it('offers Inconclusive when the run has some', () => {
-    const onFilterChange = renderBar({ hasInconclusive: true });
-    fireEvent.click(screen.getByText('Inconclusive'));
+  it.each([
+    ['failed', 'Inconclusive', 'inconclusive'],
+    ['all', 'Not applicable', 'not_applicable'],
+    ['not_applicable', 'All', 'all'],
+    ['failed', 'All', 'failed'],
+  ] as const)('from %s, %s in the drawer gives %s', (from, label, to) => {
+    const onFilterChange = renderBar(from);
+    chooseInDrawer(label);
     expect(onFilterChange).toHaveBeenCalledWith(
-      expect.objectContaining({ statusFilter: 'inconclusive' })
+      expect.objectContaining({ statusFilter: to })
     );
-  });
-
-  it('keeps Inconclusive while it is the active filter', () => {
-    renderBar({ statusFilter: 'inconclusive', hasInconclusive: false });
-    expect(screen.getByText('Inconclusive')).toBeInTheDocument();
   });
 });

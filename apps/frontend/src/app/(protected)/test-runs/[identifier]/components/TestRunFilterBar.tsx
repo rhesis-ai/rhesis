@@ -17,9 +17,6 @@ import DownloadIcon from '@mui/icons-material/Download';
 import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
-import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
-import RemoveCircleOutlineIcon from '@mui/icons-material/RemoveCircleOutline';
-import { NOT_APPLICABLE_LABEL } from '@/constants/outcomes';
 import type { ResultStatusFilter } from '@/utils/test-result-status';
 import ViewColumnIcon from '@mui/icons-material/ViewColumn';
 import TableRowsIcon from '@mui/icons-material/TableRows';
@@ -54,6 +51,15 @@ export interface FilterState {
   taskCountRange: { min: number; max: number };
 }
 
+/** The drawer's choice replaces Passed or Failed; clearing it leaves those alone. */
+function statusAfterDrawer(
+  current: StatusFilter,
+  undecided: TestRunDetailDrawerFilters['undecidedFilter']
+): StatusFilter {
+  if (undecided !== 'all') return undecided;
+  return current === 'passed' || current === 'failed' ? current : 'all';
+}
+
 interface TestRunFilterBarProps {
   filter: FilterState;
   onFilterChange: (filter: FilterState) => void;
@@ -75,10 +81,6 @@ interface TestRunFilterBarProps {
   /** Linked entities tab: search + status pills + advanced filters only */
   variant?: 'default' | 'linkedEntities';
   hideViewModeToggle?: boolean;
-  /** Offer an Inconclusive filter -- only worth the space when the run has any. */
-  hasInconclusive?: boolean;
-  /** Offer a Not applicable filter, by the same rule. */
-  hasNotApplicable?: boolean;
 }
 
 export default function TestRunFilterBar({
@@ -100,8 +102,6 @@ export default function TestRunFilterBar({
   rerunDisabledReason,
   variant = 'default',
   hideViewModeToggle = false,
-  hasInconclusive = false,
-  hasNotApplicable = false,
 }: TestRunFilterBarProps) {
   const showHeaderActions = variant !== 'linkedEntities';
   const showViewMode = !hideViewModeToggle && onViewModeChange;
@@ -114,35 +114,10 @@ export default function TestRunFilterBar({
     });
   };
 
-  // Kept while selected, so the option can't vanish out from under an active filter.
-  const showInconclusive =
-    hasInconclusive || filter.statusFilter === 'inconclusive';
-
-  const showNotApplicable =
-    hasNotApplicable || filter.statusFilter === 'not_applicable';
-
   const statusTabs = [
     { value: 'all', label: 'All' },
     { value: 'passed', label: 'Passed', icon: <CheckCircleOutlineIcon /> },
     { value: 'failed', label: 'Failed', icon: <BlockOutlinedIcon /> },
-    ...(showInconclusive
-      ? [
-          {
-            value: 'inconclusive',
-            label: 'Inconclusive',
-            icon: <HelpOutlineIcon />,
-          },
-        ]
-      : []),
-    ...(showNotApplicable
-      ? [
-          {
-            value: 'not_applicable',
-            label: NOT_APPLICABLE_LABEL,
-            icon: <RemoveCircleOutlineIcon />,
-          },
-        ]
-      : []),
   ];
 
   const handleStatusFilterChange = (status: StatusFilter) => {
@@ -156,6 +131,10 @@ export default function TestRunFilterBar({
     onFilterChange({
       ...filter,
       ...drawerFilters,
+      statusFilter: statusAfterDrawer(
+        filter.statusFilter,
+        drawerFilters.undecidedFilter
+      ),
     });
   };
 

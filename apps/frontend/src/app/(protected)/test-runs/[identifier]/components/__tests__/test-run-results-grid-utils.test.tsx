@@ -4,6 +4,7 @@ import { axe } from 'jest-axe';
 import GridBadge from '@/components/common/GridBadge';
 import {
   annotationTitle,
+  getExecutionErrorTooltip,
   getFailedMetricNames,
   getPromptContent,
   getTestResultDisplayStatus,
@@ -37,6 +38,20 @@ describe('getTestResultDisplayStatus', () => {
 
     expect(status.label).toBe('Not applicable');
     expect(status.hasExecutionError).toBe(false);
+  });
+
+  it('reads Inconclusive, and says why, when no metric was configured', () => {
+    const test = {
+      ...result({}),
+      verdict: 'inconclusive',
+      test: { requirement: { id: 'req-1', name: 'Refunds' } },
+    } as unknown as TestResultDetail;
+    const status = getTestResultDisplayStatus(test, false);
+
+    expect(status.label).toBe('Inconclusive');
+    expect(
+      getExecutionErrorTooltip(test, status, [{ id: 'req-1', metrics: [] }])
+    ).toContain('"Refunds" has no metrics configured');
   });
 
   it('sees no conflict when a person judges what no metric could', () => {

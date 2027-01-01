@@ -19,10 +19,13 @@ import {
   filterChipSx,
   useFilterDrawerDraft,
 } from '@/components/common/FilterDrawer';
-import type { MetricOutcomeFilter } from './TestRunFilterBar';
+import { NOT_APPLICABLE_LABEL, STATUS_LABEL } from '@/constants/outcomes';
+import type { MetricOutcomeFilter, StatusFilter } from './TestRunFilterBar';
 import { rem } from '@/styles/theme-constants';
 
 export type TestRunDetailDrawerFilters = {
+  /** Results that neither passed nor failed. Kept in the bar's `statusFilter`. */
+  undecidedFilter: 'all' | 'inconclusive' | 'not_applicable';
   overruleFilter: 'all' | 'overruled' | 'original' | 'conflicting';
   commentFilter: 'all' | 'with_comments' | 'without_comments' | 'range';
   taskFilter: 'all' | 'with_tasks' | 'without_tasks' | 'range';
@@ -32,6 +35,7 @@ export type TestRunDetailDrawerFilters = {
 
 export const EMPTY_TEST_RUN_DETAIL_DRAWER_FILTERS: TestRunDetailDrawerFilters =
   {
+    undecidedFilter: 'all',
     overruleFilter: 'all',
     commentFilter: 'all',
     taskFilter: 'all',
@@ -40,13 +44,19 @@ export const EMPTY_TEST_RUN_DETAIL_DRAWER_FILTERS: TestRunDetailDrawerFilters =
   };
 
 export function extractDetailDrawerFilters(filter: {
+  statusFilter: StatusFilter;
   overruleFilter: TestRunDetailDrawerFilters['overruleFilter'];
   commentFilter: TestRunDetailDrawerFilters['commentFilter'];
   taskFilter: TestRunDetailDrawerFilters['taskFilter'];
   metricFilters: Record<string, MetricOutcomeFilter>;
   selectedRequirements: string[];
 }): TestRunDetailDrawerFilters {
+  const { statusFilter } = filter;
   return {
+    undecidedFilter:
+      statusFilter === 'inconclusive' || statusFilter === 'not_applicable'
+        ? statusFilter
+        : 'all',
     overruleFilter: filter.overruleFilter,
     commentFilter: filter.commentFilter,
     taskFilter: filter.taskFilter,
@@ -59,6 +69,7 @@ export function hasActiveTestRunDetailDrawerFilters(
   filters: TestRunDetailDrawerFilters
 ): boolean {
   return (
+    filters.undecidedFilter !== 'all' ||
     filters.overruleFilter !== 'all' ||
     filters.commentFilter !== 'all' ||
     filters.taskFilter !== 'all' ||
@@ -71,6 +82,7 @@ export function countActiveTestRunDetailDrawerFilters(
   filters: TestRunDetailDrawerFilters
 ): number {
   return (
+    (filters.undecidedFilter !== 'all' ? 1 : 0) +
     (filters.overruleFilter !== 'all' ? 1 : 0) +
     (filters.commentFilter !== 'all' ? 1 : 0) +
     (filters.taskFilter !== 'all' ? 1 : 0) +
@@ -78,6 +90,12 @@ export function countActiveTestRunDetailDrawerFilters(
     filters.selectedRequirements.length
   );
 }
+
+const UNDECIDED_OPTIONS = [
+  { value: 'all', label: 'All' },
+  { value: 'inconclusive', label: STATUS_LABEL.Inconclusive },
+  { value: 'not_applicable', label: NOT_APPLICABLE_LABEL },
+] as const;
 
 const ANNOTATION_STATUS_OPTIONS = [
   { value: 'all', label: 'All' },
@@ -391,6 +409,25 @@ export default function TestRunDetailFilterDrawer({
       onReset={handleReset}
       onApply={handleApply}
     >
+      <FilterSection title="Neither Passed nor Failed">
+        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+          {UNDECIDED_OPTIONS.map(option => (
+            <Box
+              key={option.value}
+              component="button"
+              type="button"
+              aria-pressed={draft.undecidedFilter === option.value}
+              onClick={() =>
+                setDraft(prev => ({ ...prev, undecidedFilter: option.value }))
+              }
+              sx={filterChipSx(draft.undecidedFilter === option.value)}
+            >
+              {option.label}
+            </Box>
+          ))}
+        </Box>
+      </FilterSection>
+
       <FilterSection title="Annotation Status">
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
           {ANNOTATION_STATUS_OPTIONS.map(option => (

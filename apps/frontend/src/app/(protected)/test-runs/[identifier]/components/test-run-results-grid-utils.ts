@@ -207,7 +207,7 @@ export function getTestResultDisplayStatus(
   if (hasExecutionError) {
     return {
       passed: false,
-      label: 'Error',
+      label: getTestResultLabel(test),
       count: '0/0',
       isOverruled: false,
       hasConflict: false,

@@ -398,7 +398,10 @@ export default function TestsTableView({
           if (undecided) {
             return (
               <Tooltip
-                title={getTestEvaluationSummary(params.row)}
+                title={
+                  getExecutionErrorTooltip(params.row, status, requirements) ||
+                  getTestEvaluationSummary(params.row)
+                }
                 enterDelay={500}
                 describeChild
               >
