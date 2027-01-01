@@ -55,6 +55,8 @@ FAIL_ON = {
 #: A run summary's status is the run's status in lower case.
 RUNNING = frozenset(s.value.lower() for s in (RunStatus.QUEUED, RunStatus.PROGRESS))
 COMPLETED = RunStatus.COMPLETED.value.lower()
+#: What `--baseline` takes, as the comparison route names it.
+BASELINES = {"previous": "auto", "default-branch": "default_branch"}
 #: Rhesis's answer when no earlier run on this branch can be the baseline.
 NO_BASELINE = "no_baseline"
 TEST_SET_NOT_FOUND = "test_set_not_found"
@@ -220,16 +222,26 @@ def _wait(api: Api, run_id: str, started_agent: bool = False) -> dict[str, Any]:
         time.sleep(POLL_SECONDS)
 
 
-def _compare(api: Api, run_id: str) -> tuple[list[str], dict[str, Any] | None]:
+def _compare(api: Api, run_id: str, baseline: str) -> tuple[list[str], dict[str, Any] | None]:
     """The comparison with an earlier run, or why there is none yet, and its result: empty when
     this run is the first, None when Rhesis could not compare."""
     try:
-        result = api.request("POST", f"/test_runs/{run_id}/comparisons", {"baseline": "auto"})
+        result = api.request("POST", f"/test_runs/{run_id}/comparisons", {"baseline": baseline})
     except CliError as error:
         if error.code == NO_BASELINE:
             return [BASELINE.format(run_id=run_id)], {}
         return [f"No comparison: {error.message}"], None
     return comparison_lines(result), result
+
+
+def _why_not_compared(
+    completed: bool, comparison: dict[str, Any] | None, lines: list[str]
+) -> dict[str, str]:
+    """For ``--json``: a first run is fine, the others are problems."""
+    if not completed:
+        return {"code": "run_not_completed", "message": lines[0]}
+    code = NO_BASELINE if comparison is not None else "comparison_failed"
+    return {"code": code, "message": lines[0]}
 
 
 def _all_passed(summary: dict[str, Any]) -> bool:
@@ -339,12 +351,15 @@ def _run(args: argparse.Namespace, say: Callable[[str], None], started_agent: bo
     lines: list[str] = ["No comparison: the run did not complete."]
     comparison: dict[str, Any] | None = None
     if completed:
-        lines, comparison = _compare(api, result["test_run_id"])
+        lines, comparison = _compare(api, result["test_run_id"], BASELINES[args.baseline])
         if _all_passed(summary) and comparison == {}:
             lines = [NO_PROBLEM_SHOWN]
         elif _all_passed(summary) and (comparison or {}).get("verdict") not in DECIDED:
             lines.append(NOTHING_TO_IMPROVE)
-    output(args, summary, *_summary_lines(summary), *lines)
+    answer = {**summary, "comparison": comparison or None}
+    if not comparison:
+        answer["not_compared"] = _why_not_compared(completed, comparison, lines)
+    output(args, answer, *_summary_lines(summary), *lines)
     return _exit_code(args.fail_on, completed, comparison)
 
 
@@ -451,6 +466,13 @@ def register(sub: argparse._SubParsersAction) -> None:
         "--dev",
         action="store_true",
         help="mark it as a development run, which Insights leave out (default: a regular run)",
+    )
+    p.add_argument(
+        "--baseline",
+        choices=sorted(BASELINES),
+        default="previous",
+        help="what to compare with: this branch's previous run (default), or always the default "
+        "branch's newest, as for a pull request",
     )
     waiting = p.add_mutually_exclusive_group()
     waiting.add_argument("--no-wait", action="store_true", help="start the run and return")

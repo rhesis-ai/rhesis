@@ -147,6 +147,8 @@ The job needs `RHESIS_API_KEY` and `RHESIS_PROJECT_ID`. This starts the agent, r
 rhesis run my_agent.app:chat --fail-on worse
 ```
 
+On a pull request, add `--baseline default-branch`. Every push is then compared with the default branch's newest run, not with the push before it. Run the same command on the default branch after each merge, so that there is one.
+
 `--fail-on worse` sets the exit code:
 
 | Exit code | Meaning |
@@ -156,3 +158,7 @@ rhesis run my_agent.app:chat --fail-on worse
 | 2 | The run is worse, on the visible or the held-out tests. |
 
 A first run that has no earlier run to compare with exits with 0. Use `--fail-on not-better` to also fail when the verdict is anything but better.
+
+`rhesis sync --check` only reads the files and reports mistakes, with the file and the test. It needs no key and costs nothing, so it also works on a pull request from a fork.
+
+With `--json`, the answer has the run's summary and a `comparison`. When there is none, `comparison` is `null` and `not_compared` says why: `no_baseline` for a first run, `comparison_failed` or `run_not_completed`.

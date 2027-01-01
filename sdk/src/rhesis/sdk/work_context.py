@@ -59,11 +59,15 @@ def _default_branch(root: Path) -> str | None:
 
 def work_branch(root: Path) -> str:
     """The branch checked out. A CI job checks out a commit, which is the default branch when
-    the remote's is at it."""
+    the remote's is at it, and a pull request's branch when GitHub names one."""
     if os.environ.get("CI") and _git(root, "branch", "--show-current") is None:
         default = _default_branch(root)
         if default and _remote_commit(root, default) == _git(root, "rev-parse", "HEAD"):
             return default
+        source = os.environ.get("GITHUB_HEAD_REF")
+        # A fork's own main is not this repository's.
+        if source and source not in ([default] if default else ["main", "master"]):
+            return source
     return current_branch(root)
 
 

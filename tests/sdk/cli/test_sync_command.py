@@ -133,6 +133,18 @@ def test_one_broken_file_saves_nothing(platform, add_file, capsys):
     assert synced(platform) == []
 
 
+def test_check_reads_the_files_without_a_sign_in(api, add_file, capsys):
+    """A pull request from a fork has no key."""
+    add_file("refunds.yaml")
+    assert main(["sync", "--check"]) == 0
+    assert capsys.readouterr().out == "refunds: 1 test, no problem\n"
+    add_file("broken.yaml", "name: Broken\ntests:\n  - input: Hi\n    expected: 30 days\n")
+    assert main(["sync", "--check"]) == 1
+    error = capsys.readouterr().err
+    assert "broken.yaml: test 1: unknown field 'expected'" in error
+    assert api.requests == []
+
+
 def test_sync_needs_a_file(platform, capsys):
     assert main(["sync"]) == 1
     assert "No test sets in .rhesis/test-sets/" in capsys.readouterr().err
