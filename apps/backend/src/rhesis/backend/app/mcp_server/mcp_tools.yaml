@@ -114,7 +114,8 @@ tools:
           shape as in create_test_set_bulk: prompt, requirement, category,
           topic, test_type, and test_configuration (a Multi-Turn test's goal,
           either type's expected_tool_calls, or a Multi-Turn test's
-          expected_tool_calls_per_turn).
+          expected_tool_calls_per_turn). requirement, category and topic are
+          optional here too: the metrics of the set judge a test without them.
       test_set_id:
         description: >
           REQUIRED in practice. UUID of the set these tests join, from the

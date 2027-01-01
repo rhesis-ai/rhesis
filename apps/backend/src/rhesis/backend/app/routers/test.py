@@ -102,9 +102,9 @@ def create_tests_bulk(
                     "language_code": "en",
                     "expected_response": "Optional expected response"
                 },
-                "requirement": "Requirement name",
-                "category": "Category name",
-                "topic": "Topic name",
+                "requirement": "Requirement name",  # Optional
+                "category": "Category name",  # Optional, "General" by default
+                "topic": "Topic name",  # Optional, "General" by default
                 "test_configuration": {},  # Optional test configuration
                 "test_parameters": {},  # Optional values for the endpoint's request templates
                 "metadata": {},  # Optional, stored as the test's test_metadata

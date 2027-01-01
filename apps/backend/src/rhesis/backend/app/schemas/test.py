@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any, ClassVar, Dict, List, Optional, Union
 
-from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator
 
 from rhesis.backend.app.auth.capabilities import Permission, ResourceType
 from rhesis.backend.app.schemas.base import MAX_BULK_ITEMS, Base, BulkIds, ServerIdentity
@@ -14,6 +14,7 @@ from rhesis.backend.app.schemas.references import (
     TopicReference,
     TypeLookupReference,
 )
+from rhesis.backend.app.schemas.test_set import TestData
 from rhesis.backend.app.schemas.user import UserReference
 
 
@@ -128,82 +129,8 @@ class TestDetail(Test, WithFileAffordances):
 
 
 # Bulk creation models
-class TestBulkCreate(BaseModel):
-    # Optional for Multi-Turn tests. A plain string is the prompt's content (see the
-    # validator); naming str here puts that form in the OpenAPI and MCP schemas.
-    prompt: Optional[Union[TestPromptCreate, str]] = None
-    requirement: str
-    category: str
-    topic: str
-    test_configuration: Optional[Dict[str, Any]] = None
-    test_parameters: Optional[Dict[str, Any]] = None
-    # Named like TestData's field; stored as the test's test_metadata.
-    metadata: Optional[Dict[str, Any]] = None
-    assignee_id: Optional[UUID4] = None
-    owner_id: Optional[UUID4] = None
-    status: Optional[str] = None
-    priority: Optional[int] = None
-    test_type: Optional[str] = None
-
-    @model_validator(mode="before")
-    @classmethod
-    def as_agents_write_it(cls, data: Any) -> Any:
-        from rhesis.backend.app.schemas.validators import normalise_bulk_test
-
-        return normalise_bulk_test(data)
-
-    @field_validator("test_type")
-    @classmethod
-    def validate_test_type(cls, v: Optional[str]) -> Optional[str]:
-        from rhesis.backend.app.schemas.validators import format_test_type
-
-        return format_test_type(v)
-
-    @field_validator("assignee_id", "owner_id")
-    @classmethod
-    def validate_uuid(cls, v):
-        if v is None or v == "" or (isinstance(v, str) and v.strip() == ""):
-            return None
-        # Additional validation for UUID format
-        try:
-            from uuid import UUID
-
-            if isinstance(v, str):
-                UUID(v)  # This will raise ValueError if invalid
-            return v
-        except (ValueError, TypeError):
-            # If it's not a valid UUID, return None instead of raising an error
-            return None
-
-    @field_validator("test_configuration")
-    @classmethod
-    def validate_multi_turn_or_prompt(cls, v, info):
-        """
-        Validate that either:
-        - prompt is provided (single-turn test), OR
-        - test_configuration with goal is provided (multi-turn test)
-        """
-        prompt = info.data.get("prompt")
-
-        if prompt:
-            from rhesis.backend.app.schemas.validators import validate_test_config_content
-
-            return validate_test_config_content(v)
-
-        # If no prompt, must be multi-turn - validate goal exists
-        if not v or not v.get("goal"):
-            raise ValueError(
-                "Either 'prompt' must be provided (for single-turn tests) "
-                "or 'test_configuration' with 'goal' must be provided (for multi-turn tests)"
-            )
-
-        from rhesis.backend.app.schemas.validators import validate_test_config_content
-
-        return validate_test_config_content(v)
-
-
 class TestBulkCreateRequest(BaseModel):
-    tests: List[TestBulkCreate] = Field(max_length=MAX_BULK_ITEMS)
+    tests: List[TestData] = Field(max_length=MAX_BULK_ITEMS)
     test_set_id: Optional[UUID4] = None
 
 

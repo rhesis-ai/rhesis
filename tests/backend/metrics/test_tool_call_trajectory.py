@@ -6,7 +6,8 @@ import pytest
 from pydantic import ValidationError
 
 from rhesis.backend.app.schemas.metric import MetricCreate
-from rhesis.backend.app.schemas.test import TestBulkCreate, TestCreate
+from rhesis.backend.app.schemas.test import TestCreate
+from rhesis.backend.app.schemas.test_set import TestData
 from rhesis.backend.jobs.execution.evaluation import conversation_expectations
 from rhesis.backend.jobs.execution.metric_plan import _cell_keys_for_test
 from rhesis.backend.metrics.applicability import applicable, applies, needs_model
@@ -339,7 +340,7 @@ class TestStoringExpectedCalls:
 
     def test_bulk_single_turn_tests_are_checked_too(self):
         with pytest.raises(ValidationError, match="expected_tool_calls"):
-            TestBulkCreate(
+            TestData(
                 prompt={"content": "Hi"},
                 requirement="r",
                 category="c",
