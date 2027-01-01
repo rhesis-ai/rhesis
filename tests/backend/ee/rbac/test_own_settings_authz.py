@@ -99,3 +99,26 @@ class TestLeaveOrganization:
         _user, key = _make_user(test_db, "Viewer")
 
         assert _leave(client, key).status_code == status.HTTP_403_FORBIDDEN
+
+    @pytest.mark.parametrize("has_others", [True, False])
+    def test_the_owner_leaves_only_when_alone(self, client, test_db, has_others):
+        owner, _key = _make_user(test_db, "Admin")
+        owner_id, org_id = owner.id, owner.organization_id
+        test_db.query(models.Organization).filter_by(id=org_id).one().owner_id = owner_id
+        if has_others:
+            email = f"colleague_{uuid.uuid4().hex[:8]}@rhesis-test.com"
+            test_db.add(models.User(email=email, organization_id=org_id, is_active=True))
+        test_db.commit()
+
+        response = _leave(client, create_session_token(owner))
+
+        test_db.expire_all()
+        with bypass_tenant_filter():
+            after = test_db.query(models.User).filter_by(id=owner_id).one()
+        if has_others:
+            assert response.status_code == status.HTTP_400_BAD_REQUEST
+            assert "own this organization" in response.json()["detail"]
+            assert after.organization_id == org_id
+        else:
+            assert response.status_code == status.HTTP_200_OK, response.text
+            assert after.organization_id is None

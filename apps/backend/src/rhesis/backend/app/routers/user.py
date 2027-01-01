@@ -523,6 +523,7 @@ def leave_organization(
     This sets the user's organization_id to NULL, removing them from their organization.
     The user account remains active but loses organization access.
     On next login, the user will go through the onboarding flow again.
+    The owner can only leave once nobody else is in the organization.
 
     The user is identified by their authentication token.
     """
@@ -546,6 +547,17 @@ def leave_organization(
             db.query(models.Organization)
             .filter(models.Organization.id == db_user.organization_id)
             .first()
+        )
+
+    # Ownership can't be handed over, so the others would be left without an owner.
+    if (
+        organization is not None
+        and organization.owner_id == db_user.id
+        and user_crud.other_org_member_exists(db, organization.id, db_user.id)
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="You own this organization, so you can't leave while it has other members",
         )
 
     user_crud.detach_from_organization(db, db_user)
