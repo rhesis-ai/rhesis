@@ -16,6 +16,7 @@ describe('safeReturnTo', () => {
     ['dot segment before a host', '/.//evil.example'],
     ['encoded dot segment', '/%2e//evil.example'],
     ['parent segment before a host', '/x/..//evil.example'],
+    ['empty segment later in path', '/a//b'],
     ['slash-backslash host', '/\\evil.example'],
     ['slash-backslash-slash host', '/\\/evil.example'],
     ['double backslash host', '\\\\evil.example'],

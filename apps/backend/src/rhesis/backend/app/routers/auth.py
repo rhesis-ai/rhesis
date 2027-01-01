@@ -353,10 +353,10 @@ MAX_EMAILED_RETURN_TO = 2000
 def _sign_in_link(path: str, token: str, return_to: str | None) -> str:
     """The app link for an email, which also says where the person was going."""
     link = f"{_get_frontend_url()}{path}?token={token}"
-    target = safe_return_path(return_to, default="")
+    target = quote(safe_return_path(return_to, default=""), safe="")
     if not target or len(target) > MAX_EMAILED_RETURN_TO:
         return link
-    return f"{link}&return_to={quote(target, safe='')}"
+    return f"{link}&return_to={target}"
 
 
 def _send_registration_emails(

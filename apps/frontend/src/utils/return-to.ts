@@ -28,8 +28,9 @@ export function safeReturnTo(
   try {
     const url = new URL(value, PARSE_BASE);
     if (url.origin !== PARSE_BASE) return fallback;
-    // Dot segments are resolved by now and can leave "//host" behind.
-    if (url.pathname.startsWith('//')) return fallback;
+    // Dot segments are resolved by now and can leave "//host" behind. The backend
+    // refuses an empty segment anywhere, so this does too.
+    if (url.pathname.includes('//')) return fallback;
     return `${url.pathname}${url.search}${url.hash}`;
   } catch {
     return fallback;

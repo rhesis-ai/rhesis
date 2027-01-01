@@ -39,11 +39,26 @@ const MESSAGES: Record<string, string> = {
 };
 const GENERIC = `Something went wrong while signing you in. ${IF_IT_PERSISTS}`;
 
-/** The same organization's sign-in, asking for the account again: the provider would
- *  otherwise pick the one that was just refused. */
-function trySignInAgain(org: string | null, returnTo: string | null): string {
+/** The codes that refuse this account, so that another one may work. */
+const ACCOUNT_REFUSED = new Set([
+  'email_missing',
+  'email_unverified',
+  'domain_not_allowed',
+  'account_elsewhere',
+  'not_invited',
+  'no_access',
+]);
+
+/** The same organization's sign-in. After a refusal it asks for the account again: the
+ *  provider would otherwise pick the refused one. */
+function trySignInAgain(
+  code: string,
+  org: string | null,
+  returnTo: string | null
+): string {
   if (!org) return withReturnTo('/', returnTo);
-  const query = new URLSearchParams({ org, [SWITCH_ACCOUNT_PARAM]: 'true' });
+  const query = new URLSearchParams({ org });
+  if (ACCOUNT_REFUSED.has(code)) query.set(SWITCH_ACCOUNT_PARAM, 'true');
   return withReturnTo(`/?${query}`, returnTo);
 }
 
@@ -70,7 +85,11 @@ export default function SSOErrorPage() {
       )}
       <Button
         variant="contained"
-        href={trySignInAgain(params.get('org'), params.get(RETURN_TO_PARAM))}
+        href={trySignInAgain(
+          code,
+          params.get('org'),
+          params.get(RETURN_TO_PARAM)
+        )}
         fullWidth
         sx={{ ...primaryButton, mt: 1 }}
       >
