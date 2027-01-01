@@ -208,9 +208,7 @@ def test_old_versions_stay_out_of_lists_counts_and_filters(sync, get):
     tests = get("/tests/")
     # Other tests can leave one without a topic.
     with_topic = [t for t in tests.json() if t["topic"]]
-    assert [t["id"] for t in with_topic if t["topic"]["name"].endswith(" topic")] == [
-        ids(now)["a"]
-    ]
+    assert [t["id"] for t in with_topic if t["topic"]["name"].endswith(" topic")] == [ids(now)["a"]]
     assert int(tests.headers["X-Total-Count"]) == len(tests.json())
     topics = get("/tests/facets").json()["topics"]
     assert "New topic" in topics and not {"Old topic", "Branch topic"} & set(topics)
