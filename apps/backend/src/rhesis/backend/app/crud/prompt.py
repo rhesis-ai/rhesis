@@ -7,6 +7,7 @@ placeholders left in, so it is the same domain.
 import uuid
 from typing import Any, Dict, List, Optional
 
+from sqlalchemy import inspect
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
@@ -159,6 +160,22 @@ def get_prompt_contents(db: Session, prompt_ids: List[uuid.UUID]) -> dict:
         models.Prompt.id.in_(prompt_ids)
     )
     return dict(rows.all())
+
+
+def copy_prompt(db: Session, prompt: models.Prompt, content: str) -> models.Prompt:
+    """A copy of *prompt* asking *content*.
+
+    Tests with the same question share a prompt, so editing one test must not write to it.
+    """
+    server_managed = {"id", "nano_id", "created_at", "updated_at", "deleted_at"}
+    values = {
+        column.key: getattr(prompt, column.key)
+        for column in inspect(models.Prompt).column_attrs
+        if column.key not in server_managed
+    }
+    copy = models.Prompt(**{**values, "content": content})
+    db.add(copy)
+    return copy
 
 
 def stage_prompt(

@@ -441,6 +441,20 @@ class TestUpdateExplorerTest:
         assert updated.test_metadata["label"] == "pass"
         assert updated.topic_id == new_topic.id
 
+    def test_a_test_sharing_the_prompt_keeps_its_question(
+        self, test_db: Session, test_org_id: str, authenticated_user_id: str, existing_test
+    ):
+        test_set, db_test, _ = existing_test
+        other = _create_test(test_db, test_set, test_org_id, authenticated_user_id)
+        other.prompt_id = db_test.prompt_id
+        test_db.flush()
+
+        updated = update_explorer_test(test_db, db_test, prompt_content="new input")
+
+        test_db.refresh(other)
+        assert updated.prompt.content == "new input"
+        assert other.prompt.content == "original input"
+
     def test_the_topic_relationship_reflects_the_new_id(
         self, test_db: Session, test_org_id: str, authenticated_user_id: str, existing_test
     ):
