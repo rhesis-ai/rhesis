@@ -19,13 +19,13 @@ terraform {
 # real value -- see the note on module "arc_gha_prd" in envs/prd/main.tf.
 #
 # After Terraform apply, populate the real values:
-#   gcloud secrets versions add {env}-arc-github-app-id          --data-file=- <<< "12345"
-#   gcloud secrets versions add {env}-arc-github-app-installation-id --data-file=- <<< "67890"
-#   gcloud secrets versions add {env}-arc-github-app-private-key --data-file=/path/to/key.pem
+#   gcloud secrets versions add {env}-{name}-github-app-id          --data-file=- <<< "12345"
+#   gcloud secrets versions add {env}-{name}-github-app-installation-id --data-file=- <<< "67890"
+#   gcloud secrets versions add {env}-{name}-github-app-private-key --data-file=/path/to/key.pem
 
 resource "google_secret_manager_secret" "arc_github_app_id" {
   project   = var.project_id
-  secret_id = "${var.environment}-arc-github-app-id"
+  secret_id = "${var.environment}-${var.name}-github-app-id"
 
   replication {
     auto {}
@@ -51,7 +51,7 @@ resource "google_secret_manager_secret_version" "arc_github_app_id_placeholder" 
 
 resource "google_secret_manager_secret" "arc_github_app_installation_id" {
   project   = var.project_id
-  secret_id = "${var.environment}-arc-github-app-installation-id"
+  secret_id = "${var.environment}-${var.name}-github-app-installation-id"
 
   replication {
     auto {}
@@ -77,7 +77,7 @@ resource "google_secret_manager_secret_version" "arc_github_app_installation_id_
 
 resource "google_secret_manager_secret" "arc_github_app_private_key" {
   project   = var.project_id
-  secret_id = "${var.environment}-arc-github-app-private-key"
+  secret_id = "${var.environment}-${var.name}-github-app-private-key"
 
   replication {
     auto {}

@@ -351,6 +351,18 @@ module "arc_gha_prd" {
   depends_on = [module.eso_prd]
 }
 
+# GitHub App for the rhesis-gitops runners. The values are added by hand.
+module "arc_gha_gitops_prd" {
+  source = "../../modules/arc-gha/gcp"
+
+  project_id                  = var.project_id
+  environment                 = "prd"
+  name                        = "gitops-arc"
+  manage_placeholder_versions = false
+
+  depends_on = [module.eso_prd]
+}
+
 module "internal_dns_prd" {
   source = "../../modules/internal-dns/gcp"
 

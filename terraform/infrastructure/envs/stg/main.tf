@@ -170,6 +170,18 @@ module "arc_gha_stg" {
   depends_on = [module.eso_stg]
 }
 
+# GitHub App for the rhesis-gitops runners. The values are added by hand.
+module "arc_gha_gitops_stg" {
+  source = "../../modules/arc-gha/gcp"
+
+  project_id                  = var.project_id
+  environment                 = "stg"
+  name                        = "gitops-arc"
+  manage_placeholder_versions = false
+
+  depends_on = [module.eso_stg]
+}
+
 module "internal_dns_stg" {
   source = "../../modules/internal-dns/gcp"
 

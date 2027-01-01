@@ -27,3 +27,9 @@ variable "environment" {
     error_message = "Environment must be one of: dev, stg, prd."
   }
 }
+
+variable "name" {
+  description = "Set of runners these credentials belong to. Part of the secret IDs."
+  type        = string
+  default     = "arc"
+}
