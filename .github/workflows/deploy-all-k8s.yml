@@ -68,6 +68,7 @@ jobs:
     permissions:
       contents: read
       id-token: write  # k8s-build-push.yml logs in keylessly
+      packages: write  # k8s-build-push.yml pushes to GHCR
     uses: ./.github/workflows/backend-k8s.yml
     with:
       environment: ${{ inputs.environment || 'dev' }}
@@ -80,6 +81,7 @@ jobs:
     permissions:
       contents: read
       id-token: write  # k8s-build-push.yml logs in keylessly
+      packages: write  # k8s-build-push.yml pushes to GHCR
     uses: ./.github/workflows/worker-k8s.yml
     with:
       environment: ${{ inputs.environment || 'dev' }}
@@ -92,6 +94,7 @@ jobs:
     permissions:
       contents: read
       id-token: write  # k8s-build-push.yml logs in keylessly
+      packages: write  # k8s-build-push.yml pushes to GHCR
     uses: ./.github/workflows/frontend-k8s.yml
     with:
       environment: ${{ inputs.environment || 'dev' }}
@@ -104,6 +107,7 @@ jobs:
     permissions:
       contents: read
       id-token: write  # k8s-build-push.yml logs in keylessly
+      packages: write  # k8s-build-push.yml pushes to GHCR
     uses: ./.github/workflows/docs-k8s.yml
     with:
       environment: ${{ inputs.environment || 'dev' }}
@@ -116,6 +120,7 @@ jobs:
     permissions:
       contents: read
       id-token: write  # k8s-build-push.yml logs in keylessly
+      packages: write  # k8s-build-push.yml pushes to GHCR
     uses: ./.github/workflows/polyphemus-k8s.yml
     with:
       environment: ${{ inputs.environment || 'dev' }}
@@ -128,6 +133,7 @@ jobs:
     permissions:
       contents: read
       id-token: write  # k8s-build-push.yml logs in keylessly
+      packages: write  # k8s-build-push.yml pushes to GHCR
     uses: ./.github/workflows/otel-collector-k8s.yml
     with:
       environment: ${{ inputs.environment || 'dev' }}
@@ -140,6 +146,7 @@ jobs:
     permissions:
       contents: read
       id-token: write  # k8s-build-push.yml logs in keylessly
+      packages: write  # k8s-build-push.yml pushes to GHCR
     uses: ./.github/workflows/telemetry-processor-k8s.yml
     with:
       environment: ${{ inputs.environment || 'dev' }}
@@ -152,6 +159,7 @@ jobs:
     permissions:
       contents: read
       id-token: write  # k8s-build-push.yml logs in keylessly
+      packages: write  # k8s-build-push.yml pushes to GHCR
     uses: ./.github/workflows/code-runner-k8s.yml
     with:
       environment: ${{ inputs.environment || 'dev' }}

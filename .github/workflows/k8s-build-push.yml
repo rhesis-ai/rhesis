@@ -2,11 +2,12 @@ name: "[Build & Push] K8s Image (reusable)"
 
 # Callers must grant `id-token: write`: the push logs in keylessly as
 # deploy-ci-<env> (terraform/infrastructure/modules/deploy-ci/gcp).
+# They must also grant `packages: write` for the push to GHCR.
 on:
   workflow_call:
     inputs:
       image:
-        description: 'Artifact Registry image name (e.g. rhesis-backend)'
+        description: 'Image name (e.g. rhesis-backend)'
         required: true
         type: string
       dockerfile:
@@ -52,6 +53,7 @@ jobs:
     permissions:
       contents: read
       id-token: write  # keyless login as deploy-ci-<env>
+      packages: write  # push to GHCR
     outputs:
       tag: ${{ steps.set-tag.outputs.tag }}
 
@@ -114,6 +116,8 @@ jobs:
           docker build --platform linux/amd64 \
             "${TARGET_ARGS[@]}" \
             "${BUILD_ARG_FLAGS[@]}" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             -t "$REGISTRY/$IMAGE:$TAG" \
             -f "${{ inputs.dockerfile }}" \
             "${{ inputs.context }}"
@@ -151,3 +155,19 @@ jobs:
           echo "Digest: $DIGEST"
           echo "IMAGE_DIGEST=$DIGEST" >> "$GITHUB_ENV"
           echo "Pushed $REGISTRY/$IMAGE:$TAG ($DIGEST)"
+
+      # Nothing pulls these yet, so a problem here must not stop a deploy.
+      - name: Push to GHCR
+        continue-on-error: true
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          GHCR_IMAGE="ghcr.io/$GITHUB_REPOSITORY_OWNER/$IMAGE:$TAG"
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          # dev and stg can build the same commit. The first image keeps the tag.
+          if docker manifest inspect "$GHCR_IMAGE" > /dev/null 2>&1; then
+            echo "$GHCR_IMAGE exists already"
+            exit 0
+          fi
+          docker tag "$REGISTRY/$IMAGE:$TAG" "$GHCR_IMAGE"
+          docker push "$GHCR_IMAGE"
