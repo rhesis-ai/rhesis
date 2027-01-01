@@ -1,5 +1,6 @@
 'use client';
 
+import { askedPrompt } from '@/utils/asked-prompt';
 import { annotationsByTurn } from '@/components/annotations/annotation-summary';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -206,7 +207,7 @@ export default function TestDetailConversationTab({
         timestamp: '',
         session_id: '',
         penelope_reasoning: '',
-        penelope_message: test.test?.prompt?.content ?? '',
+        penelope_message: askedPrompt(test)?.content ?? '',
         // `||`, not `??`: an empty-string output hits the same dropped-turn path as a
         // missing one, and is what a rejected call actually leaves behind.
         target_response:

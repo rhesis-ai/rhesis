@@ -283,6 +283,8 @@ export interface TestResultDetail extends TestResult {
   status?: Status;
   test_run?: TestRun;
   test?: TestReference;
+  /** The prompt this result ran; `test.prompt` is the test's current one. */
+  prompt?: Pick<PromptReference, 'id' | 'content' | 'expected_response'>;
   tags?: Tag[];
   counts?: {
     comments: number;

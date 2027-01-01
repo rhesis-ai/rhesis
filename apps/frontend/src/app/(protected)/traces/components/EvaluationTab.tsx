@@ -1,5 +1,6 @@
 'use client';
 
+import { askedPrompt } from '@/utils/asked-prompt';
 import { useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -166,7 +167,7 @@ function AnnotateButton({
 function groupIntro(group: ResultCheckGroup, test: TestResultDetail) {
   if (group.key === 'test') {
     const config = test.test_output?.test_configuration;
-    const prompt = test.test?.prompt?.content;
+    const prompt = askedPrompt(test)?.content;
     if (!config?.goal && !config?.restrictions && !prompt) return null;
     return (
       <>

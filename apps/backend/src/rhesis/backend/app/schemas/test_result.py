@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any, ClassVar, Dict, List, Optional, Union
 
-from pydantic import UUID4, ConfigDict, Field
+from pydantic import UUID4, BaseModel, ConfigDict, Field
 
 from rhesis.backend.app.auth.capabilities import ResourceType
 from rhesis.backend.app.schemas.affordances import WithPermittedActions
@@ -81,10 +81,21 @@ class TestRunReference(Base, ServerIdentity):
     model_config = ConfigDict(from_attributes=True)
 
 
+class AskedPrompt(BaseModel):
+    """The prompt a result ran. ``test.prompt`` is the test's current one."""
+
+    id: UUID4
+    content: str
+    expected_response: Optional[str] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class TestResultDetail(TestResult):
     id: UUID4
     tags: Optional[List[TagRead]] = None
     test: Optional[TestReference] = None
+    prompt: Optional[AskedPrompt] = None
     test_run: Optional[TestRunReference] = None
     # TestResult carries CountsMixin but nothing serialized it, so the Tests tab's
     # comment/task filters (test.counts?.comments/.tasks) read an undefined field.

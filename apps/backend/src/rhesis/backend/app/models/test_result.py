@@ -96,6 +96,7 @@ class TestResult(
     original_status = relationship("Status", foreign_keys=[original_status_id])
     organization = relationship("Organization", back_populates="test_results")
     test = relationship("Test", back_populates="test_results")
+    prompt = relationship("Prompt")
 
     def to_searchable_text(self) -> str:
         """

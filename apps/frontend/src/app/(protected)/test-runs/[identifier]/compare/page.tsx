@@ -1,3 +1,4 @@
+import { askedPrompt } from '@/utils/asked-prompt';
 import { Box } from '@mui/material';
 import { entityErrorView } from '@/utils/entity-error-view';
 import { createServerApiFactory } from '@/utils/api-client/server-factory';
@@ -58,13 +59,12 @@ export default async function TestRunComparePage({
 
   const promptsMap = testResults.reduce(
     (acc, testResult) => {
-      if (testResult.test?.prompt) {
-        acc[testResult.test.prompt.id] = {
-          id: testResult.test.prompt.id,
-          content: testResult.test.prompt.content,
-          expected_response: testResult.test.prompt.expected_response,
-          nano_id: testResult.test.prompt.nano_id,
-          counts: testResult.test.prompt.counts,
+      const prompt = askedPrompt(testResult);
+      if (prompt) {
+        acc[prompt.id] = {
+          id: prompt.id,
+          content: prompt.content,
+          expected_response: prompt.expected_response,
         };
       }
       return acc;
@@ -75,8 +75,6 @@ export default async function TestRunComparePage({
         id: string;
         content: string;
         expected_response?: string;
-        nano_id?: string;
-        counts?: unknown;
       }
     >
   );
