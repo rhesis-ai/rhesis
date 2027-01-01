@@ -653,7 +653,8 @@ class ConnectorManager:
         # about delivery; only a new socket needs everything sent again.
         new_socket = socket is not self._registered_socket
         self._registered_socket = socket
-        if self._outbox:
+        # A late reply from an earlier socket says nothing about the current one.
+        if self._outbox and self._is_registered_now():
             self._spawn(self._outbox.flush(resend_all=new_socket))
         if self._resend_task is None or self._resend_task.done():
             self._resend_task = self._spawn(self._resend_loop())

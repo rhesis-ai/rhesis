@@ -17,14 +17,10 @@ class FakeConnection:
     """Stands in for WebSocketConnection: one socket object per connection."""
 
     def __init__(self):
-        self.websocket = object()
+        self.websocket = self.received_on = object()
         self.state = ConnectionState.CONNECTED
         self.up = True
         self.sent = []
-
-    @property
-    def received_on(self):
-        return self.websocket
 
     async def send(self, message):
         if not self.up:
@@ -36,7 +32,7 @@ class FakeConnection:
         self.state = ConnectionState.RECONNECTING
 
     def reconnect(self):
-        self.websocket = object()
+        self.websocket = self.received_on = object()
         self.up = True
         self.state = ConnectionState.CONNECTED
 
@@ -92,6 +88,23 @@ async def test_result_sent_before_registration_is_resent_after_it(manager):
 
     assert _run_ids(conn.sent) == ["run-1", "run-1"]
     assert "run-1" in manager._outbox  # still waiting for its ack
+
+
+@pytest.mark.asyncio
+async def test_a_late_reply_from_an_earlier_socket_sends_nothing(manager):
+    """The new socket is not registered yet, so the backend could not accept the result."""
+    conn = manager._connection
+    conn.up = False
+    await manager._send_test_result("run-1", status="success")
+    earlier = conn.websocket
+    conn.reconnect()
+    current, conn.received_on = conn.websocket, earlier
+    await _registered(manager)
+    assert _run_ids(conn.sent) == []
+
+    conn.received_on = current
+    await _registered(manager)
+    assert _run_ids(conn.sent) == ["run-1"]
 
 
 @pytest.mark.asyncio
