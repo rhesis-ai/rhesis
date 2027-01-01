@@ -204,7 +204,9 @@ export function getTestResultDisplayStatus(
   const hasExecutionError =
     !test.test_metrics || Object.keys(allMetrics).length === 0;
 
-  if (hasExecutionError) {
+  // A person can still judge a test that ran without any metric.
+  const judgedByPerson = test.execution === 'ok' && !!test.last_annotation;
+  if (hasExecutionError && !judgedByPerson) {
     return {
       passed: false,
       label: getTestResultLabel(test),

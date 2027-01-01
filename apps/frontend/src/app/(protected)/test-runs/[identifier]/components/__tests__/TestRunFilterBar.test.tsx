@@ -50,7 +50,7 @@ function chooseInDrawer(label: string) {
 describe('TestRunFilterBar status filter', () => {
   it('keeps the rarely used filters out of the bar', () => {
     renderBar();
-    expect(screen.getByText('Failed')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Failed' })).toBeInTheDocument();
     // By role, because the closed drawer stays mounted but hidden.
     for (const name of ['Inconclusive', 'Not applicable']) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
@@ -61,7 +61,7 @@ describe('TestRunFilterBar status filter', () => {
     ['failed', 'Inconclusive', 'inconclusive'],
     ['all', 'Not applicable', 'not_applicable'],
     ['not_applicable', 'All', 'all'],
-    ['failed', 'All', 'failed'],
+    ['all', 'Failed', 'failed'],
   ] as const)('from %s, %s in the drawer gives %s', (from, label, to) => {
     const onFilterChange = renderBar(from);
     chooseInDrawer(label);

@@ -27,7 +27,10 @@ import {
 } from '@/utils/conversation-from-spans';
 import { loadConversationTurns } from '@/utils/conversation-traces';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
-import { getEffectiveTestResultStatus } from '@/utils/test-result-status';
+import {
+  getEffectiveTestResultStatus,
+  getTestResultLabel,
+} from '@/utils/test-result-status';
 import { getEndpointFailure } from '@/utils/endpoint-failure';
 
 interface TestDetailConversationTabProps {
@@ -242,6 +245,7 @@ export default function TestDetailConversationTab({
           isConfirmingAnnotation={isConfirmingAnnotation}
           maxHeight="100%"
           resultStatus={getEffectiveTestResultStatus(test)}
+          resultLabel={getTestResultLabel(test)}
           onShowEvaluation={onShowEvaluation}
           requirementName={test.test?.requirement?.name}
           metricsSource={metricsSource}
@@ -312,6 +316,7 @@ export default function TestDetailConversationTab({
         maxHeight="100%"
         turnAnnotationMap={turnAnnotationMap}
         resultStatus={getEffectiveTestResultStatus(test)}
+        resultLabel={getTestResultLabel(test)}
         onShowEvaluation={onShowEvaluation}
         requirementName={test.test?.requirement?.name}
         metricsSource={metricsSource}

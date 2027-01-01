@@ -541,6 +541,11 @@ export default function TestsTableView({
           const test = params.row;
           const status = getTestResultDisplayStatus(test, isMultiTurn);
           const failedMetrics = getFailedMetricNames(test);
+          const hasMetrics =
+            Object.keys(test.test_metrics?.metrics ?? {}).length > 0;
+          const notExecuted =
+            status.hasExecutionError &&
+            getEffectiveTestResultStatus(test) !== 'Inconclusive';
 
           return (
             <Box
@@ -554,10 +559,10 @@ export default function TestsTableView({
             >
               <Tooltip
                 title={
-                  status.hasExecutionError
+                  notExecuted
                     ? 'Execution Error: Test could not be executed'
                     : !status.automatedStatus
-                      ? `Automated: ${NOT_APPLICABLE_LABEL}`
+                      ? `Automated: ${hasMetrics ? NOT_APPLICABLE_LABEL : STATUS_LABEL.Inconclusive}`
                       : `Automated: ${
                           STATUS_LABEL[status.automatedStatus]
                         } (${status.count})${
@@ -568,8 +573,7 @@ export default function TestsTableView({
                 }
               >
                 <Box role="img" sx={{ display: 'flex', alignItems: 'center' }}>
-                  {status.hasExecutionError ||
-                  status.automatedStatus === 'Error' ? (
+                  {notExecuted || status.automatedStatus === 'Error' ? (
                     <ErrorOutlineIcon
                       sx={{ fontSize: rem(20), color: 'warning.main' }}
                     />

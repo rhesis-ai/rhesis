@@ -51,15 +51,6 @@ export interface FilterState {
   taskCountRange: { min: number; max: number };
 }
 
-/** The drawer's choice replaces Passed or Failed; clearing it leaves those alone. */
-function statusAfterDrawer(
-  current: StatusFilter,
-  undecided: TestRunDetailDrawerFilters['undecidedFilter']
-): StatusFilter {
-  if (undecided !== 'all') return undecided;
-  return current === 'passed' || current === 'failed' ? current : 'all';
-}
-
 interface TestRunFilterBarProps {
   filter: FilterState;
   onFilterChange: (filter: FilterState) => void;
@@ -131,10 +122,6 @@ export default function TestRunFilterBar({
     onFilterChange({
       ...filter,
       ...drawerFilters,
-      statusFilter: statusAfterDrawer(
-        filter.statusFilter,
-        drawerFilters.undecidedFilter
-      ),
     });
   };
 

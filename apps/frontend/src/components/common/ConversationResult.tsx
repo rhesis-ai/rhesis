@@ -21,6 +21,7 @@ interface ConversationResultProps {
   groups: ResultCheckGroup[];
   /** Omitted when nothing was scored, rather than claiming a pass. */
   status?: TestResultStatus;
+  statusLabel?: string;
   turnCount: number;
   /** Takes the reader to a turn a check cites; with it, cited turns become links. */
   onTurnLink?: (turn: number) => void;
@@ -216,6 +217,7 @@ function ReviewFooter({
 export default function ConversationResult({
   groups,
   status,
+  statusLabel,
   turnCount,
   onTurnLink,
   renderedTurns,
@@ -300,7 +302,7 @@ export default function ConversationResult({
               {status && (
                 <StatusChip
                   status={status}
-                  label={STATUS_LABEL[status]}
+                  label={statusLabel ?? STATUS_LABEL[status]}
                   size="small"
                   variant="filled"
                 />

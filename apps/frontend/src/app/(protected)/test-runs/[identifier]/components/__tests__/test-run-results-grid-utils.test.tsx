@@ -54,6 +54,19 @@ describe('getTestResultDisplayStatus', () => {
     ).toContain('"Refunds" has no metrics configured');
   });
 
+  it("shows a person's verdict on a test that ran without metrics", () => {
+    const status = getTestResultDisplayStatus(
+      {
+        ...result({}),
+        last_annotation: { status: { name: 'Pass' } },
+      } as unknown as TestResultDetail,
+      false
+    );
+
+    expect(status.label).toBe('Passed');
+    expect(status.hasExecutionError).toBe(false);
+  });
+
   it('sees no conflict when a person judges what no metric could', () => {
     const status = getTestResultDisplayStatus(
       {
