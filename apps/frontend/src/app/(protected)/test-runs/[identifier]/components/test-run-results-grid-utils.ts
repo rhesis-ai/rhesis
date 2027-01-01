@@ -9,7 +9,7 @@ import {
   getTestResultLabel,
   isPassedStatusName,
 } from '@/utils/test-result-status';
-import { applicableMetrics } from '@/constants/outcomes';
+import { applicableMetrics, automatedVerdicts } from '@/constants/outcomes';
 import { getEndpointFailure } from '@/utils/endpoint-failure';
 import { getLatestPartAnnotationForResult } from './result-annotations';
 
@@ -23,6 +23,8 @@ export type TestResultDisplayStatus = {
   hasConflict: boolean;
   automatedPassed?: boolean;
   hasExecutionError: boolean;
+  /** No metric had anything to judge, whatever a person said since. */
+  nothingJudged?: boolean;
   /** Every metric was not applicable: no verdict to show, and nothing failed. */
   notApplicable?: boolean;
   errorReason?: string;
@@ -173,14 +175,12 @@ export function getTestResultDisplayStatus(
   }
 
   const allMetrics = test.test_metrics?.metrics || {};
-  const metricValues = Object.values(applicableMetrics(allMetrics));
-  const totalMetrics = metricValues.length;
+  const verdicts = automatedVerdicts(allMetrics);
+  const totalMetrics = verdicts.length;
   // Pre-annotation values: `originalPassed` below is the automated baseline the
   // conflict indicator compares the human verdict against, so a metric an
   // annotation already flipped must not move it.
-  const passedMetrics = metricValues.filter(
-    m => m.override?.original_value ?? m.is_successful
-  ).length;
+  const passedMetrics = verdicts.filter(Boolean).length;
   const hasExecutionError =
     !test.test_metrics || Object.keys(allMetrics).length === 0;
 
@@ -197,12 +197,15 @@ export function getTestResultDisplayStatus(
     };
   }
 
-  const originalPassed = passedMetrics === totalMetrics;
+  const nothingJudged = totalMetrics === 0;
+  const originalPassed = !nothingJudged && passedMetrics === totalMetrics;
   const lastAnnotation = test.last_annotation;
+  const latestPartAnnotation = getLatestPartAnnotationForResult(test);
 
   if (
-    totalMetrics === 0 &&
+    nothingJudged &&
     !lastAnnotation?.status?.name &&
+    !latestPartAnnotation?.status?.name &&
     getEffectiveTestResultStatus(test) !== 'Error'
   ) {
     return {
@@ -213,12 +216,13 @@ export function getTestResultDisplayStatus(
       hasConflict: false,
       hasExecutionError: false,
       notApplicable: true,
+      nothingJudged,
     };
   }
 
   if (lastAnnotation && lastAnnotation.status?.name) {
     const annotationPassed = isPassedStatusName(lastAnnotation.status.name);
-    const hasConflict = annotationPassed !== originalPassed;
+    const hasConflict = !nothingJudged && annotationPassed !== originalPassed;
 
     return {
       passed: getEffectiveTestResultStatus(test) === 'Pass',
@@ -227,6 +231,7 @@ export function getTestResultDisplayStatus(
       isOverruled: true,
       hasConflict,
       automatedPassed: originalPassed,
+      nothingJudged,
       hasExecutionError: false,
       annotationData: {
         annotator: lastAnnotation.user?.name || 'Unknown',
@@ -241,7 +246,6 @@ export function getTestResultDisplayStatus(
   // (e.g. an @mention annotation left on a specific metric). last_annotation only
   // tracks entity-level annotations, so without this the "Annotation" column
   // would read as unannotated even though the test has been annotated.
-  const latestPartAnnotation = getLatestPartAnnotationForResult(test);
   if (latestPartAnnotation?.status?.name) {
     const annotationPassed = isPassedStatusName(
       latestPartAnnotation.status.name
@@ -254,6 +258,7 @@ export function getTestResultDisplayStatus(
       isOverruled: true,
       hasConflict: false,
       automatedPassed: originalPassed,
+      nothingJudged,
       hasExecutionError: false,
       annotationData: {
         annotator: latestPartAnnotation.user?.name || 'Unknown',

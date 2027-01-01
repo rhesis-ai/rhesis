@@ -1739,7 +1739,15 @@ function TestsList({
         const label = row.label;
         const score = params.value;
         if (!label) {
-          return <Chip label="N/A" size="small" variant="outlined" />;
+          const unjudged = <Chip label="N/A" size="small" variant="outlined" />;
+          // Evaluated, but no metric had anything to judge: the reasons say why.
+          return row.metrics ? (
+            <ScoreMetricsTooltip metrics={row.metrics}>
+              {unjudged}
+            </ScoreMetricsTooltip>
+          ) : (
+            unjudged
+          );
         }
         return (
           <ScoreMetricsTooltip metrics={row.metrics}>

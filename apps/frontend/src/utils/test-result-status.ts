@@ -9,6 +9,7 @@ import type {
 import { Status } from './api-client/interfaces/status';
 import {
   applicableMetrics,
+  automatedVerdicts,
   displayStatusOf,
   STATUS_LABEL,
   type TestResultStatus,
@@ -141,19 +142,20 @@ export function getEffectiveTestResultStatus(
 
 /**
  * Whether every metric passed as scored automatically, before any human
- * override. Undefined when there are no metrics or any metric has no verdict,
- * so an unscored metric never reads as a failure.
+ * override. Undefined when no metric applied or any metric has no verdict, so an
+ * unscored metric never reads as a failure.
  */
 export function automatedMetricsPassed(
   test: TestResultDetail
 ): boolean | undefined {
-  const metrics = Object.values(test.test_metrics?.metrics ?? {});
-  if (metrics.length === 0) return undefined;
-  const verdicts = metrics.map(
-    m => m.override?.original_value ?? m.is_successful
-  );
-  if (verdicts.some(v => typeof v !== 'boolean')) return undefined;
+  const verdicts = automatedVerdicts(test.test_metrics?.metrics);
+  if (verdicts.length === 0 || verdicts.includes(null)) return undefined;
   return verdicts.every(Boolean);
+}
+
+/** Whether there is an outcome a person could confirm. */
+export function hasVerdict(test: TestResultDetail): boolean {
+  return getEffectiveTestResultStatus(test) !== 'Inconclusive';
 }
 
 /**

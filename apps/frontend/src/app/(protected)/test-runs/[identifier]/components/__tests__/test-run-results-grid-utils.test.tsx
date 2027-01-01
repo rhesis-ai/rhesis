@@ -35,6 +35,37 @@ describe('getTestResultDisplayStatus', () => {
     expect(status.hasExecutionError).toBe(false);
   });
 
+  it('sees no conflict when a person judges what no metric could', () => {
+    const status = getTestResultDisplayStatus(
+      {
+        ...result({ 'Refund policy': { not_applicable: true } }),
+        verdict: 'fail',
+        last_annotation: { status: { name: 'Fail' } },
+      } as unknown as TestResultDetail,
+      false
+    );
+
+    expect(status.nothingJudged).toBe(true);
+    expect(status.hasConflict).toBe(false);
+    expect(status.passed).toBe(false);
+  });
+
+  it('keeps a metric a person judged out of the automated count', () => {
+    const status = getTestResultDisplayStatus(
+      result({
+        'Refund policy': {
+          is_successful: false,
+          override: { original_value: null, original_not_applicable: true },
+        },
+        Politeness: { is_successful: true },
+      }),
+      false
+    );
+
+    expect(status.count).toBe('1/1');
+    expect(status.automatedPassed ?? true).toBe(true);
+  });
+
   it('renders the Not applicable badge accessibly', async () => {
     const { container } = render(<GridBadge label="Not applicable" />);
     expect(await axe(container)).toHaveNoViolations();

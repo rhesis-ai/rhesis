@@ -38,6 +38,7 @@ import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import {
   findStatusByCategory,
   getEffectiveTestResultStatus,
+  hasVerdict,
 } from '@/utils/test-result-status';
 import { EntityType } from '@/types/entity-type';
 import { rem } from '@/styles/theme-constants';
@@ -487,7 +488,9 @@ export default function TestResultDrawer({
               project={project}
               projectName={projectName}
               onAnnotateTurn={isMultiTurn ? handleAnnotateTurn : undefined}
-              onConfirmAutomatedAnnotation={handleConfirmAutomatedAnnotation}
+              onConfirmAutomatedAnnotation={
+                hasVerdict(test) ? handleConfirmAutomatedAnnotation : undefined
+              }
               isConfirmingAnnotation={isConfirmingAnnotation}
               metricsSource={metricsSource}
               onShowEvaluation={() => setActiveTab(TAB.evaluation)}

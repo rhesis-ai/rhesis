@@ -31,6 +31,7 @@ import CommentOutlinedIcon from '@mui/icons-material/CommentOutlined';
 import TaskAltOutlinedIcon from '@mui/icons-material/TaskAltOutlined';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import CheckIcon from '@mui/icons-material/Check';
+import RemoveIcon from '@mui/icons-material/Remove';
 import SmartToyOutlinedIcon from '@mui/icons-material/SmartToyOutlined';
 import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
 import BaseDataGrid from '@/components/common/BaseDataGrid';
@@ -47,6 +48,7 @@ import {
   getEffectiveTestResultStatus,
   getTestEvaluationDetails,
   getTestEvaluationSummary,
+  hasVerdict,
 } from '@/utils/test-result-status';
 import {
   getEvaluationContent,
@@ -54,6 +56,7 @@ import {
   getFailedMetricNames,
   getGoalContent,
   getTestResultDisplayStatus,
+  NOT_APPLICABLE_LABEL,
   truncateText,
 } from './test-run-results-grid-utils';
 import { resultHasAnyHumanAnnotation } from './result-annotations';
@@ -552,19 +555,25 @@ export default function TestsTableView({
                 title={
                   status.hasExecutionError
                     ? 'Execution Error: Test could not be executed'
-                    : `Automated: ${
-                        status.automatedPassed ? 'Passed' : 'Failed'
-                      } (${status.count})${
-                        failedMetrics.length > 0
-                          ? ` - Failed: ${failedMetrics.join(', ')}`
-                          : ''
-                      }`
+                    : status.nothingJudged
+                      ? `Automated: ${NOT_APPLICABLE_LABEL}`
+                      : `Automated: ${
+                          status.automatedPassed ? 'Passed' : 'Failed'
+                        } (${status.count})${
+                          failedMetrics.length > 0
+                            ? ` - Failed: ${failedMetrics.join(', ')}`
+                            : ''
+                        }`
                 }
               >
                 <Box sx={{ display: 'flex', alignItems: 'center' }}>
                   {status.hasExecutionError ? (
                     <ErrorOutlineIcon
                       sx={{ fontSize: rem(20), color: 'warning.main' }}
+                    />
+                  ) : status.nothingJudged ? (
+                    <RemoveIcon
+                      sx={{ fontSize: rem(20), color: 'text.secondary' }}
                     />
                   ) : status.automatedPassed ? (
                     <CheckIcon
@@ -713,7 +722,7 @@ export default function TestsTableView({
                 width: '100%',
               }}
             >
-              {!resultHasAnyHumanAnnotation(test) && (
+              {!resultHasAnyHumanAnnotation(test) && hasVerdict(test) && (
                 <Tooltip title="Confirm Annotation">
                   <span>
                     <IconButton

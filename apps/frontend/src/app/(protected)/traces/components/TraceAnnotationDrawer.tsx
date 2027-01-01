@@ -32,17 +32,24 @@ interface TraceAnnotationDrawerProps {
   mentionableTurns?: MentionOption[];
 }
 
+const AUTOMATED_LABELS = {
+  passed: 'Passed',
+  failed: 'Failed',
+  not_applicable: 'Not applicable',
+} as const;
+
 interface MetricEntry {
   is_successful?: boolean | null;
-  score?: number;
+  score?: number | null;
+  reason?: string;
   not_applicable?: boolean;
 }
 
 function sectionMetrics(section: unknown): Record<string, MetricEntry> {
-  return applicableMetrics(
-    (section as Record<string, unknown> | undefined)?.metrics as
+  return (
+    ((section as Record<string, unknown> | undefined)?.metrics as
       | Record<string, MetricEntry>
-      | undefined
+      | undefined) ?? {}
   );
 }
 
@@ -83,15 +90,25 @@ export default function TraceAnnotationDrawer({
     [selectedSpan]
   );
 
+  const metricValues = Object.values(applicableMetrics(metrics));
+  const passedCount = metricValues.filter(m => m.is_successful).length;
+  const hasMetrics = Object.keys(metrics).length > 0;
+
   /** The automated verdict for one target, which is what an annotation argues with. */
-  const automatedStatusFor = (target: InferredTarget): 'passed' | 'failed' => {
+  const automatedStatusFor = (
+    target: InferredTarget
+  ): 'passed' | 'failed' | 'not_applicable' => {
     if (!selectedSpan) return 'failed';
 
     if (target.type === 'turn') {
       const traceMetrics = selectedSpan.trace_metrics as
         | Record<string, unknown>
         | undefined;
-      const turnMetrics = sectionMetrics(traceMetrics?.turn_metrics);
+      const stored = sectionMetrics(traceMetrics?.turn_metrics);
+      const turnMetrics = applicableMetrics(stored);
+      if (Object.keys(stored).length > 0 && !Object.keys(turnMetrics).length) {
+        return 'not_applicable';
+      }
       // Per-turn: finer than anything the backend records an outcome for.
       return Object.keys(turnMetrics).length > 0
         ? allMetricsPassed(Object.values(turnMetrics))
@@ -101,17 +118,17 @@ export default function TraceAnnotationDrawer({
     }
 
     if (target.type === 'metric' && target.reference) {
-      return metrics[target.reference]?.is_successful ? 'passed' : 'failed';
+      const metric = metrics[target.reference];
+      if (metric?.not_applicable) return 'not_applicable';
+      return metric?.is_successful ? 'passed' : 'failed';
     }
+
+    if (hasMetrics && metricValues.length === 0) return 'not_applicable';
 
     // Whole-span target: the backend has already classified this span, so
     // there is nothing to re-derive.
     return displayStatusOf(selectedSpan) === 'Pass' ? 'passed' : 'failed';
   };
-
-  const metricValues = Object.values(metrics);
-  const passedCount = metricValues.filter(m => m.is_successful).length;
-  const hasMetrics = metricValues.length > 0;
 
   const renderContext = (target: InferredTarget) => {
     const automated = automatedStatusFor(target);
@@ -161,7 +178,10 @@ export default function TraceAnnotationDrawer({
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1 }}>
               <StatusChip
                 passed={automated === 'passed'}
-                label={automated === 'passed' ? 'Passed' : 'Failed'}
+                status={
+                  automated === 'not_applicable' ? 'Inconclusive' : undefined
+                }
+                label={AUTOMATED_LABELS[automated]}
                 size="small"
                 variant="filled"
               />
@@ -172,7 +192,9 @@ export default function TraceAnnotationDrawer({
               )}
               {target.type === 'metric' && target.reference && (
                 <Typography variant="body2" color="text.secondary">
-                  Score: {metrics[target.reference]?.score ?? 'N/A'}
+                  {automated === 'not_applicable'
+                    ? metrics[target.reference]?.reason
+                    : `Score: ${metrics[target.reference]?.score ?? 'N/A'}`}
                 </Typography>
               )}
               {target.type === 'turn' && (

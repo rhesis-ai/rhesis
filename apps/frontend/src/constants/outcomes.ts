@@ -119,6 +119,29 @@ export function applicableMetrics<T extends { not_applicable?: boolean }>(
   );
 }
 
+interface JudgedMetric {
+  is_successful?: boolean | null;
+  not_applicable?: boolean;
+  override?: {
+    original_value?: boolean | null;
+    original_not_applicable?: boolean;
+  };
+}
+
+/**
+ * Each metric's own verdict, before any person's; null when it gave none. A
+ * metric that had nothing to judge is left out, whatever a person said since.
+ */
+export function automatedVerdicts(
+  metrics: Record<string, JudgedMetric> | null | undefined
+): (boolean | null)[] {
+  return Object.values(applicableMetrics(metrics))
+    .filter(metric => !metric.override?.original_not_applicable)
+    .map(
+      metric => metric.override?.original_value ?? metric.is_successful ?? null
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Pass rate
 // ---------------------------------------------------------------------------

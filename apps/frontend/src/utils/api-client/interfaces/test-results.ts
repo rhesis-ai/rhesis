@@ -9,7 +9,10 @@ import type { RelevantSpan, StoredMetricResult } from './metric-results';
 
 // Override marker added by backend when a human annotation changes a metric or turn value
 export interface OverrideMarker {
-  original_value: boolean;
+  /** null when the metric gave no verdict of its own. */
+  original_value: boolean | null;
+  /** Set when the metric had nothing to judge before a person gave a verdict. */
+  original_not_applicable?: boolean;
 }
 
 // Metric interfaces

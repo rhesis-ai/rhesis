@@ -90,6 +90,16 @@ const COLUMNS: GridColDef[] = withEdgeInset([
       ),
   },
   {
+    field: 'not_applicable',
+    headerName: 'Not applicable',
+    width: 130,
+    align: 'right',
+    headerAlign: 'right',
+    sortable: false,
+    renderCell: (params: Params) =>
+      params.row.group ? '' : (params.row.not_applicable ?? 0),
+  },
+  {
     field: 'pass_rate',
     headerName: 'Pass rate',
     width: 130,
@@ -137,7 +147,8 @@ export default function ReportMetricsTable({
         sx={{ display: 'block', mt: 1, px: 1 }}
       >
         How each metric judged the requirement&apos;s counted results. LLM: an
-        LLM judge. JEV: a classifier with a Jev model. Code: a code check.
+        LLM judge. JEV: a classifier with a Jev model. Code: a code check. Not
+        applicable: the metric had nothing to judge.
       </Typography>
     </Box>
   );

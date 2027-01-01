@@ -315,7 +315,13 @@ function RequirementSection({
           <Chip
             label={`${passedCount}/${totalCount}`}
             size="small"
-            color={passedCount === totalCount ? 'success' : 'error'}
+            color={
+              totalCount === 0
+                ? 'default'
+                : passedCount === totalCount
+                  ? 'success'
+                  : 'error'
+            }
           />
         </Box>
         <IconButton

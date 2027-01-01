@@ -42,6 +42,22 @@ describe('TraceAnnotationDrawer', () => {
     expect(screen.queryByTestId('status-chip')).not.toBeInTheDocument();
   });
 
+  it('says Not applicable, not Failed, when no metric had anything to judge', () => {
+    renderDrawer({
+      execution: 'ok',
+      verdict: 'inconclusive',
+      trace_metrics: {
+        turn_metrics: {
+          metrics: { Tone: { is_successful: null, not_applicable: true } },
+        },
+      },
+    } as unknown as Partial<SpanNode>);
+
+    expect(screen.getByTestId('status-chip')).toHaveTextContent(
+      'Not applicable'
+    );
+  });
+
   it('shows the metric count when metrics ran', () => {
     renderDrawer({
       execution: 'ok',
