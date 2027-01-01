@@ -4,6 +4,7 @@ import { axe } from 'jest-axe';
 import GridBadge from '@/components/common/GridBadge';
 import {
   annotationTitle,
+  getExecutionErrorTooltip,
   getFailedMetricNames,
   getPromptContent,
   getTestResultDisplayStatus,
@@ -22,18 +23,47 @@ function result(metrics: Record<string, object>): TestResultDetail {
 describe('getTestResultDisplayStatus', () => {
   it('reads Not applicable when no metric applied to the test', () => {
     const status = getTestResultDisplayStatus(
-      result({
-        'Refund policy': {
-          not_applicable: true,
-          is_successful: null,
-          reason: "The endpoint can't report tool calls.",
-        },
-      }),
+      {
+        ...result({
+          'Refund policy': {
+            not_applicable: true,
+            is_successful: null,
+            reason: "The endpoint can't report tool calls.",
+          },
+        }),
+        verdict: 'inconclusive',
+      },
       false
     );
 
     expect(status.label).toBe('Not applicable');
-    expect(status.notApplicable).toBe(true);
+    expect(status.hasExecutionError).toBe(false);
+  });
+
+  it('reads Inconclusive, and says why, when no metric was configured', () => {
+    const test = {
+      ...result({}),
+      verdict: 'inconclusive',
+      test: { requirement: { id: 'req-1', name: 'Refunds' } },
+    } as unknown as TestResultDetail;
+    const status = getTestResultDisplayStatus(test, false);
+
+    expect(status.label).toBe('Inconclusive');
+    expect(
+      getExecutionErrorTooltip(test, status, [{ id: 'req-1', metrics: [] }])
+    ).toContain('"Refunds" has no metrics configured');
+  });
+
+  it("shows a person's verdict on a test that ran without metrics", () => {
+    const status = getTestResultDisplayStatus(
+      {
+        ...result({}),
+        last_annotation: { status: { name: 'Pass' } },
+      } as unknown as TestResultDetail,
+      false
+    );
+
+    expect(status.label).toBe('Passed');
     expect(status.hasExecutionError).toBe(false);
   });
 
@@ -137,7 +167,6 @@ describe('getTestResultDisplayStatus', () => {
       false
     );
 
-    expect(status.notApplicable).toBeUndefined();
     expect(status.label).not.toBe('Not applicable');
   });
 
@@ -150,7 +179,6 @@ describe('getTestResultDisplayStatus', () => {
       false
     );
 
-    expect(status.notApplicable).toBeUndefined();
     expect(status.passed).toBe(true);
   });
 });

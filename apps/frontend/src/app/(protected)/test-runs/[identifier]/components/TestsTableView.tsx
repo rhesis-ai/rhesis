@@ -368,12 +368,14 @@ export default function TestsTableView({
           getTestResultDisplayStatus(row, isMultiTurn).label,
         renderCell: params => {
           const status = getTestResultDisplayStatus(params.row, isMultiTurn);
+          const undecided =
+            getEffectiveTestResultStatus(params.row) === 'Inconclusive';
           const badge = (
             <GridBadge
               label={status.label}
               sx={{
-                // Not applicable keeps the plain grey badge: no verdict either way.
-                ...(!status.notApplicable && {
+                // Not applicable and inconclusive keep the plain grey badge: nothing failed.
+                ...(!undecided && {
                   bgcolor: status.hasExecutionError
                     ? alpha(theme.palette.warning.main, 0.12)
                     : status.passed
@@ -393,10 +395,13 @@ export default function TestsTableView({
               }}
             />
           );
-          if (status.notApplicable) {
+          if (undecided) {
             return (
               <Tooltip
-                title={getTestEvaluationSummary(params.row)}
+                title={
+                  getExecutionErrorTooltip(params.row, status, requirements) ||
+                  getTestEvaluationSummary(params.row)
+                }
                 enterDelay={500}
                 describeChild
               >
@@ -536,6 +541,11 @@ export default function TestsTableView({
           const test = params.row;
           const status = getTestResultDisplayStatus(test, isMultiTurn);
           const failedMetrics = getFailedMetricNames(test);
+          const hasMetrics =
+            Object.keys(test.test_metrics?.metrics ?? {}).length > 0;
+          const notExecuted =
+            status.hasExecutionError &&
+            getEffectiveTestResultStatus(test) !== 'Inconclusive';
 
           return (
             <Box
@@ -549,10 +559,10 @@ export default function TestsTableView({
             >
               <Tooltip
                 title={
-                  status.hasExecutionError
+                  notExecuted
                     ? 'Execution Error: Test could not be executed'
                     : !status.automatedStatus
-                      ? `Automated: ${NOT_APPLICABLE_LABEL}`
+                      ? `Automated: ${hasMetrics ? NOT_APPLICABLE_LABEL : STATUS_LABEL.Inconclusive}`
                       : `Automated: ${
                           STATUS_LABEL[status.automatedStatus]
                         } (${status.count})${
@@ -563,8 +573,7 @@ export default function TestsTableView({
                 }
               >
                 <Box role="img" sx={{ display: 'flex', alignItems: 'center' }}>
-                  {status.hasExecutionError ||
-                  status.automatedStatus === 'Error' ? (
+                  {notExecuted || status.automatedStatus === 'Error' ? (
                     <ErrorOutlineIcon
                       sx={{ fontSize: rem(20), color: 'warning.main' }}
                     />

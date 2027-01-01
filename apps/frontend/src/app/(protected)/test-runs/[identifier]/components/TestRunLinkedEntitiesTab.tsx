@@ -47,7 +47,6 @@ interface TestRunLinkedEntitiesTabProps {
   projectId?: string;
   projectName?: string;
   metricsSource?: string;
-  hasInconclusive?: boolean;
 }
 
 export default function TestRunLinkedEntitiesTab({
@@ -79,7 +78,6 @@ export default function TestRunLinkedEntitiesTab({
   projectId,
   projectName,
   metricsSource,
-  hasInconclusive = false,
 }: TestRunLinkedEntitiesTabProps) {
   return (
     <Paper
@@ -116,7 +114,6 @@ export default function TestRunLinkedEntitiesTab({
         canRerun={canRerun}
         variant="linkedEntities"
         hideViewModeToggle
-        hasInconclusive={hasInconclusive}
       />
 
       <TestsTableView

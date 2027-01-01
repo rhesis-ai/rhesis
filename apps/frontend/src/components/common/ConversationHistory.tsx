@@ -161,6 +161,8 @@ interface ConversationHistoryProps {
   turnAnnotationMap?: Map<number, AnnotationSummaryEntry>;
   /** The result's status for the closing summary; derived from the checks when omitted. */
   resultStatus?: TestResultStatus;
+  /** Its wording, when it says more than the status: "Not applicable". */
+  resultLabel?: string;
   /** Opens the full evaluation from the closing summary's link. */
   onShowEvaluation?: () => void;
   /** Who annotated the result, shown once it has been reviewed. */
@@ -215,6 +217,7 @@ export default function ConversationHistory({
   maxHeight = 600,
   turnAnnotationMap = new Map<number, AnnotationSummaryEntry>(),
   resultStatus,
+  resultLabel,
   onShowEvaluation,
   requirementName,
   metricsSource,
@@ -917,6 +920,7 @@ export default function ConversationHistory({
       <ConversationResult
         groups={checkGroups}
         status={shownResultStatus}
+        statusLabel={resultLabel}
         turnCount={actualConversationTurns.length}
         onTurnLink={goToTurn}
         renderedTurns={renderedTurns}

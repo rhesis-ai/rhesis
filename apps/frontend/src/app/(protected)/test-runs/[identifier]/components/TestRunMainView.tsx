@@ -49,7 +49,6 @@ import { detailPageTitle } from '@/utils/document-title';
 import {
   getTestEvaluationDetails,
   getTestEvaluationSummary,
-  getEffectiveTestResultStatus,
   hasConflictingAnnotation,
   matchesStatusFilter,
 } from '@/utils/test-result-status';
@@ -205,14 +204,6 @@ export default function TestRunMainView({
       test => testResultUpdates.get(test.id) || test
     );
   }, [loadedTestResults, testResultUpdates]);
-
-  const hasInconclusive = useMemo(
-    () =>
-      testResults.some(
-        test => getEffectiveTestResultStatus(test) === 'Inconclusive'
-      ),
-    [testResults]
-  );
 
   const filteredTests = useMemo(() => {
     let filtered = [...testResults];
@@ -639,7 +630,6 @@ export default function TestRunMainView({
           isRerunning={isRerunDrawerOpen}
           canRerun={canRerun}
           totalTests={testResults.length}
-          hasInconclusive={hasInconclusive}
           testRunId={testRunId}
           loading={loading}
           prompts={prompts}

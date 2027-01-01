@@ -10,6 +10,7 @@ import { Capability } from '@/constants/capabilities';
 import {
   automatedMetricsPassed,
   hasConflictingAnnotation,
+  ranWithoutMetrics,
 } from '@/utils/test-result-status';
 import {
   automatedStatusOf,
@@ -70,6 +71,13 @@ export default function TestDetailAnnotationsTab({
    * verdict against a number a human had already moved.
    */
   const automatedStatus = useMemo(() => {
+    if (ranWithoutMetrics(test)) {
+      return {
+        passed: false,
+        status: 'Inconclusive' as const,
+        label: STATUS_LABEL.Inconclusive,
+      };
+    }
     const verdicts = automatedVerdicts(test.test_metrics?.metrics);
     const passed = verdicts.filter(Boolean).length;
     const total = verdicts.length;

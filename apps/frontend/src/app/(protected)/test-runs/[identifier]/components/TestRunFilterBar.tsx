@@ -17,7 +17,7 @@ import DownloadIcon from '@mui/icons-material/Download';
 import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
-import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
+import type { ResultStatusFilter } from '@/utils/test-result-status';
 import ViewColumnIcon from '@mui/icons-material/ViewColumn';
 import TableRowsIcon from '@mui/icons-material/TableRows';
 import ReplayIcon from '@mui/icons-material/Replay';
@@ -36,7 +36,7 @@ export type MetricOutcomeFilter = 'evaluated' | 'passed' | 'failed';
 // Same look as the trace view switch.
 const viewToggleSx = { py: 0.25, px: 1.25, textTransform: 'none' } as const;
 
-export type StatusFilter = 'all' | 'passed' | 'failed' | 'inconclusive';
+export type StatusFilter = 'all' | ResultStatusFilter;
 
 export interface FilterState {
   searchQuery: string;
@@ -72,8 +72,6 @@ interface TestRunFilterBarProps {
   /** Linked entities tab: search + status pills + advanced filters only */
   variant?: 'default' | 'linkedEntities';
   hideViewModeToggle?: boolean;
-  /** Offer an Inconclusive filter -- only worth the space when the run has any. */
-  hasInconclusive?: boolean;
 }
 
 export default function TestRunFilterBar({
@@ -95,7 +93,6 @@ export default function TestRunFilterBar({
   rerunDisabledReason,
   variant = 'default',
   hideViewModeToggle = false,
-  hasInconclusive = false,
 }: TestRunFilterBarProps) {
   const showHeaderActions = variant !== 'linkedEntities';
   const showViewMode = !hideViewModeToggle && onViewModeChange;
@@ -108,23 +105,10 @@ export default function TestRunFilterBar({
     });
   };
 
-  // Kept while selected, so the option can't vanish out from under an active filter.
-  const showInconclusive =
-    hasInconclusive || filter.statusFilter === 'inconclusive';
-
   const statusTabs = [
     { value: 'all', label: 'All' },
     { value: 'passed', label: 'Passed', icon: <CheckCircleOutlineIcon /> },
     { value: 'failed', label: 'Failed', icon: <BlockOutlinedIcon /> },
-    ...(showInconclusive
-      ? [
-          {
-            value: 'inconclusive',
-            label: 'Inconclusive',
-            icon: <HelpOutlineIcon />,
-          },
-        ]
-      : []),
   ];
 
   const handleStatusFilterChange = (status: StatusFilter) => {

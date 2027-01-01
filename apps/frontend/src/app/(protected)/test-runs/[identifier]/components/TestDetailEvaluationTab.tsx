@@ -23,13 +23,13 @@ import { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
 import type { MetricsSource } from '@/utils/api-client/interfaces/test-configuration';
 import StatusChip from '@/components/common/StatusChip';
 import AnnotationIndicator from '@/components/annotations/AnnotationIndicator';
-import { STATUS_LABEL } from '@/constants/outcomes';
 import { getEndpointFailure } from '@/utils/endpoint-failure';
 import { getConversationStopReason } from '@/utils/conversation-stopped-early';
 import {
   getEffectiveTestResultStatus,
   hasConflictingAnnotation,
   isPassedStatusName,
+  getTestResultLabel,
 } from '@/utils/test-result-status';
 import ResultCheckCard from '@/components/common/ResultCheckCard';
 import {
@@ -459,7 +459,7 @@ export default function TestDetailEvaluationTab({
       >
         <StatusChip
           status={status}
-          label={STATUS_LABEL[status]}
+          label={getTestResultLabel(test)}
           size="small"
           variant="filled"
         />
