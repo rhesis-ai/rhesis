@@ -95,7 +95,9 @@ def count_not_applicable_tests(test_run: TestRun, db) -> int:
         models.TestResult.execution == Execution.OK.value,
         models.TestResult.verdict == Verdict.INCONCLUSIVE.value,
     )
-    return sum(nothing_applied((metrics or {}).get("metrics")) for (metrics,) in rows.yield_per(500))
+    return sum(
+        nothing_applied((metrics or {}).get("metrics")) for (metrics,) in rows.yield_per(500)
+    )
 
 
 def get_test_statistics_for_runs(
