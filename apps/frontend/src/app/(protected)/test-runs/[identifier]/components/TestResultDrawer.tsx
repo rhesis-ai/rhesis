@@ -501,7 +501,9 @@ export default function TestResultDrawer({
             <TestDetailEvaluationTab
               test={conversationTest ?? test}
               metricsSource={metricsSource}
-              expectedResponse={askedPrompt(test)?.expected_response}
+              expectedResponse={
+                askedPrompt(conversationTest ?? test)?.expected_response
+              }
               onAnnotateMetric={handleAnnotateMetric}
               projectId={test.project_id ?? projectId}
               testSetType={testSetType}
