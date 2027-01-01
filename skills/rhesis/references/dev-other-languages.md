@@ -9,10 +9,15 @@
    calls. It posts `{"input", "session_id"}` to the
    agent's local HTTP server (`AGENT_URL`) with a `traceparent` header, so the agent's spans join
    the test's trace. Add `@probe` functions to the bridge.
-3. `rhesis check` says `traces_without_function` when spans arrive but no bridge is running.
-4. After the first run, `rhesis trace` on a sample must show the agent's own spans (model calls,
+3. Restart the agent's own server after every change to its code and before the next run. `rhesis run`
+   and `rhesis serve` start the bridge, not the server, which would go on answering with the old code.
+4. `rhesis check` says `traces_without_function` when spans arrive but no bridge is running.
+5. After the first run, `rhesis trace` on a sample must show the agent's own spans (model calls,
    tool calls) under the bridge's span. If the summary warns `agent_steps_missing`, the export
    is not on yet.
+6. With the export on, the agent sends its conversations to Rhesis whenever it starts with this env
+   file, also outside a test. They hold what people wrote and what the tools returned. Tell the
+   developer so, and that nothing reaches Rhesis when it starts without the `OTEL_*` settings.
 
 ## Turning on the export
 
@@ -21,7 +26,8 @@ Use the framework's OpenTelemetry instrumentation when it emits the GenAI conven
 framework's own spans. For the OpenAI Agents SDK in TypeScript, add this file, import it first
 in the server, and run each request inside `withIncomingTrace(req.headers, ...)` so the spans
 join the test's trace (`npm i @opentelemetry/api @opentelemetry/sdk-node
-@opentelemetry/exporter-trace-otlp-proto`; remove any `setTracingDisabled(true)`):
+@opentelemetry/exporter-trace-otlp-proto`; remove any `setTracingDisabled(true)`, but only together with
+this file: without its `setTraceProcessors` the SDK sends the conversations to OpenAI as well):
 
 ```ts
 // otel.ts: Agents SDK spans as OpenTelemetry GenAI spans, sent to OTEL_EXPORTER_OTLP_*.

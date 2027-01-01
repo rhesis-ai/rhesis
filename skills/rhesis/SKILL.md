@@ -79,7 +79,7 @@ Before showing the menu, detect intent:
 | OpenAPI or a hosted endpoint only | Quick exploration of implied endpoint |
 | Otherwise | Menu below |
 
-On the development cycle, five rules hold even if nothing else is read:
+On the development cycle, six rules hold even if nothing else is read:
 - Pick cloud or local from what you're told (an address in the request, `RHESIS_BASE_URL`, the
   plugin's address) and say which; ask only when nothing tells you.
 - Run with `rhesis run --dev` while you are changing the agent or its tests, including the baseline
@@ -90,6 +90,7 @@ On the development cycle, five rules hold even if nothing else is read:
 - End with an honest report: the last verdict of every test set you ran, with what still fails, the
   link and the cost. Only `better` means the change helped. After any other verdict say "not shown
   yet", never "fixed" or "verified".
+- Commit, push or open a pull request only when the developer asks for it.
 - Never print a `.env` file, the environment (`env`, `printenv`) or a key, never source a
   `.env` into your shell, and never pull a key out of a database.
 

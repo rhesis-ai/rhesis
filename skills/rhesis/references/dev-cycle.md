@@ -23,6 +23,8 @@ command for the JSON answer.
   a key you don't have, tell the developer what is missing.
 - Never write your own harness or script to call the agent, and never use `execute_test_set`
   for it: only `rhesis run` plays, judges and records conversations that can be compared.
+- Commit, push or open a pull request only when the developer asks for it. Until then leave your
+  changes in the working tree and list them in the report. Runs don't need a commit.
 - Talk in the agent's terms: flows, conversations, checks. Never ask the developer to know test
   sets, endpoints or metrics, and never show ids in prose. The links to give are the `Open:` lines
   the commands print.
@@ -328,6 +330,11 @@ or unclear, tell the developer.
 Don't change how the agent behaves before the first run has measured it, also when the fix looks
 obvious. If you can't get that run, say what is missing and stop: an unmeasured fix is a guess.
 
+**Keep a way back.** Before your first change, copy the files you are about to change to a folder
+outside the repository. To run the original code again, put the copies in place, move files you
+added away, run, and bring your version back. Don't use `git stash` or an older commit for it: they take `@endpoint` and the tests
+away too.
+
 Fix the problem with the smallest change. Never give the agent a new power, such as a tool that pays
 money, changes records or sends messages, unless the developer asked for it.
 
@@ -336,7 +343,8 @@ file first and run the unchanged agent once, so the new check has a baseline. Ad
 metrics leaves the comparison of the others as it is.
 
 Fix the cause and use the same `rhesis run --dev docsbot.graph:ask` again: it starts the agent on the
-new code and prints the verdict against the run before. Don't edit tests or metrics in the same
+new code and prints the verdict against the run before. Wait until a run has ended before you change
+code, or nobody can say which version it tested. Don't edit tests or metrics in the same
 step. An edited test or metric is a new version that isn't compared with the old one, so a changed
 check never counts as a better agent, and too few unchanged tests give no verdict.
 
