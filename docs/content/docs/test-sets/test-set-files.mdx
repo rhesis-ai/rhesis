@@ -141,13 +141,15 @@ The holdout is a guard rail and not access control. The tests are readable in th
 
 ## In CI
 
+On GitHub, the [Rhesis action](/docs/github-actions) does all of this. Elsewhere, call the command.
+
 The job needs `RHESIS_API_KEY` and `RHESIS_PROJECT_ID` in its environment. Use a key that was made in that project. The agent connects with it too. This starts the agent, runs the tests and stops it:
 
 ```bash
 rhesis run my_agent.app:chat --fail-on worse
 ```
 
-On a pull request, add `--baseline default-branch`. Every push is then compared with the default branch's newest run, not with the push before it. Run the tests on the default branch after each merge, so that there is one. Until then, pull requests have nothing to be compared with and pass. Runs started with `--dev` don't count there.
+On a pull request, add `--dev --baseline default-branch`. Every push is then compared with the default branch's newest run, not with the push before it. Run the tests on the default branch after each merge, so that there is one. Until then, pull requests have nothing to be compared with and pass. Runs started with `--dev` don't count there.
 
 `--fail-on worse` sets the exit code:
 

@@ -30,6 +30,7 @@ const footerColumns = [
     links: [
       { name: 'Quick start guide', href: '/guides/quick-start-guide' },
       { name: 'SDK connector', href: '/sdk/connector' },
+      { name: 'GitHub Actions', href: '/docs/github-actions' },
       { name: 'CI/CD integration', href: '/guides/ci-cd-integration' },
       { name: 'Testing user journeys', href: '/guides/testing-user-journeys' },
     ],
