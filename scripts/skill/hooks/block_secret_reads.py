@@ -45,10 +45,18 @@ READERS = {
     "dotenv", "column", "paste", "tr", "openssl",
 }  # fmt: skip
 ENV_PRINTERS = {"env", "printenv", "export", "declare", "typeset", "set"}
+# The first argument of these is what to look for or do, not a file, unless `-e` or `-f` gives it.
+PATTERN_FIRST = {
+    "grep", "egrep", "fgrep", "rg", "ag", "ack", "jq", "yq", "sed", "awk", "gawk",
+}  # fmt: skip
+PATTERN_FLAG = re.compile(r"-[a-zA-Z]*[ef]|--(regexp|file|from-file|expression)(=.*)?")
+# Flags whose value is a file to leave out or to write.
+NOT_READ = {"--exclude", "-out", "-keyout"}
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 # Words that can stand before a command.
 PREFIXES = {"sudo", "then", "do", "else", "!", "{", "time"}
 HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^'\n]+)'|\"([^\"\n]+)\"|\\?([^\s;&|<>()'\"]+))")
+ANSI_QUOTED = re.compile(r"\$'(?:\\.|[^'\\])*'", re.S)
 WORD = re.compile(r"""[ \t]*((?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s;&|<>()'"\\])*)""", re.S)
 # Names a glob is tried against: one aimed at secrets matches some, a broad `*` is let through.
 SECRET_SAMPLES = (".env", ".env.local", ".env.production", "app.env", "id_rsa", "server.pem")
@@ -96,9 +104,14 @@ class Shell:
             if char == end:
                 i += 1
                 break
+            in_test = "[[ " in command and "]]" not in command  # `[[ $x =~ ^(env|set)$ ]]`
             if char == "\\":
-                command += pair
+                command += "" if pair == "\\\n" else pair
                 i += 2
+            elif pair == "$'":
+                close = ANSI_QUOTED.match(text, i)
+                i = close.end() if close else i + 2
+                command += "$"
             elif char == "'":
                 close = text.find("'", i + 1)
                 close = len(text) if close < 0 else close
@@ -128,8 +141,14 @@ class Shell:
                     inputs.append(target)
             elif pair == "&>":
                 i += 1
-            elif char in "|;&\n()":
-                self._add(command, inputs)
+            elif char in "|;&\n()" and not (in_test and char in "|()"):
+                if char == "(" and command.endswith("="):  # `names=(env set)`
+                    count = len(self.commands)
+                    i = self._read(i + 1, ")")
+                    del self.commands[count:]
+                    continue
+                if char != ")":  # else a `case` branch, such as `env)`
+                    self._add(command, inputs)
                 command, inputs = "", []
                 i += 1
                 if char == "(":
@@ -176,7 +195,7 @@ class Shell:
             if not close:  # not a heredoc after all, such as `$((1 << 2))`
                 continue
             body = self.text[i : close.start()]
-            if _command_word(_words(command))[0] in SHELLS:
+            if any(os.path.basename(w) in SHELLS | {"ssh"} for w in _words(command)):
                 self.commands += Shell(body).commands
             elif not quoted:
                 self.commands += Shell(body, quoted=True).commands
@@ -206,35 +225,58 @@ def bash_reason(command: str) -> str | None:
         name, args = _command_word(_words(segment))
         files = list(inputs)
         if name in READERS and not _prints_nothing(name, args):
-            files += [a for a in args if not a.startswith("--exclude")]
+            files += _files_read(name, args)
         for file in files:
             if is_secret_file(file):
                 return f"`{os.path.basename(file)}`"
         if name in ENV_PRINTERS and _prints_environment(name, args):
             return "the environment"
-        script = _inner_script(name, args)
-        if script and (reason := bash_reason(script)):
-            return reason
+        for script in _inner_scripts(name, args):
+            if reason := bash_reason(script):
+                return reason
     return None
 
 
-def _inner_script(name: str, args: list[str]) -> str:
-    """The commands in `bash -c "..."` and `eval "..."`."""
+def _inner_scripts(name: str, args: list[str]) -> list[str]:
+    """The commands in `eval "..."`, `ssh host "..."`, `bash -c "..."` and `docker exec x sh -c`."""
     if name == "eval":
-        return " ".join(args)
-    if name in SHELLS:
-        for i, arg in enumerate(args[:-1]):
-            if re.fullmatch(r"-[a-z]*c", arg):
-                return args[i + 1]
-    return ""
+        return [" ".join(args)]
+    if name == "ssh":
+        return [" ".join(args[i:]) for i in range(1, len(args))]
+    words = [name, *args]
+    return [
+        words[i + 2]
+        for i in range(len(words) - 2)
+        if os.path.basename(words[i]) in SHELLS and re.fullmatch(r"-[a-z]*c", words[i + 1])
+    ]
+
+
+def _files_read(name: str, args: list[str]) -> list[str]:
+    files, pattern_due = [], name in PATTERN_FIRST
+    if any(PATTERN_FLAG.fullmatch(a) for a in args):
+        pattern_due = False
+    previous = ""
+    for arg in args:
+        is_pattern = pattern_due and not arg.startswith("-")
+        gives_pattern = name in PATTERN_FIRST and re.fullmatch(r"-[a-zA-Z]*e", previous)
+        skipped = previous in NOT_READ or arg.startswith(("!", "--exclude="))
+        if is_pattern:
+            pattern_due = False
+        elif not (gives_pattern or skipped):
+            files.append(arg)
+        previous = arg
+    return files
 
 
 def _prints_nothing(name: str, args: list[str]) -> bool:
     """`grep -q KEY .env` only answers yes or no, and `sed -i` only changes the file."""
     flags = [a for a in args if re.match(r"-[A-Za-z]|--", a)]
     if name in ("grep", "egrep", "fgrep", "rg"):
-        return any(f in ("--quiet", "--count") or re.fullmatch(r"-[a-zA-Z]*[qc]", f) for f in flags)
-    return name == "sed" and any(f.startswith(("-i", "--in-place")) for f in flags)
+        return any(
+            f in ("--quiet", "--count") or re.fullmatch(r"-[a-zA-Z]*[qc][a-zA-Z]*", f)
+            for f in flags
+        )
+    return name == "sed" and any(re.match(r"-[nErsz]*i|--in-place", f) for f in flags)
 
 
 def _prints_environment(name: str, args: list[str]) -> bool:
