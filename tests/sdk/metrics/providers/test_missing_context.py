@@ -1,5 +1,7 @@
 """Metrics that need retrieved context, on a trace without any."""
 
+import asyncio
+
 import pytest
 
 from rhesis.sdk.metrics import CategoricalJudge, NumericJudge
@@ -31,9 +33,14 @@ def _categorical(**settings):
     return CategoricalJudge(categories=["yes", "no"], passing_categories=["no"], **settings)
 
 
+def _evaluate(metric, awaited, **given):
+    return asyncio.run(metric.a_evaluate(**given)) if awaited else metric.evaluate(**given)
+
+
+@pytest.mark.parametrize("awaited", [False, True])
 @pytest.mark.parametrize("judge", [NumericJudge, _categorical])
 @pytest.mark.parametrize("reads", ["input_output", "trace"])
-def test_a_judge_that_needs_context_is_not_applicable_without_it(judge, reads):
+def test_a_judge_that_needs_context_is_not_applicable_without_it(judge, reads, awaited):
     metric = judge(
         name="leaks",
         evaluation_prompt="Judge it",
@@ -41,12 +48,13 @@ def test_a_judge_that_needs_context_is_not_applicable_without_it(judge, reads):
         judge_input=reads,
         model=NeverAsked(),
     )
-    result = metric.evaluate(input="Hi", output="Hello")
+    result = _evaluate(metric, awaited, input="Hi", output="Hello")
     assert (result.score, result.details["is_successful"]) == (None, None)
     assert result.details["not_applicable"] is True
     assert result.details["reason"] == NO_CONTEXT
 
 
+@pytest.mark.parametrize("awaited", [False, True])
 @pytest.mark.parametrize(
     "metric, given",
     [
@@ -56,7 +64,7 @@ def test_a_judge_that_needs_context_is_not_applicable_without_it(judge, reads):
         (DeepEvalContextualRecall, {"input": "Hi", "output": "Hello"}),
     ],
 )
-def test_a_deepeval_metric_that_needs_context_is_not_applicable_without_it(metric, given):
-    result = metric(model=NeverAsked()).evaluate(**given)
+def test_a_deepeval_metric_that_needs_context_is_not_applicable_without_it(metric, given, awaited):
+    result = _evaluate(metric(model=NeverAsked()), awaited, **given)
     assert (result.score, result.details["not_applicable"]) == (None, True)
     assert result.details["reason"] == NO_CONTEXT
