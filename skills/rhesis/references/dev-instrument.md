@@ -89,6 +89,11 @@ The probe reads `database_path(ctx.tag)` and is `partitioned=True`.
 
 ## Steps inside the agent
 
+Once it is traced, the agent sends its conversations to Rhesis whenever it runs with the Rhesis key,
+also outside a test. They hold what people wrote and what the tools returned. Tell the developer so.
+`RHESIS_DISABLE_CONTENT_CAPTURE=true` leaves those texts out. Don't set it for test runs, because the
+checks read them.
+
 `@endpoint` and `@observe` spans carry their code location (`code.file.path`,
 `code.line.number`, `code.function.name`), so a failure points at a file and function.
 

@@ -72,8 +72,8 @@ The skills run as `/rhesis` and `/rhesis-update`, or when you ask for them by na
 
 **Step 2: the MCP server.** `npx skills` installs the skill instructions only. Add the hosted
 server at `https://api.rhesis.ai/mcp/` (for a self-hosted Rhesis, `<API address>/mcp/`) and sign
-in through your agent's OAuth prompt. The config holds no key. Cursor is the exception and runs
-`rhesis mcp`, as described below.
+in through your agent's OAuth prompt. The config holds no key. Cursor and Gemini CLI run
+`rhesis mcp` instead, as described below.
 
 ---
 
@@ -109,6 +109,17 @@ repo's `.rhesis/` settings, so a self-hosted Rhesis is set with `rhesis init --l
 codex mcp add rhesis --url https://api.rhesis.ai/mcp/
 codex mcp login rhesis
 ```
+
+### Gemini CLI
+
+```bash
+uvx --python 3.12 --from rhesis-sdk@latest rhesis login
+gemini mcp add -s user rhesis uvx -- --python 3.12 --from rhesis-sdk@latest rhesis mcp
+```
+
+Gemini CLI runs `rhesis mcp`, which uses the sign-in from `rhesis login`. Run `/mcp` in Gemini CLI to
+check that the server is connected. For a self-hosted Rhesis, see
+[below](#agents-without-mcp-sign-in).
 
 ### Agents without MCP sign-in
 
