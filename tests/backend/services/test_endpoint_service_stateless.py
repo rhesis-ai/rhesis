@@ -511,3 +511,48 @@ class TestStatelessConversationManagement:
         assert len(msgs) == 2
         assert msgs[0]["role"] == "user"
         assert msgs[1]["role"] == "assistant"
+
+
+NAMED = {"message": "{{ input }}", "thread": "{{ session_id }}"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_mapping, response_mapping, given, ours",
+    [
+        (NAMED, {"output": "$.text"}, {}, True),
+        (NAMED, {"output": "$.text"}, {"conversation_id": "theirs"}, False),
+        # Its own id comes back, so it may refuse one it didn't create.
+        (NAMED, {"output": "$.text", "conversation_id": "$.id"}, {}, False),
+        ({"message": "{{ input }}"}, {"output": "$.text"}, {}, False),
+    ],
+)
+async def test_a_first_message_starts_a_conversation_of_its_own(
+    request_mapping, response_mapping, given, ours
+):
+    """An agent with a memory keeps messages without an id in one shared conversation."""
+    endpoint = _make_stateful_endpoint(
+        request_mapping=request_mapping, response_mapping=response_mapping
+    )
+    sent = []
+
+    def invoker(context):
+        async def invoke():
+            sent.append(context.input_data.get("conversation_id"))
+            return {"output": "Hi"}
+
+        return Mock(automatic_tracing=True, invoke=invoke)
+
+    with patch("rhesis.backend.app.services.endpoint.service.create_invoker", side_effect=invoker):
+        results = [
+            await EndpointService().invoke_endpoint(
+                db=None, endpoint_id="ep-1", input_data={"input": "Hi", **given}, endpoint=endpoint
+            )
+            for _ in range(2)
+        ]
+
+    if ours:
+        assert all(sent) and sent[0] != sent[1]
+        assert [result["conversation_id"] for result in results] == sent
+    else:
+        assert sent == [given.get("conversation_id")] * 2

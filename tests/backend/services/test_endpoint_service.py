@@ -332,6 +332,7 @@ class TestEndpointServiceIntegration:
         mock_endpoint = Mock(spec=Endpoint)
         mock_endpoint.id = "endpoint123"
         mock_endpoint.connection_type = "http"
+        mock_endpoint.request_mapping = None
 
         # Mock invoker
         mock_invoker = Mock()
@@ -374,6 +375,7 @@ class TestEndpointServiceIntegration:
 
         # Test invoker creation failure
         mock_endpoint = Mock(spec=Endpoint)
+        mock_endpoint.request_mapping = None
 
         with (
             patch.object(service, "_get_endpoint", return_value=mock_endpoint),
