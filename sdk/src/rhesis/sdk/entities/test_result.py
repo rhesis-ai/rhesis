@@ -32,6 +32,9 @@ class TestResult(BaseEntity):
     test_id: Optional[str] = None
     status_id: Optional[str] = None
     status: Optional[Status] = None
+    # Plain strings, so a value a newer backend adds doesn't break reading the result.
+    execution: Optional[str] = None
+    verdict: Optional[str] = None
     test_output: Optional[Dict[str, Any]] = None
     test_metrics: Optional[Dict[str, Any]] = None
     # Read-only projections of the annotations on this result, embedded by the

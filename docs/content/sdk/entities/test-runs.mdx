@@ -52,6 +52,7 @@ results = run.get_test_results()
 
 for result in results:
     print(f"Test: {result['test_id']}")
+    print(f"Verdict: {result['verdict']}")
     print(f"Output: {result['test_output']}")
     print(f"Metrics: {result['test_metrics']}")`}
 </CodeBlock>
@@ -68,8 +69,8 @@ A `TestResult` contains the output and evaluation for a single test execution.
 | `test_run_id` | `str` | Parent test run |
 | `test_id` | `str` | Executed test |
 | `prompt_id` | `str` | Test prompt |
-| `status_id` | `str` | Result status |
-| `status` | `Status` | Status object with name/description |
+| `execution` | `str` | Whether the test ran: `ok`, `error`, `cancelled`, `running` or `not_run` |
+| `verdict` | `str` | For a test that ran: `pass`, `fail` or `inconclusive`. Otherwise `None` |
 | `test_output` | `dict` | Endpoint response data |
 | `test_metrics` | `dict` | Evaluation metric scores |
 | `trace_id` | `str` | The trace of the result's first root span, for links to it |
@@ -92,8 +93,8 @@ result = TestResults.pull(id="result-123")
 # Filter by test run
 run_results = TestResults.all(filter="test_run_id eq 'run-123'")
 
-# Filter by status
-failed_results = TestResults.all(filter="status_id eq 'failed'")`}
+# Filter by outcome
+failed_results = TestResults.all(filter="verdict eq 'fail'")`}
 </CodeBlock>
 
 ### Working with Results
@@ -113,9 +114,8 @@ if result.test_metrics:
     for metric_name, score in result.test_metrics.items():
         print(f"{metric_name}: {score}")
 
-# Check status
-if result.status:
-    print(f"Status: {result.status.name}")`}
+# Check the outcome
+print(f"Outcome: {result.verdict or result.execution}")`}
 </CodeBlock>
 
 ## TestConfiguration
