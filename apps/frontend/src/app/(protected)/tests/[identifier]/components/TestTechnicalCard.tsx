@@ -144,7 +144,7 @@ export default function TestTechnicalCard({
         language_code: test.prompt?.language_code,
       },
     });
-    notifications.show('Prompts updated', {
+    notifications.show('Test updated', {
       severity: 'success',
       autoHideDuration: 4000,
     });
