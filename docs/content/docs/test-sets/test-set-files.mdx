@@ -147,7 +147,7 @@ The job needs `RHESIS_API_KEY` and `RHESIS_PROJECT_ID`. This starts the agent, r
 rhesis run my_agent.app:chat --fail-on worse
 ```
 
-On a pull request, add `--baseline default-branch`. Every push is then compared with the default branch's newest run, not with the push before it. Run the tests on the default branch after each merge, so that there is one. Until then, pull requests have nothing to be compared with and pass.
+On a pull request, add `--baseline default-branch`. Every push is then compared with the default branch's newest run, not with the push before it. Run the tests on the default branch after each merge, so that there is one. Until then, pull requests have nothing to be compared with and pass. Runs started with `--dev` don't count there.
 
 `--fail-on worse` sets the exit code:
 

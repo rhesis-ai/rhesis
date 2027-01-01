@@ -77,8 +77,8 @@ BASELINE = (
     "it is."
 )
 NO_DEFAULT_BRANCH_RUN = (
-    "No run on the default branch to compare with. Run the same tests there once, such as after "
-    "each merge; then every branch is compared with it."
+    "No earlier run on the default branch to compare with. Branches are compared with the newest "
+    "run there that was not started with --dev, so run these tests on it after each merge."
 )
 NOTHING_TO_IMPROVE = (
     "Every test passed, so these tests can't show any more improvement. Add tests "

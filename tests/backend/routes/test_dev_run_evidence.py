@@ -420,8 +420,10 @@ class TestCompareRuns:
         alone = world.run(BROKEN, created=WHEN, group=branch)
         response = _compare(authenticated_client, alone, baseline="default_branch")
         assert response.json()["detail"]["code"] == "no_baseline"
-        on_main = world.run(BROKEN, created=WHEN + timedelta(minutes=1))
+        on_main = world.run(BROKEN, created=WHEN + timedelta(minutes=1), origin=RunOrigin.CLI)
         world.run(set(), created=WHEN + timedelta(minutes=2), group=branch)
+        # Someone trying a change on their own main.
+        world.run({0}, created=WHEN + timedelta(minutes=2, seconds=30), origin=RunOrigin.LOCAL)
         second = world.run(set(), created=WHEN + timedelta(minutes=3), group=branch)
         baseline = _compare(authenticated_client, second, baseline="default_branch").json()[
             "baseline"
@@ -431,8 +433,10 @@ class TestCompareRuns:
 
     def test_the_default_branch_may_be_named(self, authenticated_client, world):
         """A test set made on Rhesis doesn't know it."""
-        world.run(BROKEN, created=WHEN + timedelta(minutes=1))
-        develop = world.run(BROKEN, created=WHEN, group=world.group("develop", "ab12cd34"))
+        world.run(BROKEN, created=WHEN + timedelta(minutes=1), origin=RunOrigin.CLI)
+        develop = world.run(
+            BROKEN, created=WHEN, group=world.group("develop", "ab12cd34"), origin=RunOrigin.CLI
+        )
         group = world.group("fix/refunds", "ab12cd34")
         run = world.run(set(), created=WHEN + timedelta(minutes=2), group=group)
         ask = {"baseline": "default_branch", "default_branch": "develop"}
@@ -444,8 +448,10 @@ class TestCompareRuns:
     ):
         """Not with an older version of the agent, which may have been better."""
         old, new = (world.code_version(name) for name in ("old", "new"))
-        world.run(set(), created=WHEN, code_version=old)
-        newest = world.run(BROKEN, created=WHEN + timedelta(minutes=1), code_version=new)
+        world.run(set(), created=WHEN, code_version=old, origin=RunOrigin.CLI)
+        newest = world.run(
+            BROKEN, created=WHEN + timedelta(minutes=1), code_version=new, origin=RunOrigin.CLI
+        )
         group = world.group("fix/refunds", "ab12cd34")
         run = world.run(BROKEN, created=WHEN + timedelta(minutes=2), code_version=new, group=group)
         body = _compare(authenticated_client, run, baseline="default_branch").json()

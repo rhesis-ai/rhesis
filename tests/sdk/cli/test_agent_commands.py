@@ -373,7 +373,7 @@ def test_without_a_run_on_the_default_branch_it_says_to_make_one(api, api_key, c
     assert main(["run", "--baseline", "default-branch", "--fail-on", "worse"]) == 0
 
     out = capsys.readouterr().out
-    assert "No run on the default branch" in out and "this one is the baseline" not in out
+    assert "No earlier run on the default branch" in out and "this one is the baseline" not in out
 
 
 @pytest.mark.parametrize(

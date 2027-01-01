@@ -91,7 +91,8 @@ def previous_baseline(
     on_branch = query.join(DevWork, TestRun.dev_work_id == DevWork.id)
     on_default = on_branch.filter(DevWork.branch.in_(default_branches))
     if default_branch_only:
-        return on_default.first()
+        # A development run on someone's own main may have code nobody else has.
+        return on_default.filter(TestRun.origin != RunOrigin.LOCAL.value).first()
     found = query.filter(TestRun.dev_work_id == run.dev_work_id).first()
     if found is not None:
         return found
