@@ -20,6 +20,7 @@ import { getBaseUrl } from '@/utils/url-resolver';
 import { DEFAULT_PASSWORD_POLICY, validatePassword } from '@/utils/validation';
 import AuthPageShell from '@/components/auth/AuthPageShell';
 import { useAuthStyles } from '@/components/auth/useAuthStyles';
+import { RETURN_TO_PARAM, withReturnTo } from '@/utils/return-to';
 import { rem } from '@/styles/theme-constants';
 
 interface PasswordPolicy {
@@ -33,6 +34,7 @@ export default function ResetPasswordPage() {
     useAuthStyles();
   const searchParams = useSearchParams();
   const token = searchParams.get('token');
+  const signInHref = withReturnTo('/', searchParams.get(RETURN_TO_PARAM));
 
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -136,7 +138,7 @@ export default function ResetPasswordPage() {
             Reset link not valid
           </Typography>
           <Alert severity="error">Invalid or missing reset token.</Alert>
-          <Button variant="outlined" href="/" sx={outlinedButton}>
+          <Button variant="outlined" href={signInHref} sx={outlinedButton}>
             Back to sign in
           </Button>
         </Box>
@@ -165,7 +167,7 @@ export default function ResetPasswordPage() {
           </Typography>
           <Button
             variant="contained"
-            href="/"
+            href={signInHref}
             fullWidth
             sx={{ ...primaryButton, mt: 1 }}
           >

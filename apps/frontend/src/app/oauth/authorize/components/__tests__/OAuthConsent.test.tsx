@@ -173,6 +173,7 @@ describe('OAuthConsent', () => {
     const query = new URL(callbackUrl, 'https://app.example').searchParams;
     expect(query.get('return_to')).toBe('/oauth/authorize?client_id=c&state=x');
     expect(query.get('force_logout')).toBe('true');
+    expect(query.get('switch_account')).toBe('true');
     expect(screen.getByRole('button', { name: 'Allow' })).toBeDisabled();
     expect(mockDecide).not.toHaveBeenCalled();
   });

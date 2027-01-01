@@ -168,14 +168,16 @@ def _get_org_or_404(db: Session, org_identifier: str) -> Organization:
 
 
 def _validate_return_to(return_to: Optional[str]) -> str:
-    """Validate and sanitize the return_to parameter."""
+    """``return_to`` unchanged when it is a same-origin path, else the default.
+
+    The path is also checked decoded, so %2F%2F, %5C or %09 can't slip past. The query
+    stays encoded: an app's sign-in request carries a ``+`` or an encoded ``&`` in it.
+    """
     from urllib.parse import unquote
 
-    if not return_to:
-        return DEFAULT_RETURN_TO
-
-    # Validate the decoded form so %2F%2F, %5C or %09 can't slip past.
-    return safe_return_path(unquote(unquote(return_to)))
+    target = safe_return_path(return_to)
+    path = target.partition("?")[0].partition("#")[0]
+    return target if safe_return_path(unquote(unquote(path)), default="") else DEFAULT_RETURN_TO
 
 
 def _get_sso_callback_url(request: Request) -> str:
@@ -298,7 +300,9 @@ async def _finish_sso_login(
     frontend = get_frontend_settings().url
 
     def fail(reason: str, **kw) -> RedirectResponse:
-        return login_error_redirect(frontend, reason, **kw)
+        started = request.session
+        kw.setdefault("org_id", started.get("sso_org_id", ""))
+        return login_error_redirect(frontend, reason, return_to=started.get("return_to", ""), **kw)
 
     if error:
         return fail("idp_error", detail=error)
@@ -412,24 +416,26 @@ async def sso_login(
     request: Request,
     org_id: str,
     return_to: Optional[str] = None,
+    switch_account: bool = False,
     db: OffLoopSession = Depends(get_off_loop_db_session),
 ):
     """Initiate SSO login for an organization."""
     require_bff(request)
     # The browser navigates here, so failures go to the error page, not a JSON body.
-    frontend = get_frontend_settings().url
+    return_to = _validate_return_to(return_to)
+    fail = partial(
+        login_error_redirect, get_frontend_settings().url, org_id=org_id, return_to=return_to
+    )
     if not check_sso_available():
-        return login_error_redirect(frontend, "sso_unavailable", org_id=org_id)
+        return fail("sso_unavailable")
 
     try:
         _org, sso_config = await anyio.to_thread.run_sync(_resolve_org_and_config, db, org_id)
     except HTTPException:
-        return login_error_redirect(frontend, "org_not_found", org_id=org_id)
+        return fail("org_not_found")
 
     if not sso_config or not sso_config.enabled:
-        return login_error_redirect(frontend, "sso_disabled", org_id=org_id)
-
-    return_to = _validate_return_to(return_to)
+        return fail("sso_disabled")
 
     audit_log(SSOAuditEvent.LOGIN_INITIATED, org_id)
 
@@ -461,9 +467,10 @@ async def sso_login(
             code_challenge=code_challenge,
             nonce=nonce,
             return_to=return_to,
+            switch_account=switch_account,
         )
     except (ValueError, SSRFError) as e:
-        return login_error_redirect(frontend, "idp_unreachable", org_id=org_id, detail=e)
+        return fail("idp_unreachable", detail=e)
 
     return RedirectResponse(url=auth_url, status_code=302)
 

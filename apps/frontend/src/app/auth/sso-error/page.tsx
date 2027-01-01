@@ -5,6 +5,11 @@ import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import { useSearchParams } from 'next/navigation';
 import AuthPageShell from '@/components/auth/AuthPageShell';
 import { useAuthStyles } from '@/components/auth/useAuthStyles';
+import {
+  RETURN_TO_PARAM,
+  SWITCH_ACCOUNT_PARAM,
+  withReturnTo,
+} from '@/utils/return-to';
 import { rem } from '@/styles/theme-constants';
 
 const ASK_ADMIN = 'Ask your administrator for help.';
@@ -34,6 +39,29 @@ const MESSAGES: Record<string, string> = {
 };
 const GENERIC = `Something went wrong while signing you in. ${IF_IT_PERSISTS}`;
 
+/** The codes that refuse this account, so that another one may work. */
+const ACCOUNT_REFUSED = new Set([
+  'email_missing',
+  'email_unverified',
+  'domain_not_allowed',
+  'account_elsewhere',
+  'not_invited',
+  'no_access',
+]);
+
+/** The same organization's sign-in. After a refusal it asks for the account again: the
+ *  provider would otherwise pick the refused one. */
+function trySignInAgain(
+  code: string,
+  org: string | null,
+  returnTo: string | null
+): string {
+  if (!org) return withReturnTo('/', returnTo);
+  const query = new URLSearchParams({ org });
+  if (ACCOUNT_REFUSED.has(code)) query.set(SWITCH_ACCOUNT_PARAM, 'true');
+  return withReturnTo(`/?${query}`, returnTo);
+}
+
 export default function SSOErrorPage() {
   const { heading, primaryButton } = useAuthStyles();
   const params = useSearchParams();
@@ -57,7 +85,11 @@ export default function SSOErrorPage() {
       )}
       <Button
         variant="contained"
-        href="/"
+        href={trySignInAgain(
+          code,
+          params.get('org'),
+          params.get(RETURN_TO_PARAM)
+        )}
         fullWidth
         sx={{ ...primaryButton, mt: 1 }}
       >

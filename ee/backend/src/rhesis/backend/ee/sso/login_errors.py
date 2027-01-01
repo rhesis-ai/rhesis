@@ -56,8 +56,12 @@ def login_error_redirect(
     org_id: str = "",
     email: Optional[str] = None,
     detail: object = "",
+    return_to: str = "",
 ) -> RedirectResponse:
-    """Log why sign-in failed and send the browser to the friendly error page."""
+    """Log why sign-in failed and send the browser to the friendly error page.
+
+    The page links back to the sign-in of this organization, on the way to ``return_to``.
+    """
     logger.warning(
         "SSO sign-in failed: reason=%s org=%s email=%s detail=%s",
         reason,
@@ -69,6 +73,10 @@ def login_error_redirect(
     ref = get_request_id()
     if ref:
         params["ref"] = ref
+    if org_id:
+        params["org"] = org_id
+    if return_to:
+        params["return_to"] = return_to
     return RedirectResponse(
         url=f"{frontend_url}/auth/sso-error?{urlencode(params)}", status_code=302
     )

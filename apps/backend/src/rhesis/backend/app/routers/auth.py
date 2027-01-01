@@ -1,7 +1,7 @@
 import logging
 from functools import partial
 from typing import List, Optional
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import anyio
 import jwt
@@ -142,6 +142,7 @@ class EmailRegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(..., min_length=1)
     name: Optional[str] = None
+    return_to: Optional[str] = None
 
 
 class ProviderInfo(BaseModel):
@@ -183,12 +184,14 @@ class ResendVerificationRequest(BaseModel):
     """Request body for resending verification email."""
 
     email: EmailStr
+    return_to: Optional[str] = None
 
 
 class ForgotPasswordRequest(BaseModel):
     """Request body for forgot password."""
 
     email: EmailStr
+    return_to: Optional[str] = None
 
 
 class ResetPasswordRequest(BaseModel):
@@ -211,6 +214,7 @@ class MagicLinkRequest(BaseModel):
     """Request body for magic link login."""
 
     email: EmailStr
+    return_to: Optional[str] = None
 
 
 class TermsStatusResponse(BaseModel):
@@ -342,7 +346,22 @@ def _load_registered_user(db: Session, email: str) -> tuple[User, str]:
     return user, str(user.id)
 
 
-def _send_registration_emails(user_id: str, email: str, name: str | None) -> None:
+#: A longer destination is left out: some mail programs cut long links.
+MAX_EMAILED_RETURN_TO = 2000
+
+
+def _sign_in_link(path: str, token: str, return_to: str | None) -> str:
+    """The app link for an email, which also says where the person was going."""
+    link = f"{_get_frontend_url()}{path}?token={token}"
+    target = quote(safe_return_path(return_to, default=""), safe="")
+    if not target or len(target) > MAX_EMAILED_RETURN_TO:
+        return link
+    return f"{link}&return_to={target}"
+
+
+def _send_registration_emails(
+    user_id: str, email: str, name: str | None, return_to: str | None = None
+) -> None:
     """Verification mail for a fresh registration, best-effort.
 
     The welcome email is sent later, once org onboarding finishes (see
@@ -351,7 +370,7 @@ def _send_registration_emails(user_id: str, email: str, name: str | None) -> Non
     Takes plain values so it runs safely as a BackgroundTask after the
     response, with no ORM session access.
     """
-    _send_verification_email_bg(user_id, email, name)
+    _send_verification_email_bg(user_id, email, name, return_to=return_to)
 
 
 def _send_verification_email_bg(
@@ -359,12 +378,12 @@ def _send_verification_email_bg(
     email: str,
     name: str | None,
     organization: OrganizationBrand | None = None,
+    return_to: str | None = None,
 ) -> None:
     """Best-effort verification email, safe for BackgroundTasks."""
     try:
         token = create_email_verification_token(user_id, email)
-        frontend_url = _get_frontend_url()
-        verification_url = f"{frontend_url}/auth/verify-email?token={token}"
+        verification_url = _sign_in_link("/auth/verify-email", token, return_to)
         _get_email_service().send_verification_email(
             recipient_email=email,
             recipient_name=name,
@@ -380,12 +399,12 @@ def _send_password_reset_email_bg(
     email: str,
     name: str | None,
     organization: OrganizationBrand | None = None,
+    return_to: str | None = None,
 ) -> None:
     """Best-effort password reset email, safe for BackgroundTasks."""
     try:
         token = create_password_reset_token(user_id, email)
-        frontend_url = _get_frontend_url()
-        reset_url = f"{frontend_url}/auth/reset-password?token={token}"
+        reset_url = _sign_in_link("/auth/reset-password", token, return_to)
         _get_email_service().send_password_reset_email(
             recipient_email=email,
             recipient_name=name,
@@ -403,12 +422,12 @@ def _send_magic_link_email_bg(
     name: str | None,
     is_new_user: bool,
     organization: OrganizationBrand | None = None,
+    return_to: str | None = None,
 ) -> None:
     """Best-effort magic-link email, safe for BackgroundTasks."""
     try:
         token = create_magic_link_token(user_id, email)
-        frontend_url = _get_frontend_url()
-        magic_link_url = f"{frontend_url}/auth/magic-link?token={token}"
+        magic_link_url = _sign_in_link("/auth/magic-link", token, return_to)
         _get_email_service().send_magic_link_email(
             recipient_email=email,
             recipient_name=name,
@@ -1010,7 +1029,11 @@ async def register_with_email(
             outcome = {"verification_required": True}
 
         background_tasks.add_task(
-            _send_registration_emails, user_info["id"], user_info["email"], user_info["name"]
+            _send_registration_emails,
+            user_info["id"],
+            user_info["email"],
+            user_info["name"],
+            return_to=body.return_to,
         )
 
         # Track registration activity
@@ -1114,6 +1137,7 @@ def resend_verification(
             str(user.id),
             user.email,
             user.name,
+            return_to=body.return_to,
             organization=load_organization_brand(db, user.organization_id),
         )
 
@@ -1151,6 +1175,7 @@ def forgot_password(
             str(user.id),
             user.email,
             user.name,
+            return_to=body.return_to,
             organization=load_organization_brand(db, user.organization_id),
         )
 
@@ -1311,6 +1336,7 @@ def request_magic_link(
         user.name,
         is_new_user,
         organization=load_organization_brand(db, user.organization_id),
+        return_to=body.return_to,
     )
 
     return _MAGIC_LINK_SUCCESS_RESPONSE

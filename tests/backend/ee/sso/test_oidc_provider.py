@@ -124,6 +124,19 @@ class TestGetAuthorizationUrl:
         assert "code_challenge_method=S256" in url
         assert "nonce=test-nonce" in url
         assert "scope=openid+email+profile" in url
+        assert "prompt=" not in url
+
+    @pytest.mark.asyncio
+    async def test_switching_account_asks_for_a_new_sign_in(self):
+        provider = OIDCProvider(_sso_config())
+        metadata = MagicMock(json=MagicMock(return_value=_metadata()))
+        provider._http = MagicMock(get=AsyncMock(return_value=metadata))
+
+        url = await provider.get_authorization_url(
+            request=MagicMock(), redirect_uri="http://localhost/callback", switch_account=True
+        )
+
+        assert "prompt=login" in url
 
     @pytest.mark.asyncio
     async def test_disabled_provider_raises(self):

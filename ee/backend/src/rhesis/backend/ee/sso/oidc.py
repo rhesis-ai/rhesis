@@ -453,6 +453,7 @@ class OIDCProvider(AuthProvider):
         code_challenge: str = "",
         nonce: str = "",
         return_to: str = "/architect",
+        switch_account: bool = False,
     ) -> str:
         """Build the IdP authorization URL with PKCE and signed state."""
         if not self.is_enabled:
@@ -477,6 +478,10 @@ class OIDCProvider(AuthProvider):
             "code_challenge": code_challenge,
             "code_challenge_method": "S256",
         }
+        if switch_account:
+            # Without it the provider signs the same account straight back in. Every OIDC
+            # provider has to support "login", unlike "select_account".
+            params["prompt"] = "login"
 
         return f"{auth_endpoint}?{urlencode(params)}"
 

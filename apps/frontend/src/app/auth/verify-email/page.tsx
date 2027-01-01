@@ -7,15 +7,16 @@ import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import { useSearchParams } from 'next/navigation';
 import { signIn } from 'next-auth/react';
 import { getBaseUrl } from '@/utils/url-resolver';
-import { DEFAULT_AUTHENTICATED_PATH } from '@/constants/paths';
 import AuthPageShell from '@/components/auth/AuthPageShell';
 import { useAuthStyles } from '@/components/auth/useAuthStyles';
+import { RETURN_TO_PARAM, safeReturnTo, withReturnTo } from '@/utils/return-to';
 import { rem } from '@/styles/theme-constants';
 
 export default function VerifyEmailPage() {
   const { heading, primaryButton } = useAuthStyles();
   const searchParams = useSearchParams();
   const token = searchParams.get('token');
+  const returnTo = searchParams.get(RETURN_TO_PARAM);
 
   const [status, setStatus] = useState<'loading' | 'success' | 'error'>(
     'loading'
@@ -82,7 +83,7 @@ export default function VerifyEmailPage() {
           </Typography>
           <Button
             variant="contained"
-            href={DEFAULT_AUTHENTICATED_PATH}
+            href={safeReturnTo(returnTo)}
             fullWidth
             sx={{ ...primaryButton, mt: 1 }}
           >
@@ -100,7 +101,11 @@ export default function VerifyEmailPage() {
           <Alert severity="error" sx={{ width: '100%' }}>
             {message}
           </Alert>
-          <Button variant="text" href="/" sx={{ mt: 1 }}>
+          <Button
+            variant="text"
+            href={withReturnTo('/', returnTo)}
+            sx={{ mt: 1 }}
+          >
             Back to sign in
           </Button>
         </>

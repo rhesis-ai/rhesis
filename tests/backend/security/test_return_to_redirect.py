@@ -22,6 +22,9 @@ FRONTEND = "http://localhost:3000"
 UNSAFE = [
     "//evil.example",
     "///evil.example",
+    "/.//evil.example",
+    "/%2e//evil.example",
+    "/x/..//evil.example",
     "/\\evil.example",
     "/\\/evil.example",
     "\\\\evil.example",
@@ -45,6 +48,7 @@ SAFE = [
     "/",
     "/architect",
     "/tests/123?tab=runs#top",
+    "/oauth/authorize?redirect_uri=http://127.0.0.1:4000//callback",
     "/%2F%2Fevil.example",
     "/projects/a:b",
 ]

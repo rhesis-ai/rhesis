@@ -44,4 +44,23 @@ describe('SSO error page', () => {
       screen.getByRole('link', { name: 'Back to sign in' })
     ).toHaveAttribute('href', '/');
   });
+
+  it.each([
+    ['not_invited', { switch_account: 'true' }],
+    ['expired', {}],
+  ])('goes back to the same organization after %s', (error, extra) => {
+    const consent = '/oauth/authorize?client_id=cli&state=x%2By';
+    query = `${new URLSearchParams({ error, org: 'acme', return_to: consent })}`;
+    render(<SSOErrorPage />);
+    const href = screen
+      .getByRole('link', { name: 'Back to sign in' })
+      .getAttribute('href');
+    const back = new URL(href ?? '', 'https://app.example');
+    expect(back.pathname).toBe('/');
+    expect(Object.fromEntries(back.searchParams)).toEqual({
+      org: 'acme',
+      return_to: consent,
+      ...extra,
+    });
+  });
 });

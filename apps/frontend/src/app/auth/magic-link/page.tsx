@@ -6,14 +6,17 @@ import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import { useSearchParams } from 'next/navigation';
 import { signIn } from 'next-auth/react';
 import { getBaseUrl } from '@/utils/url-resolver';
+import { ONBOARDING_PATH } from '@/constants/paths';
 import AuthPageShell from '@/components/auth/AuthPageShell';
 import { useAuthStyles } from '@/components/auth/useAuthStyles';
+import { RETURN_TO_PARAM, goToReturnTo, withReturnTo } from '@/utils/return-to';
 import { rem } from '@/styles/theme-constants';
 
 export default function MagicLinkPage() {
   const { heading, primaryButton } = useAuthStyles();
   const searchParams = useSearchParams();
   const token = searchParams.get('token');
+  const returnTo = searchParams.get(RETURN_TO_PARAM);
 
   const [status, setStatus] = useState<'loading' | 'error'>('loading');
   const [message, setMessage] = useState('Signing you in...');
@@ -50,10 +53,10 @@ export default function MagicLinkPage() {
             throw new Error(result.error);
           }
 
-          const redirectTo = data.user?.organization_id
-            ? '/architect'
-            : '/onboarding';
-          window.location.href = redirectTo;
+          // With a destination, a new account still passes through onboarding first.
+          goToReturnTo(
+            returnTo ?? (data.user?.organization_id ? null : ONBOARDING_PATH)
+          );
           return;
         }
 
@@ -65,7 +68,7 @@ export default function MagicLinkPage() {
     };
 
     verify();
-  }, [token]);
+  }, [token, returnTo]);
 
   return (
     <AuthPageShell>
@@ -90,7 +93,7 @@ export default function MagicLinkPage() {
           </Typography>
           <Button
             variant="contained"
-            href="/"
+            href={withReturnTo('/', returnTo)}
             fullWidth
             sx={{ ...primaryButton, mt: 1 }}
           >

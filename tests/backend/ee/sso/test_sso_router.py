@@ -465,6 +465,7 @@ class TestSSOCallbackErrorPage:
             raise SSOLoginError(reason)
 
         monkeypatch.setattr(sso_router, "find_or_create_sso_user", _reject)
+        callback_env.request.session["return_to"] = "/tests?q=a%2Bb"
         token = set_request_id("req123")
         try:
             with caplog.at_level("WARNING"):
@@ -472,7 +473,12 @@ class TestSSOCallbackErrorPage:
         finally:
             reset_request_id(token)
 
-        assert self._query(resp) == {"error": code, "ref": "req123"}
+        assert self._query(resp) == {
+            "error": code,
+            "ref": "req123",
+            "org": self.ORG_SLUG,
+            "return_to": "/tests?q=a%2Bb",
+        }
         assert f"reason={reason}" in caplog.text
 
     @pytest.mark.asyncio

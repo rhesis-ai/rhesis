@@ -35,7 +35,7 @@ import {
 import { isSafeRedirect, navigateTo } from '@/utils/browser-navigation';
 import { handleClientSignOut } from '@/utils/client-auth';
 import { oauthErrorMessage } from '@/utils/oauth-errors';
-import { RETURN_TO_PARAM } from '@/utils/return-to';
+import { RETURN_TO_PARAM, SWITCH_ACCOUNT_PARAM } from '@/utils/return-to';
 
 const PREVIEW_FALLBACK =
   'We could not check this sign-in request. Check your connection and reload the page.';
@@ -90,6 +90,7 @@ function switchAccount(): Promise<void> {
     [RETURN_TO_PARAM]: here,
     // The home page signs out again if this sign-out failed.
     force_logout: 'true',
+    [SWITCH_ACCOUNT_PARAM]: 'true',
   });
   return handleClientSignOut(undefined, `/?${query}`);
 }
