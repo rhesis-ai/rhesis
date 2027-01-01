@@ -297,7 +297,7 @@ def run_summary(db: Session, test_run: TestRun, failures: bool = True) -> Dict[s
         "held_out": _held_out(held_out),
         "metrics": metrics[:MAX_METRICS],
         "more_metrics": len(metrics) - MAX_METRICS if len(metrics) > MAX_METRICS else None,
-        "never_applied": never_applied[:MAX_METRICS],
+        "never_applied": never_applied,
         "failures": groups,
         "more_groups": more_groups,
         "effects": _effects(db, test_run, hidden),

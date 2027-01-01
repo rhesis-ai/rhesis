@@ -188,7 +188,7 @@ class TestReads:
             key,
             ["m"],
             [
-                row(org, project, "m", test_result_id=result.id, is_successful=False),
+                row(org, project, "m", test_result_id=result.id, not_applicable=True),
                 row(
                     org,
                     project,
@@ -202,15 +202,16 @@ class TestReads:
             ],
         )
 
-        set_metric_override(test_db, key, "m", True, False, True, False)
+        set_metric_override(test_db, key, "m", True, None, True, False)
 
         rows = {r.level: r for r in stored(test_db, test_result_id=result.id)}
         metric = rows[MetricResultLevel.METRIC.value]
         assert (metric.is_successful, metric.automated_success, metric.has_override) == (
             True,
-            False,
+            None,
             True,
         )
+        assert metric.not_applicable is False
         assert rows[MetricResultLevel.UNIT.value].is_successful is False
 
     def test_metric_ids_only_for_unambiguous_names(self, test_db, test_organization, db_user):

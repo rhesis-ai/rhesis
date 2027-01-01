@@ -164,6 +164,16 @@ class TestEvaluation:
         assert result["is_successful"] is None and result["score"] is None
         assert "can't report tool calls" in result["reason"] and hint in result["reason"]
 
+    def test_a_live_trace_that_holds_tool_calls_is_judged_whatever_the_settings_say(self):
+        """The app's own calls send spans even when tracing is off for the calls Rhesis makes."""
+        evaluator = MetricEvaluator(unreported_targets={"tool_call": "Turn on tracing."})
+        expected = Expectations(tool_calls=EXPECTED)
+
+        for calls, skipped in ((EXPECTED, False), ([], True)):
+            trace = Trace.from_response("Refund order 42", "Done.", tool_calls=calls)
+            result = evaluator.evaluate([trajectory()], trace, expected)["Tool Call Trajectory"]
+            assert bool(result.get("not_applicable")) is skipped
+
     def test_an_endpoint_that_can_report_them_still_fails_without_calls(self):
         evaluator = MetricEvaluator(unreported_targets={"retrieval": "Map context."})
 

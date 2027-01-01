@@ -49,7 +49,7 @@ class ExplorerMetricEvalDetail(BaseModel):
 
     score: float
     # None when the metric had nothing to judge.
-    is_successful: Optional[bool]
+    is_successful: Optional[bool] = None
     not_applicable: Optional[bool] = None
     reason: Optional[str] = None
     details: Optional[Dict[str, Any]] = None

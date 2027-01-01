@@ -11,7 +11,6 @@ from typing import Any, Collection, Dict, List, Optional, Tuple
 
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app.constants import ENDPOINT_ID_SPAN_ATTRIBUTE
 from rhesis.backend.app.crud.metric import get_metrics_by_ids
 from rhesis.backend.app.crud.organization import get_organization
 from rhesis.backend.app.crud.project import find_project
@@ -21,6 +20,7 @@ from rhesis.backend.app.services.evaluation_settings import (
     resolve_project_evaluation_timeout,
 )
 from rhesis.backend.app.services.telemetry.trace_metrics_config import context_ttl_seconds
+from rhesis.backend.app.services.telemetry.trace_summary import named_endpoint
 from rhesis.backend.app.utils.ttl_cache import TTLCache
 from rhesis.backend.metrics.applicability import metric_target
 from rhesis.backend.metrics.metric_config import MetricConfig, validate_metric_configs
@@ -167,7 +167,7 @@ def build_evaluator(
     Raises:
         QuotaExceededError: the organization is at its model token limit.
     """
-    from rhesis.backend.app.services.endpoint_report import unreported_targets_of
+    from rhesis.backend.app.services.endpoint_report import unreported_targets
     from rhesis.backend.metrics.evaluator import MetricEvaluator
 
     default_model, text_model = project_judge_models(db, organization_id, project_id, trace_id)
@@ -175,8 +175,7 @@ def build_evaluator(
         organization = get_organization(db, organization_id)
         enforce_quota(db, str(organization_id), organization, QuotaResource.MODEL_TOKENS)
 
-    attributes = getattr(root_span, "attributes", None) or {}
-    endpoint_id = attributes.get(ENDPOINT_ID_SPAN_ATTRIBUTE)
+    endpoint = named_endpoint(db, root_span)
     # require_model: without a resolved judge the SDK would build its own default
     # model, which carries no usage stamp.
     return MetricEvaluator(
@@ -185,9 +184,7 @@ def build_evaluator(
         db=db,
         organization_id=organization_id,
         require_model=True,
-        unreported_targets=unreported_targets_of(db, endpoint_id, organization_id)
-        if endpoint_id
-        else None,
+        unreported_targets=unreported_targets(endpoint) if endpoint else None,
         evaluation_timeout=resolve_project_evaluation_timeout(db, project_id),
     )
 

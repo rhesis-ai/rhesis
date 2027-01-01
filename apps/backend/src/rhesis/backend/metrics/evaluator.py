@@ -23,6 +23,7 @@ from rhesis.backend.metrics.strategies.connector import (
 from rhesis.backend.metrics.strategies.local import LocalStrategy
 from rhesis.sdk.entities.trace import Trace
 from rhesis.sdk.metrics import Expectations, MetricConfig
+from rhesis.sdk.metrics.targets import TARGETS, TargetKind
 
 logger = logging.getLogger(__name__)
 
@@ -170,7 +171,10 @@ class MetricEvaluator:
         if conversation is None:
             conversation = _is_conversation(trace)
         metric_configs, not_applicable = _split_applicable(
-            metric_configs, expectations, conversation, self._unreported
+            metric_configs,
+            expectations,
+            conversation,
+            _still_unreported(self._unreported, trace),
         )
         if not metric_configs:
             return _with_not_applicable(dict(invalid_metric_results), not_applicable)
@@ -214,7 +218,10 @@ class MetricEvaluator:
         if conversation is None:
             conversation = _is_conversation(trace)
         metric_configs, not_applicable = _split_applicable(
-            metric_configs, expectations, conversation, self._unreported
+            metric_configs,
+            expectations,
+            conversation,
+            _still_unreported(self._unreported, trace),
         )
         if not metric_configs:
             return _with_not_applicable(dict(invalid_metric_results), not_applicable)
@@ -264,6 +271,21 @@ def _with_metric_ids(results: Dict[str, Any], configs: List[MetricConfig]) -> Di
         if targets[name]:
             result.setdefault(MetricEntryKey.TARGET.value, targets[name])
     return results
+
+
+def _still_unreported(
+    unreported: Mapping[str, str], trace: Union[Trace, ResponseTrace]
+) -> Mapping[str, str]:
+    """``unreported`` without what a recorded trace holds after all: the app's own calls send
+    spans whatever the endpoint's settings say. They don't limit a call Rhesis made, whose
+    trace isn't read for this."""
+    if isinstance(trace, ResponseTrace):
+        return unreported
+    return {
+        kind: hint
+        for kind, hint in unreported.items()
+        if not trace.spans(kind=TARGETS[TargetKind(kind)].span_kind)
+    }
 
 
 def _split_applicable(

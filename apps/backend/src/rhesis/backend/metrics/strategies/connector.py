@@ -204,9 +204,9 @@ def _connector_inputs(config: MetricConfig, inputs: EvaluationInputs) -> Dict[st
     return payload
 
 
-#: What a result judged per span carries beside its score, verdict and reason.
 _NOT_APPLICABLE = MetricEntryKey.NOT_APPLICABLE.value
 _NOTHING_TO_JUDGE = "The metric found nothing to judge."
+#: What a result judged per span carries beside its score, verdict and reason.
 _TARGET_DETAIL_KEYS = (
     ResultKey.TARGET,
     ResultKey.MATCHED,

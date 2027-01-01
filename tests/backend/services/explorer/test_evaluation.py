@@ -5,6 +5,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
+from rhesis.backend.app.schemas.explorer_metadata import parse_explorer_test_metadata
 from rhesis.backend.app.services.explorer import (
     evaluate_tests_for_explorer_set,
     get_tree_nodes,
@@ -203,6 +204,33 @@ class TestEvaluateTestsForExplorerSet:
             assert item.metrics["TestMetric"].is_successful is True
             assert item.label in ("pass", "fail")
             assert item.labeler == metric.name
+
+    async def test_a_metric_with_nothing_to_judge_is_returned_and_kept(
+        self, test_db: Session, explorer_test_set, test_org_id, authenticated_user_id
+    ):
+        metric = _create_metric(test_db, "Leaks", test_org_id, authenticated_user_id)
+        test_db.commit()
+        skipped = {"score": None, "is_successful": None, "not_applicable": True, "reason": "None."}
+
+        with (
+            patch(_FACTORY_PATCH, return_value=MagicMock()),
+            patch(_RUN_METRICS_PATCH, new=AsyncMock(return_value={"Leaks": skipped})),
+        ):
+            result = await evaluate_tests_for_explorer_set(
+                db=test_db,
+                test_set_identifier=str(explorer_test_set.id),
+                organization_id=test_org_id,
+                user_id=authenticated_user_id,
+                metric_names=[metric.name],
+                overwrite=True,
+            )
+
+        item = result.results[0]
+        returned = item.metrics["Leaks"]
+        assert (item.label, returned.is_successful, returned.not_applicable) == ("", None, True)
+        stored = test_db.query(models.Test).filter(models.Test.id == item.test_id).one()
+        kept = parse_explorer_test_metadata(stored.test_metadata).metrics["Leaks"]
+        assert kept.reason == "None."
 
     async def test_evaluate_persists_metadata(
         self,
