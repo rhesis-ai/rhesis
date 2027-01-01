@@ -1,6 +1,6 @@
 import { BaseApiClient } from './base-client';
 import { API_ENDPOINTS } from './config';
-import { Prompt, PromptCreate, PromptUpdate } from './interfaces/prompt';
+import { Prompt, PromptCreate } from './interfaces/prompt';
 
 export class PromptsClient extends BaseApiClient {
   /**
@@ -60,16 +60,6 @@ export class PromptsClient extends BaseApiClient {
   async createPrompt(prompt: PromptCreate): Promise<Prompt> {
     return this.fetch<Prompt>(`${API_ENDPOINTS.prompts}/`, {
       method: 'POST',
-      body: JSON.stringify(prompt),
-    });
-  }
-
-  /**
-   * Update an existing prompt
-   */
-  async updatePrompt(id: string, prompt: PromptUpdate): Promise<Prompt> {
-    return this.fetch<Prompt>(`${API_ENDPOINTS.prompts}/${id}`, {
-      method: 'PUT',
       body: JSON.stringify(prompt),
     });
   }

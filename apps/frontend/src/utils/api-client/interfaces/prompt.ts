@@ -10,8 +10,6 @@ export interface PromptBase {
 // Create and update interfaces
 export type PromptCreate = PromptBase;
 
-export type PromptUpdate = Partial<PromptBase>;
-
 // Full prompt entity with id and timestamps
 export interface Prompt extends PromptBase {
   id: UUID;
