@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, AsyncGenerator, Callable, Dict, List, Optional, Union
@@ -12,9 +11,8 @@ from rhesis.sdk.entities.test import TestConfiguration
 from rhesis.sdk.entities.test_set import TestSet
 from rhesis.sdk.enums import TestType
 from rhesis.sdk.models import get_model
-from rhesis.sdk.models.base import BaseLLM
-from rhesis.sdk.synthesizers.base import TestGenerationError
-from rhesis.sdk.synthesizers.source_grounding import SourceGrounding
+from rhesis.sdk.models.base import BaseLLM, ModelCallRefused
+from rhesis.sdk.synthesizers.source_grounding import SourceGrounding, TestGenerationError
 from rhesis.sdk.synthesizers.utils import (
     canonical_requirement,
     create_test_set,
@@ -118,6 +116,7 @@ class MultiTurnSynthesizer(SourceGrounding):
         self.batch_size = batch_size
         self.harmful = harmful
         self.last_error: Optional[str] = None
+        self.last_exception: Optional[Exception] = None
 
         if isinstance(model, str) or model is None:
             self.model = get_model(model)
@@ -177,7 +176,13 @@ class MultiTurnSynthesizer(SourceGrounding):
                 unsavable.append(problem)
                 continue
             nested["requirement"] = requirement
-            tests.append({**nested, "test_type": TestType.MULTI_TURN.value})
+            tests.append(
+                {
+                    **nested,
+                    "test_type": TestType.MULTI_TURN.value,
+                    "metadata": {"generated_by": self._get_synthesizer_name()},
+                }
+            )
 
         if dropped:
             logger.warning(
@@ -237,22 +242,6 @@ class MultiTurnSynthesizer(SourceGrounding):
 
         return self._validated_tests(response["tests"])
 
-    async def generate_stream(self, num_tests: int = 5) -> AsyncGenerator[Dict[str, Any], None]:
-        """Yield multi-turn test dicts one-by-one as they parse from the LLM."""
-        if self.sources is None:
-            async for test in self._stream_tests(num_tests):
-                yield test
-            return
-
-        # Reading and splitting documents blocks, so it runs off the event loop.
-        chunks, tests_per_chunk = await asyncio.to_thread(self._plan_chunks, num_tests)
-        for index, (chunk, count) in enumerate(zip(chunks, tests_per_chunk, strict=True)):
-            if count == 0:
-                continue
-            async for test in self._stream_tests(count, chunk.content):
-                self._add_source(test, chunk, index)
-                yield test
-
     async def _stream_tests(
         self, num_tests: int, source: Optional[str] = None
     ) -> AsyncGenerator[Dict[str, Any], None]:
@@ -276,9 +265,8 @@ class MultiTurnSynthesizer(SourceGrounding):
         num_tests: int = 5,
         on_progress: Optional[Callable[[int, int], None]] = None,
         source: Optional[str] = None,
-        **kwargs: Any,
     ) -> List[Dict[str, Any]]:
-        """Generate tests in batches, returning fewer when a batch keeps failing."""
+        """Generate tests in batches, returning fewer when some batches keep failing."""
         full_batches, rest = divmod(num_tests, self.batch_size)
         batch_sizes = [self.batch_size] * full_batches + ([rest] if rest else [])
 
@@ -289,7 +277,15 @@ class MultiTurnSynthesizer(SourceGrounding):
             # gap would silently return fewer tests than the caller asked for.
             batch_tests: List[dict] = []
             for attempt in range(1, _MAX_BATCH_RETRIES + 1):
-                batch_tests.extend(self._generate_batch(batch_size, source))
+                try:
+                    batch_tests.extend(self._generate_batch(batch_size, source))
+                except ModelCallRefused as e:
+                    # Asking again gets the same answer.
+                    self.last_error, self.last_exception = str(e), e
+                    break
+                except Exception as e:
+                    self.last_error, self.last_exception = str(e), e
+                    logger.exception("[MultiTurnSynthesizer] Batch %d failed", batch_index + 1)
                 if len(batch_tests) >= batch_size:
                     break
                 logger.warning(
@@ -306,6 +302,12 @@ class MultiTurnSynthesizer(SourceGrounding):
             all_tests.extend(batch_tests[:batch_size])
             if on_progress:
                 on_progress(len(all_tests), num_tests)
+
+        if not all_tests:
+            # Only the cause if no later batch failed for another reason.
+            if self.last_exception is not None and str(self.last_exception) == self.last_error:
+                raise TestGenerationError(self.last_error) from self.last_exception
+            raise TestGenerationError(self.last_error, reason=self.last_error)
         return all_tests
 
     def generate(
@@ -314,12 +316,18 @@ class MultiTurnSynthesizer(SourceGrounding):
         on_progress: Optional[Callable[[int, int], None]] = None,
     ) -> TestSet:
         source_metadata: Dict[str, Any] = {}
-        if self.sources is None:
-            all_tests = self._generate_without_sources(num_tests, on_progress=on_progress)
-        else:
-            all_tests, source_metadata = self._generate_with_sources(
-                num_tests, on_progress=on_progress
-            )
+        try:
+            if not self.sources:
+                all_tests = self._generate_without_sources(num_tests, on_progress=on_progress)
+            else:
+                all_tests, source_metadata = self._generate_with_sources(
+                    num_tests, on_progress=on_progress
+                )
+        except TestGenerationError as e:
+            # Callers tell a refused call or a provider error by its own type.
+            if e.__cause__ is not None:
+                raise e.__cause__ from e.__cause__.__cause__
+            raise
 
         if len(all_tests) < num_tests:
             logger.warning(
@@ -329,9 +337,6 @@ class MultiTurnSynthesizer(SourceGrounding):
                 num_tests,
                 _MAX_BATCH_RETRIES,
             )
-
-        if not all_tests:
-            raise TestGenerationError(self.last_error, reason=self.last_error)
 
         test_set = create_test_set(
             tests=all_tests,

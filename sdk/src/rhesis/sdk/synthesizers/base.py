@@ -7,12 +7,11 @@ from typing import TYPE_CHECKING, Any, AsyncGenerator, Callable, Dict, List, Opt
 
 from pydantic import BaseModel
 
-from rhesis.errors import RebuiltFromInitArgs
 from rhesis.sdk.entities.test_set import TestSet
 from rhesis.sdk.enums import TestType
 from rhesis.sdk.models import get_model
 from rhesis.sdk.models.base import BaseLLM
-from rhesis.sdk.synthesizers.source_grounding import SourceGrounding
+from rhesis.sdk.synthesizers.source_grounding import SourceGrounding, TestGenerationError
 from rhesis.sdk.synthesizers.utils import (
     canonical_requirement,
     create_test_set,
@@ -43,21 +42,6 @@ class FlatTests(BaseModel):
 
 _MIN_BATCH_SIZE = 1
 _MAX_CONSECUTIVE_FAILURES = 3
-
-
-class TestGenerationError(RebuiltFromInitArgs, ValueError):
-    """No batch produced a usable test.
-
-    ``reason`` is set when the SDK worded the failure itself, so it can be shown to a
-    user. An exception a batch raised is the ``__cause__`` instead.
-    """
-
-    __test__ = False
-
-    def __init__(self, last_error: Optional[str], reason: Optional[str] = None):
-        self.reason = reason
-        detail = f": {last_error}" if last_error else ""
-        super().__init__(f"Failed to generate any valid test cases{detail}")
 
 
 class TestSetSynthesizer(SourceGrounding, ABC):
@@ -119,18 +103,6 @@ class TestSetSynthesizer(SourceGrounding, ABC):
             Dict containing template context to pass to _generate_batch()
         """
         pass
-
-    def _get_synthesizer_name(self) -> str:
-        """
-        Return the name of the synthesizer for metadata.
-
-        By default, returns the class name. Subclasses can override
-        if they need a custom name.
-
-        Returns:
-            str: The synthesizer name (e.g., "PromptSynthesizer", "ConfigSynthesizer")
-        """
-        return self.__class__.__name__
 
     def _process_batch_response(
         self,
@@ -460,13 +432,13 @@ class TestSetSynthesizer(SourceGrounding, ABC):
             "has_sources=%s, model=%s",
             num_tests,
             self._get_synthesizer_name(),
-            self.sources is not None,
+            bool(self.sources),
             getattr(self.model, "model_name", type(self.model).__name__),
         )
         overall_start = time.time()
 
         test_set_metadata = {}
-        if self.sources is not None:
+        if self.sources:
             tests, test_set_metadata = self._generate_with_sources(
                 num_tests, on_progress=on_progress, **kwargs
             )
@@ -498,15 +470,9 @@ class TestSetSynthesizer(SourceGrounding, ABC):
         )
         return test_set
 
-    async def generate_stream(
-        self, num_tests: int = 5, **kwargs: Any
+    async def _stream_tests(
+        self, num_tests: int, **kwargs: Any
     ) -> AsyncGenerator[Dict[str, Any], None]:
-        """Yield test dicts one-by-one as they parse from the LLM token stream.
-
-        Uses ``model.generate_stream()`` with ``IncrementalJsonArrayParser``
-        for incremental delivery. Falls back gracefully when the model's
-        ``generate_stream()`` returns the full response in a single chunk.
-        """
         from rhesis.sdk.synthesizers.streaming import IncrementalJsonArrayParser
 
         template_context = self._get_template_context(**kwargs)
@@ -515,9 +481,11 @@ class TestSetSynthesizer(SourceGrounding, ABC):
 
         prompt = self.prompt_template.render(**template_context)
         parser = IncrementalJsonArrayParser()
-
-        token_stream = self.model.generate_stream(prompt=prompt, schema=FlatTests)
-        async for chunk in token_stream:
+        yielded = 0
+        # Read to the end even when there are enough tests: usage comes last.
+        async for chunk in self.model.generate_stream(prompt=prompt, schema=FlatTests):
             for flat in parser.feed(chunk):
                 for test in self._single_turn_tests([flat]):
-                    yield test
+                    if yielded < num_tests:
+                        yielded += 1
+                        yield test
