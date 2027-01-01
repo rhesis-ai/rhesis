@@ -15,6 +15,11 @@ OAUTH_COOKIE_NAME = "rhesis-oauth"
 #: Long enough to finish a sign-in at the IdP; the callback clears it anyway.
 OAUTH_COOKIE_MAX_AGE_SECONDS = 600
 
+#: The organization whose SSO last signed someone in on this browser, by id.
+#: The frontend's auth-config route passes it on, so keep the two names the same.
+SSO_ORG_COOKIE_NAME = "rhesis-sso-org"
+SSO_ORG_COOKIE_MAX_AGE_SECONDS = 180 * 24 * 60 * 60
+
 #: Where the frontend's BFF proxy mounts the backend.
 BFF_PREFIX = "/api/backend"
 

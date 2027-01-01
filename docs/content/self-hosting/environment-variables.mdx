@@ -285,7 +285,7 @@ Without OAuth credentials, only email/password authentication is available.
 | `AUTH_REGISTRATION_ENABLED` | Allow self-sign-up. `false` makes the instance invite-only: password registration, magic-link sign-up and first sign-in with Google or GitHub no longer create accounts. Invited and existing users still sign in, including through invitation links. SSO auto-provisioning is set per organization and is not affected | `true` |
 | `AUTH_BLOCK_DISPOSABLE_EMAILS` | Checks self-serve sign-ups against a public list of disposable email domains. `off` skips the check, `log` logs a match and lets the sign-up through, `enforce` rejects it with HTTP 400. Invited users are not checked | `log` |
 | `AUTH_DISPOSABLE_EMAIL_EXTRA_DOMAINS` | More domains to block, comma-separated. A domain also blocks its subdomains | *(unset)* |
-| `AUTH_DEFAULT_SSO_ORGANIZATION` | Enterprise only. Slug or ID of the organization whose SSO sign-in the login page offers when its URL has no `?org=` | *(unset)* |
+| `AUTH_DEFAULT_SSO_ORGANIZATION` | Enterprise only. Slug or ID of the organization whose SSO sign-in the login page offers when its URL has no `?org=`. Without it, the page offers the SSO that last signed someone in on that browser | *(unset)* |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Enable Google sign-in (set both) | *(unset)* |
 | `GH_CLIENT_ID`, `GH_CLIENT_SECRET` | Enable GitHub sign-in (set both) | *(unset)* |
 

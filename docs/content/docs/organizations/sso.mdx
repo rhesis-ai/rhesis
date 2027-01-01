@@ -18,6 +18,8 @@ The login URL is on the app's address and uses the organization slug when one is
 {`https://app.example.com/api/backend/auth/sso/acme`}
 </CodeBlock>
 
+After someone signs in with SSO, their browser remembers the organization for 180 days. The sign-in page then offers that SSO next to the other ways to sign in, also when its address doesn't name the organization. An instance with a [default SSO organization](/self-hosting/environment-variables#authentication-and-oauth) offers that one instead.
+
 If the organization has no slug, the API can fall back to the organization ID, but API Clients require a slug for token-exchange audiences.
 
 ## Configure an OIDC provider

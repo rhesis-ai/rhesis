@@ -37,12 +37,13 @@ class _FakeQuery:
         return self._result
 
 
-def _make_mock_request(host: str = "localhost", port: int = 8080) -> MagicMock:
+def _make_mock_request(host: str = "localhost", port: int = 8080, cookies=None) -> MagicMock:
     """Minimal Starlette Request stand-in for direct get_providers() calls."""
     request = MagicMock()
     request.url = MagicMock()
     request.url.hostname = host
     request.headers = Headers({"host": f"{host}:{port}"})
+    request.cookies = cookies or {}
     return request
 
 
@@ -179,3 +180,74 @@ class TestAuthProvidersOrgParam:
 
         sso_providers = [p for p in result.providers if p.name == "sso"]
         assert len(sso_providers) == 0
+
+
+class TestRememberedOrganization:
+    """The organization of the browser's last SSO sign-in, when nothing else names one."""
+
+    REMEMBERED = str(uuid4())
+
+    @pytest.fixture(autouse=True)
+    def organizations(self, monkeypatch):
+        """What each lookup finds, and the lookups made."""
+        from rhesis.backend.app.routers import auth
+
+        self.found, self.asked = {}, []
+
+        def resolve(_db, org):
+            self.asked.append(org)
+            return self.found.get(org)
+
+        monkeypatch.setattr(auth, "_resolve_org_by_id_or_slug", resolve)
+
+    def _providers(self, sso_config, org=None, slug="acme", gone=False):
+        from rhesis.backend.app.routers.auth import get_providers
+
+        row = _make_org(org_id=self.REMEMBERED, slug=slug, sso_config=sso_config)
+        self.found = {} if gone else {self.REMEMBERED: row, "acme": row}
+        request = _make_mock_request(cookies={"rhesis-sso-org": self.REMEMBERED})
+        response = get_providers(request=request, org=org, db=MagicMock())
+        return {p.name: p for p in response.providers}
+
+    def test_its_sso_is_offered_by_name(self):
+        sso = self._providers({"enabled": True})["sso"]
+
+        assert self.asked == [self.REMEMBERED]
+        assert (sso.login_url, sso.display_name) == ("/auth/sso/acme", "SSO (acme)")
+
+    def test_one_without_a_slug(self):
+        sso = self._providers({"enabled": True}, slug=None)["sso"]
+
+        assert (sso.login_url, sso.display_name) == (f"/auth/sso/{self.REMEMBERED}", "SSO")
+
+    def test_it_hides_no_other_way_to_sign_in(self):
+        sso_only = {"enabled": True, "allowed_auth_methods": ["sso"]}
+        plain = self._providers({"enabled": False})
+
+        assert plain
+        assert set(self._providers(sso_only)) == {*plain, "sso"}
+        # Asking for the organization still follows its rule.
+        assert set(self._providers(sso_only, org="acme")) == {"sso"}
+
+    def test_the_address_wins(self):
+        """An empty ``?org=`` asks for no organization."""
+        assert "sso" not in self._providers({"enabled": True}, org="")
+        assert self.asked == []
+
+    def test_the_instance_default_wins(self, monkeypatch):
+        from rhesis.backend.app.routers import auth
+
+        monkeypatch.setattr(
+            auth, "get_auth_settings", lambda: MagicMock(default_sso_organization="main")
+        )
+        self._providers({"enabled": True})
+
+        assert self.asked == ["main"]
+
+    def test_an_organization_without_sso_changes_nothing(self):
+        assert "sso" not in self._providers({"enabled": False})
+
+    def test_an_organization_that_is_gone_changes_nothing(self):
+        plain = self._providers({"enabled": False})
+
+        assert set(self._providers({"enabled": True}, gone=True)) == set(plain)

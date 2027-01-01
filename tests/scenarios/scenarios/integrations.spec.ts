@@ -264,6 +264,27 @@ test('I6 set up SSO with an identity provider and sign in through it', core, asy
     }
   };
   expect.soft(sc.fact('member_signs_in', (await ssoSignIn(acc.email, 'sso-member')) === acc.email)).toBe(true);
+  const back = await sc.step('Sign out after SSO and come back without the organization in the address', async () => {
+    const { context, page } = await h.freshBrowser(sc, browser, 'sso-return');
+    const buttons = async () => {
+      await expect(page.getByRole('button', { name: 'Continue with email' })).toBeVisible({ timeout: 30_000 });
+      return page.getByRole('button', { name: `Continue with SSO (${slug})` }).count();
+    };
+    try {
+      await page.goto('/?force_logout=true');
+      const before = await buttons();
+      await fetch(`${IDP}/next-login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: acc.email }) });
+      await page.goto(`/?force_logout=true&org=${slug}`);
+      await page.getByRole('button', { name: 'Continue with SSO' }).click();
+      await h.waitSignedIn(page, 30_000);
+      await page.goto('/auth/signout');
+      await page.waitForURL(url => url.pathname === '/');
+      return { before, after: await buttons() };
+    } finally {
+      await context.close();
+    }
+  });
+  expect.soft(sc.fact('sso_offered', back), 'the browser remembers the organization').toEqual({ before: 0, after: 1 });
   // New users aren't provisioned unless the org turns that on.
   expect.soft(sc.fact('stranger_signs_in', await ssoSignIn(h.address('sso-stranger'), 'sso-stranger'))).toBe(null);
 });

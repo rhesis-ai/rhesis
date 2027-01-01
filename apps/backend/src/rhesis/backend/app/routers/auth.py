@@ -54,6 +54,7 @@ from rhesis.backend.app.auth.token_utils import (
 )
 from rhesis.backend.app.auth.url_utils import (
     OAUTH_COOKIE_NAME,
+    SSO_ORG_COOKIE_NAME,
     build_redirect_url,
     oauth_callback_base,
     require_bff,
@@ -646,6 +647,30 @@ def _resolve_org_by_id_or_slug(db: Session, org: str):
         return db.query(Organization).filter(Organization.slug == org.lower()).first()
 
 
+def _organization_or_none(db: Session, org: str):
+    """A failed lookup must not take the sign-in page down."""
+    try:
+        return _resolve_org_by_id_or_slug(db, org)
+    except Exception as exc:
+        logger.warning(
+            "Unexpected error resolving org %r for /auth/providers: %s", org, exc, exc_info=True
+        )
+        return None
+
+
+def _remembered_providers(db: Session, providers: list[dict], org: str) -> list[dict]:
+    """What the remembered organization adds. Its slug says whose sign-in it is, as nothing
+    else on the page does."""
+    organization = _organization_or_none(db, org)
+    if organization is None:
+        return []
+    offered = {p["name"] for p in providers}
+    added = [p for p in apply_enrichers(providers, organization) if p["name"] not in offered]
+    if not organization.slug:
+        return added
+    return [{**p, "display_name": f"{p['display_name']} ({organization.slug})"} for p in added]
+
+
 @router.get("/providers", response_model=ProvidersResponse)
 def get_providers(
     request: Request,
@@ -664,27 +689,21 @@ def get_providers(
     :func:`~rhesis.backend.app.auth.provider_hooks.register_provider_enricher`.
     EE features (SSO, etc.) plug in at this point — core has no
     feature-specific knowledge here.
+
+    Without an organization, the one remembered from this browser's last SSO
+    sign-in adds its providers. It never hides any, as the next person may use
+    another way to sign in.
     """
     ProviderRegistry.initialize()
     providers = ProviderRegistry.get_provider_info()
     policy = get_password_policy()
 
-    organization = None
     effective_org = org if org is not None else get_auth_settings().default_sso_organization
-    if effective_org:
-        # Failures in org lookup are non-fatal: enrichers run with
-        # organization=None and produce a base provider list.
-        try:
-            organization = _resolve_org_by_id_or_slug(db, effective_org)
-        except Exception as exc:
-            logger.warning(
-                "Unexpected error resolving org %r for /auth/providers: %s",
-                effective_org,
-                exc,
-                exc_info=True,
-            )
-
+    remembered_org = request.cookies.get(SSO_ORG_COOKIE_NAME)
+    organization = _organization_or_none(db, effective_org) if effective_org else None
     providers = apply_enrichers(providers, organization)
+    if org is None and not effective_org and remembered_org:
+        providers = providers + _remembered_providers(db, providers, remembered_org)
 
     return ProvidersResponse(
         providers=[ProviderInfo(**p) for p in providers],
