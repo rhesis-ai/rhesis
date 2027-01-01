@@ -1,8 +1,9 @@
 # Test the agent in CI
 
-For a developer who wants the agent's tests to run on every pull request. It needs a test set file in
-`.rhesis/test-sets/` and `@endpoint` on the entry function. If they are missing, make them first
-(`dev-cycle.md`) and see one run pass on this machine.
+For a developer who wants the agent's tests to run on every pull request. It needs `@endpoint` on the
+entry function and a test set file in `.rhesis/test-sets/` with at least 8 tests. One or two can
+never show `worse`. If either is missing, make it first (`dev-cycle.md`) and see one run pass on this
+machine.
 
 ## GitHub
 
@@ -52,7 +53,8 @@ Then tell the developer what only they can do, in the repository's settings unde
 variables → Actions**:
 
 - the secret `RHESIS_API_KEY`, an API token they create in this Rhesis project
-- the variable `RHESIS_PROJECT_ID`
+- the variable `RHESIS_PROJECT_ID`. It is no secret: find the id with `rhesis tool list_projects` and
+  give it to them
 - a secret for each key the agent needs
 
 Don't ask for the keys in the chat, and don't copy them out of `.env`.
@@ -66,6 +68,8 @@ More workflows, such as nightly runs: https://docs.rhesis.ai/docs/github-actions
 ## Other CI systems
 
 Set `RHESIS_API_KEY` and `RHESIS_PROJECT_ID` in the job, with the repository's full git history.
+Set `CI=true` too if the system doesn't, as in Azure Pipelines. Without it the default branch's runs
+aren't recognised.
 
 | Where | Command |
 |---|---|

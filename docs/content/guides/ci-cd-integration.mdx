@@ -6,17 +6,18 @@ keywords: [CI, CD, GitLab CI, Jenkins, regression, rhesis run, quality gate]
 
 # CI/CD Integration
 
-`rhesis run` tests your AI agent in any CI system: it starts the agent from the code in the job, runs a test set and compares the result with an earlier run. On GitHub, use the [GitHub Action](/docs/github-actions), which also writes the result on the pull request.
+`rhesis run` tests your AI agent in any CI system. It starts the agent from the code in the job, runs a test set and compares the result with an earlier run. On GitHub, use the [GitHub Action](/docs/github-actions), which also writes the result on the pull request.
 
 ## Test your agent's code
 
-You need an agent written in Python whose function has [`@endpoint`](/docs/endpoints/sdk-endpoints), `rhesis-sdk` 0.25 or newer in its requirements, and a [test set file](/docs/test-sets/test-set-files) in `.rhesis/test-sets/`. Set these variables in the CI system:
+You need an agent written in Python whose function has [`@endpoint`](/docs/endpoints/sdk-endpoints), `rhesis-sdk` 0.25 or newer in its requirements, and a [test set file](/docs/test-sets/test-set-files) in `.rhesis/test-sets/` with at least 8 tests. With only one or two, the job can never show that the agent got worse. Set these variables in the CI system:
 
 | Variable | Value |
 | --- | --- |
 | `RHESIS_API_KEY` | An [API token](/docs/api-tokens) created in the project you test with. Keep it secret. |
-| `RHESIS_PROJECT_ID` | The id of that project |
+| `RHESIS_PROJECT_ID` | In the address of the project's page on Rhesis, after `/projects/` |
 | `RHESIS_BASE_URL` | Only for a self-hosted Rhesis: its API address |
+| `CI` | `true`. GitLab and Jenkins set it themselves, and Azure Pipelines doesn't. Without it, Rhesis doesn't recognise the default branch. |
 
 The agent's own keys are needed too. The tests run its tools for real, so point anything that writes at a test copy.
 
@@ -62,7 +63,7 @@ endpoint = Endpoints.pull(name="Support agent")
 test_set = TestSets.pull(name="Plans and prices")
 run = TestRun(id=test_set.execute(endpoint)["test_run_id"])
 
-while run.status not in ("Completed", "Partial", "Failed"):
+while run.status not in ("Completed", "Partial", "Failed", "Cancelled"):
     time.sleep(10)
     run.pull()
 

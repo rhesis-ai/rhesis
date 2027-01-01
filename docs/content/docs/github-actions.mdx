@@ -16,7 +16,7 @@ For GitLab, Jenkins and other systems, see [CI/CD integration](/guides/ci-cd-int
 
 ## Test pull requests
 
-You need an agent written in Python whose function has [`@endpoint`](/docs/endpoints/sdk-endpoints), `rhesis-sdk` 0.25 or newer in its requirements, and a test set file in `.rhesis/test-sets/`.
+You need an agent written in Python whose function has [`@endpoint`](/docs/endpoints/sdk-endpoints), `rhesis-sdk` 0.25 or newer in its requirements, and a test set file in `.rhesis/test-sets/` with at least 8 tests. With only one or two, the check can never show that the agent got worse.
 
 <Steps>
 
@@ -25,7 +25,7 @@ You need an agent written in Python whose function has [`@endpoint`](/docs/endpo
 In your repository on GitHub, open **Settings → Secrets and variables → Actions** and add:
 
 - the secret `RHESIS_API_KEY`, an [API token](/docs/api-tokens) created in the project you test with
-- the variable `RHESIS_PROJECT_ID`, the id of that project
+- the variable `RHESIS_PROJECT_ID`, which is in the address of the project's page on Rhesis, after `/projects/`
 - a secret for each key your agent needs, such as `OPENAI_API_KEY`
 
 ### Add the workflow
@@ -62,7 +62,7 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
 ```
 
-Keep the `push` part: pull requests are compared with the run on `main`.
+Keep the `push` part. Pull requests are compared with the run on `main`.
 
 ### Merge it
 
@@ -74,7 +74,7 @@ The tests run your agent's tools for real. Point anything that writes, such as a
 
 ## Read the result
 
-Each pull request has one comment, which every push updates:
+A pull request has one comment for each agent and test set, which every push updates:
 
 > **Rhesis: Worse than main**
 >
@@ -91,7 +91,7 @@ Each pull request has one comment, which every push updates:
 
 **Noise** is how far a metric can move between two runs without a real change. It gets smaller with more tests and more repeats. The link at the end of the comment opens the comparison on Rhesis.
 
-| Verdict | Meaning | Check |
+| Verdict | Meaning | Check, by default |
 | --- | --- | --- |
 | `better` | A metric improved by more than the noise | Passes |
 | `worse` | A metric got worse by more than the noise, on the visible or the [held-out](/docs/test-sets/test-set-files#holdout) tests | Fails |
@@ -123,7 +123,7 @@ The outputs `verdict` and `run-url` are there for later steps, also when the che
 
 ## Forks and Dependabot
 
-GitHub gives their pull requests no secrets, so the tests are skipped with a note and the check passes. Don't switch to `pull_request_target` to get around that: it would run the fork's code with access to your secrets.
+GitHub gives their pull requests no secrets, so the tests are skipped with a note and the check passes. Don't switch to `pull_request_target` to get around that. It would run the fork's code with access to your secrets.
 
 ## Check test set files
 
