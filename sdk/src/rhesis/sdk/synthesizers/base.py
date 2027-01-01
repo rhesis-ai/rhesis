@@ -11,7 +11,10 @@ from rhesis.sdk.entities.test_set import TestSet
 from rhesis.sdk.enums import TestType
 from rhesis.sdk.models import get_model
 from rhesis.sdk.models.base import BaseLLM
-from rhesis.sdk.synthesizers.source_grounding import SourceGrounding, TestGenerationError
+from rhesis.sdk.synthesizers.source_grounding import SourceGrounding, fails_every_call
+from rhesis.sdk.synthesizers.source_grounding import (
+    TestGenerationError as TestGenerationError,  # imported from here by callers
+)
 from rhesis.sdk.synthesizers.utils import (
     canonical_requirement,
     create_test_set,
@@ -173,7 +176,10 @@ class TestSetSynthesizer(SourceGrounding, ABC):
             all_test_cases.extend(batch_tests)
             if on_progress:
                 on_progress(len(all_test_cases), num_tests)
-        except Exception:
+        except Exception as e:
+            if fails_every_call(e):
+                self.last_error, self.last_exception = str(e), e
+                raise self._no_tests_error()
             logger.exception(
                 "[Synthesizer] Parallel batch generation failed, "
                 "falling back to sequential generation"
@@ -201,10 +207,7 @@ class TestSetSynthesizer(SourceGrounding, ABC):
         )
 
         if not all_test_cases:
-            # Only the cause if no later batch failed for another reason.
-            if self.last_exception is not None and str(self.last_exception) == self.last_error:
-                raise TestGenerationError(self.last_error) from self.last_exception
-            raise TestGenerationError(self.last_error, reason=self.last_error)
+            raise self._no_tests_error()
 
         return all_test_cases
 
@@ -246,6 +249,8 @@ class TestSetSynthesizer(SourceGrounding, ABC):
                     "[Synthesizer] Exception in batch generation (batch_size=%d)",
                     batch_request_size,
                 )
+                if fails_every_call(e):
+                    break
                 tests = []
 
             if tests:
@@ -361,7 +366,10 @@ class TestSetSynthesizer(SourceGrounding, ABC):
             )
         if dropped:
             # Kept as the reason if every batch ends up empty.
-            self.last_error = f"tests named requirements outside {allowed}: {sorted(set(dropped))}"
+            self.last_error = (
+                f"tests named requirements outside {', '.join(allowed)}: "
+                f"{', '.join(sorted(set(dropped)))}"
+            )
             logger.warning(
                 "[Synthesizer] Dropped %d test(s) with a requirement outside the requested "
                 "set %s: %s",
@@ -436,6 +444,7 @@ class TestSetSynthesizer(SourceGrounding, ABC):
             getattr(self.model, "model_name", type(self.model).__name__),
         )
         overall_start = time.time()
+        self.last_error = self.last_exception = None
 
         test_set_metadata = {}
         if self.sources:

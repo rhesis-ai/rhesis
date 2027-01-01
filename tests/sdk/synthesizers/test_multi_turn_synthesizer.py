@@ -533,11 +533,15 @@ def test_generate_raises_with_reason_when_all_batches_fail(mock_generate_batch):
     """When every attempt fails, generate() raises a ValueError carrying the reason
     instead of silently returning an empty test set."""
     mock_model = Mock(spec=BaseLLM)
-    mock_generate_batch.return_value = []
 
     config = GenerationConfig(generation_prompt="Test")
     synthesizer = MultiTurnSynthesizer(config=config, model=mock_model, batch_size=10)
-    synthesizer.last_error = "Polyphemus did not respond in time."
+
+    def _fail(*args):
+        synthesizer.last_error = "Polyphemus did not respond in time."
+        return []
+
+    mock_generate_batch.side_effect = _fail
 
     with pytest.raises(ValueError, match="Polyphemus did not respond in time."):
         synthesizer.generate(num_tests=5)

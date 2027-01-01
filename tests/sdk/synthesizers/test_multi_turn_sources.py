@@ -150,7 +150,7 @@ async def test_the_stream_stops_at_the_requested_number_for_each_source():
     assert [_source_of(t)["name"] for t in tests] == ["Refunds", "Shipping"]
 
 
-@pytest.mark.parametrize("error", [None, RuntimeError("timed out"), ModelCallRefused("limit")])
+@pytest.mark.parametrize("error", [None, RuntimeError("timed out")])
 def test_one_failing_source_keeps_the_tests_of_the_others(error):
     model = RecordingModel(fail_on=REFUNDS, error=error)
     sources = [_source("Refunds", REFUNDS), _source("Shipping", SHIPPING)]
