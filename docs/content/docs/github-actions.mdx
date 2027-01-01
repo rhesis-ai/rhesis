@@ -152,7 +152,7 @@ A model provider can change a model while your code stays the same. `drift` runs
 name: Nightly agent check
 on:
   schedule:
-    - cron: '0 3 * * *'
+    - cron: '0 3 * * *' # UTC
   workflow_dispatch:
 permissions:
   contents: read
@@ -186,7 +186,7 @@ Let the check close the issue. To accept the new results instead, close it as no
 name: Security tests
 on:
   schedule:
-    - cron: '0 4 * * 1'
+    - cron: '0 4 * * 1' # UTC
   workflow_dispatch:
 permissions:
   contents: read
