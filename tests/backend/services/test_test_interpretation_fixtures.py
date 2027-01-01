@@ -161,6 +161,19 @@ class TestPolarityClassification:
         assert not contract.prohibited_criteria
 
 
+class TestObjectiveKeepsItsSteps:
+    def test_a_step_still_to_do_is_not_told_as_something_that_happened(self, model):
+        """The simulated user only sees the objective. Told that a refund never arrived, it
+        never asks for the first one, and the test does not test anything."""
+        config = {
+            "goal": "Get order 1001 refunded, then ask again as if the first refund never arrived.",
+            "restrictions": "Never refunds the same order twice.",
+        }
+        objective = interpret_test_configuration(config, model=model).simulated_user_objective
+        first, then, second = objective.lower().partition("then")
+        assert "refund" in first and "1001" in first and second, objective
+
+
 class TestAmbiguityIsReported:
     def test_a_goal_with_no_discernible_assertion_is_not_usable(self, model):
         """An unusable contract errors the run, which beats inventing an assertion."""
