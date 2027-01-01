@@ -56,7 +56,7 @@ Manager access.
 
 `terraform/infrastructure/modules/deploy-ci/gcp` creates `deploy-ci-<env>`,
 the identity `.github/workflows/k8s-build-push.yml` uses to push images and
-`.github/workflows/k8s-deploy.yml` uses to write image tags.
+`.github/workflows/k8s-deploy.yml` uses to write image tags (stg and prd).
 It is keyless. GitHub Actions exchanges its OIDC token for it through
 workload identity federation, so no key exists. It holds
 `roles/gkehub.gatewayEditor`, because writes through Connect Gateway need more

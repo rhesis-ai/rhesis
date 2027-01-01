@@ -156,9 +156,9 @@ jobs:
           echo "IMAGE_DIGEST=$DIGEST" >> "$GITHUB_ENV"
           echo "Pushed $REGISTRY/$IMAGE:$TAG ($DIGEST)"
 
-      # Nothing pulls these yet, so a problem here must not stop a deploy.
+      # Only dev pulls from here, so a problem must not stop a stg or prd deploy.
       - name: Push to GHCR
-        continue-on-error: true
+        continue-on-error: ${{ inputs.environment != 'dev' }}
         env:
           GHCR_TOKEN: ${{ github.token }}
         run: |
@@ -170,4 +170,5 @@ jobs:
             exit 0
           fi
           docker tag "$REGISTRY/$IMAGE:$TAG" "$GHCR_IMAGE"
-          docker push "$GHCR_IMAGE"
+          # GitHub can refuse the first push to a new package, the next one works.
+          docker push "$GHCR_IMAGE" || { sleep 20; docker push "$GHCR_IMAGE"; }

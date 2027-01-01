@@ -6,9 +6,9 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/rhesis-ai/rhesis.git
+    repoURL: git@github.com:rhesis-ai/rhesis-gitops.git
     targetRevision: main
-    path: kubernetes/clusters/dev
+    path: clusters/gcp/dev
   destination:
     server: https://kubernetes.default.svc
   syncPolicy:
