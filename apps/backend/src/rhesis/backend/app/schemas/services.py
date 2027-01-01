@@ -1,7 +1,7 @@
 import json
 from datetime import date, datetime
 from enum import Enum
-from typing import Annotated, Any, Dict, List, Literal, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 from pydantic import (
     UUID4,
@@ -171,8 +171,27 @@ class Test(BaseModel):
     metadata: TestMetadata
 
 
+class MultiTurnTestConfiguration(BaseModel):
+    """Multi-turn test configuration with goal, instructions, restrictions, and scenario."""
+
+    goal: str
+    instructions: str = ""  # Optional - how Penelope should conduct the test
+    restrictions: str = ""  # Optional - forbidden behaviors for the target
+    scenario: str = ""  # Optional - contextual framing for the test
+
+
+class MultiTurnTest(BaseModel):
+    """Multi-turn test case with structured configuration."""
+
+    test_configuration: MultiTurnTestConfiguration
+    requirement: str
+    category: str
+    topic: str
+    test_type: str
+
+
 class GenerateTestsResponse(BaseModel):
-    tests: List[Test]
+    tests: List[Union[Test, MultiTurnTest]]
 
 
 #: Largest structured-output schema a hosted call accepts, as JSON.
@@ -314,25 +333,6 @@ class GenerateMultiTurnTestsRequest(BaseModel):
     )
     num_tests: int = Field(default=5, ge=1, le=200)
     model_id: Optional[UUID4] = None  # Override user's default generation model for this request
-
-
-class MultiTurnTestConfiguration(BaseModel):
-    """Multi-turn test configuration with goal, instructions, restrictions, and scenario."""
-
-    goal: str
-    instructions: str = ""  # Optional - how Penelope should conduct the test
-    restrictions: str = ""  # Optional - forbidden behaviors for the target
-    scenario: str = ""  # Optional - contextual framing for the test
-
-
-class MultiTurnTest(BaseModel):
-    """Multi-turn test case with structured configuration."""
-
-    test_configuration: MultiTurnTestConfiguration
-    requirement: str
-    category: str
-    topic: str
-    test_type: str
 
 
 class GenerateMultiTurnTestsResponse(BaseModel):

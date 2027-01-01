@@ -102,11 +102,14 @@ const generateSamplesForTestType = async (
 ): Promise<AnyTestSample[]> => {
   if (testType === 'Multi-Turn') {
     // Generate multi-turn tests
-    const response = await servicesClient.generateMultiTurnTests({
-      generation_prompt: description,
-      requirements: activeRequirements,
-      categories: activeCategories,
-      topics: activeTopics,
+    const response = await servicesClient.generateTests({
+      config: {
+        generation_prompt: description,
+        requirements: activeRequirements,
+        categories: activeCategories,
+        topics: activeTopics,
+      },
+      test_type: testType,
       num_tests: numTests,
       ...(modelId ? { model_id: modelId } : {}),
     });
