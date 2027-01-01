@@ -51,7 +51,7 @@ PATTERN_FIRST = {
 }  # fmt: skip
 PATTERN_FLAG = re.compile(r"-[a-zA-Z]*[ef]|--(regexp|file|from-file|expression)(=.*)?")
 # Flags whose value is a file to leave out or to write.
-NOT_READ = {"--exclude", "-out", "-keyout"}
+NOT_READ = {"--exclude", "--exclude-dir", "-out", "-keyout"}
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 # Words that can stand before a command.
 PREFIXES = {
@@ -69,14 +69,20 @@ RUNNERS = {
     "timeout": ({"-k", "-s"}, 1),
     "ssh": (set("-" + flag for flag in "BbcDEeFIiJLlmOoPpQRSWw"), 1),
     "exec": (
-        {"-c", "-e", "-n", "-u", "-w", "--env", "--env-file", "--index", "--user", "--workdir"}, 1,
+        {"-c", "-e", "-n", "-u", "-w", "--env", "--env-file", "--index", "--user", "--workdir",
+         "--container", "--namespace"}, 1,
+    ),
+    "run": (
+        {"-e", "-l", "-p", "-u", "-v", "-w", "--entrypoint", "--env", "--env-file", "--mount",
+         "--name", "--network", "--platform", "--user", "--volume", "--workdir"}, 1,
     ),
 }  # fmt: skip
 CONTAINER_TOOLS = {"docker", "docker-compose", "podman", "kubectl"}
 # Options of a search whose value is not what it looks for.
 SEARCH_VALUE = {
     "rg": re.compile(r"-[a-zA-Z]*[ABCdgjmMrtT]|--(glob|iglob|type|type-not|max-count|context)"),
-    "jq": re.compile(r"--(indent|tab)"),
+    "jq": re.compile(r"--indent"),
+    "yq": re.compile(r"-[oIp]|--(output-format|input-format|indent)"),
 }
 GREP_VALUE = re.compile(r"-[a-zA-Z]*[ABCdDm]|--(include|exclude-dir|max-count|context)")
 JQ_NAMED_VALUE = {"--arg", "--argjson", "--slurpfile", "--rawfile"}
@@ -277,7 +283,7 @@ def _reason(words: list[str], inputs: list[str], before: list[str]) -> str | Non
     files = list(inputs)
     if name in READERS and not _prints_nothing(name, args):
         files += _files_read(name, args)
-    if name == "dotenv" and {"list", "get"} & set(args):
+    if name == "dotenv" and _after_options(name, args)[:1] in (["list"], ["get"]):
         files.append(".env")
     for file in files:
         if _may_read_secret(file):
@@ -288,8 +294,8 @@ def _reason(words: list[str], inputs: list[str], before: list[str]) -> str | Non
         if reason := bash_reason(script):
             return reason
     inner = _inner_command(name, args)
-    if name == "xargs" and before and before[0] in ("find", "ls", "echo", "printf"):
-        inner = inner + _found(before[1:])
+    if name == "xargs" and inner and before:
+        inner = inner + _found(before[0], before[1:])
     return _reason(inner, [], []) if inner else None
 
 
@@ -297,11 +303,12 @@ def _inner_command(name: str, args: list[str]) -> list[str]:
     """What `sudo`, `timeout 5`, `docker exec app` or `find ... -exec` runs."""
     if name == "find":
         run = next((i for i, a in enumerate(args) if a in ("-exec", "-execdir", "-ok")), None)
-        return [] if run is None else args[run + 1 :] + _found(args[:run])
+        return [] if run is None else args[run + 1 :] + _found(name, args[:run])
     if name in CONTAINER_TOOLS:
-        if "exec" not in args:
+        start = next((i for i, a in enumerate(args) if a in ("exec", "run")), None)
+        if start is None:
             return []
-        name, args = "exec", args[args.index("exec") + 1 :]
+        name, args = args[start], args[start + 1 :]
     if name not in RUNNERS or name == "ssh":
         return []
     return _after_options(name, args)
@@ -323,9 +330,19 @@ def _after_options(name: str, args: list[str]) -> list[str]:
     return args[i:]
 
 
-def _found(args: list[str]) -> list[str]:
-    """The names `find` or `ls` passes on, without those after `-not -name`."""
-    return [a for i, a in enumerate(args) if i < 2 or args[i - 2] not in ("!", "-not")]
+def _found(name: str, args: list[str]) -> list[str]:
+    """The file names that `find`, `ls` or `echo` passes on, without those `find` skips."""
+    if name in ("ls", "echo", "printf"):
+        return [a for a in args if not a.startswith("-")]
+    if name != "find":
+        return []
+    return [
+        args[i + 1]
+        for i, flag in enumerate(args[:-1])
+        if flag in ("-name", "-iname", "-path", "-wholename")
+        and args[i - 1 : i] not in (["!"], ["-not"])
+        and args[i + 2 : i + 3] != ["-prune"]
+    ]
 
 
 def _inner_scripts(name: str, args: list[str]) -> list[str]:
@@ -343,7 +360,7 @@ def _inner_scripts(name: str, args: list[str]) -> list[str]:
             if re.fullmatch(r"-[a-z]*c", words[i]):
                 scripts += words[i + 1 : i + 2]
                 break
-            i += 2 if words[i] == "-o" else 1
+            i += 2 if re.fullmatch(r"-[a-z]*o", words[i]) else 1
     return scripts
 
 
@@ -368,7 +385,7 @@ def _files_read(name: str, args: list[str]) -> list[str]:
         option_value = bool(pattern_due and takes_value and takes_value.fullmatch(previous))
         is_pattern = pattern_due and not option_value and not arg.startswith("-")
         gives_pattern = name in PATTERN_FIRST and re.fullmatch(r"-[a-zA-Z]*e", previous)
-        skipped = previous in NOT_READ or arg.startswith(("!", "--exclude="))
+        skipped = previous in NOT_READ or arg.startswith(("!", "--exclude=", "--exclude-dir="))
         if is_pattern:
             pattern_due = False
         elif not (gives_pattern or skipped):
