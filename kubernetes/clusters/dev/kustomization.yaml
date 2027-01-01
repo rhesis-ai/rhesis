@@ -38,3 +38,4 @@ resources:
   - rhesis-enterprise/runner-rbac.yaml
   # ARC self-hosted runner: gives deploy jobs VPC-internal access to ArgoCD
   - arc.yaml
+  - gitops-runner.yaml
