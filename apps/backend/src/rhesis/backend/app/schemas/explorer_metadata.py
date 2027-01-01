@@ -48,7 +48,9 @@ class ExplorerMetricEvalDetail(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     score: float
-    is_successful: bool
+    # None when the metric had nothing to judge.
+    is_successful: Optional[bool]
+    not_applicable: Optional[bool] = None
     reason: Optional[str] = None
     details: Optional[Dict[str, Any]] = None
 

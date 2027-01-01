@@ -11,6 +11,7 @@ from typing import Any, Collection, Dict, List, Optional, Tuple
 
 from sqlalchemy.orm import Session
 
+from rhesis.backend.app.constants import ENDPOINT_ID_SPAN_ATTRIBUTE
 from rhesis.backend.app.crud.metric import get_metrics_by_ids
 from rhesis.backend.app.crud.organization import get_organization
 from rhesis.backend.app.crud.project import find_project
@@ -151,16 +152,22 @@ def project_judge_models(
         return None, None
 
 
-def build_evaluator(db: Session, project_id: str, trace_id: str, organization_id: str):
+def build_evaluator(
+    db: Session, project_id: str, trace_id: str, organization_id: str, root_span: Any = None
+):
     """The evaluator with the project's evaluation model.
 
     Built only once there is something to evaluate, so the quota check below runs
     only for a phase that would really call the model. The models are cached, so the
     token-limit check for a hosted model runs here on every trace, not only on a miss.
 
+    ``root_span`` names the endpoint the trace came through, if any: a metric that reads what
+    that endpoint can't report is not applicable, as in a test run.
+
     Raises:
         QuotaExceededError: the organization is at its model token limit.
     """
+    from rhesis.backend.app.services.endpoint_report import unreported_targets_of
     from rhesis.backend.metrics.evaluator import MetricEvaluator
 
     default_model, text_model = project_judge_models(db, organization_id, project_id, trace_id)
@@ -168,6 +175,8 @@ def build_evaluator(db: Session, project_id: str, trace_id: str, organization_id
         organization = get_organization(db, organization_id)
         enforce_quota(db, str(organization_id), organization, QuotaResource.MODEL_TOKENS)
 
+    attributes = getattr(root_span, "attributes", None) or {}
+    endpoint_id = attributes.get(ENDPOINT_ID_SPAN_ATTRIBUTE)
     # require_model: without a resolved judge the SDK would build its own default
     # model, which carries no usage stamp.
     return MetricEvaluator(
@@ -176,6 +185,9 @@ def build_evaluator(db: Session, project_id: str, trace_id: str, organization_id
         db=db,
         organization_id=organization_id,
         require_model=True,
+        unreported_targets=unreported_targets_of(db, endpoint_id, organization_id)
+        if endpoint_id
+        else None,
         evaluation_timeout=resolve_project_evaluation_timeout(db, project_id),
     )
 

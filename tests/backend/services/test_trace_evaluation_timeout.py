@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from rhesis.backend.app.constants import ENDPOINT_ID_SPAN_ATTRIBUTE
 from rhesis.backend.app.services.telemetry.evaluation_context import build_evaluator
 
 CONTEXT_MODULE = "rhesis.backend.app.services.telemetry.evaluation_context"
@@ -55,7 +56,29 @@ def test_build_evaluator_uses_project_evaluation_timeout(attributes, expected_ti
         db=db,
         organization_id="org",
         require_model=True,
+        unreported_targets=None,
         evaluation_timeout=expected_timeout,
     )
 
     assert result is evaluator.return_value
+
+
+@pytest.mark.parametrize("named", [True, False])
+def test_build_evaluator_knows_what_the_traces_endpoint_cannot_report(named):
+    hints = {"tool_call": "Map tool_calls."}
+    attributes = {ENDPOINT_ID_SPAN_ATTRIBUTE: "endpoint-1"} if named else {}
+    with (
+        patch(
+            f"{CONTEXT_MODULE}.project_judge_models",
+            return_value=(MagicMock(usage_metered=False), None),
+        ),
+        patch(f"{CONTEXT_MODULE}.resolve_project_evaluation_timeout", return_value=None),
+        patch(
+            "rhesis.backend.app.services.endpoint_report.unreported_targets_of",
+            return_value=hints,
+        ),
+    ):
+        root = SimpleNamespace(attributes=attributes)
+        evaluator = build_evaluator(MagicMock(), "project", "trace", "org", root)
+
+    assert evaluator._unreported == (hints if named else {})

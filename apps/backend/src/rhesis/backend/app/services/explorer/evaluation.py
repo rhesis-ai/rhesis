@@ -60,7 +60,8 @@ def build_metrics_summary_for_response(
     for name, v in valid.items():
         detail = ExplorerMetricEvalDetail(
             score=v.get("score") or 0.0,
-            is_successful=bool(v.get("is_successful")),
+            is_successful=None if v.get("not_applicable") else bool(v.get("is_successful")),
+            not_applicable=v.get("not_applicable") or None,
             reason=v.get("reason"),
             details=v.get("details") or None,
         )
@@ -134,9 +135,11 @@ def aggregate_metric_verdict(
     if not valid:
         return None
 
-    scores = [v.get("score", 0.0) for v in valid.values()]
+    # A metric with nothing to judge has no say; when none had, the test stays unlabelled.
+    applied = {k: v for k, v in valid.items() if not v.get("not_applicable")}
+    scores = [v.get("score", 0.0) for v in applied.values()]
     execution, verdict = classify_metrics(valid)
-    label = _EXPLORER_LABEL_BY_OUTCOME[outcome_of(execution, verdict).value]
+    label = _EXPLORER_LABEL_BY_OUTCOME[outcome_of(execution, verdict).value] if applied else ""
     return MetricVerdict(
         label=label,
         labeler=", ".join(metric_names),
@@ -250,6 +253,8 @@ async def run_metrics_on_text(
         error = reported_error(result)
         if error:
             return metric.name, _error_entry(error, details.get("reason"))
+        if details.get("not_applicable"):
+            return metric.name, _not_applicable_entry(details.get("reason"))
         is_successful = _verdict(result, config)
 
         score = result.score
@@ -287,6 +292,10 @@ async def run_metrics_on_text(
         metric_results[name] = entry
 
     return metric_results
+
+
+def _not_applicable_entry(reason: Optional[str]) -> Dict[str, Any]:
+    return {"score": 0.0, "is_successful": None, "not_applicable": True, "reason": reason}
 
 
 def _error_entry(error: str, reason: Optional[str] = None) -> Dict[str, Any]:
@@ -470,6 +479,7 @@ async def evaluate_tests_for_explorer_set(
                         "model_score": r.get("score", 0.0),
                     }
                     for key, r in verdict.per_metric.items()
+                    if not r.get("not_applicable")
                 ]
             else:
                 meta.evaluation = None

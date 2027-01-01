@@ -57,6 +57,19 @@ class TestMetricVerdict:
         assert verdict is not None
         assert verdict.label == "pass"
 
+    def test_a_metric_with_nothing_to_judge_has_no_say(self):
+        skipped = {"score": 0.0, "is_successful": None, "not_applicable": True, "reason": "None."}
+        verdict = aggregate_metric_verdict(
+            {"A": {"score": 0.8, "is_successful": True}, "B": skipped}, ["A", "B"]
+        )
+        assert (verdict.label, verdict.model_score) == ("pass", 0.8)
+        assert verdict.metrics["B"]["not_applicable"] is True
+        assert "is_successful" not in verdict.metrics["B"]
+
+        alone = aggregate_metric_verdict({"B": skipped}, ["B"])
+        assert (alone.label, alone.model_score) == ("", 0.0)
+        assert alone.metrics["B"]["reason"] == "None."
+
     def test_any_metric_failing_gives_fail(self):
         results = {
             "A": {"score": 1.0, "is_successful": True},

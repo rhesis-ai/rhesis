@@ -449,7 +449,9 @@ def update_test_run_status(
     # Transaction commit is handled by the session context manager
 
 
-def format_status_details(tests_passed: int, tests_failed: int, execution_errors: int) -> str:
+def format_status_details(
+    tests_passed: int, tests_failed: int, execution_errors: int, tests_not_judged: int = 0
+) -> str:
     """
     Format status details for email display.
 
@@ -457,6 +459,7 @@ def format_status_details(tests_passed: int, tests_failed: int, execution_errors
         tests_passed: Number of passed tests
         tests_failed: Number of failed tests
         execution_errors: Number of tests with execution errors
+        tests_not_judged: Number of tests that ran and got no verdict
 
     Returns:
         Formatted status details string
@@ -469,6 +472,11 @@ def format_status_details(tests_passed: int, tests_failed: int, execution_errors
     if execution_errors > 0:
         status_details.append(
             f"{execution_errors} test{'s' if execution_errors != 1 else ''} had execution errors"
+        )
+
+    if tests_not_judged > 0:
+        status_details.append(
+            f"{tests_not_judged} test{'s' if tests_not_judged != 1 else ''} could not be judged"
         )
 
     return ", ".join(status_details) if status_details else "No tests executed"
@@ -512,6 +520,8 @@ def build_summary_data(
     Returns:
         Dictionary containing test execution summary
     """
+    # Inconclusive: no metric applied, or none gave a verdict.
+    tests_not_judged = max(total_tests - tests_passed - tests_failed - execution_errors, 0)
     return {
         "test_run_id": test_run_id,
         "status": email_status,
@@ -521,11 +531,14 @@ def build_summary_data(
         "tests_failed": tests_failed,
         "execution_errors": execution_errors,
         "tests_cancelled": tests_cancelled,
+        "tests_not_judged": tests_not_judged,
         # The errors the pass rate counts as failed: execution_errors without the
         # cancelled tests, worked out here where both counts come from one query.
         "tests_errored": execution_errors - tests_cancelled,
         "execution_time": execution_time,
-        "status_details": format_status_details(tests_passed, tests_failed, execution_errors),
+        "status_details": format_status_details(
+            tests_passed, tests_failed, execution_errors, tests_not_judged
+        ),
         "test_set_name": test_set_name,
         "endpoint_name": endpoint_name,
         "endpoint_id": endpoint_id,

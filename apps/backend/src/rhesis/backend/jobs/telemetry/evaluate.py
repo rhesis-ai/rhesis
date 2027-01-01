@@ -270,7 +270,7 @@ def evaluate_turn_trace_metrics(
             return {"status": "no_metrics", "trace_id": trace_id}
 
         try:
-            evaluator = build_evaluator(db, project_id, trace_id, organization_id)
+            evaluator = build_evaluator(db, project_id, trace_id, organization_id, root_span)
         except QuotaExceededError as e:
             logger.info(f"Skipping trace {trace_id} evaluation: {e}")
             mark_skipped_at_token_limit(db, organization_id, [root_span])
@@ -392,7 +392,7 @@ def evaluate_conversation_trace_metrics(
         trace.conversation_id = root_spans[0].conversation_id
 
         try:
-            evaluator = build_evaluator(db, project_id, trace_id, organization_id)
+            evaluator = build_evaluator(db, project_id, trace_id, organization_id, root_spans[0])
         except QuotaExceededError as e:
             logger.info(f"Skipping conversation {trace_id} evaluation: {e}")
             mark_skipped_at_token_limit(db, organization_id, root_spans)

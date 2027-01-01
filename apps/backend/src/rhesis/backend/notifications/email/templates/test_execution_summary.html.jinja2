@@ -9,6 +9,7 @@
 {%- set tests_failed = tests_failed | default(0) | int %}
 {%- set tests_passed = tests_passed | default(0) | int %}
 {%- set total_tests = total_tests | default(0) | int %}
+{%- set tests_not_judged = tests_not_judged | default(0) | int %}
 {%- set clean = tests_failed == 0 and execution_errors == 0 %}
 
 {% if execution_status == 'Complete' %}
@@ -20,7 +21,9 @@
 {% endif %}
 
 {#- The headline number, in the site's light-weight stat treatment. -#}
-{% if clean %}
+{% if clean and tests_not_judged > 0 %}
+{{ c.row_stat(tests_passed ~ '/' ~ total_tests ~ ' passed', label=tests_not_judged ~ ' test' ~ ('s' if tests_not_judged != 1 else '') ~ ' could not be judged: no metric gave a verdict.', tone='warning') }}
+{% elif clean %}
 {{ c.row_stat(tests_passed ~ '/' ~ total_tests ~ ' passed', label='Every test passed.', tone='success') }}
 {% else %}
 {{ c.row_stat(
@@ -53,6 +56,9 @@
     ] -%}
     {%- if execution_errors > 0 -%}
     {%- set rows = rows + [{'label': 'Execution errors', 'value': execution_errors, 'color': brand.color.warning, 'bold': True}] -%}
+    {%- endif -%}
+    {%- if tests_not_judged > 0 -%}
+    {%- set rows = rows + [{'label': 'Not judged', 'value': tests_not_judged, 'color': brand.color.warning, 'bold': True}] -%}
     {%- endif -%}
     {%- set rows = rows + [
         {'label': 'Execution time', 'value': execution_time if execution_time and execution_time != 'N/A' else 'N/A'},
