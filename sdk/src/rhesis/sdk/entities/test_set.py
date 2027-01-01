@@ -935,15 +935,8 @@ class TestSet(BaseEntity):
             raise ValueError("Test set must have at least one test before setting properties")
 
         # Get unique categories and topics
-        categories = set()
-        topics = set()
-        if self.tests is not None:
-            for test in self.tests:
-                if isinstance(test, dict):
-                    if "category" in test and test["category"]:
-                        categories.add(test["category"])
-                    if "topic" in test and test["topic"]:
-                        topics.add(test["topic"])
+        categories = {test.category for test in self.tests if test.category}
+        topics = {test.topic for test in self.tests if test.topic}
 
         # Load the prompt template
         prompt_path = (
