@@ -115,6 +115,7 @@ def test_other_files(path):
         "rg KEY -g '.env*'",
         "jq --slurpfile a credentials.json '.a' other.json",
         "dotenv list",
+        "dotenv --file .env list",
         "dotenv -f .env.local get KEY",
         "find . -name '.env*' | xargs grep KEY",
         "find . -name .env -exec grep KEY {} \\;",
