@@ -337,16 +337,6 @@ def test_websocket_url_strips_trailing_slash():
 
 
 @pytest.mark.asyncio
-async def test_handle_ping_message(manager):
-    """Test handling ping message."""
-    manager._connection = AsyncMock()
-
-    await manager._handle_ping()
-
-    manager._connection.send.assert_called_once_with({"type": MessageType.PONG})
-
-
-@pytest.mark.asyncio
 async def test_handle_unknown_message_type(manager):
     """Test handling unknown message type."""
     message = {"type": "unknown_type"}

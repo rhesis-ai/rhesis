@@ -324,8 +324,6 @@ class ConnectorManager:
             self._spawn(self._handle_metric_request(message))
         elif message_type == MessageType.EXECUTE_PROBE.value:
             self._spawn(self._handle_probe_request(message))
-        elif message_type == MessageType.PING.value:
-            await self._handle_ping()
         elif message_type == MessageType.CONNECTED.value:
             cid = message.get("connection_id")
             if cid:
@@ -650,7 +648,7 @@ class ConnectorManager:
                 for name, endpoint_id in endpoint_ids.items()
                 if isinstance(endpoint_id, str)
             }
-        socket = self._connection.websocket if self._connection else None
+        socket = self._connection.received_on if self._connection else None
         # Re-registering on the same socket (a newly decorated function) changes nothing
         # about delivery; only a new socket needs everything sent again.
         new_socket = socket is not self._registered_socket
@@ -679,26 +677,6 @@ class ConnectorManager:
             await asyncio.sleep(self.RESEND_CHECK_SECONDS)
             if self._outbox and self._is_registered_now():
                 await self._outbox.flush()
-
-    async def _handle_ping(self) -> None:
-        """Handle ping message by sending pong."""
-        if not self._connection:
-            return
-
-        # The backend pings quiet connections every few minutes; not worth an info line.
-        logger.debug(
-            f"Received ping from backend [project={self.project_id}, env={self.environment}]"
-        )
-
-        try:
-            await self._connection.send({"type": MessageType.PONG.value})
-            logger.debug(
-                f"Pong sent successfully [project={self.project_id}, env={self.environment}]"
-            )
-        except Exception as e:
-            logger.error(
-                f"Error sending pong [project={self.project_id}, env={self.environment}]: {e}"
-            )
 
     def _get_websocket_url(self) -> str:
         """

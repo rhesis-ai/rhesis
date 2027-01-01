@@ -19,9 +19,11 @@ from tenacity import (
 )
 from websockets.asyncio.client import ClientConnection
 
+from rhesis.sdk.connector.network_thread import NetworkThread
 from rhesis.sdk.connector.types import (
     ConnectionState,
     ErrorClassification,
+    MessageType,
     RetryConfig,
     WebSocketCloseCode,
 )
@@ -243,9 +245,10 @@ class WebSocketConnection:
 
         self.state = ConnectionState.DISCONNECTED
         self.websocket: Optional[ClientConnection] = None
+        # Where the message came from that is being handled: by then, `websocket` may be a new one.
+        self.received_on: Optional[ClientConnection] = None
         self._connection_task: Optional[asyncio.Task] = None
-        # Held so the loop's weak reference cannot collect the callback mid-flight.
-        self._on_connect_task: Optional[asyncio.Task] = None
+        self._thread: Optional[NetworkThread] = None
         self._should_reconnect = True
         self._failure_reason: Optional[str] = None
         # When the current socket came up (monotonic), or None.
@@ -278,24 +281,15 @@ class WebSocketConnection:
         self._log_state_change(ConnectionState.CONNECTING, "initiating connection")
         self._should_reconnect = True
 
-        # Start connection task
-        self._connection_task = asyncio.create_task(self._maintain_connection())
+        self._thread = NetworkThread()
+        self._connection_task = asyncio.create_task(
+            self._thread.run(self._maintain_connection, self._close_socket)
+        )
 
     async def disconnect(self) -> None:
         """Close WebSocket connection gracefully."""
         self._should_reconnect = False
         self._log_state_change(ConnectionState.CLOSED, "user requested disconnect")
-
-        if self.websocket:
-            try:
-                await self.websocket.close()
-            except Exception:
-                pass  # Ignore errors during close
-            self.websocket = None
-
-        if self._on_connect_task:
-            self._on_connect_task.cancel()
-            self._on_connect_task = None
 
         if self._connection_task:
             self._connection_task.cancel()
@@ -305,6 +299,18 @@ class WebSocketConnection:
                 # Ignore all exceptions from connection task
                 pass
             self._connection_task = None
+        self.websocket = None
+        # The thread may have reported on its last steps meanwhile.
+        self._log_state_change(ConnectionState.CLOSED, "disconnected")
+
+    async def _close_socket(self) -> None:
+        """Say goodbye properly, so that what is still being sent arrives."""
+        self._should_reconnect = False
+        if self.websocket:
+            try:
+                await self.websocket.close()
+            except Exception:
+                pass  # Ignore errors during close
 
     async def send(self, message: Dict[str, Any]) -> None:
         """
@@ -319,7 +325,8 @@ class WebSocketConnection:
 
         try:
             message_type = message.get("type", "unknown")
-            await self.websocket.send(json.dumps(message))
+            sending = self.websocket.send(json.dumps(message))
+            await (self._thread.call(sending) if self._thread else sending)
             logger.debug(f"Message sent successfully: type={message_type}")
         except Exception as e:
             logger.error(f"Error sending message: {e}")
@@ -471,8 +478,7 @@ class WebSocketConnection:
 
             # Trigger on_connect callback (for registration)
             if self.on_connect:
-                # Assuming on_connect is an async function that returns a coroutine
-                self._on_connect_task = asyncio.create_task(self.on_connect())
+                await self._call_back(self.on_connect)
 
             # Listen for messages (blocks until connection closes)
             logger.debug("Starting message listener loop")
@@ -491,8 +497,22 @@ class WebSocketConnection:
         async for message in websocket:
             try:
                 data = json.loads(message)
-                await self.on_message(data)
+                if data.get("type") == MessageType.PING.value:
+                    # Here, not in a handler: it must not wait for an agent that blocks the app.
+                    await websocket.send(json.dumps({"type": MessageType.PONG.value}))
+                else:
+                    await self._call_back(self._receive, websocket, data)
             except json.JSONDecodeError as e:
                 logger.error(f"Failed to decode message: {e}")
             except Exception as e:
                 logger.error(f"Error handling message: {e}")
+
+    async def _receive(self, websocket: ClientConnection, data: Dict[str, Any]) -> None:
+        self.received_on = websocket
+        await self.on_message(data)
+
+    async def _call_back(self, handler: Callable[..., Coroutine], *args: Any) -> None:
+        if self._thread:
+            self._thread.on_app(handler, *args)
+        else:
+            await handler(*args)

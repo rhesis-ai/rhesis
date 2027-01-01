@@ -22,6 +22,10 @@ class FakeConnection:
         self.up = True
         self.sent = []
 
+    @property
+    def received_on(self):
+        return self.websocket
+
     async def send(self, message):
         if not self.up:
             raise RuntimeError("WebSocket not connected")

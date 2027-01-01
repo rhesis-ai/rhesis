@@ -250,6 +250,7 @@ stats = await sync_sdk_endpoints(
 - `clients/rhesis.py` - `RhesisClient`
 - `connector/manager.py` - SDK connector manager
 - `connector/connection.py` - WebSocket connection
+- `connector/network_thread.py` - The thread the connection runs on, so a blocked event loop doesn't lose it
 - `connector/executor.py` - Function dispatch
 - `decorators/endpoint.py` - `@endpoint` decorator
 
