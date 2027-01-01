@@ -71,14 +71,15 @@ def safe_return_path(value: object, default: str = DEFAULT_RETURN_TO) -> str:
 
     Browsers treat ``\\`` as ``/`` and drop tabs/newlines, so ``/\\host`` or
     ``/<TAB>/host`` would navigate off-origin. Reject backslashes and control
-    characters outright rather than trying to normalise them.
+    characters outright rather than trying to normalise them. They also resolve dot
+    segments, so an empty segment anywhere in the path can end up at its start.
     """
     if not isinstance(value, str) or not value.startswith("/") or value.startswith("//"):
         return default
     if "\\" in value or any(ord(c) < 0x20 or ord(c) == 0x7F for c in value):
         return default
     parts = urlsplit(value)
-    if parts.scheme or parts.netloc:
+    if parts.scheme or parts.netloc or "//" in parts.path:
         return default
     return value
 

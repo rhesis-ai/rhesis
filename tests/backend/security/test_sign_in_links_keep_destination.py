@@ -56,8 +56,17 @@ class TestEmailedLinks:
         assert client.post("/auth/resend-verification", json=body).status_code == 200
         assert _link(send, "verification_url")["return_to"] == CONSENT
 
+    def test_a_password_reset_link_carries_it_too(self, client, mailer):
+        _ask_for_a_magic_link(client, None)  # makes the account
+
+        body = {"email": EMAIL, "return_to": CONSENT}
+        assert client.post("/auth/forgot-password", json=body).status_code == 200
+        query = _link(mailer.send_password_reset_email, "reset_url")
+        assert query["return_to"] == CONSENT
+
     @pytest.mark.parametrize(
-        "return_to", [None, "", "//evil.example", "https://evil.example", "/\\evil.example"]
+        "return_to",
+        [None, "", "//evil.example", "https://evil.example", "/\\evil.example", "/.//evil.example"],
     )
     def test_nothing_else_gets_into_the_email(self, client, mailer, return_to):
         _ask_for_a_magic_link(client, return_to)

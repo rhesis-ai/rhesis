@@ -624,7 +624,7 @@ export default function AuthForm({ isRegistration = false }: AuthFormProps) {
                       arrow
                     >
                       <Link
-                        href="/auth/forgot-password"
+                        href={keepReturnTo('/auth/forgot-password')}
                         style={{ color: 'inherit' }}
                       >
                         reset your password
@@ -662,7 +662,7 @@ export default function AuthForm({ isRegistration = false }: AuthFormProps) {
                 >
                   <Box
                     component={Link}
-                    href="/auth/forgot-password"
+                    href={keepReturnTo('/auth/forgot-password')}
                     sx={quietLinkSx}
                   >
                     Forgot password?

@@ -28,6 +28,8 @@ export function safeReturnTo(
   try {
     const url = new URL(value, PARSE_BASE);
     if (url.origin !== PARSE_BASE) return fallback;
+    // Dot segments are resolved by now and can leave "//host" behind.
+    if (url.pathname.startsWith('//')) return fallback;
     return `${url.pathname}${url.search}${url.hash}`;
   } catch {
     return fallback;
@@ -43,7 +45,7 @@ export function withReturnTo(
   const query = new URLSearchParams({
     [RETURN_TO_PARAM]: safeReturnTo(returnTo),
   });
-  return `${path}?${query}`;
+  return `${path}${path.includes('?') ? '&' : '?'}${query}`;
 }
 
 /**

@@ -300,7 +300,9 @@ async def _finish_sso_login(
     frontend = get_frontend_settings().url
 
     def fail(reason: str, **kw) -> RedirectResponse:
-        return login_error_redirect(frontend, reason, **kw)
+        started = request.session
+        kw.setdefault("org_id", started.get("sso_org_id", ""))
+        return login_error_redirect(frontend, reason, return_to=started.get("return_to", ""), **kw)
 
     if error:
         return fail("idp_error", detail=error)
@@ -420,19 +422,20 @@ async def sso_login(
     """Initiate SSO login for an organization."""
     require_bff(request)
     # The browser navigates here, so failures go to the error page, not a JSON body.
-    frontend = get_frontend_settings().url
+    return_to = _validate_return_to(return_to)
+    fail = partial(
+        login_error_redirect, get_frontend_settings().url, org_id=org_id, return_to=return_to
+    )
     if not check_sso_available():
-        return login_error_redirect(frontend, "sso_unavailable", org_id=org_id)
+        return fail("sso_unavailable")
 
     try:
         _org, sso_config = await anyio.to_thread.run_sync(_resolve_org_and_config, db, org_id)
     except HTTPException:
-        return login_error_redirect(frontend, "org_not_found", org_id=org_id)
+        return fail("org_not_found")
 
     if not sso_config or not sso_config.enabled:
-        return login_error_redirect(frontend, "sso_disabled", org_id=org_id)
-
-    return_to = _validate_return_to(return_to)
+        return fail("sso_disabled")
 
     audit_log(SSOAuditEvent.LOGIN_INITIATED, org_id)
 
@@ -467,7 +470,7 @@ async def sso_login(
             switch_account=switch_account,
         )
     except (ValueError, SSRFError) as e:
-        return login_error_redirect(frontend, "idp_unreachable", org_id=org_id, detail=e)
+        return fail("idp_unreachable", detail=e)
 
     return RedirectResponse(url=auth_url, status_code=302)
 

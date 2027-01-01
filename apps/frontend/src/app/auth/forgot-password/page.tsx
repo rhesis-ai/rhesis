@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   Box,
   Typography,
@@ -14,10 +15,13 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import { getBaseUrl } from '@/utils/url-resolver';
 import AuthPageShell from '@/components/auth/AuthPageShell';
 import { useAuthStyles } from '@/components/auth/useAuthStyles';
+import { RETURN_TO_PARAM, withReturnTo } from '@/utils/return-to';
 import { rem } from '@/styles/theme-constants';
 
 export default function ForgotPasswordPage() {
   const { tokens, heading, subheading, primaryButton, field } = useAuthStyles();
+  const returnTo = useSearchParams().get(RETURN_TO_PARAM);
+  const signInHref = withReturnTo('/', returnTo);
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -32,7 +36,7 @@ export default function ForgotPasswordPage() {
       const response = await fetch(`${getBaseUrl()}/auth/forgot-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email, return_to: returnTo ?? undefined }),
       });
 
       if (!response.ok) {
@@ -69,7 +73,7 @@ export default function ForgotPasswordPage() {
           </Typography>
           <Button
             variant="text"
-            href="/"
+            href={signInHref}
             sx={{ mt: 1 }}
             startIcon={<ArrowBackIcon />}
           >
@@ -135,7 +139,7 @@ export default function ForgotPasswordPage() {
             </Button>
             <Button
               variant="text"
-              href="/"
+              href={signInHref}
               startIcon={<ArrowBackIcon />}
               sx={{ alignSelf: 'center', color: 'text.secondary' }}
             >

@@ -191,6 +191,7 @@ class ForgotPasswordRequest(BaseModel):
     """Request body for forgot password."""
 
     email: EmailStr
+    return_to: Optional[str] = None
 
 
 class ResetPasswordRequest(BaseModel):
@@ -398,12 +399,12 @@ def _send_password_reset_email_bg(
     email: str,
     name: str | None,
     organization: OrganizationBrand | None = None,
+    return_to: str | None = None,
 ) -> None:
     """Best-effort password reset email, safe for BackgroundTasks."""
     try:
         token = create_password_reset_token(user_id, email)
-        frontend_url = _get_frontend_url()
-        reset_url = f"{frontend_url}/auth/reset-password?token={token}"
+        reset_url = _sign_in_link("/auth/reset-password", token, return_to)
         _get_email_service().send_password_reset_email(
             recipient_email=email,
             recipient_name=name,
@@ -1174,6 +1175,7 @@ def forgot_password(
             str(user.id),
             user.email,
             user.name,
+            return_to=body.return_to,
             organization=load_organization_brand(db, user.organization_id),
         )
 
