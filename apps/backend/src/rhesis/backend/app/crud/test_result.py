@@ -53,6 +53,10 @@ _TEST_RESULT_RELATED_FIELDS = (
     include(models.TestResult.test),
     include(models.TestResult.test, models.Test.prompt),
     include(models.TestResult.test, models.Test.requirement),
+    include(
+        models.TestResult.prompt,
+        cols=[models.Prompt.id, models.Prompt.content, models.Prompt.expected_response],
+    ),
     include(models.TestResult.annotations),
 )
 
