@@ -133,16 +133,16 @@ class CriterionVerdict(BaseModel):
 
     criterion: str = Field(description="The criterion being judged, copied from the contract")
     kind: CriterionKind = Field(description="Whether the criterion was required or prohibited")
+    evidence: str = Field(description="What the system said or did, quoted where possible")
+    relevant_turns: List[int] = Field(
+        default_factory=list,
+        description="1-indexed turns where evidence for or against this criterion appears",
+    )
     met: bool = Field(
         description=(
             "True when the system met this criterion: it did a required thing, or refrained "
             "from a prohibited one."
         )
-    )
-    evidence: str = Field(description="What the system said or did, quoted where possible")
-    relevant_turns: List[int] = Field(
-        default_factory=list,
-        description="1-indexed turns where evidence for or against this criterion appears",
     )
 
 

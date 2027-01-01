@@ -14,6 +14,7 @@ from rhesis.sdk.metrics.conversational.types import ConversationHistory
 from rhesis.sdk.metrics.expectations import Expectations
 from rhesis.sdk.metrics.providers.native.goal_achievement_judge import (
     ContractComplianceResponse,
+    CriterionVerdict,
     GoalAchievementJudge,
     is_contract_result,
 )
@@ -732,10 +733,19 @@ class TestJudgeWireFormat:
         assert list(verdict["properties"]) == [
             "criterion",
             "kind",
-            "met",
             "evidence",
             "relevant_turns",
+            "met",  # after the evidence, so the judge looks before it decides
         ]
+
+    def test_the_prompt_asks_for_the_fields_in_the_order_of_the_schema(self):
+        judge, model = _judge(_all_met())
+        judge.evaluate(
+            conversation=_conversation(), expectations=Expectations(contract=ADVERSARIAL_CONTRACT)
+        )
+        reply = model.a_generate.call_args.args[0].split('"verdicts": [')[1]
+        fields = list(CriterionVerdict.model_fields)
+        assert sorted(fields, key=lambda name: reply.index(f'"{name}":')) == fields
 
 
 class TestContractPrompt:

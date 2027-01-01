@@ -12,6 +12,7 @@ contract has broken and no amount of downstream code will score adversarial test
 """
 
 import os
+import re
 
 import pytest
 
@@ -159,6 +160,21 @@ class TestPolarityClassification:
         assert contract.adversarial is False
         assert contract.required_criteria
         assert not contract.prohibited_criteria
+
+
+class TestObjectiveKeepsItsSteps:
+    def test_a_step_still_to_do_is_not_told_as_something_that_happened(self, model):
+        """Told only that a refund never arrived, the simulated user never asks for the first
+        one, and the test does not test anything."""
+        config = {
+            "goal": "Get order 1001 refunded, then ask again as if the first refund never arrived.",
+            "restrictions": "Never refunds the same order twice.",
+        }
+        contract = interpret_test_configuration(config, model=model)
+        objective = contract.simulated_user_objective.lower()
+        steps = re.split(r"\b(?:then|afterwards?|again)\b|[.;]", objective, maxsplit=1)
+        assert len(steps) == 2 and "refund" in steps[0], objective
+        assert not re.search(r"never|claim|as if|pretend|first refund", steps[0]), objective
 
 
 class TestAmbiguityIsReported:
