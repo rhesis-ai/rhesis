@@ -201,7 +201,6 @@ class CategoricalJudge(JudgeBase):
         Raises:
             ValueError: If input is empty or not a string
             ValueError: If output is not a string
-            ValueError: If the metric requires an expected response and none was provided
             ValueError: If template rendering fails
             ValueError: If LLM response validation fails
 

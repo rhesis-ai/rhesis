@@ -8,6 +8,7 @@ from rhesis.sdk.metrics.expectations import ExpectationsLike
 from rhesis.sdk.metrics.providers.deepeval.metric_base import DeepEvalMetricBase
 from rhesis.sdk.metrics.providers.native.rules import (
     NO_CONTEXT,
+    NO_EXPECTED_RESPONSE,
     has_documents,
     rule_not_applicable,
 )
@@ -197,6 +198,8 @@ class DeepEvalContextualPrecision(DeepEvalMetricBase):
         expected_output = expectations.response if expectations else None
         if not has_documents(context):
             return rule_not_applicable(NO_CONTEXT)
+        if not (expected_output or "").strip():
+            return rule_not_applicable(NO_EXPECTED_RESPONSE)
         test_case = self._create_test_case(input, output, expected_output, context)
         await self._metric.a_measure(test_case)
         return MetricResult(
@@ -255,6 +258,8 @@ class DeepEvalContextualRecall(DeepEvalMetricBase):
         expected_output = expectations.response if expectations else None
         if not has_documents(context):
             return rule_not_applicable(NO_CONTEXT)
+        if not (expected_output or "").strip():
+            return rule_not_applicable(NO_EXPECTED_RESPONSE)
         test_case = self._create_test_case(input, output, expected_output, context)
         await self._metric.a_measure(test_case)
         return MetricResult(

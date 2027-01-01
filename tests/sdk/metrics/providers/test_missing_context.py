@@ -4,14 +4,15 @@ import asyncio
 
 import pytest
 
-from rhesis.sdk.metrics import CategoricalJudge, NumericJudge
+from rhesis.sdk.entities.trace import Trace
+from rhesis.sdk.metrics import CategoricalJudge, Expectations, NumericJudge
 from rhesis.sdk.metrics.providers.deepeval.metrics import (
     DeepEvalContextualPrecision,
     DeepEvalContextualRecall,
     DeepEvalContextualRelevancy,
     DeepEvalFaithfulness,
 )
-from rhesis.sdk.metrics.providers.native.rules import NO_CONTEXT
+from rhesis.sdk.metrics.providers.native.rules import NO_CONTEXT, NO_EXPECTED_RESPONSE
 from rhesis.sdk.models.base import BaseLLM
 
 
@@ -68,3 +69,14 @@ def test_a_deepeval_metric_that_needs_context_is_not_applicable_without_it(metri
     result = _evaluate(metric(model=NeverAsked()), awaited, **given)
     assert (result.score, result.details["not_applicable"]) == (None, True)
     assert result.details["reason"] == NO_CONTEXT
+
+
+@pytest.mark.parametrize("expected", [None, " "])
+@pytest.mark.parametrize("metric", [DeepEvalContextualPrecision, DeepEvalContextualRecall])
+def test_a_deepeval_metric_that_needs_an_expected_response_says_so(metric, expected):
+    result = metric(model=NeverAsked()).evaluate(
+        trace=Trace.from_response("Hi", "Hello", context=["A document"]),
+        expectations=Expectations(response=expected),
+    )
+    assert (result.score, result.details["not_applicable"]) == (None, True)
+    assert result.details["reason"] == NO_EXPECTED_RESPONSE

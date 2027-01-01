@@ -234,13 +234,10 @@ class NumericJudge(JudgeBase, NumericEvaluationMixin):
                     - exception_type: Type of exception if evaluation failed
                     - exception_details: Detailed exception information if evaluation failed
 
-        Raises:
-            ValueError: If the metric requires an expected response and none was provided
-
         Note:
             The method handles various error conditions gracefully, returning error scores
             with detailed information rather than raising exceptions for LLM-related issues.
-            Only ground truth validation errors are raised as exceptions.
+            Without an expected response or context it requires, the result is not applicable.
         """
         if reason := missing(self.names, expectations):
             return rule_not_applicable(reason)
