@@ -219,7 +219,14 @@ Then set the endpoint's **Timeout (seconds)** above the longest job you expect. 
 
 ## Ways to Write the Function
 
-Your agent can stay as it is. `@endpoint` takes sync and `async` functions, methods, functions that return a coroutine, and functions that stream their reply with `yield`. The pieces of a stream are joined into one reply.
+Your agent can stay as it is. `@endpoint` takes sync and `async` functions, functions that return a coroutine, and functions that stream their reply with `yield`. The pieces of a stream are joined into one reply.
+
+To use a method, decorate it on the object, not in the class:
+
+```python
+bot = SupportBot()
+ask = endpoint(name="support_bot")(bot.ask)
+```
 
 Tests call the function side by side. An `async` function runs on your app's event loop, and a sync one on a thread. Inside a sync function you can call `agent.run_sync(input)` from Pydantic AI or `Runner.run_sync(agent, input)` from the OpenAI Agents SDK. During a test the agent then runs on your app's event loop, so sync and `async` functions can use the same agent.
 
