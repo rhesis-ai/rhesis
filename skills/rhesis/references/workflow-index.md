@@ -27,6 +27,7 @@ Details: `phases/creation.md`, `entity-model.md`, `metric-targets.md`, `metric-a
 | Pasted PRD / spec / FRs | `spec-workflow.md` | `use-case-bracketfeld.md` (target shape) → `metric-targets.md` | `explore_endpoint` unless user asks |
 | "Run tests" / "analyze" / "compare runs" / Insights summarize | `phases/execution.md` → `phases/analysis.md` | `result-analysis.md`, `insights-summary.md` (Insights handoff) | New plan |
 | Agent code in the repo + "run my tests" / "test my agent" / "fix it and show me the evidence" / "prove it" | `dev-cycle.md` | `dev-instrument.md`, `dev-other-languages.md`, `metric-targets.md` | Four-path menu, exploration |
+| "Run the tests on every pull request" / GitHub Actions / CI | `ci.md` | `dev-cycle.md` if there are no test set files yet | Four-path menu |
 | Single action ("list test sets", "fix metric X") | `phases/direct-requests.md` | `tool-catalog.md` if needed | Full phases |
 | "Who changed X?" / "what changed since …" / audit log | `audit-log.md` | `odata-patterns.md` | Full phases, menu |
 | Entity / OData / tool questions | `entity-model.md` | `odata-patterns.md`, `tool-catalog.md` | — |
@@ -43,6 +44,7 @@ Details: `phases/creation.md`, `entity-model.md`, `metric-targets.md`, `metric-a
 | Test run id, "compare runs", "last run", "summarize insights" | Run / analyze |
 | "Audit log", "who changed", "who deleted", "what changed since" | Audit log review (`audit-log.md`) |
 | Agent code in the repo, "run my tests", "test my agent", "fix it and show me the evidence", "prove it" | Build or change an agent (`dev-cycle.md`) |
+| "On every pull request", "GitHub Actions", "in CI" | Test the agent in CI (`ci.md`) |
 | OpenAPI or a hosted endpoint only | Quick exploration of implied endpoint |
 | None of the above | Four-path menu below |
 
@@ -94,6 +96,7 @@ approves the plan. The development cycle says the plan and starts.
 | `phases/analysis.md` | Results and comparison |
 | `phases/direct-requests.md` | One-off commands |
 | `dev-cycle.md` | Build or change an agent from its code: the loop, verdicts, stop rules |
+| `ci.md` | Run the agent's tests on every pull request, with GitHub Actions or another CI system |
 | `dev-instrument.md` | `@endpoint`, `@probe`, tags, frameworks, agents not written in Python |
 | `dev-other-languages.md` | An agent not written in Python: OpenTelemetry export and the bridge |
 | `audit-log.md` | Who changed what: audit log questions and filters |

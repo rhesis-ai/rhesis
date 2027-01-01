@@ -1,272 +1,76 @@
-import { CodeBlock } from '@/components/CodeBlock'
+---
+title: CI/CD Integration
+description: Run your AI agent's tests in GitLab CI, Jenkins or any other CI system, and fail the job when a change made the agent worse.
+keywords: [CI, CD, GitLab CI, Jenkins, regression, rhesis run, quality gate]
+---
 
-# How to Integrate Rhesis SDK into Your CI/CD Pipeline
+# CI/CD Integration
 
-Run LLM tests on every commit or pull request so regressions get caught before production, with a failing test set blocking the pipeline. This guide sets up automated test execution and a quality gate.
+`rhesis run` tests your AI agent in any CI system. It starts the agent from the code in the job, runs a test set and compares the result with an earlier run. On GitHub, use the [GitHub Action](/docs/github-actions), which also writes the result on the pull request.
 
-## Prerequisites
+## Test your agent's code
 
-- Python 3.12+ in your CI environment
-- A Rhesis account at [app.rhesis.ai](https://app.rhesis.ai)
-- An **Endpoint** configured in Rhesis with your LLM application URL
-- A **Test Set** with the scenarios to run
+You need an agent written in Python whose function has [`@endpoint`](/docs/endpoints/sdk-endpoints), `rhesis-sdk` 0.25 or newer in its requirements, and a [test set file](/docs/test-sets/test-set-files) in `.rhesis/test-sets/` with at least 8 tests. With only one or two, the job can never show that the agent got worse. Set these variables in the CI system:
 
-<Callout type="info">
-This guide uses GitHub Actions as the example, but the principles apply to any CI/CD platform (GitLab CI, Jenkins, CircleCI, etc.).
-</Callout>
+| Variable | Value |
+| --- | --- |
+| `RHESIS_API_KEY` | An [API token](/docs/api-tokens) created in the project you test with. Keep it secret. |
+| `RHESIS_PROJECT_ID` | In the address of the project's page on Rhesis, after `/projects/` |
+| `RHESIS_BASE_URL` | Only for a self-hosted Rhesis: its API address |
+| `CI` | `true`. GitLab and Jenkins set it themselves, and Azure Pipelines doesn't. Without it, Rhesis doesn't recognise the default branch. |
 
-<Callout type="tip">
-**Quick Start:** All example files are available in the [`examples/ci-cd/`](https://github.com/rhesis-ai/rhesis/tree/main/examples/ci-cd) directory. Copy the workflow and script files to your repository to get started quickly.
-</Callout>
+The agent's own keys are needed too. The tests run its tools for real, so point anything that writes at a test copy.
 
-## How It Works
+This is the job for GitLab CI:
 
-The CI/CD integration follows this workflow:
-
-```mermaid
-graph TD
-    A[Code Push/PR] --> B[CI Pipeline Triggers]
-    B --> C[Install Rhesis SDK]
-    C --> D[Execute Test Set]
-    D --> E[Poll for Test Run]
-    E --> F{Test Run Complete?}
-    F -->|No| E
-    F -->|Yes| G[Retrieve Test Results]
-    G --> H{Any Failed Tests?}
-    H -->|Yes| I[❌ Fail Pipeline]
-    H -->|No| J[✅ Pass Pipeline]
-    
-    style A fill:#e3f2fd,stroke:#1976d2,stroke-width:2px
-    style D fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px
-    style G fill:#fff3e0,stroke:#f57c00,stroke-width:2px
-    style I fill:#ffebee,stroke:#c62828,stroke-width:2px
-    style J fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px
+```yaml filename=".gitlab-ci.yml"
+agent-tests:
+  image: python:3.12
+  variables:
+    GIT_DEPTH: "0"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      variables:
+        RUN_OPTIONS: "--dev --baseline default-branch"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - pip install -r requirements.txt
+    - rhesis run my_agent.app:chat $RUN_OPTIONS --fail-on worse
 ```
 
-## Setup Steps
+GitLab gives protected variables only to protected branches, so turn off **Protect variable** for these, or merge requests won't see them.
 
-<Steps>
+The same two commands work elsewhere:
 
-### Get Your API Credentials
+| When | Command |
+| --- | --- |
+| On a pull or merge request | `rhesis run my_agent.app:chat --dev --baseline default-branch --fail-on worse` |
+| On the default branch, after each merge | `rhesis run my_agent.app:chat --fail-on worse` |
 
-1. Log in to [app.rhesis.ai](https://app.rhesis.ai)
-2. Navigate to **API Tokens**
-3. Generate a new API Token
-4. Copy the Token (you'll need it in the next step)
+Merge requests are compared with the run on the default branch, so keep both. [Test Set Files](/docs/test-sets/test-set-files#in-ci) lists the exit codes, the JSON output and a check of the files that needs no key.
 
-<Callout type="warning">
-Keep your API Token secure. Never commit it directly to your repository.
-</Callout>
+## Test a deployed endpoint
 
-### Configure CI/CD Secrets
+This script runs a test set on an [endpoint](/docs/endpoints) that Rhesis can reach, such as your staging system, and fails when a test doesn't pass. It needs `rhesis-sdk` and the variables above.
 
-Store your Rhesis credentials as environment variables in your CI/CD platform:
+```python filename="test_endpoint.py"
+import sys
+import time
 
-**For GitHub Actions:**
+from rhesis.sdk.entities import Endpoints, TestRun, TestSets
 
-1. Go to your repository **Settings** → **Secrets and variables** → **Actions**
-2. Click **New repository secret**
-3. Add these secrets:
+endpoint = Endpoints.pull(name="Support agent")
+test_set = TestSets.pull(name="Plans and prices")
+run = TestRun(id=test_set.execute(endpoint)["test_run_id"])
 
-| Secret Name | Value | Description |
-|------------|-------|-------------|
-| `RHESIS_API_KEY` | Your API key | Authentication for Rhesis API |
-| `RHESIS_ENDPOINT_NAME` | Your endpoint name | The endpoint to test |
-| `RHESIS_TEST_SET_NAME` | Your test set name | Test scenarios to run |
+while run.status not in ("Completed", "Partial", "Failed", "Cancelled"):
+    time.sleep(10)
+    run.pull()
 
-<Callout type="info">
-Find your Endpoint and Test Set names in the Rhesis dashboard. **Important:** Names must be unique for the SDK to identify the correct resources. While the platform allows duplicate names, this should be avoided when using the SDK for CI/CD automation.
-</Callout>
-
-**Optional:** Set the base URL if using self-hosted Rhesis:
-
-```bash
-RHESIS_BASE_URL=https://your-rhesis-instance.com
+results = run.get_test_results()
+passed = sum(result["verdict"] == "pass" for result in results)
+print(f"{passed} of {len(results)} passed")
+sys.exit(0 if results and passed == len(results) else 1)
 ```
 
-### Create the Workflow File
-
-Create `.github/workflows/rhesis-tests.yml` in your repository. The workflow includes these key steps:
-
-<Callout type="info">
-**Full workflow file available:** See the complete workflow at [`examples/ci-cd/rhesis-tests.yml`](https://github.com/rhesis-ai/rhesis/blob/main/examples/ci-cd/rhesis-tests.yml)
-</Callout>
-
-**1. Define triggers** - Run tests on pushes and pull requests:
-
-<CodeBlock filename="rhesis-tests.yml" language="yaml">
-{`on:
-  push:
-    branches: [main, develop]
-  pull_request:
-    branches: [main, develop]`}
-</CodeBlock>
-
-**2. Set up environment** - Install Python and Rhesis SDK:
-
-<CodeBlock filename="rhesis-tests.yml" language="yaml">
-{`- name: Set up Python
-  uses: actions/setup-python@v6
-  with:
-    python-version: '3.12'
-
-- name: Install Rhesis SDK
-  run: pip install rhesis-sdk`}
-</CodeBlock>
-
-**3. Run tests** - Execute the test runner with environment variables from secrets:
-
-<CodeBlock filename="rhesis-tests.yml" language="yaml">
-{`- name: Run Rhesis Tests
-  env:
-    RHESIS_API_KEY: # Reference secrets.RHESIS_API_KEY
-    RHESIS_ENDPOINT_NAME: # Reference secrets.RHESIS_ENDPOINT_NAME
-    RHESIS_TEST_SET_NAME: # Reference secrets.RHESIS_TEST_SET_NAME
-  run: python .github/scripts/run_rhesis_tests.py`}
-</CodeBlock>
-
-<Callout type="info">
-The GitHub Actions secret syntax uses `${{ secrets.SECRET_NAME }}`. See the complete workflow file for the exact syntax.
-</Callout>
-
-**4. Upload results** - Save test results as artifacts:
-
-<CodeBlock filename="rhesis-tests.yml" language="yaml">
-{`- name: Upload Test Results
-  if: always()
-  uses: actions/upload-artifact@v4
-  with:
-    name: rhesis-test-results
-    path: test-results.json`}
-</CodeBlock>
-
-Copy the complete workflow file from [`examples/ci-cd/rhesis-tests.yml`](https://github.com/rhesis-ai/rhesis/blob/main/examples/ci-cd/rhesis-tests.yml) to your `.github/workflows/` directory.
-
-### Create the Test Runner Script
-
-Create `.github/scripts/run_rhesis_tests.py`. The script follows these key steps:
-
-<Callout type="info">
-**Full implementation available:** See the complete script at [`examples/ci-cd/run_rhesis_tests.py`](https://github.com/rhesis-ai/rhesis/blob/main/examples/ci-cd/run_rhesis_tests.py)
-</Callout>
-
-**Step 1: Get endpoint** - Retrieve the endpoint configuration:
-
-<CodeBlock filename="run_rhesis_tests.py" language="python">
-{`endpoint = Endpoints.pull(name=endpoint_name)`}
-</CodeBlock>
-
-**Step 2: Get test set** - Fetch the test set to execute:
-
-<CodeBlock filename="run_rhesis_tests.py" language="python">
-{`test_set = TestSets.pull(name=test_set_name)`}
-</CodeBlock>
-
-**Step 3: Execute test set** - Run the test set against the endpoint:
-
-<CodeBlock filename="run_rhesis_tests.py" language="python">
-{`execution_response = test_set.execute(endpoint=endpoint)
-test_configuration_id = execution_response.get('test_configuration_id')`}
-</CodeBlock>
-
-**Step 4: Poll for test run** - Wait for the test run to appear:
-
-<CodeBlock filename="run_rhesis_tests.py" language="python">
-{`test_run_id = poll_for_test_run(test_configuration_id)`}
-</CodeBlock>
-
-**Step 5: Wait for completion** - Monitor the test run until it finishes:
-
-<CodeBlock filename="run_rhesis_tests.py" language="python">
-{`test_run = TestRun(id=test_run_id)
-wait_for_completion(test_run)`}
-</CodeBlock>
-
-**Step 6: Get results** - Retrieve and analyze test results:
-
-<CodeBlock filename="run_rhesis_tests.py" language="python">
-{`summary = get_test_results(test_run_id)
-print_summary(summary)
-save_results(summary)`}
-</CodeBlock>
-
-**Step 7: Check for failures** - Fail the pipeline if any tests failed:
-
-<CodeBlock filename="run_rhesis_tests.py" language="python">
-{`if summary["failed"] > 0:
-    print("❌ CI/CD PIPELINE FAILED")
-    sys.exit(1)
-else:
-    print("✅ CI/CD PIPELINE PASSED")
-    sys.exit(0)`}
-</CodeBlock>
-
-The script includes helper functions for polling, waiting, and result analysis. Copy the complete implementation from [`examples/ci-cd/run_rhesis_tests.py`](https://github.com/rhesis-ai/rhesis/blob/main/examples/ci-cd/run_rhesis_tests.py) to your `.github/scripts/` directory.
-
-### Test Your Integration
-
-1. Copy the files to your repository:
-   - Copy `examples/ci-cd/rhesis-tests.yml` → `.github/workflows/rhesis-tests.yml`
-   - Copy `examples/ci-cd/run_rhesis_tests.py` → `.github/scripts/run_rhesis_tests.py`
-
-2. Commit and push your changes:
-
-<CodeBlock filename="Terminal" language="bash">
-{`git add .github/
-git commit -m "Add Rhesis LLM testing to CI/CD"
-git push origin your-branch`}
-</CodeBlock>
-
-3. Monitor the workflow in the **Actions** tab of your GitHub repository.
-
-</Steps>
-
-
-## Customization Options
-
-### Adjust Timeouts
-
-Modify timeouts based on your test set size:
-
-<CodeBlock filename="run_rhesis_tests.py" language="python">
-{`# Poll for test run (default: 600s / 10 minutes)
-test_run_id = poll_for_test_run(test_configuration_id, timeout=900)
-
-# Wait for completion (default: 1800s / 30 minutes)
-wait_for_completion(test_run, timeout=3600)`}
-</CodeBlock>
-
-### Set Failure Threshold
-
-Allow a percentage of test failures:
-
-<CodeBlock filename="run_rhesis_tests.py" language="python">
-{`# Allow up to 5% failure rate
-failure_threshold = 0.05
-failure_rate = summary["failed"] / summary["total"]
-
-if failure_rate > failure_threshold:
-    print(f"❌ Failure rate {failure_rate:.1%} exceeds threshold {failure_threshold:.1%}")
-    sys.exit(1)`}
-</CodeBlock>
-
-### Run on Specific Events
-
-Run tests only on pull requests to main:
-
-<CodeBlock filename=".github/workflows/rhesis-tests.yml" language="yaml">
-{`on:
-  pull_request:
-    branches: [main]
-    types: [opened, synchronize, reopened]`}
-</CodeBlock>
-
-
-## Next Steps
-
-- Add [Custom Metrics](/guides/custom-metrics) to sharpen your quality gate.
-- Cover multi-turn flows with [Conversation Simulation](/docs/tests/conversation-simulation).
-- See the full API in the [Rhesis SDK documentation](/sdk/installation).
-
-Need help? Reach out on [Discord](https://discord.rhesis.ai) or email support@rhesis.ai.
-
+Set the time limit in the CI job. LLM answers vary, so a single failed test is not always a regression: to accept a few, compare `passed / len(results)` with a share you choose.

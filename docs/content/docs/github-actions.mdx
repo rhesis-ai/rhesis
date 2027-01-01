@@ -1,0 +1,152 @@
+---
+description: Test an AI agent on every pull request with the Rhesis GitHub Action, and see whether the change made it better or worse.
+keywords: [GitHub Actions, CI, pull request, regression, rhesis-action, rhesis run, workflow]
+---
+
+# GitHub Actions
+
+The [Rhesis GitHub Action](https://github.com/rhesis-ai/rhesis-action) tests your AI agent on every pull request. It starts the agent from the pull request's code, runs your [test set files](/docs/test-sets/test-set-files), compares the result with the default branch and writes it in a comment. The check fails only when the agent got worse by more than the usual noise between runs.
+
+| Action | What it does | Needs an API token |
+| --- | --- | --- |
+| `rhesis-ai/rhesis-action@v2` | Runs the tests and compares the result with the default branch | Yes |
+| `rhesis-ai/rhesis-action/validate@v2` | Finds mistakes in the test set files without running them | No |
+
+For GitLab, Jenkins and other systems, see [CI/CD integration](/guides/ci-cd-integration).
+
+## Test pull requests
+
+You need an agent written in Python whose function has [`@endpoint`](/docs/endpoints/sdk-endpoints), `rhesis-sdk` 0.25 or newer in its requirements, and a test set file in `.rhesis/test-sets/` with at least 8 tests. With only one or two, the check can never show that the agent got worse.
+
+<Steps>
+
+### Add the secrets
+
+In your repository on GitHub, open **Settings → Secrets and variables → Actions** and add:
+
+- the secret `RHESIS_API_KEY`, an [API token](/docs/api-tokens) created in the project you test with
+- the variable `RHESIS_PROJECT_ID`, which is in the address of the project's page on Rhesis, after `/projects/`
+- a secret for each key your agent needs, such as `OPENAI_API_KEY`
+
+### Add the workflow
+
+```yaml filename=".github/workflows/rhesis.yml"
+name: Agent tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  pull-requests: write
+concurrency:
+  group: rhesis-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  rhesis:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - uses: rhesis-ai/rhesis-action@v2
+        with:
+          agent: my_agent.app:chat
+          api-key: ${{ secrets.RHESIS_API_KEY }}
+          project-id: ${{ vars.RHESIS_PROJECT_ID }}
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+```
+
+Keep the `push` part. Pull requests are compared with the run on `main`.
+
+### Merge it
+
+The first run on `main` is what later pull requests are compared with. Until there is one, they pass with the note "First run, nothing to compare with yet".
+
+</Steps>
+
+The tests run your agent's tools for real. Point anything that writes, such as a database or a booking service, at a test copy.
+
+## Read the result
+
+A pull request has one comment for each agent and test set, which every push updates:
+
+> **Rhesis: Worse than main**
+>
+> | Metric | Before | Now | Noise | |
+> | --- | --- | --- | --- | --- |
+> | Matches the expected answer | 100% | 0% | ±67% | worse |
+>
+> **Now failing**
+>
+> - What does express delivery cost? (3/3 to 0/3)
+> - Which gift card amounts are there? (3/3 to 0/3)
+> - How long is the guarantee on a bonsai? (3/3 to 0/3)
+> - and 3 more
+
+**Noise** is how far a metric can move between two runs without a real change. It gets smaller with more tests and more repeats. The link at the end of the comment opens the comparison on Rhesis.
+
+| Verdict | Meaning | Check, by default |
+| --- | --- | --- |
+| `better` | A metric improved by more than the noise | Passes |
+| `worse` | A metric got worse by more than the noise, on the visible or the [held-out](/docs/test-sets/test-set-files#holdout) tests | Fails |
+| `not_distinguishable` | No difference that stands out from the noise | Passes |
+| `too_few_tests` | Too few tests in common for a verdict | Passes |
+| `no_baseline` | The default branch has no run yet | Passes |
+| `not_compared` | The tests ran, but the comparison failed | Fails |
+| `failed` | The agent didn't start, or the run didn't complete | Fails |
+| `skipped` | The pull request has no access to the token | Passes |
+
+Runs of pull requests are [development runs](/docs/agent-skill/development-cycle#development-runs), which Insights leave out. Runs on the default branch count.
+
+## Inputs
+
+| Input | Default | Description |
+| --- | --- | --- |
+| `agent` | Required | The agent function, as `package.module:function`. |
+| `api-key` | Required | The API token. |
+| `project-id` | Required | The id of the Rhesis project. |
+| `test-set` | The only file | Which test set file to run, when there are several. |
+| `repeats` | `3` | How often each test runs. |
+| `fail-on` | `worse` | `worse`, `not-better` or `never`. A run that doesn't complete always fails. |
+| `comment` | `true` | Whether to write the comment. |
+| `command` | `rhesis` | How to call the Rhesis command, such as `uv run rhesis`. |
+| `working-directory` | `.` | The folder to run in. |
+| `base-url` | | The API address of a self-hosted Rhesis. GitHub's runners must be able to reach it. |
+
+The outputs `verdict` and `run-url` are there for later steps, also when the check failed.
+
+## Forks and Dependabot
+
+GitHub gives their pull requests no secrets, so the tests are skipped with a note and the check passes. Don't switch to `pull_request_target` to get around that. It would run the fork's code with access to your secrets.
+
+## Check test set files
+
+`validate` needs no API token, so it also works for forks:
+
+```yaml filename=".github/workflows/rhesis-files.yml"
+name: Test set files
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: rhesis-ai/rhesis-action/validate@v2
+```
+
+## Keep the cost down
+
+One check makes the number of tests times `repeats` conversations with your agent, and the metrics judge each of them. To spend less:
+
+- Run a small test set on every pull request and the full one when someone adds a label.
+- Run the tests only when files of the agent changed.
+
+Both are in [Pipelines](https://github.com/rhesis-ai/rhesis-action/blob/main/docs/pipelines.md), with workflows to copy. It also covers blocking a deployment, nightly runs, several agents in one repository and a message when `main` got worse.

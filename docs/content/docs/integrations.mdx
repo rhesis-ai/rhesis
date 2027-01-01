@@ -2,16 +2,17 @@ import { ObservabilitySection, TestsSection, ToolsSection, ModelProvidersSection
 
 # Integrations
 
-Rhesis plugs into your LLM stack across four layers, each addressing a different concern. This page is the single map: pick the layer you care about and follow the link into the matching guide.
+Rhesis plugs into your LLM stack across five layers, each addressing a different concern. This page is the single map: pick the layer you care about and follow the link into the matching guide.
 
 | Layer | What it covers | Where to start |
 |---|---|---|
 | **LLM providers** | The model that runs your test generation and LLM-as-Judge evaluation. | [Models](/docs/models) |
 | **Tracing** | Streaming OpenTelemetry spans from your application to Rhesis. | [Tracing](/docs/tracing) · [Auto-instrumentation](/docs/tracing/auto-instrumentation) |
 | **Test execution** | Letting Rhesis invoke entry points in your application remotely to run test cases. | [Connector](/sdk/connector) |
+| **GitHub Actions** | Testing your agent on every pull request. | [GitHub Actions](/docs/github-actions) |
 | **REST API** | Programmatic access to test sets, runs, and platform resources. | [api.rhesis.ai/docs](https://api.rhesis.ai/docs) |
 
-Beyond those four layers, Rhesis also bundles **evaluation frameworks** (DeepEval, Garak) and **tool connections** (Notion, GitHub, Jira, and more) as additional sources of metrics, tests, and knowledge context.
+Beyond those five layers, Rhesis also bundles **evaluation frameworks** (DeepEval, Garak) and **tool connections** (Notion, GitHub, Jira, and more) as additional sources of metrics, tests, and knowledge context.
 
 ## Tracing your application
 

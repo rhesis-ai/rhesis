@@ -126,6 +126,7 @@ const meta: MetaRecord = {
   },
   'results-overview': 'Insights',
   'test-runs': 'Test Runs',
+  'github-actions': 'GitHub Actions',
   experiments: 'Experiments',
   annotations: 'Annotations',
 

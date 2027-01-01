@@ -14,7 +14,7 @@ Jupyter notebooks and scripts demonstrating key Rhesis SDK features and integrat
 
 ## CI/CD Integration
 
-- **`ci-cd/run_rhesis_tests.py`** - Complete test runner script for CI/CD pipelines. See the [CI/CD Integration Guide](/guides/ci-cd-integration) for setup instructions.
+See [GitHub Actions](https://docs.rhesis.ai/docs/github-actions), or the [CI/CD integration guide](https://docs.rhesis.ai/guides/ci-cd-integration) for other systems.
 
 ## Setup
 

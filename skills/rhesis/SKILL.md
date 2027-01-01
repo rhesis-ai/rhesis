@@ -74,6 +74,7 @@ Before showing the menu, detect intent:
 | Agent code in the repo + run its tests, change nothing | `references/dev-cycle.md`, with plain `rhesis run` |
 | Endpoint named + test/explore | `references/phases/discovery.md` |
 | Run / compare / analyze | `references/phases/execution.md` + `analysis.md` |
+| Run the agent's tests on pull requests, in GitHub Actions or other CI | `references/ci.md` |
 | Audit log, who changed or deleted something | `references/audit-log.md` |
 | Agent code in the repo + test it, fix it, "show me the evidence", "prove it" | `references/dev-cycle.md` |
 | OpenAPI or a hosted endpoint only | Quick exploration of implied endpoint |
@@ -84,7 +85,7 @@ On the development cycle, six rules hold even if nothing else is read:
   plugin's address) and say which; ask only when nothing tells you.
 - Run with `rhesis run --dev` while you are changing the agent or its tests, including the baseline
   before the change. Use plain `rhesis run` when you change nothing and the developer only wants the
-  tests run, in CI, and after a merge.
+  tests run, and after a merge.
 - Tests run the agent's tools for real. Point its writes at a copy or a test service before the first
   run, and never delete or change rows in the developer's own database.
 - End with an honest report: the last verdict of every test set you ran, with what still fails, the

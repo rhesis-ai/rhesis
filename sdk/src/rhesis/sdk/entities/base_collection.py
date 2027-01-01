@@ -39,6 +39,11 @@ class BaseCollection(Generic[T]):
         Returns:
             List of records matching the filter, or all records if no filter is provided
         """
+        return [cls._from_api(record) for record in cls._records(filter, limit)]
+
+    @classmethod
+    def _records(cls, filter: Optional[str] = None, limit: Optional[int] = None) -> list[dict]:
+        """Every page of records, as the API returns them."""
         client = APIClient()
         params: dict[str, Any] = {"$filter": filter} if filter else {}
         # By id: a record created while reading shifts the pages.
@@ -57,7 +62,7 @@ class BaseCollection(Generic[T]):
                 break
             skip, previous = skip + _PAGE_SIZE, ids
 
-        return [cls._from_api(record) for record in records.values()][:limit]
+        return list(records.values())[:limit]
 
     @classmethod
     @handle_http_errors

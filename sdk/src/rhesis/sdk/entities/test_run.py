@@ -18,6 +18,7 @@ class RunStatus(str, Enum):
     COMPLETED = "Completed"
     PARTIAL = "Partial"
     FAILED = "Failed"
+    CANCELLED = "Cancelled"
 
 
 class TestRun(BaseEntity):
@@ -95,20 +96,14 @@ class TestRun(BaseEntity):
         """Get all test results for this test run.
 
         Returns:
-            List of test results for this test run
+            One dict per result, as the API returns it. ``execution`` is ``"ok"`` when the
+            test ran, and ``verdict`` is then ``"pass"``, ``"fail"`` or ``"inconclusive"``.
         """
         if self.id is None:
             raise ValueError("Test run ID is required")
-        client = APIClient()
+        from rhesis.sdk.entities.test_result import TestResults
 
-        params = {"$filter": f"test_run_id eq '{self.id}'"}
-
-        response = client.send_request(
-            endpoint=Endpoints.TEST_RESULTS,
-            method=Methods.GET,
-            params=params,
-        )
-        return response
+        return TestResults._records(f"test_run_id eq '{self.id}'")
 
     def stats(self, *args: Any, **kwargs: Any) -> NoReturn:
         raise NotImplementedError(
