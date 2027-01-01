@@ -57,7 +57,7 @@ def _styles():
         return f"reply {message}"
 
     def run_sync(message):
-        return Framework(client.ask).run_sync(message)
+        return Framework(LoopBoundClient().ask).run_sync(message)
 
     def asyncio_run(message):
         return asyncio.run(LoopBoundClient().ask(message))
@@ -77,7 +77,7 @@ def _styles():
         yield message
 
     def streams_with_run_sync(message):
-        yield Framework(client.ask).run_sync(message)
+        yield Framework(LoopBoundClient().ask).run_sync(message)
 
     async def streams_async(message):
         yield "reply "
@@ -117,7 +117,7 @@ def _styles():
 
 
 @pytest.fixture
-def spans(monkeypatch, framework):
+def spans(monkeypatch):
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))

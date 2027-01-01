@@ -4,8 +4,6 @@ import asyncio
 
 import pytest
 
-from rhesis.sdk.connector import run_sync
-
 
 @pytest.fixture(autouse=True)
 def set_connector_env_vars(monkeypatch):
@@ -31,9 +29,3 @@ class Framework:
             loop = asyncio.new_event_loop()
             asyncio.set_event_loop(loop)
         return loop.run_until_complete(self.run(message))
-
-
-@pytest.fixture
-def framework(monkeypatch):
-    monkeypatch.setitem(run_sync._FRAMEWORKS, __name__, "Framework")
-    monkeypatch.setattr(Framework, "run_sync", Framework.run_sync)  # restored afterwards

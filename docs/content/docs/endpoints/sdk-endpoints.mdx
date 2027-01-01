@@ -228,14 +228,11 @@ bot = SupportBot()
 ask = endpoint(name="support_bot")(bot.ask)
 ```
 
-Tests call the function side by side. An `async` function runs on your app's event loop, and a sync one on a thread. Inside a sync function you can call `agent.run_sync(input)` from Pydantic AI or `Runner.run_sync(agent, input)` from the OpenAI Agents SDK. During a test the agent then runs on your app's event loop, so sync and `async` functions can use the same agent.
+Tests call the function side by side. An `async` function runs on your app's event loop, and a sync one on a thread. A sync function can call an agent's `run_sync` or `asyncio.run`, and can share the agent and its HTTP client with the rest of your app.
 
-Avoid blocking calls inside `async` code, such as `time.sleep` or `requests.get` in an async tool. They hold up the event loop, so calls wait for each other, and in a web app your other requests wait too. In the OpenAI Agents SDK, this also goes for guardrails and `instructions` written as plain functions.
+Avoid blocking calls inside an `async` function, such as `time.sleep` or `requests.get`. They hold up your app's event loop, so tests wait for each other, and in a web app your other requests wait too. If you can't avoid them, write the function as a sync one.
 
-Some code fails in any Python program, and so here too:
-
-- calling `run_sync` or `asyncio.run` inside an `async` function
-- using one async client in several `asyncio.run` calls, or in event loops of your own on several threads. Write the function as `async` instead.
+Calling `run_sync` or `asyncio.run` inside an `async` function fails in any Python program, and so here too. Use `await` there.
 
 ## SDK vs. REST Endpoints
 
