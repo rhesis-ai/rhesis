@@ -200,10 +200,7 @@ export default function TestSampleCard({
                       variant="body2"
                       sx={{
                         fontStyle: 'italic',
-                        color: theme =>
-                          theme.palette.mode === 'dark'
-                            ? 'primary.contrastText'
-                            : 'text.primary',
+                        color: 'text.primary',
                       }}
                     >
                       {sample.prompt.goal}
@@ -259,10 +256,7 @@ export default function TestSampleCard({
                           sx={{
                             mb: 1.5,
                             whiteSpace: 'pre-wrap',
-                            color: theme =>
-                              theme.palette.mode === 'dark'
-                                ? 'primary.contrastText'
-                                : 'text.primary',
+                            color: 'text.primary',
                           }}
                         >
                           {sample.prompt.instructions}
@@ -281,10 +275,7 @@ export default function TestSampleCard({
                           sx={{
                             mb: 1.5,
                             fontStyle: 'italic',
-                            color: theme =>
-                              theme.palette.mode === 'dark'
-                                ? 'primary.contrastText'
-                                : 'text.primary',
+                            color: 'text.primary',
                           }}
                         >
                           {sample.prompt.scenario}
@@ -302,10 +293,7 @@ export default function TestSampleCard({
                           variant="body2"
                           sx={{
                             whiteSpace: 'pre-wrap',
-                            color: theme =>
-                              theme.palette.mode === 'dark'
-                                ? 'primary.contrastText'
-                                : 'text.primary',
+                            color: 'text.primary',
                           }}
                         >
                           {sample.prompt.restrictions}
@@ -318,10 +306,7 @@ export default function TestSampleCard({
                     variant="body2"
                     sx={{
                       fontStyle: 'italic',
-                      color: theme =>
-                        theme.palette.mode === 'dark'
-                          ? 'primary.contrastText'
-                          : 'text.primary',
+                      color: 'text.primary',
                     }}
                   >
                     {displayText}
