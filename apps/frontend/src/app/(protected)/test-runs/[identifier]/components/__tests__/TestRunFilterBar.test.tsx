@@ -21,7 +21,11 @@ function makeFilter(statusFilter: StatusFilter = 'all'): FilterState {
 }
 
 function renderBar(
-  props: { statusFilter?: StatusFilter; hasInconclusive?: boolean } = {}
+  props: {
+    statusFilter?: StatusFilter;
+    hasInconclusive?: boolean;
+    hasNotApplicable?: boolean;
+  } = {}
 ) {
   const onFilterChange = jest.fn();
   render(
@@ -37,14 +41,30 @@ function renderBar(
       variant="linkedEntities"
       hideViewModeToggle
       hasInconclusive={props.hasInconclusive}
+      hasNotApplicable={props.hasNotApplicable}
     />
   );
   return onFilterChange;
 }
 
 describe('TestRunFilterBar status filter', () => {
-  it('hides Inconclusive when the run has none', () => {
+  it('offers Not applicable on its own when the run has some', () => {
+    const onFilterChange = renderBar({ hasNotApplicable: true });
+    expect(screen.queryByText('Inconclusive')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('Not applicable'));
+    expect(onFilterChange).toHaveBeenCalledWith(
+      expect.objectContaining({ statusFilter: 'not_applicable' })
+    );
+  });
+
+  it('keeps Not applicable while it is the active filter', () => {
+    renderBar({ statusFilter: 'not_applicable' });
+    expect(screen.getByText('Not applicable')).toBeInTheDocument();
+  });
+
+  it('hides Inconclusive and Not applicable when the run has none', () => {
     renderBar();
+    expect(screen.queryByText('Not applicable')).not.toBeInTheDocument();
     expect(screen.getByText('Failed')).toBeInTheDocument();
     expect(screen.queryByText('Inconclusive')).not.toBeInTheDocument();
   });

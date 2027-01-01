@@ -13,7 +13,6 @@ import {
   automatedMetrics,
   automatedStatusOf,
   automatedVerdicts,
-  NOT_APPLICABLE_LABEL,
   type TestResultStatus,
 } from '@/constants/outcomes';
 import { getEndpointFailure } from '@/utils/endpoint-failure';
@@ -28,8 +27,6 @@ export type TestResultDisplayStatus = {
   /** What the metrics said before any person; null when none had anything to judge. */
   automatedStatus?: TestResultStatus | null;
   hasExecutionError: boolean;
-  /** Every metric was not applicable: no verdict to show, and nothing failed. */
-  notApplicable?: boolean;
   errorReason?: string;
   annotationData?: {
     annotator: string;
@@ -223,23 +220,6 @@ export function getTestResultDisplayStatus(
   const automatedStatus = automatedStatusOf(allMetrics);
   const lastAnnotation = test.last_annotation;
   const latestPartAnnotation = getLatestPartAnnotationForResult(test);
-
-  if (
-    !automatedStatus &&
-    !lastAnnotation?.status?.name &&
-    !latestPartAnnotation?.status?.name &&
-    getEffectiveTestResultStatus(test) !== 'Error'
-  ) {
-    return {
-      passed: false,
-      label: NOT_APPLICABLE_LABEL,
-      count: '0/0',
-      isOverruled: false,
-      hasConflict: false,
-      hasExecutionError: false,
-      notApplicable: true,
-    };
-  }
 
   if (lastAnnotation && lastAnnotation.status?.name) {
     const annotationPassed = isPassedStatusName(lastAnnotation.status.name);

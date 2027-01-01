@@ -22,18 +22,20 @@ function result(metrics: Record<string, object>): TestResultDetail {
 describe('getTestResultDisplayStatus', () => {
   it('reads Not applicable when no metric applied to the test', () => {
     const status = getTestResultDisplayStatus(
-      result({
-        'Refund policy': {
-          not_applicable: true,
-          is_successful: null,
-          reason: "The endpoint can't report tool calls.",
-        },
-      }),
+      {
+        ...result({
+          'Refund policy': {
+            not_applicable: true,
+            is_successful: null,
+            reason: "The endpoint can't report tool calls.",
+          },
+        }),
+        verdict: 'inconclusive',
+      },
       false
     );
 
     expect(status.label).toBe('Not applicable');
-    expect(status.notApplicable).toBe(true);
     expect(status.hasExecutionError).toBe(false);
   });
 
@@ -137,7 +139,6 @@ describe('getTestResultDisplayStatus', () => {
       false
     );
 
-    expect(status.notApplicable).toBeUndefined();
     expect(status.label).not.toBe('Not applicable');
   });
 
@@ -150,7 +151,6 @@ describe('getTestResultDisplayStatus', () => {
       false
     );
 
-    expect(status.notApplicable).toBeUndefined();
     expect(status.passed).toBe(true);
   });
 });

@@ -368,12 +368,14 @@ export default function TestsTableView({
           getTestResultDisplayStatus(row, isMultiTurn).label,
         renderCell: params => {
           const status = getTestResultDisplayStatus(params.row, isMultiTurn);
+          const undecided =
+            getEffectiveTestResultStatus(params.row) === 'Inconclusive';
           const badge = (
             <GridBadge
               label={status.label}
               sx={{
-                // Not applicable keeps the plain grey badge: no verdict either way.
-                ...(!status.notApplicable && {
+                // Not applicable and inconclusive keep the plain grey badge: nothing failed.
+                ...(!undecided && {
                   bgcolor: status.hasExecutionError
                     ? alpha(theme.palette.warning.main, 0.12)
                     : status.passed
@@ -393,7 +395,7 @@ export default function TestsTableView({
               }}
             />
           );
-          if (status.notApplicable) {
+          if (undecided) {
             return (
               <Tooltip
                 title={getTestEvaluationSummary(params.row)}

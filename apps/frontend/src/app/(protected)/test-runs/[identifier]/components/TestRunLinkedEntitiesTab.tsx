@@ -48,6 +48,7 @@ interface TestRunLinkedEntitiesTabProps {
   projectName?: string;
   metricsSource?: string;
   hasInconclusive?: boolean;
+  hasNotApplicable?: boolean;
 }
 
 export default function TestRunLinkedEntitiesTab({
@@ -80,6 +81,7 @@ export default function TestRunLinkedEntitiesTab({
   projectName,
   metricsSource,
   hasInconclusive = false,
+  hasNotApplicable = false,
 }: TestRunLinkedEntitiesTabProps) {
   return (
     <Paper
@@ -117,6 +119,7 @@ export default function TestRunLinkedEntitiesTab({
         variant="linkedEntities"
         hideViewModeToggle
         hasInconclusive={hasInconclusive}
+        hasNotApplicable={hasNotApplicable}
       />
 
       <TestsTableView

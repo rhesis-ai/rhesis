@@ -18,6 +18,9 @@ import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
+import RemoveCircleOutlineIcon from '@mui/icons-material/RemoveCircleOutline';
+import { NOT_APPLICABLE_LABEL } from '@/constants/outcomes';
+import type { ResultStatusFilter } from '@/utils/test-result-status';
 import ViewColumnIcon from '@mui/icons-material/ViewColumn';
 import TableRowsIcon from '@mui/icons-material/TableRows';
 import ReplayIcon from '@mui/icons-material/Replay';
@@ -36,7 +39,7 @@ export type MetricOutcomeFilter = 'evaluated' | 'passed' | 'failed';
 // Same look as the trace view switch.
 const viewToggleSx = { py: 0.25, px: 1.25, textTransform: 'none' } as const;
 
-export type StatusFilter = 'all' | 'passed' | 'failed' | 'inconclusive';
+export type StatusFilter = 'all' | ResultStatusFilter;
 
 export interface FilterState {
   searchQuery: string;
@@ -74,6 +77,8 @@ interface TestRunFilterBarProps {
   hideViewModeToggle?: boolean;
   /** Offer an Inconclusive filter -- only worth the space when the run has any. */
   hasInconclusive?: boolean;
+  /** Offer a Not applicable filter, by the same rule. */
+  hasNotApplicable?: boolean;
 }
 
 export default function TestRunFilterBar({
@@ -96,6 +101,7 @@ export default function TestRunFilterBar({
   variant = 'default',
   hideViewModeToggle = false,
   hasInconclusive = false,
+  hasNotApplicable = false,
 }: TestRunFilterBarProps) {
   const showHeaderActions = variant !== 'linkedEntities';
   const showViewMode = !hideViewModeToggle && onViewModeChange;
@@ -112,6 +118,9 @@ export default function TestRunFilterBar({
   const showInconclusive =
     hasInconclusive || filter.statusFilter === 'inconclusive';
 
+  const showNotApplicable =
+    hasNotApplicable || filter.statusFilter === 'not_applicable';
+
   const statusTabs = [
     { value: 'all', label: 'All' },
     { value: 'passed', label: 'Passed', icon: <CheckCircleOutlineIcon /> },
@@ -122,6 +131,15 @@ export default function TestRunFilterBar({
             value: 'inconclusive',
             label: 'Inconclusive',
             icon: <HelpOutlineIcon />,
+          },
+        ]
+      : []),
+    ...(showNotApplicable
+      ? [
+          {
+            value: 'not_applicable',
+            label: NOT_APPLICABLE_LABEL,
+            icon: <RemoveCircleOutlineIcon />,
           },
         ]
       : []),

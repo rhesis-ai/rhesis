@@ -49,8 +49,8 @@ import { detailPageTitle } from '@/utils/document-title';
 import {
   getTestEvaluationDetails,
   getTestEvaluationSummary,
-  getEffectiveTestResultStatus,
   hasConflictingAnnotation,
+  isNotApplicableResult,
   matchesStatusFilter,
 } from '@/utils/test-result-status';
 import { TAB_KEYS, TAB_LABELS, tabIndexFromKey } from '../utils/tab-key';
@@ -207,10 +207,11 @@ export default function TestRunMainView({
   }, [loadedTestResults, testResultUpdates]);
 
   const hasInconclusive = useMemo(
-    () =>
-      testResults.some(
-        test => getEffectiveTestResultStatus(test) === 'Inconclusive'
-      ),
+    () => testResults.some(test => matchesStatusFilter(test, 'inconclusive')),
+    [testResults]
+  );
+  const hasNotApplicable = useMemo(
+    () => testResults.some(isNotApplicableResult),
     [testResults]
   );
 
@@ -640,6 +641,7 @@ export default function TestRunMainView({
           canRerun={canRerun}
           totalTests={testResults.length}
           hasInconclusive={hasInconclusive}
+          hasNotApplicable={hasNotApplicable}
           testRunId={testRunId}
           loading={loading}
           prompts={prompts}

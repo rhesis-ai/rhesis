@@ -67,6 +67,39 @@ describe('testResultStatus', () => {
       );
     });
 
+    it.each([
+      [[{ not_applicable: true }], 'ok', 'inconclusive', 'not_applicable'],
+      [
+        [{ not_applicable: true }, { is_successful: null }],
+        'ok',
+        'inconclusive',
+        'inconclusive',
+      ],
+      // No metric fits the test at all: the setup is incomplete.
+      [[], 'ok', 'inconclusive', 'inconclusive'],
+      // A person judged it.
+      [[{ not_applicable: true }], 'ok', 'pass', 'passed'],
+      [[{ not_applicable: true }], 'error', null, 'failed'],
+    ] as const)(
+      'puts metrics %j with %s and %s under %s only',
+      (metrics, execution, verdict, expected) => {
+        const test = {
+          ...result(execution, verdict),
+          test_metrics: { metrics: { ...metrics } },
+        } as unknown as TestResultDetail;
+
+        const filters = [
+          'passed',
+          'failed',
+          'inconclusive',
+          'not_applicable',
+        ] as const;
+        expect(filters.filter(f => matchesStatusFilter(test, f))).toEqual([
+          expected,
+        ]);
+      }
+    );
+
     it('keeps only passes under Passed', () => {
       expect(matchesStatusFilter(result('ok', 'pass'), 'passed')).toBe(true);
       expect(matchesStatusFilter(result('error', null), 'passed')).toBe(false);

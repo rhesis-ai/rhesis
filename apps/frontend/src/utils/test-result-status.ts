@@ -160,20 +160,39 @@ export function hasVerdict(test: TestResultDetail): boolean {
   return getEffectiveTestResultStatus(test) !== 'Inconclusive';
 }
 
+/** Whether every metric of the result was not applicable, and no person judged it. */
+export function isNotApplicableResult(test: TestResultDetail): boolean {
+  const metrics = test.test_metrics?.metrics ?? {};
+  return (
+    getEffectiveTestResultStatus(test) === 'Inconclusive' &&
+    Object.keys(metrics).length > 0 &&
+    Object.keys(applicableMetrics(metrics)).length === 0
+  );
+}
+
+/** The Tests tab's status filters. */
+export type ResultStatusFilter =
+  | 'passed'
+  | 'failed'
+  | 'inconclusive'
+  | 'not_applicable';
+
 /**
  * Whether a result belongs under one of the Tests tab's status filters.
  *
  * "failed" is what the Failures card counts -- a failed verdict or an error.
- * Inconclusive is neither (no pass/fail verdict was given), so it has a
- * filter of its own.
+ * Inconclusive and not applicable are neither, so each has a filter of its own.
  */
 export function matchesStatusFilter(
   test: TestResultDetail,
-  filter: 'passed' | 'failed' | 'inconclusive'
+  filter: ResultStatusFilter
 ): boolean {
   const status = getEffectiveTestResultStatus(test);
   if (filter === 'passed') return status === 'Pass';
-  if (filter === 'inconclusive') return status === 'Inconclusive';
+  if (filter === 'not_applicable') return isNotApplicableResult(test);
+  if (filter === 'inconclusive') {
+    return status === 'Inconclusive' && !isNotApplicableResult(test);
+  }
   return status === 'Fail' || status === 'Error';
 }
 
@@ -182,10 +201,12 @@ export function matchesStatusFilter(
  * annotation (the backend's `execution`/`verdict` already do).
  *
  * @param test - The test result detail object
- * @returns The label text (e.g., "Passed", "Failed", "Error")
+ * @returns The label text (e.g., "Passed", "Failed", "Not applicable")
  */
 export function getTestResultLabel(test: TestResultDetail): string {
-  return STATUS_LABEL[getEffectiveTestResultStatus(test)];
+  return isNotApplicableResult(test)
+    ? NOT_APPLICABLE_LABEL
+    : STATUS_LABEL[getEffectiveTestResultStatus(test)];
 }
 
 /**
