@@ -422,7 +422,7 @@ def test_each_unit_is_judged_and_units_without_data_are_left_out():
 
     assert verdict(result) is True
     assert result.details["passed"] == 1
-    assert "could not be judged" in result.details["reason"]
+    assert "1 not applicable: " in result.details["reason"]
     assert [row.get("not_applicable") for row in result.details["spans"]] == [None, True]
 
 

@@ -317,7 +317,7 @@ describe('testResultStatus', () => {
       );
     });
 
-    it('reports metrics that gave no verdict when none failed', () => {
+    it('reports inconclusive metrics when none failed', () => {
       const test = withMetrics({
         relevance: {
           ...createMetricResult(true),
@@ -328,7 +328,7 @@ describe('testResultStatus', () => {
       });
 
       expect(getTestEvaluationSummary(test)).toBe(
-        '1 of 2 metrics gave no verdict: relevance. Judge timed out.'
+        '1 of 2 metrics inconclusive: relevance. Judge timed out.'
       );
     });
 

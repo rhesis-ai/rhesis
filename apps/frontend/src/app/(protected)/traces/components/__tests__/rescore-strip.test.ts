@@ -135,10 +135,10 @@ describe('describeRescoreStrip', () => {
 
   it('names the traces without a verdict apart from the other two', () => {
     expect(describeRescoreStrip(40, progress(30, 5, 0, 0, 5))).toBe(
-      'Tone: 35 of 40 traces judged, 30 passed, 5 failed, 5 no verdict'
+      'Tone: 35 of 40 traces judged, 30 passed, 5 failed, 5 inconclusive'
     );
     expect(describeRescoreStrip(40, progress(14, 6, 2, 3, 4))).toBe(
-      'Tone: 20 of 40 traces judged, 14 passed, 6 failed, 2 errored, 3 not applicable, 4 no verdict'
+      'Tone: 20 of 40 traces judged, 14 passed, 6 failed, 2 errored, 3 not applicable, 4 inconclusive'
     );
   });
 });

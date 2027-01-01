@@ -12,6 +12,7 @@ import logging
 import uuid
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
+from rhesis.backend.app.constants import MetricEntryKey
 from rhesis.backend.app.schemas.metric import accepted_params
 from rhesis.backend.app.usage_attribution import with_usage_attribution
 from rhesis.backend.metrics.inputs import EvaluationInputs, ResponseTrace
@@ -19,6 +20,7 @@ from rhesis.backend.metrics.result_builder import MetricResultBuilder
 from rhesis.backend.metrics.score_evaluator import ScoreEvaluator
 from rhesis.backend.metrics.strategies.base import OnMetricComplete
 from rhesis.sdk.metrics import MetricConfig, MetricResult
+from rhesis.sdk.metrics.providers.native.rules import rule_not_applicable
 from rhesis.sdk.metrics.targets import (
     PER_UNIT,
     ResultKey,
@@ -202,6 +204,8 @@ def _connector_inputs(config: MetricConfig, inputs: EvaluationInputs) -> Dict[st
     return payload
 
 
+_NOT_APPLICABLE = MetricEntryKey.NOT_APPLICABLE.value
+_NOTHING_TO_JUDGE = "The metric found nothing to judge."
 #: What a result judged per span carries beside its score, verdict and reason.
 _TARGET_DETAIL_KEYS = (
     ResultKey.TARGET,
@@ -250,6 +254,8 @@ def _unit_result(
         raise RuntimeError(raw.get("error") or raw.get("details") or "Connector metric error")
     score = raw.get("score", 0.0)
     details = raw.get("details") or {}
+    if details.get(_NOT_APPLICABLE):
+        return rule_not_applicable(details.get("reason") or _NOTHING_TO_JUDGE)
     passed = _connector_verdict(score, details, config, score_evaluator)
     return MetricResult(
         score=score, details={"reason": details.get("reason"), "is_successful": passed}
@@ -449,10 +455,15 @@ def _connector_response_to_result(
 
     score = raw_result.get("score", 0.0)
     details = raw_result.get("details") or {}
-    is_successful = _connector_verdict(score, details, config, score_evaluator)
+    not_applicable = bool(details.get(_NOT_APPLICABLE))
+    if not_applicable:
+        score, is_successful, default_reason = None, None, _NOTHING_TO_JUDGE
+    else:
+        is_successful = _connector_verdict(score, details, config, score_evaluator)
+        default_reason = f"Connector metric score: {score}"
     return MetricResultBuilder.success(
         score=score,
-        reason=details.get("reason", f"Connector metric score: {score}"),
+        reason=details.get("reason", default_reason),
         is_successful=is_successful,
         backend="sdk",
         name=metric_name,
@@ -460,6 +471,7 @@ def _connector_response_to_result(
         description=description,
         threshold=threshold,
         duration_ms=raw_result.get("duration_ms"),
+        extra={_NOT_APPLICABLE: True} if not_applicable else None,
     )
 
 

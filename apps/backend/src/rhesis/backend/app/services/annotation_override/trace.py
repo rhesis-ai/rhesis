@@ -16,7 +16,6 @@ from rhesis.backend.app import models
 from rhesis.backend.app.constants import (
     AnnotationTarget,
     EntityType,
-    MetricEntryKey,
     TraceMetricsSection,
 )
 from rhesis.backend.app.crud.metric_result import SubjectKey
@@ -32,11 +31,12 @@ from rhesis.backend.app.services.annotation_override.common import (
     is_passed_status,
     parse_turn_number,
 )
+from rhesis.backend.app.services.annotation_override.entry import (
+    automated_entry,
+    override_entry,
+    revert_entry,
+)
 from rhesis.backend.app.services.metric_results import (
-    ORIGINAL_ERROR_KEY,
-    ORIGINAL_VALUE_KEY,
-    OVERRIDE_KEY,
-    entry_error,
     mirror_override,
     owning_session,
 )
@@ -135,37 +135,10 @@ def _apply_metric_override(
         metric = metrics.get(metric_name)
         if metric is None:
             continue
-        _override_entry(metric, passed, annotation_id, user_id, now)
+        override_entry(metric, passed, annotation_id, user_id, now)
         _mirror(db_trace, section, metric_name, metric)
 
     flag_modified(db_trace, "trace_metrics")
-
-
-def _override_entry(
-    metric: Dict[str, Any], passed: bool, annotation_id: str, user_id: str, now: str
-) -> None:
-    """Put a reviewer's verdict on one stored metric entry, over its automated one."""
-    current_val = metric.get("is_successful", False)
-    existing_override = metric.get("override")
-    original_val = existing_override["original_value"] if existing_override else current_val
-    original_error = entry_error(metric)
-
-    if passed == original_val and not original_error:
-        metric["is_successful"] = original_val
-        metric.pop("override", None)
-        return
-
-    metric["is_successful"] = passed
-    override_data = {
-        "original_value": original_val,
-        "annotation_id": annotation_id,
-        "overridden_by": user_id,
-        "overridden_at": now,
-    }
-    metric.pop(MetricEntryKey.ERROR, None)
-    if original_error:
-        override_data["original_error"] = original_error
-    metric["override"] = override_data
 
 
 def _mirror(db_trace: models.Trace, section: str, metric_name: str, metric: Dict) -> None:
@@ -279,31 +252,11 @@ def _revert_metric_override(
         if not override or override.get("annotation_id") != deleted_annotation_id:
             continue
 
-        original_val = override["original_value"]
-        original_error = override.get("original_error")
-
         if replacement:
             passed = annotation_passed(db, replacement)
-            if passed == original_val and not original_error:
-                metric["is_successful"] = original_val
-                metric.pop("override", None)
-            else:
-                now = datetime.now(timezone.utc).isoformat()
-                metric["is_successful"] = passed
-                new_override = {
-                    "original_value": original_val,
-                    "annotation_id": str(replacement.id),
-                    "overridden_by": str(replacement.user_id),
-                    "overridden_at": now,
-                }
-                if original_error is not None:
-                    new_override["original_error"] = original_error
-                metric["override"] = new_override
+            override_entry(metric, passed, str(replacement.id), str(replacement.user_id))
         else:
-            metric["is_successful"] = original_val
-            metric.pop("override", None)
-            if original_error is not None:
-                metric[MetricEntryKey.ERROR.value] = original_error
+            revert_entry(metric)
         _mirror(db_trace, section, metric_name, metric)
 
     flag_modified(db_trace, "trace_metrics")
@@ -435,7 +388,7 @@ def _reapply_metric_overrides(
             continue
         overridden_at = (annotation.updated_at or datetime.now(timezone.utc)).isoformat()
         passed = annotation_passed(db, annotation)
-        _override_entry(metric, passed, str(annotation.id), str(annotation.user_id), overridden_at)
+        override_entry(metric, passed, str(annotation.id), str(annotation.user_id), overridden_at)
         _mirror(db_trace, section.value, reference, metric)
         changed = True
     if changed:
@@ -485,17 +438,6 @@ def _keep_trace_verdict(db: Session, db_trace: models.Trace, annotations: Dict[T
         _set_pass_fail_status(db_trace, annotation_passed(db, trace_verdict))
 
 
-def _automated_entry(entry: Dict[str, Any]) -> Dict[str, Any]:
-    """A stored metric entry as the judge left it, before any reviewer's override."""
-    override = entry.get(OVERRIDE_KEY)
-    if not isinstance(override, dict) or ORIGINAL_VALUE_KEY not in override:
-        return entry
-    automated = {**entry, MetricEntryKey.IS_SUCCESSFUL.value: override[ORIGINAL_VALUE_KEY]}
-    if override.get(ORIGINAL_ERROR_KEY) is not None:
-        automated[MetricEntryKey.ERROR.value] = override[ORIGINAL_ERROR_KEY]
-    return automated
-
-
 def automated_outcome(trace_metrics: Any) -> Optional[Tuple[Execution, Optional[Verdict]]]:
     """The outcome of a span's results as judged, without reviewers' metric or turn
     verdicts; None when the span holds no metric."""
@@ -504,7 +446,7 @@ def automated_outcome(trace_metrics: Any) -> Optional[Tuple[Execution, Optional[
     metrics = _get_all_trace_metric_values(trace_metrics)
     if not metrics:
         return None
-    return classify_metrics({name: _automated_entry(entry) for name, entry in metrics.items()})
+    return classify_metrics({name: automated_entry(entry) for name, entry in metrics.items()})
 
 
 def _automated_status_id(db: Session, db_trace: models.Trace) -> Optional[str]:

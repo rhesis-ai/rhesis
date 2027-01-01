@@ -13,7 +13,7 @@ from rhesis.sdk.metrics.mentions import missing
 from rhesis.sdk.metrics.providers.native.base import JudgeBase
 from rhesis.sdk.metrics.providers.native.configs import JudgeInput, NumericJudgeConfig
 from rhesis.sdk.metrics.providers.native.evaluation_patterns import NumericEvaluationMixin
-from rhesis.sdk.metrics.providers.native.rules import NO_CONTEXT, rule_not_applicable
+from rhesis.sdk.metrics.providers.native.rules import rule_not_applicable
 from rhesis.sdk.metrics.providers.native.span_references import (
     SPAN_REFERENCE_INSTRUCTION,
     SpanReferences,
@@ -234,13 +234,10 @@ class NumericJudge(JudgeBase, NumericEvaluationMixin):
                     - exception_type: Type of exception if evaluation failed
                     - exception_details: Detailed exception information if evaluation failed
 
-        Raises:
-            ValueError: If the metric requires an expected response and none was provided
-
         Note:
             The method handles various error conditions gracefully, returning error scores
             with detailed information rather than raising exceptions for LLM-related issues.
-            Only ground truth validation errors are raised as exceptions.
+            Without an expected response or context it requires, the result is not applicable.
         """
         if reason := missing(self.names, expectations):
             return rule_not_applicable(reason)
@@ -254,8 +251,8 @@ class NumericJudge(JudgeBase, NumericEvaluationMixin):
             else self._goal_place(trace)
         )
         self._validate_evaluate_inputs(input, output, expected, context)
-        if self.requires_context and not context:
-            return rule_not_applicable(NO_CONTEXT)
+        if skipped := self._nothing_to_judge(expected, context):
+            return skipped
 
         prompt = self._get_prompt_template(input, output, expected or "", context, **template_vars)
 

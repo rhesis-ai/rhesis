@@ -503,6 +503,23 @@ class TestEvaluationSkipsWhatIsAlreadyLabelled:
 
         assert labelled.id not in target_ids
 
+    def test_a_test_judged_without_a_verdict_is_skipped_too(
+        self, test_db: Session, explorer_test_set, test_org_id, authenticated_user_id
+    ):
+        """Judging it again would cost the same calls for the same answer."""
+        judged = self._node(
+            test_db, explorer_test_set, test_org_id, authenticated_user_id, input="No verdict"
+        )
+        row = test_db.get(models.Test, uuid.UUID(judged.id))
+        row.test_metadata = {**row.test_metadata, "metrics": {"Tone": {"score": 0.0}}}
+        test_db.flush()
+
+        target_ids, _skipped = self._targets(
+            test_db, explorer_test_set, test_org_id, authenticated_user_id, overwrite=False
+        )
+
+        assert judged.id not in target_ids
+
     def test_overwrite_takes_the_human_labelled_test_anyway(
         self, test_db: Session, explorer_test_set, test_org_id, authenticated_user_id
     ):

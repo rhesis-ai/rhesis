@@ -185,7 +185,14 @@ def _summary_lines(summary: dict[str, Any]) -> list[str]:
             f"({counted(held_out['tests'], 'test')}; which ones failed is not shown)"
         )
     for metric in summary.get("metrics", []):
-        lines.append(f"  {metric['name']}: {metric['passed']} of {metric['of']}")
+        skipped = metric.get("not_applicable")
+        rest = f" (not applicable to {skipped} more)" if skipped else ""
+        lines.append(f"  {metric['name']}: {metric['passed']} of {metric['of']}{rest}")
+    for metric in summary.get("never_applied", []):
+        lines.append(
+            f"  {metric['name']}: not applicable to any of "
+            f"{counted(metric['count'], 'conversation')}. {metric['reason']}"
+        )
     for group in summary.get("failures", []):
         where = f" at {group['where']}" if group.get("where") else ""
         lines.append(
@@ -306,7 +313,7 @@ def _start(api: Api, body: dict[str, Any]) -> dict[str, Any]:
         return api.request("POST", "/dev_work/runs", {**body, "test_set_id": found["id"]})
     files = test_set_files(api.settings)
     raise CliError(
-        f"No test set is named {wanted!r}, in {TEST_SETS_DIR}/ or on Rhesis.",
+        f"No test set has the name or id {wanted!r}, in {TEST_SETS_DIR}/ or on Rhesis.",
         (f"The files are {', '.join(files)}. For one made on Rhesis: " if files else "")
         + LIST_THEM,
     )

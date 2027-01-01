@@ -25,6 +25,7 @@ from rhesis.backend.app.models.trace import Trace
 from rhesis.backend.app.outcomes import Execution, Verdict
 from rhesis.backend.app.services.dev_run.code_version import code_summary
 from rhesis.backend.app.services.dev_run.failures import (
+    clip,
     failure_groups,
     group_view,
     prune,
@@ -66,6 +67,7 @@ _PROBE_FIX = (
     "(read by ctx.tag) as a JSON object."
 )
 _ERROR_CHARS = 120
+_REASON_CHARS = 250
 
 
 def test_run_url(test_run_id) -> str:
@@ -84,20 +86,41 @@ def _results(db: Session, test_run: TestRun) -> List[TestResult]:
     )
 
 
-def _metric_counts(results: List[TestResult]) -> List[Dict[str, Any]]:
+def _metric_counts(
+    results: List[TestResult],
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """The pass counts of each metric that judged something, then the metrics that were not
+    applicable wherever they were used, with one reason: a check that never ran must show."""
     passed: Dict[str, int] = defaultdict(int)
     judged: Dict[str, int] = defaultdict(int)
+    skipped: Dict[str, List[str]] = defaultdict(list)
     for result in results:
         if result.execution != Execution.OK.value:
             continue
         for name, entry in ((result.test_metrics or {}).get("metrics") or {}).items():
             verdict = effective_verdict(entry) if isinstance(entry, dict) else None
-            if verdict is None:
-                continue
-            judged[name] += 1
-            passed[name] += 1 if verdict else 0
-    rows = [{"name": name, "passed": passed[name], "of": judged[name]} for name in judged]
-    return sorted(rows, key=lambda row: (row["passed"] / row["of"], row["name"]))
+            if verdict is not None:
+                judged[name] += 1
+                passed[name] += 1 if verdict else 0
+            elif isinstance(entry, dict) and entry.get("not_applicable"):
+                skipped[name].append(entry.get("reason") or "")
+    rows = [
+        prune(
+            {
+                "name": name,
+                "passed": passed[name],
+                "of": judged[name],
+                "not_applicable": len(skipped.get(name, [])) or None,
+            }
+        )
+        for name in judged
+    ]
+    never = [
+        {"name": name, "count": len(reasons), "reason": clip(reasons[0], _REASON_CHARS) or ""}
+        for name, reasons in sorted(skipped.items())
+        if name not in judged
+    ]
+    return sorted(rows, key=lambda row: (row["passed"] / row["of"], row["name"])), never
 
 
 def _costs(db: Session, test_run: TestRun) -> Tuple[Optional[float], Optional[float]]:
@@ -252,7 +275,7 @@ def run_summary(db: Session, test_run: TestRun, failures: bool = True) -> Dict[s
     hidden = held_out_tests(db, [test_run])
     held_out = [r for r in results if str(r.test_id) in hidden]
     seen = [r for r in results if str(r.test_id) not in hidden]
-    metrics = _metric_counts(seen)
+    metrics, never_applied = _metric_counts(seen)
     groups, more_groups = _failures(db, test_run) if failures else (None, None)
     cost, agent_cost = _costs(db, test_run)
     run = prune(
@@ -274,6 +297,7 @@ def run_summary(db: Session, test_run: TestRun, failures: bool = True) -> Dict[s
         "held_out": _held_out(held_out),
         "metrics": metrics[:MAX_METRICS],
         "more_metrics": len(metrics) - MAX_METRICS if len(metrics) > MAX_METRICS else None,
+        "never_applied": never_applied,
         "failures": groups,
         "more_groups": more_groups,
         "effects": _effects(db, test_run, hidden),

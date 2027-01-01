@@ -11,6 +11,12 @@ import {
   automatedMetricsPassed,
   hasConflictingAnnotation,
 } from '@/utils/test-result-status';
+import {
+  automatedStatusOf,
+  automatedVerdicts,
+  NOT_APPLICABLE_LABEL,
+  STATUS_LABEL,
+} from '@/constants/outcomes';
 import type { MentionOption } from '@/components/common/MentionTextInput';
 import AnnotationDrawer from '@/components/annotations/AnnotationDrawer';
 
@@ -64,15 +70,21 @@ export default function TestDetailAnnotationsTab({
    * verdict against a number a human had already moved.
    */
   const automatedStatus = useMemo(() => {
-    const metricValues = Object.values(test.test_metrics?.metrics ?? {});
-    const passed = metricValues.filter(
-      m => m.override?.original_value ?? m.is_successful
-    ).length;
-    const total = metricValues.length;
-    const allPassed = total > 0 && passed === total;
+    const verdicts = automatedVerdicts(test.test_metrics?.metrics);
+    const passed = verdicts.filter(Boolean).length;
+    const total = verdicts.length;
+    if (total === 0 && Object.keys(test.test_metrics?.metrics ?? {}).length) {
+      return {
+        passed: false,
+        status: 'Inconclusive' as const,
+        label: NOT_APPLICABLE_LABEL,
+      };
+    }
+    const status = automatedStatusOf(test.test_metrics?.metrics) ?? 'Fail';
     return {
-      passed: allPassed,
-      label: allPassed ? 'Passed' : 'Failed',
+      passed: status === 'Pass',
+      status,
+      label: STATUS_LABEL[status],
       count: `${passed}/${total}`,
     };
   }, [test]);

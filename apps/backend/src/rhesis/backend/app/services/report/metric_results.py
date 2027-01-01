@@ -27,16 +27,25 @@ def kind_of(metric_type: Any, provider: Any) -> str:
     return KIND_LLM
 
 
-def _verdicts(test_metrics: Any) -> Dict[str, bool]:
-    """``{metric name: passed}`` for the metrics that reached a verdict."""
+_PASSED, _FAILED, _NOT_APPLICABLE = range(3)
+
+
+def _tallied(test_metrics: Any) -> Dict[str, int]:
+    """``{metric name: which count it adds to}``, without the metrics that errored or gave no
+    verdict."""
     metrics = test_metrics.get("metrics") if isinstance(test_metrics, dict) else None
     if not isinstance(metrics, dict):
         return {}
-    return {
-        name: verdict
-        for name, value in metrics.items()
-        if isinstance(value, dict) and (verdict := effective_verdict(value)) is not None
-    }
+    counts = {}
+    for name, value in metrics.items():
+        if not isinstance(value, dict):
+            continue
+        verdict = effective_verdict(value)
+        if verdict is not None:
+            counts[name] = _PASSED if verdict else _FAILED
+        elif value.get("not_applicable"):
+            counts[name] = _NOT_APPLICABLE
+    return counts
 
 
 def _with_children(
@@ -50,10 +59,9 @@ def _with_children(
         if row["level"] != 1 or row["id"] not in tallies:
             continue
         parent = combined.setdefault(row["parent_id"], {})
-        for name, (passed, failed) in tallies[row["id"]].items():
-            counts = parent.setdefault(name, [0, 0])
-            counts[0] += passed
-            counts[1] += failed
+        for name, own in tallies[row["id"]].items():
+            counts = parent.setdefault(name, [0, 0, 0])
+            parent[name] = [a + b for a, b in zip(counts, own, strict=True)]
     return combined
 
 
@@ -67,8 +75,8 @@ def metrics_by_requirement(
         if result.execution != Execution.OK.value or result.requirement_id is None:
             continue
         per_metric = tallies.setdefault(result.requirement_id, {})
-        for name, passed in _verdicts(stored.get(result.test_result_id)).items():
-            per_metric.setdefault(name, [0, 0])[0 if passed else 1] += 1
+        for name, count in _tallied(stored.get(result.test_result_id)).items():
+            per_metric.setdefault(name, [0, 0, 0])[count] += 1
 
     kinds = report_crud.get_metric_kinds(
         db, [name for per_metric in tallies.values() for name in per_metric]
@@ -85,9 +93,10 @@ def metrics_by_requirement(
                 "kind": kind_of(*kinds.get(name, (None, None))),
                 "passed": passed,
                 "failed": failed,
+                "not_applicable": not_applicable,
                 "pass_rate": pass_rate(passed, failed),
             }
-            for name, (passed, failed) in per_metric.items()
+            for name, (passed, failed, not_applicable) in per_metric.items()
         ]
         metrics.sort(key=lambda m: (m["pass_rate"] is None, m["pass_rate"] or 0, m["name"]))
         out.append(

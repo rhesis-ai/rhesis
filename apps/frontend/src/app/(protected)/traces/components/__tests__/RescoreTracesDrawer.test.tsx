@@ -558,19 +558,19 @@ describe('RescoreTracesDrawer', () => {
     await confirm();
 
     expect(
-      await screen.findByText('35 judged, 5 no verdict')
+      await screen.findByText('35 judged, 5 inconclusive')
     ).toBeInTheDocument();
     // Some of the 40 were not judged, so the top line doesn't say they were.
     expect(screen.getByText('Finished 40 of 40')).toBeInTheDocument();
     expect(screen.queryByText(/^Judged/)).toBeNull();
     expect(
       screen.getByRole('img', {
-        name: 'Tone: 35 of 40 traces judged, 30 passed, 5 failed, 5 no verdict',
+        name: 'Tone: 35 of 40 traces judged, 30 passed, 5 failed, 5 inconclusive',
       })
     ).toBeInTheDocument();
     expect(cellCounts(1)).toEqual({ passed: 30, failed: 5, scored: 5 });
     expect(
-      screen.getByText('30 judged, 4 errored, 3 not applicable, 3 no verdict')
+      screen.getByText('30 judged, 4 errored, 3 not applicable, 3 inconclusive')
     ).toBeInTheDocument();
     expect(cellCounts(0)).toEqual({
       passed: 20,

@@ -65,7 +65,7 @@ Keep `$select` minimal. Name `test_output` (the reply) or `test_metrics` (scores
 
 To understand a specific failure in depth, call `get_test_result` with the result ID. Key fields:
 - `test_output.output` — the endpoint's actual response
-- `test_metrics.metrics` — dict of metric name → `{is_successful, score, reason, threshold}`
+- `test_metrics.metrics` — dict of metric name → `{is_successful, score, reason, threshold}`; with `not_applicable: true` the metric had nothing to judge, which is neither a pass nor a fail
 - `reason` — the evaluator's explanation; most useful for failure analysis
 
 ---

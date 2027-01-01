@@ -158,6 +158,8 @@ class ReportMetricResult(BaseModel):
     kind: Literal["llm", "jev", "code"]
     passed: int
     failed: int
+    # Results the metric had nothing to judge in. 0 in reports frozen before it was counted.
+    not_applicable: int = 0
     pass_rate: Optional[float] = None
 
 

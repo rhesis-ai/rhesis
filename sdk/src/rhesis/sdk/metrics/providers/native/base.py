@@ -17,6 +17,12 @@ from rhesis.sdk.metrics.providers.native.configs import (
     JudgeInput,
     check_judge_settings,
 )
+from rhesis.sdk.metrics.providers.native.rules import (
+    NO_CONTEXT,
+    NO_EXPECTED_RESPONSE,
+    has_documents,
+    rule_not_applicable,
+)
 from rhesis.sdk.metrics.providers.native.serialization import BackendSyncMixin, SerializationMixin
 from rhesis.sdk.metrics.providers.native.shared_utils import (
     get_base_details,
@@ -190,11 +196,18 @@ class JudgeBase(BaseMetric, SerializationMixin, BackendSyncMixin):
                 "json.dumps() before passing to evaluate()."
             )
 
-        if expected_output is None and self.requires_ground_truth is True:
-            raise ValueError(f"{self.name} metric requires ground truth but none was provided")
-
         if context is not None and not isinstance(context, list):
             raise ValueError("context must be a list of strings or None")
+
+    def _nothing_to_judge(
+        self, expected: Optional[str], context: Optional[List[str]]
+    ) -> Optional[MetricResult]:
+        """A not-applicable result when what the metric requires wasn't given, else None."""
+        if self.requires_ground_truth and not (expected or "").strip():
+            return rule_not_applicable(NO_EXPECTED_RESPONSE)
+        if self.requires_context and not has_documents(context):
+            return rule_not_applicable(NO_CONTEXT)
+        return None
 
     def _get_base_details(self, prompt: str) -> Dict[str, Any]:
         """

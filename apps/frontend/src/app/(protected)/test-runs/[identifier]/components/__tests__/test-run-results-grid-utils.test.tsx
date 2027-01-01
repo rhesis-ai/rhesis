@@ -3,6 +3,8 @@ import { render } from '@/test-utils';
 import { axe } from 'jest-axe';
 import GridBadge from '@/components/common/GridBadge';
 import {
+  annotationTitle,
+  getFailedMetricNames,
   getPromptContent,
   getTestResultDisplayStatus,
 } from '../test-run-results-grid-utils';
@@ -33,6 +35,91 @@ describe('getTestResultDisplayStatus', () => {
     expect(status.label).toBe('Not applicable');
     expect(status.notApplicable).toBe(true);
     expect(status.hasExecutionError).toBe(false);
+  });
+
+  it('sees no conflict when a person judges what no metric could', () => {
+    const status = getTestResultDisplayStatus(
+      {
+        ...result({ 'Refund policy': { not_applicable: true } }),
+        verdict: 'fail',
+        last_annotation: { status: { name: 'Fail' } },
+      } as unknown as TestResultDetail,
+      false
+    );
+
+    expect(status.automatedStatus).toBeNull();
+    expect(status.hasConflict).toBe(false);
+    expect(status.passed).toBe(false);
+  });
+
+  it('keeps a metric a person judged out of the automated count', () => {
+    const status = getTestResultDisplayStatus(
+      result({
+        'Refund policy': {
+          is_successful: false,
+          override: { original_value: null, original_not_applicable: true },
+        },
+        Politeness: { is_successful: true },
+      }),
+      false
+    );
+
+    expect(status.count).toBe('1/1');
+    expect(status.passed).toBe(true);
+  });
+
+  it('reads a multi-turn row and the failed names as the metrics scored', () => {
+    const judged = {
+      ...result({
+        Refund: {
+          is_successful: false,
+          override: { original_value: null, original_not_applicable: true },
+        },
+        Politeness: { is_successful: true },
+      }),
+      test_output: { goal_evaluation: {} },
+      last_annotation: { status: { name: 'Pass' } },
+    } as unknown as TestResultDetail;
+    const status = getTestResultDisplayStatus(judged, true);
+
+    expect(status.count).toBe('1/1');
+    expect(status.automatedStatus).toBe('Pass');
+    expect(getFailedMetricNames(judged)).toEqual([]);
+  });
+
+  it.each([
+    [null, 'Inconclusive', 'Set to Pass by Sam'],
+    [true, 'Pass', 'Confirmed by Sam'],
+    [false, 'Fail', 'Changed to Pass by Sam'],
+  ])('with an automated %s, says %s and "%s"', (own, automated, title) => {
+    const judged = {
+      ...result({
+        Tone: { is_successful: true, override: { original_value: own } },
+      }),
+      last_annotation: { status: { name: 'Pass' }, user: { name: 'Sam' } },
+    } as unknown as TestResultDetail;
+    const status = getTestResultDisplayStatus(judged, false);
+
+    expect(status.automatedStatus).toBe(automated);
+    expect(
+      status.annotationData && annotationTitle(status, status.annotationData)
+    ).toBe(title);
+    expect(getFailedMetricNames(judged)).toEqual(own === false ? ['Tone'] : []);
+  });
+
+  it('calls an undecided metric inconclusive, not failed, after a person passed it', () => {
+    const status = getTestResultDisplayStatus(
+      {
+        ...result({
+          Tone: { is_successful: true, override: { original_value: null } },
+        }),
+        last_annotation: { status: { name: 'Pass' } },
+      } as unknown as TestResultDetail,
+      false
+    );
+
+    expect(status.automatedStatus).toBe('Inconclusive');
+    expect(status.hasConflict).toBe(false);
   });
 
   it('renders the Not applicable badge accessibly', async () => {

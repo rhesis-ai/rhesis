@@ -1,7 +1,6 @@
 import {
   outcomeOf,
   displayStatusOf,
-  allMetricsPassed,
   applicableMetrics,
   passRate,
   runPassRate,
@@ -95,24 +94,6 @@ describe('STATUS_LABEL', () => {
     for (const s of statuses) {
       expect(STATUS_LABEL[s]).toBeTruthy();
     }
-  });
-});
-
-describe('allMetricsPassed', () => {
-  it('is true only when every metric explicitly passed', () => {
-    expect(allMetricsPassed([{ is_successful: true }])).toBe(true);
-    expect(
-      allMetricsPassed([{ is_successful: true }, { is_successful: false }])
-    ).toBe(false);
-  });
-
-  it('is false for an empty list -- nothing evaluated is not a pass', () => {
-    expect(allMetricsPassed([])).toBe(false);
-  });
-
-  it('does not treat a null/undefined metric verdict as a pass', () => {
-    expect(allMetricsPassed([{ is_successful: null }])).toBe(false);
-    expect(allMetricsPassed([{}])).toBe(false);
   });
 });
 

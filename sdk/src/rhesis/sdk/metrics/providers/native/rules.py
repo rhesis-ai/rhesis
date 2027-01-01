@@ -87,10 +87,16 @@ _CONVERSATION_INPUT = ConversationContext.SpanAttributes.CONVERSATION_INPUT
 _CONVERSATION_OUTPUT = ConversationContext.SpanAttributes.CONVERSATION_OUTPUT
 
 
+NO_EXPECTED_RESPONSE = "There is no expected response to compare with."
 NO_CONTEXT = (
     "No retrieved context was recorded, so there is nothing to judge. "
     + TARGETS[TargetKind.RETRIEVAL].hint
 )
+
+
+def has_documents(context: Optional[List[str]]) -> bool:
+    """Whether anything was retrieved: a document of only blank text holds nothing to judge."""
+    return any(str(document).strip() for document in context or [])
 
 
 def rule_not_applicable(reason: str) -> MetricResult:

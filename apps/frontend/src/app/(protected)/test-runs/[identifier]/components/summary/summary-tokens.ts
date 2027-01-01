@@ -104,7 +104,7 @@ export function verdictPalette(theme: Theme): VerdictPalette {
     pending: { color: greyscale.border, alpha: isDark ? 1 : 0.6 },
     passed: visible(success.main, isDark ? 0.75 : 1, PASS_SETTLE_FACTOR),
     failed: visible(error.main, isDark ? 0.85 : 0.9),
-    // 'scored' ("No verdict" in the UI) is permanent, not provisional -- a
+    // 'scored' ("Inconclusive" in the UI) is permanent, not provisional -- a
     // metric with no pass/fail threshold configured will never resolve to
     // green or red. It gets its own hue (info blue) rather than sharing
     // warning with the in-flight states below: sharing amber would read as

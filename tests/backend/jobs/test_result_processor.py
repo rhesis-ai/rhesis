@@ -3,6 +3,7 @@ test_result.execution/verdict (the outcome-model source of truth, see
 app/outcomes.py) rather than the legacy status name and its synonym lists.
 """
 
+from datetime import datetime
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -10,8 +11,9 @@ import pytest
 
 from rhesis.backend.app import models
 from rhesis.backend.jobs.execution.result_processor import (
-    get_test_context,
     build_summary_data,
+    count_not_applicable_tests,
+    get_test_context,
     get_test_statistics,
     get_test_statistics_for_runs,
 )
@@ -60,6 +62,31 @@ class TestGetTestStatistics:
         assert errors == 2
         assert cancelled == 1
 
+    def test_only_tests_no_metric_applied_to_are_not_applicable(
+        self, test_db, test_organization, db_user, db_test_configuration, db_test_run
+    ):
+        skipped = {"is_successful": None, "not_applicable": True}
+        undecided = {"is_successful": None, "score": 0.4}
+        for verdict, metrics in (
+            ("inconclusive", {"a": skipped, "b": skipped}),
+            ("inconclusive", {"a": skipped, "b": undecided}),
+            ("inconclusive", None),
+            ("pass", {"a": skipped, "b": {"is_successful": True}}),
+        ):
+            result = _result(
+                test_db,
+                db_test_run,
+                db_test_configuration,
+                test_organization.id,
+                db_user.id,
+                "ok",
+                verdict,
+            )
+            result.test_metrics = {"metrics": metrics} if metrics else None
+        test_db.commit()
+
+        assert count_not_applicable_tests(db_test_run, test_db) == 1
+
     def test_inconclusive_and_not_run_count_toward_total_but_no_bucket(
         self, test_db, test_organization, db_user, db_test_configuration, db_test_run
     ):
@@ -99,7 +126,13 @@ class TestGetTestStatistics:
 
         assert get_test_statistics(db_test_run, test_db) == (1, 1, 0, 0, 0)
         stats = get_test_statistics_for_runs(test_db, [db_test_run.id])
-        assert stats[str(db_test_run.id)] == {"total": 1, "passed": 1, "failed": 0, "errors": 0, "cancelled": 0}
+        assert stats[str(db_test_run.id)] == {
+            "total": 1,
+            "passed": 1,
+            "failed": 0,
+            "errors": 0,
+            "cancelled": 0,
+        }
 
 
 @pytest.mark.unit
@@ -137,7 +170,13 @@ class TestGetTestStatisticsForRuns:
 
         stats = get_test_statistics_for_runs(test_db, [run_id])
 
-        assert stats[str(run_id)] == {"total": 0, "passed": 0, "failed": 0, "errors": 0, "cancelled": 0}
+        assert stats[str(run_id)] == {
+            "total": 0,
+            "passed": 0,
+            "failed": 0,
+            "errors": 0,
+            "cancelled": 0,
+        }
 
 
 @pytest.mark.unit
@@ -162,11 +201,60 @@ def test_summary_names_the_errors_apart_from_the_cancelled_tests():
     from datetime import datetime, timezone
 
     summary = build_summary_data(
-        "run-1", "failed", "Partial", 10, 6, 0, 4, None, "Set", "Endpoint", "ep-1", "Project",
-        datetime.now(timezone.utc), tests_cancelled=1,
+        "run-1",
+        "failed",
+        "Partial",
+        10,
+        6,
+        0,
+        4,
+        None,
+        "Set",
+        "Endpoint",
+        "ep-1",
+        "Project",
+        datetime.now(timezone.utc),
+        tests_cancelled=1,
     )
     assert (summary["execution_errors"], summary["tests_cancelled"], summary["tests_errored"]) == (
         4,
         1,
         3,
     )
+
+
+class TestNothingJudged:
+    def _summary(self, passed, not_applicable=0):
+        return build_summary_data(
+            "run", "success", "Complete", 10, passed, 0, 0, None, "set", "endpoint", "e", "project",
+            datetime(2027, 1, 1), tests_not_applicable=not_applicable,
+        )  # fmt: skip
+
+    def test_the_summary_counts_the_tests_without_a_verdict(self):
+        summary = self._summary(5, not_applicable=4)
+        assert (summary["tests_not_applicable"], summary["tests_inconclusive"]) == (4, 1)
+        assert summary["status_details"] == (
+            "5 tests passed, 4 tests not applicable, 1 test inconclusive"
+        )
+
+    def test_the_email_does_not_say_every_test_passed(self):
+        from rhesis.backend.notifications.email.template_service import (
+            EmailTemplate,
+            TemplateService,
+        )
+
+        def email(passed, not_applicable=0):
+            return TemplateService().render_template(
+                EmailTemplate.TEST_EXECUTION_SUMMARY,
+                {
+                    "task_name": "Nightly",
+                    "recipient_name": "Sam",
+                    **self._summary(passed, not_applicable),
+                },
+            )
+
+        assert "Every test passed." in email(10)
+        undecided = email(5, not_applicable=4)
+        assert "Every test passed." not in undecided
+        assert "4 not applicable, 1 inconclusive." in undecided
+        assert "Not applicable" in undecided and "Inconclusive" in undecided

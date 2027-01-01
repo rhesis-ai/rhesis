@@ -234,7 +234,7 @@ def test_run_of_an_unknown_test_set_lists_the_files(platform, add_file, capsys):
     platform.route("GET", "/test_sets/", Reply(200, []))
     assert main(["run", "--no-wait", "--test-set", "refund"]) == 1
     error = capsys.readouterr().err
-    assert "No test set is named 'refund'" in error and "The files are refunds." in error
+    assert "No test set has the name or id 'refund'" in error and "The files are refunds." in error
 
 
 def test_run_takes_the_name_of_a_test_set_made_on_rhesis(platform, add_file):

@@ -42,6 +42,45 @@ describe('TraceAnnotationDrawer', () => {
     expect(screen.queryByTestId('status-chip')).not.toBeInTheDocument();
   });
 
+  it.each([
+    { is_successful: null, not_applicable: true },
+    {
+      is_successful: false,
+      override: { original_value: null, original_not_applicable: true },
+    },
+  ])('says Not applicable, not Failed, when nothing was judged', Tone => {
+    renderDrawer({
+      execution: 'ok',
+      verdict: 'inconclusive',
+      trace_metrics: {
+        turn_metrics: {
+          metrics: { Tone },
+        },
+      },
+    } as unknown as Partial<SpanNode>);
+
+    expect(screen.getByTestId('status-chip')).toHaveTextContent(
+      'Not applicable'
+    );
+  });
+
+  it.each([
+    [{ is_successful: false, override: { original_value: true } }, 'Passed'],
+    [{ is_successful: true, override: { original_value: false } }, 'Failed'],
+    [
+      { is_successful: true, override: { original_value: null } },
+      'Inconclusive',
+    ],
+  ])("shows the metrics' own verdict, not the person's", (Tone, label) => {
+    renderDrawer({
+      execution: 'ok',
+      verdict: Tone.is_successful ? 'pass' : 'fail',
+      trace_metrics: { turn_metrics: { metrics: { Tone } } },
+    } as unknown as Partial<SpanNode>);
+
+    expect(screen.getByTestId('status-chip')).toHaveTextContent(label);
+  });
+
   it('shows the metric count when metrics ran', () => {
     renderDrawer({
       execution: 'ok',

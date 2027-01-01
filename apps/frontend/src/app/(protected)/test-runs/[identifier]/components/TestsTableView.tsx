@@ -31,6 +31,7 @@ import CommentOutlinedIcon from '@mui/icons-material/CommentOutlined';
 import TaskAltOutlinedIcon from '@mui/icons-material/TaskAltOutlined';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import CheckIcon from '@mui/icons-material/Check';
+import RemoveIcon from '@mui/icons-material/Remove';
 import SmartToyOutlinedIcon from '@mui/icons-material/SmartToyOutlined';
 import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
 import BaseDataGrid from '@/components/common/BaseDataGrid';
@@ -47,8 +48,10 @@ import {
   getEffectiveTestResultStatus,
   getTestEvaluationDetails,
   getTestEvaluationSummary,
+  hasVerdict,
 } from '@/utils/test-result-status';
 import {
+  annotationTitle,
   getEvaluationContent,
   getExecutionErrorTooltip,
   getFailedMetricNames,
@@ -56,6 +59,7 @@ import {
   getTestResultDisplayStatus,
   truncateText,
 } from './test-run-results-grid-utils';
+import { NOT_APPLICABLE_LABEL, STATUS_LABEL } from '@/constants/outcomes';
 import { resultHasAnyHumanAnnotation } from './result-annotations';
 import { EntityType } from '@/types/entity-type';
 import { rem } from '@/styles/theme-constants';
@@ -421,12 +425,7 @@ export default function TestsTableView({
             );
           }
           if (status.isOverruled && status.annotationData) {
-            const who = status.annotationData.annotator;
-            const what =
-              status.annotationData.newStatus === 'passed' ? 'Pass' : 'Fail';
-            const title = status.hasConflict
-              ? `Changed to ${what} by ${who}`
-              : `Confirmed by ${who}`;
+            const title = annotationTitle(status, status.annotationData);
             return (
               <Tooltip title={title} enterDelay={500}>
                 <Box component="span" sx={{ display: 'inline-flex' }}>
@@ -552,21 +551,29 @@ export default function TestsTableView({
                 title={
                   status.hasExecutionError
                     ? 'Execution Error: Test could not be executed'
-                    : `Automated: ${
-                        status.automatedPassed ? 'Passed' : 'Failed'
-                      } (${status.count})${
-                        failedMetrics.length > 0
-                          ? ` - Failed: ${failedMetrics.join(', ')}`
-                          : ''
-                      }`
+                    : !status.automatedStatus
+                      ? `Automated: ${NOT_APPLICABLE_LABEL}`
+                      : `Automated: ${
+                          STATUS_LABEL[status.automatedStatus]
+                        } (${status.count})${
+                          failedMetrics.length > 0
+                            ? ` - Failed: ${failedMetrics.join(', ')}`
+                            : ''
+                        }`
                 }
               >
-                <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                  {status.hasExecutionError ? (
+                <Box role="img" sx={{ display: 'flex', alignItems: 'center' }}>
+                  {status.hasExecutionError ||
+                  status.automatedStatus === 'Error' ? (
                     <ErrorOutlineIcon
                       sx={{ fontSize: rem(20), color: 'warning.main' }}
                     />
-                  ) : status.automatedPassed ? (
+                  ) : !status.automatedStatus ||
+                    status.automatedStatus === 'Inconclusive' ? (
+                    <RemoveIcon
+                      sx={{ fontSize: rem(20), color: 'text.secondary' }}
+                    />
+                  ) : status.automatedStatus === 'Pass' ? (
                     <CheckIcon
                       sx={{
                         fontSize: rem(20),
@@ -713,7 +720,7 @@ export default function TestsTableView({
                 width: '100%',
               }}
             >
-              {!resultHasAnyHumanAnnotation(test) && (
+              {!resultHasAnyHumanAnnotation(test) && hasVerdict(test) && (
                 <Tooltip title="Confirm Annotation">
                   <span>
                     <IconButton

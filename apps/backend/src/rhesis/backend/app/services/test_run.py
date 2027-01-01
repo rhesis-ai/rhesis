@@ -163,7 +163,9 @@ def get_test_results_for_test_run(
                     reason = metric_result.get("reason", "")
 
                     # Format based on metric type
-                    if reference_score is not None:
+                    if metric_result.get("not_applicable"):
+                        value = status
+                    elif reference_score is not None:
                         # Binary/categorical metric
                         value = f"{status} ({score} vs {reference_score})"
                     elif threshold is not None:
@@ -641,6 +643,9 @@ def get_verdict_matrix(
                     # A reviewer's verdict wins over "not applicable" and over an error.
                     if effective_success is None and unjudged == MetricEntryKey.NOT_APPLICABLE:
                         chars.append(NOT_APPLICABLE_CHAR)
+                        # Known only now: there was no verdict to give.
+                        verdicts_planned -= 1
+                        verdicts_resolved -= 1
                     elif effective_success is None and unjudged == MetricEntryKey.ERROR:
                         chars.append(VERDICT_CHAR[Outcome.ERROR])
                     elif effective_success is True:

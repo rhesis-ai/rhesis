@@ -9,6 +9,8 @@
 {%- set tests_failed = tests_failed | default(0) | int %}
 {%- set tests_passed = tests_passed | default(0) | int %}
 {%- set total_tests = total_tests | default(0) | int %}
+{%- set tests_not_applicable = tests_not_applicable | default(0) | int %}
+{%- set tests_inconclusive = tests_inconclusive | default(0) | int %}
 {%- set clean = tests_failed == 0 and execution_errors == 0 %}
 
 {% if execution_status == 'Complete' %}
@@ -20,7 +22,12 @@
 {% endif %}
 
 {#- The headline number, in the site's light-weight stat treatment. -#}
-{% if clean %}
+{% if clean and tests_not_applicable + tests_inconclusive > 0 %}
+{%- set undecided = [] %}
+{%- if tests_not_applicable > 0 %}{% set undecided = undecided + [tests_not_applicable ~ ' not applicable'] %}{% endif %}
+{%- if tests_inconclusive > 0 %}{% set undecided = undecided + [tests_inconclusive ~ ' inconclusive'] %}{% endif %}
+{{ c.row_stat(tests_passed ~ '/' ~ total_tests ~ ' passed', label=undecided | join(', ') ~ '.', tone='warning') }}
+{% elif clean %}
 {{ c.row_stat(tests_passed ~ '/' ~ total_tests ~ ' passed', label='Every test passed.', tone='success') }}
 {% else %}
 {{ c.row_stat(
@@ -53,6 +60,12 @@
     ] -%}
     {%- if execution_errors > 0 -%}
     {%- set rows = rows + [{'label': 'Execution errors', 'value': execution_errors, 'color': brand.color.warning, 'bold': True}] -%}
+    {%- endif -%}
+    {%- if tests_not_applicable > 0 -%}
+    {%- set rows = rows + [{'label': 'Not applicable', 'value': tests_not_applicable, 'bold': True}] -%}
+    {%- endif -%}
+    {%- if tests_inconclusive > 0 -%}
+    {%- set rows = rows + [{'label': 'Inconclusive', 'value': tests_inconclusive, 'color': brand.color.warning, 'bold': True}] -%}
     {%- endif -%}
     {%- set rows = rows + [
         {'label': 'Execution time', 'value': execution_time if execution_time and execution_time != 'N/A' else 'N/A'},

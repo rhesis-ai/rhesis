@@ -9,6 +9,9 @@ import type {
 import { Status } from './api-client/interfaces/status';
 import {
   applicableMetrics,
+  automatedStatusOf,
+  automatedVerdicts,
+  NOT_APPLICABLE_LABEL,
   displayStatusOf,
   STATUS_LABEL,
   type TestResultStatus,
@@ -141,19 +144,20 @@ export function getEffectiveTestResultStatus(
 
 /**
  * Whether every metric passed as scored automatically, before any human
- * override. Undefined when there are no metrics or any metric has no verdict,
- * so an unscored metric never reads as a failure.
+ * override. Undefined when no metric applied or any metric has no verdict, so an
+ * unscored metric never reads as a failure.
  */
 export function automatedMetricsPassed(
   test: TestResultDetail
 ): boolean | undefined {
-  const metrics = Object.values(test.test_metrics?.metrics ?? {});
-  if (metrics.length === 0) return undefined;
-  const verdicts = metrics.map(
-    m => m.override?.original_value ?? m.is_successful
-  );
-  if (verdicts.some(v => typeof v !== 'boolean')) return undefined;
+  const verdicts = automatedVerdicts(test.test_metrics?.metrics);
+  if (verdicts.length === 0 || verdicts.includes(null)) return undefined;
   return verdicts.every(Boolean);
+}
+
+/** Whether there is an outcome a person could confirm. */
+export function hasVerdict(test: TestResultDetail): boolean {
+  return getEffectiveTestResultStatus(test) !== 'Inconclusive';
 }
 
 /**
@@ -206,7 +210,16 @@ export function isPassedStatusName(statusName: string): boolean {
  * @returns True if there's a conflicting annotation, false otherwise
  */
 export function hasConflictingAnnotation(test: TestResultDetail): boolean {
-  return !!test.last_annotation && test.matches_annotation === false;
+  const metrics = test.test_metrics?.metrics ?? {};
+  // Without an automated pass or fail, a person's verdict disagrees with nothing.
+  const automated = automatedStatusOf(metrics);
+  const undecided =
+    Object.keys(metrics).length > 0 &&
+    automated !== 'Pass' &&
+    automated !== 'Fail';
+  return (
+    !undecided && !!test.last_annotation && test.matches_annotation === false
+  );
 }
 
 export function isGoalMetricName(name: string): boolean {
@@ -222,16 +235,16 @@ function countMetrics(count: number): string {
 }
 
 function metricVerdictLabel(metric: MetricResult): string {
-  if (metric.not_applicable) return 'Not applicable';
+  if (metric.not_applicable) return NOT_APPLICABLE_LABEL;
   if (metric.is_successful === true) return 'Passed';
   if (metric.is_successful === false) return 'Failed';
-  return 'No verdict';
+  return metric.error ? STATUS_LABEL.Error : STATUS_LABEL.Inconclusive;
 }
 
 /**
  * Summary text for the Evaluation column in test run result tables.
  *
- * Describes the whole test: how many metrics failed (or gave no verdict), which ones,
+ * Describes the whole test: how many metrics failed (or errored, or were inconclusive), which ones,
  * and the first failing reason. It states facts about the metrics rather than the
  * test's verdict, so it stays true when a person overrules the result.
  */
@@ -257,19 +270,22 @@ export function getTestEvaluationSummary(test: TestResultDetail): string {
   if (metrics.length > 0) {
     const total = metrics.length;
     const failed = metrics.filter(([, m]) => m.is_successful === false);
-    const noVerdict = metrics.filter(([, m]) => m.is_successful == null);
+    const undecided = metrics.filter(([, m]) => m.is_successful == null);
+    const errored = undecided.filter(([, m]) => m.error);
     const [headline, cause] =
       failed.length > 0
         ? [`${failed.length} of ${countMetrics(total)} failed`, failed]
-        : noVerdict.length > 0
-          ? [
-              `${noVerdict.length} of ${countMetrics(total)} gave no verdict`,
-              noVerdict,
-            ]
-          : [
-              total === 1 ? '1 metric passed' : `All ${total} metrics passed`,
-              [],
-            ];
+        : errored.length > 0
+          ? [`${errored.length} of ${countMetrics(total)} errored`, errored]
+          : undecided.length > 0
+            ? [
+                `${undecided.length} of ${countMetrics(total)} inconclusive`,
+                undecided,
+              ]
+            : [
+                total === 1 ? '1 metric passed' : `All ${total} metrics passed`,
+                [],
+              ];
 
     if (cause.length === 0) return `${headline}${naNote}.`;
     const names = cause.map(([name]) => name).join(', ');

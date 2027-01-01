@@ -264,6 +264,7 @@ def set_metric_override(
     is_successful: Optional[bool],
     automated_success: Optional[bool],
     has_override: bool,
+    not_applicable: bool,
 ) -> List[uuid.UUID]:
     """Mirror a reviewer's override of one metric's verdict on its combined row."""
     table = models.MetricResult
@@ -279,6 +280,7 @@ def set_metric_override(
             "is_successful": is_successful,
             "automated_success": automated_success,
             "has_override": has_override,
+            "not_applicable": not_applicable,
         },
         synchronize_session=False,
     )

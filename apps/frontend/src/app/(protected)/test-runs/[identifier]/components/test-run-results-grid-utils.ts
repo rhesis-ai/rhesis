@@ -9,11 +9,15 @@ import {
   getTestResultLabel,
   isPassedStatusName,
 } from '@/utils/test-result-status';
-import { applicableMetrics } from '@/constants/outcomes';
+import {
+  automatedMetrics,
+  automatedStatusOf,
+  automatedVerdicts,
+  NOT_APPLICABLE_LABEL,
+  type TestResultStatus,
+} from '@/constants/outcomes';
 import { getEndpointFailure } from '@/utils/endpoint-failure';
 import { getLatestPartAnnotationForResult } from './result-annotations';
-
-export const NOT_APPLICABLE_LABEL = 'Not applicable';
 
 export type TestResultDisplayStatus = {
   passed: boolean;
@@ -21,7 +25,8 @@ export type TestResultDisplayStatus = {
   count: string;
   isOverruled: boolean;
   hasConflict: boolean;
-  automatedPassed?: boolean;
+  /** What the metrics said before any person; null when none had anything to judge. */
+  automatedStatus?: TestResultStatus | null;
   hasExecutionError: boolean;
   /** Every metric was not applicable: no verdict to show, and nothing failed. */
   notApplicable?: boolean;
@@ -33,6 +38,14 @@ export type TestResultDisplayStatus = {
     newStatus: 'passed' | 'failed';
   };
 };
+
+/** Only an automated pass or fail can be disagreed with. */
+function contradicts(
+  annotationPassed: boolean,
+  automated: TestResultStatus | null
+): boolean {
+  return annotationPassed ? automated === 'Fail' : automated === 'Pass';
+}
 
 function truncateText(text: string, maxLength: number) {
   if (text.length <= maxLength) return text;
@@ -66,10 +79,22 @@ export function getEvaluationContent(test: TestResultDetail): string {
 }
 
 export function getFailedMetricNames(test: TestResultDetail): string[] {
-  const metrics = applicableMetrics(test.test_metrics?.metrics);
+  const metrics = automatedMetrics(test.test_metrics?.metrics);
   return Object.entries(metrics)
-    .filter(([_, metric]) => !metric.is_successful)
+    .filter(([_, metric]) => metric.is_successful === false)
     .map(([name]) => name);
+}
+
+/** Who gave the verdict shown, and whether it changed what the metrics said. */
+export function annotationTitle(
+  { hasConflict, automatedStatus }: TestResultDisplayStatus,
+  { newStatus, annotator }: { newStatus: string; annotator: string }
+): string {
+  const verdict = newStatus === 'passed' ? 'Pass' : 'Fail';
+  if (hasConflict) return `Changed to ${verdict} by ${annotator}`;
+  return automatedStatus === 'Pass' || automatedStatus === 'Fail'
+    ? `Confirmed by ${annotator}`
+    : `Set to ${verdict} by ${annotator}`;
 }
 
 export function getTestResultDisplayStatus(
@@ -77,13 +102,9 @@ export function getTestResultDisplayStatus(
   isMultiTurn: boolean
 ): TestResultDisplayStatus {
   if (isMultiTurn && test.test_output?.goal_evaluation) {
-    const allMetrics = applicableMetrics(test.test_metrics?.metrics);
+    const allMetrics = automatedMetrics(test.test_metrics?.metrics);
     const allMetricValues = Object.values(allMetrics);
     const hasTestMetrics = allMetricValues.length > 0;
-
-    const allCriteriaMet = hasTestMetrics
-      ? allMetricValues.every((m: MetricResult) => m.is_successful)
-      : test.test_output.goal_evaluation.all_criteria_met;
 
     const totalCriteria = hasTestMetrics
       ? allMetricValues.length
@@ -94,12 +115,16 @@ export function getTestResultDisplayStatus(
           c => c.met
         )?.length || 0;
 
-    const originalPassed = allCriteriaMet === true;
+    const automatedStatus = hasTestMetrics
+      ? automatedStatusOf(test.test_metrics?.metrics)
+      : test.test_output.goal_evaluation.all_criteria_met === true
+        ? 'Pass'
+        : 'Fail';
     const lastAnnotation = test.last_annotation;
 
     if (lastAnnotation && lastAnnotation.status?.name) {
       const annotationPassed = isPassedStatusName(lastAnnotation.status.name);
-      const hasConflict = annotationPassed !== originalPassed;
+      const hasConflict = contradicts(annotationPassed, automatedStatus);
 
       return {
         passed: getEffectiveTestResultStatus(test) === 'Pass',
@@ -107,7 +132,7 @@ export function getTestResultDisplayStatus(
         count: `${metCriteria}/${totalCriteria}`,
         isOverruled: true,
         hasConflict,
-        automatedPassed: originalPassed,
+        automatedStatus,
         hasExecutionError: false,
         annotationData: {
           annotator: lastAnnotation.user?.name || 'Unknown',
@@ -150,7 +175,7 @@ export function getTestResultDisplayStatus(
         count: `${metCriteria}/${totalCriteria}`,
         isOverruled: true,
         hasConflict: false,
-        automatedPassed: originalPassed,
+        automatedStatus,
         hasExecutionError: false,
         annotationData: {
           annotator: latestPartAnnotation.user?.name || 'Unknown',
@@ -167,20 +192,18 @@ export function getTestResultDisplayStatus(
       count: `${metCriteria}/${totalCriteria}`,
       isOverruled: false,
       hasConflict: false,
-      automatedPassed: originalPassed,
+      automatedStatus,
       hasExecutionError: false,
     };
   }
 
   const allMetrics = test.test_metrics?.metrics || {};
-  const metricValues = Object.values(applicableMetrics(allMetrics));
-  const totalMetrics = metricValues.length;
-  // Pre-annotation values: `originalPassed` below is the automated baseline the
+  const verdicts = automatedVerdicts(allMetrics);
+  const totalMetrics = verdicts.length;
+  // Pre-annotation values: `automatedStatus` below is the automated baseline the
   // conflict indicator compares the human verdict against, so a metric an
   // annotation already flipped must not move it.
-  const passedMetrics = metricValues.filter(
-    m => m.override?.original_value ?? m.is_successful
-  ).length;
+  const passedMetrics = verdicts.filter(Boolean).length;
   const hasExecutionError =
     !test.test_metrics || Object.keys(allMetrics).length === 0;
 
@@ -197,12 +220,14 @@ export function getTestResultDisplayStatus(
     };
   }
 
-  const originalPassed = passedMetrics === totalMetrics;
+  const automatedStatus = automatedStatusOf(allMetrics);
   const lastAnnotation = test.last_annotation;
+  const latestPartAnnotation = getLatestPartAnnotationForResult(test);
 
   if (
-    totalMetrics === 0 &&
+    !automatedStatus &&
     !lastAnnotation?.status?.name &&
+    !latestPartAnnotation?.status?.name &&
     getEffectiveTestResultStatus(test) !== 'Error'
   ) {
     return {
@@ -218,7 +243,7 @@ export function getTestResultDisplayStatus(
 
   if (lastAnnotation && lastAnnotation.status?.name) {
     const annotationPassed = isPassedStatusName(lastAnnotation.status.name);
-    const hasConflict = annotationPassed !== originalPassed;
+    const hasConflict = contradicts(annotationPassed, automatedStatus);
 
     return {
       passed: getEffectiveTestResultStatus(test) === 'Pass',
@@ -226,7 +251,7 @@ export function getTestResultDisplayStatus(
       count: `${passedMetrics}/${totalMetrics}`,
       isOverruled: true,
       hasConflict,
-      automatedPassed: originalPassed,
+      automatedStatus,
       hasExecutionError: false,
       annotationData: {
         annotator: lastAnnotation.user?.name || 'Unknown',
@@ -241,7 +266,6 @@ export function getTestResultDisplayStatus(
   // (e.g. an @mention annotation left on a specific metric). last_annotation only
   // tracks entity-level annotations, so without this the "Annotation" column
   // would read as unannotated even though the test has been annotated.
-  const latestPartAnnotation = getLatestPartAnnotationForResult(test);
   if (latestPartAnnotation?.status?.name) {
     const annotationPassed = isPassedStatusName(
       latestPartAnnotation.status.name
@@ -253,7 +277,7 @@ export function getTestResultDisplayStatus(
       count: `${passedMetrics}/${totalMetrics}`,
       isOverruled: true,
       hasConflict: false,
-      automatedPassed: originalPassed,
+      automatedStatus,
       hasExecutionError: false,
       annotationData: {
         annotator: latestPartAnnotation.user?.name || 'Unknown',
@@ -270,7 +294,7 @@ export function getTestResultDisplayStatus(
     count: `${passedMetrics}/${totalMetrics}`,
     isOverruled: false,
     hasConflict: false,
-    automatedPassed: originalPassed,
+    automatedStatus,
     hasExecutionError: false,
   };
 }

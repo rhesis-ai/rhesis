@@ -82,7 +82,11 @@ import { Endpoint } from '@/utils/api-client/interfaces/endpoint';
 import { useEndpointOptions, type EndpointOption } from '@/hooks/useEndpoints';
 import type { MetricDetail } from '@/utils/api-client/interfaces/metric';
 import SuggestionsDialog from './SuggestionsDialog';
-import { ScoreMetricsTooltip } from './scoreMetricsTooltip';
+import {
+  SCORE_CHIP_FOCUS,
+  ScoreMetricsTooltip,
+  UnlabelledChip,
+} from './scoreMetricsTooltip';
 import { metricRunsOnTestType } from '@/utils/metric-targets';
 import { TEST_TYPES } from '@/constants/test-types';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
@@ -154,7 +158,10 @@ function safeDecodeURIComponent(value: string): string {
 /**
  * Build a hierarchical tree from flat topic list and tests.
  */
-function buildTopicTree(topics: Topic[], tests: TestNode[]): TopicTreeNode[] {
+export function buildTopicTree(
+  topics: Topic[],
+  tests: TestNode[]
+): TopicTreeNode[] {
   const nodeMap = new Map<string, TopicTreeNode>();
 
   // Create nodes from topics
@@ -198,7 +205,12 @@ function buildTopicTree(topics: Topic[], tests: TestNode[]): TopicTreeNode[] {
   for (const test of tests) {
     if (!test.topic) continue;
     testCounts.set(test.topic, (testCounts.get(test.topic) || 0) + 1);
-    if (test.model_score !== null && test.model_score !== undefined) {
+    // Without a label there is no verdict, so its score of 0 means nothing.
+    if (
+      test.label &&
+      test.model_score !== null &&
+      test.model_score !== undefined
+    ) {
       scoreSums.set(
         test.topic,
         (scoreSums.get(test.topic) || 0) + test.model_score
@@ -235,9 +247,8 @@ function buildTopicTree(topics: Topic[], tests: TestNode[]): TopicTreeNode[] {
     scoreCount: number;
   } {
     let totalCount = node.directTestCount;
-    let scoreSum =
-      node.avgScore !== null ? node.avgScore * node.directTestCount : 0;
-    let scoreCount = node.avgScore !== null ? node.directTestCount : 0;
+    let scoreSum = scoreSums.get(node.path) ?? 0;
+    let scoreCount = scoreCounts.get(node.path) ?? 0;
 
     for (const child of node.children) {
       const childStats = computeTotals(child);
@@ -1202,6 +1213,12 @@ function TestDetailDrawer({
         </Box>
       )}
 
+      {!label && test?.metrics && (
+        <Box sx={{ mb: -3 }}>
+          <UnlabelledChip metrics={test.metrics} />
+        </Box>
+      )}
+
       {/* Topic */}
       <TextField
         select
@@ -1739,11 +1756,13 @@ function TestsList({
         const label = row.label;
         const score = params.value;
         if (!label) {
-          return <Chip label="N/A" size="small" variant="outlined" />;
+          return <UnlabelledChip metrics={row.metrics} />;
         }
         return (
           <ScoreMetricsTooltip metrics={row.metrics}>
             <Chip
+              tabIndex={0}
+              sx={SCORE_CHIP_FOCUS}
               label={score != null ? score.toFixed(2) : 'N/A'}
               size="small"
               color={getLabelColor(label)}

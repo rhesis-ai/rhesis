@@ -812,7 +812,8 @@ async def evaluate_suggestions_stream(
                         "error": stream_error_message(e),
                     }
 
-        if result.get("label") in ("pass", "fail"):
+        # Without a label too: a metric may reach no verdict, or have nothing to judge.
+        if not result["error"] and result["label"] != "error":
             evaluated += 1
 
         await fanout.emit(

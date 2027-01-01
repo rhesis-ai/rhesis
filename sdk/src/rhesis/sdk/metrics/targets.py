@@ -1322,7 +1322,7 @@ def _reason(target, rows, decided, passed, matched, is_successful) -> str:
         counted = f"No verdict for any of the {len(rows)} {_described(target, len(rows))}."
     skipped = sum(1 for row in rows if row.get(ResultKey.NOT_APPLICABLE))
     if skipped:
-        counted += f" {skipped} could not be judged: {_first_skipped_reason(rows)}"
+        counted += f" {skipped} not applicable: {_first_skipped_reason(rows)}"
     if matched > len(rows):
         counted += f" Only the first {len(rows)} of {matched} were judged."
     # Name the first failing span only when it cost the metric its pass.

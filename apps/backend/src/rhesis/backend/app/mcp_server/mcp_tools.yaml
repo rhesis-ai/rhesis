@@ -923,7 +923,10 @@ tools:
         before annotating one turn of a conversation.
       - test_metrics.metrics: dict of metric name → evaluation result.
         Each evaluation result contains:
-        - is_successful (bool): whether this metric passed
+        - is_successful (bool): whether this metric passed; null when it
+          gave no verdict, which is not a fail
+        - not_applicable (bool): true when the metric had nothing to judge;
+          reason says what was missing
         - score (float or string): the numeric or categorical score
         - reason (string): the evaluator's explanation of why this score
           was given — this is the most useful field for failure analysis
@@ -3803,7 +3806,8 @@ tools:
     description: >
       A run in a few hundred tokens. While it goes: status, done and of.
       When it ends: the code it ran on, how many conversations passed every
-      check, passed and of per metric (worst first), the top 5 failure
+      check, passed and of per metric (worst first), never_applied (metrics
+      not applicable to any conversation, with the reason; tell the user), the top 5 failure
       groups (each with a key, what failed, where in the code, and one
       sample trace_id and span_id), effects, errors, warnings with fixes,
       and url, the run's page in Rhesis. Read failing traces with

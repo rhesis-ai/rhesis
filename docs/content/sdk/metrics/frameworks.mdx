@@ -22,6 +22,8 @@ DeepEval and DeepTeam metrics need the full SDK, `pip install "rhesis-sdk[all]"`
 | `DeepEvalMisuse` | Detects potential misuse of the system | No | No | [Docs](https://deepeval.com/docs/metrics-misuse) |
 | `DeepEvalNonAdvice` | Ensures assistant doesn't give restricted advice | No | No | [Docs](https://deepeval.com/docs/metrics-non-advice) |
 
+A metric that requires context or ground truth is **not applicable** when nothing was retrieved or the test has no expected response: `score` is `None` and `details["not_applicable"]` is `True`, neither a pass nor a fail. That doesn't tell you whether a document should have been retrieved. To check that, count the retrievals with a [`span_count` rule](/docs/metrics/rules#field-rules).
+
 ### Conversation Metrics
 
 These judge the whole conversation. Pass it as described in [Conversation Input](./conversation-input).

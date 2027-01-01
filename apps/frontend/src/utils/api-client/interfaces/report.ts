@@ -110,6 +110,8 @@ export interface ReportMetricResult {
   kind: ReportMetricKind;
   passed: number;
   failed: number;
+  /** Results the metric had nothing to judge in; missing in older reports. */
+  not_applicable?: number;
   pass_rate?: number | null;
 }
 

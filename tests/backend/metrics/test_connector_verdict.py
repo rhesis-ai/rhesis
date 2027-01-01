@@ -167,3 +167,18 @@ def test_a_connector_that_sends_null_details_is_graded_without_raising():
     a_sync = asyncio.run(strategy.a_evaluate([config], _inputs()))[NAME]
     assert sync["is_successful"] is True
     assert a_sync["is_successful"] is True
+
+
+def test_a_metric_that_says_not_applicable_keeps_it():
+    details = {"not_applicable": True, "reason": "No documents."}
+    strategy = ConnectorStrategy(connector_metric_sender=_sender(None, details))
+    config = _config("numeric", threshold=0.5)
+    results = (
+        strategy.evaluate([config], _inputs()),
+        asyncio.run(strategy.a_evaluate([config], _inputs())),
+    )
+
+    for result in (r[NAME] for r in results):
+        assert (result["score"], result["is_successful"]) == (None, None)
+        assert result["not_applicable"] is True
+        assert result["reason"] == "No documents."
