@@ -18,7 +18,6 @@ import {
   TestDetail,
   TestUpdate,
 } from '@/utils/api-client/interfaces/tests';
-import { PromptUpdate } from '@/utils/api-client/interfaces/prompt';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { UUID } from 'crypto';
 import PersonIcon from '@mui/icons-material/Person';
@@ -376,17 +375,6 @@ export default function UpdateTest({
 
       const apiFactory = new ApiClientFactory();
       const testsClient = apiFactory.getTestsClient();
-      const promptsClient = apiFactory.getPromptsClient();
-
-      // First update the prompt if content has changed
-      if (formData.prompt_content !== test.prompt?.content && test.prompt_id) {
-        const promptUpdate: PromptUpdate = {
-          content: formData.prompt_content.trim(),
-          language_code: 'en', // Maintain existing language code
-        };
-
-        await promptsClient.updatePrompt(test.prompt_id, promptUpdate);
-      }
 
       // Convert priority from string to numeric value
       const priorityMap: Record<PriorityLevel, number> = {
@@ -448,6 +436,13 @@ export default function UpdateTest({
         owner_id: formData.owner_id || null,
         status_id: formData.status_id || null,
       };
+      if (formData.prompt_content !== test.prompt?.content && test.prompt_id) {
+        updateData.prompt = {
+          content: formData.prompt_content.trim(),
+          expected_response: test.prompt?.expected_response,
+          language_code: test.prompt?.language_code,
+        };
+      }
 
       await testsClient.updateTest(test.id, updateData);
       onSuccess?.();

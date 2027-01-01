@@ -38,6 +38,17 @@ function truncateText(text: string, maxLength: number) {
   return `${text.substring(0, maxLength)}...`;
 }
 
+/** The question a result was asked; an edited test no longer has that prompt. */
+export function getPromptContent(
+  test: TestResultDetail,
+  prompts: Record<string, { content: string }>
+): string | undefined {
+  return (
+    (test.prompt_id && prompts[test.prompt_id]?.content) ||
+    test.test?.prompt?.content
+  );
+}
+
 export function getGoalContent(
   test: TestResultDetail,
   prompts: Record<string, { content: string; name?: string }>,
@@ -46,10 +57,7 @@ export function getGoalContent(
   if (isMultiTurn) {
     return test.test_output?.test_configuration?.goal || 'N/A';
   }
-  if (test.prompt_id && prompts[test.prompt_id]) {
-    return prompts[test.prompt_id].content;
-  }
-  return test.test?.prompt?.content || 'N/A';
+  return getPromptContent(test, prompts) || 'N/A';
 }
 
 export function getEvaluationContent(test: TestResultDetail): string {

@@ -62,6 +62,7 @@ import {
   runsLabel,
   type ComparisonTest,
 } from './comparison-tests';
+import { getPromptContent } from './test-run-results-grid-utils';
 import { useTestRunUsage } from '../hooks/useTestRunUsage';
 import { useRunComparison } from '../hooks/useRunComparison';
 
@@ -499,10 +500,9 @@ export default function ComparisonView({
           );
         }
         // For single-turn tests, search in prompt and response
-        const promptContent =
-          test.current.prompt_id && prompts[test.current.prompt_id]
-            ? prompts[test.current.prompt_id].content.toLowerCase()
-            : '';
+        const promptContent = (
+          getPromptContent(test.current, prompts) || ''
+        ).toLowerCase();
         const responseContent =
           test.current.test_output?.output?.toLowerCase() || '';
         return promptContent.includes(query) || responseContent.includes(query);
@@ -545,12 +545,11 @@ export default function ComparisonView({
     }
 
     // For single-turn tests, show prompt
-    const promptId = test.prompt_id;
-    if (!promptId || !prompts[promptId]) {
+    const promptContent = getPromptContent(test, prompts);
+    if (!promptContent) {
       return `Test #${test.id.slice(0, 8)}`;
     }
 
-    const promptContent = prompts[promptId].content;
     if (promptContent.length <= maxLength) {
       return promptContent;
     }
@@ -948,9 +947,8 @@ export default function ComparisonView({
                 const promptContent = isMultiTurn
                   ? test.current.test_output?.test_configuration?.goal ||
                     'No goal available'
-                  : test.current.prompt_id && prompts[test.current.prompt_id]
-                    ? prompts[test.current.prompt_id].content
-                    : 'No prompt available';
+                  : getPromptContent(test.current, prompts) ||
+                    'No prompt available';
 
                 // Get responses/evaluations based on test type
                 const _responseLabel = isMultiTurn
@@ -1260,10 +1258,8 @@ export default function ComparisonView({
                 ? isMultiTurn
                   ? selectedTest.current.test_output?.test_configuration
                       ?.goal || 'No goal available'
-                  : selectedTest.current.prompt_id &&
-                      prompts[selectedTest.current.prompt_id]
-                    ? prompts[selectedTest.current.prompt_id].content
-                    : 'No prompt available'
+                  : getPromptContent(selectedTest.current, prompts) ||
+                    'No prompt available'
                 : ''}
             </Box>
           </Typography>

@@ -2,7 +2,10 @@ import React from 'react';
 import { render } from '@/test-utils';
 import { axe } from 'jest-axe';
 import GridBadge from '@/components/common/GridBadge';
-import { getTestResultDisplayStatus } from '../test-run-results-grid-utils';
+import {
+  getPromptContent,
+  getTestResultDisplayStatus,
+} from '../test-run-results-grid-utils';
 import type { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
 
 function result(metrics: Record<string, object>): TestResultDetail {
@@ -62,5 +65,21 @@ describe('getTestResultDisplayStatus', () => {
 
     expect(status.notApplicable).toBeUndefined();
     expect(status.passed).toBe(true);
+  });
+});
+
+describe('getPromptContent', () => {
+  const result = {
+    prompt_id: 'asked',
+    test: { id: 'test-1', prompt: { id: 'edited', content: 'New question' } },
+  } as unknown as TestResultDetail;
+
+  it('shows the question the result was asked', () => {
+    const prompts = { asked: { content: 'Old question' } };
+    expect(getPromptContent(result, prompts)).toBe('Old question');
+  });
+
+  it("falls back to the test's question when its prompt was replaced", () => {
+    expect(getPromptContent(result, {})).toBe('New question');
   });
 });

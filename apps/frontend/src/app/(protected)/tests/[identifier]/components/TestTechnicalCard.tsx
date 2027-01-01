@@ -137,10 +137,12 @@ export default function TestTechnicalCard({
   const handleSave = async (draft: PromptDraft) => {
     if (!test.prompt_id) return;
     const apiFactory = new ApiClientFactory();
-    const promptsClient = apiFactory.getPromptsClient();
-    await promptsClient.updatePrompt(test.prompt_id, {
-      content: draft.content,
-      expected_response: draft.expected_response,
+    await apiFactory.getTestsClient().updateTest(test.id, {
+      prompt: {
+        content: draft.content,
+        expected_response: draft.expected_response || undefined,
+        language_code: test.prompt?.language_code,
+      },
     });
     notifications.show('Prompts updated', {
       severity: 'success',
