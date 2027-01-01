@@ -74,3 +74,9 @@ class CompareRunsRequest(BaseModel):
         "previous, default_branch (the default branch's newest, also when this branch has runs), "
         "or a run id.",
     )
+    default_branch: Optional[str] = Field(
+        None,
+        max_length=255,
+        description="The repository's default branch, for baseline default_branch. Without it, "
+        "the one its test set files were synced from, else main or master.",
+    )
