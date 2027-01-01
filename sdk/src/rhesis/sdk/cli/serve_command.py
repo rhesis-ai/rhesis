@@ -28,6 +28,7 @@ from rhesis.sdk.cli.common import Api, CliError, output
 from rhesis.sdk.cli.connect_commands import FALLBACK_ENV_FILE, cmd_connect
 from rhesis.sdk.repo_settings import (
     ENV_API_KEY,
+    ENV_BASE_URL,
     SETTINGS_DIR,
     ensure_checkout_id,
     ensure_git_excluded,
@@ -124,6 +125,8 @@ def env_file_for(root: Path, requested: str) -> Path | None:
 
 def agent_environment(root: Path, env_file: Path) -> dict[str, str]:
     values = {k: v for k, v in dotenv_values(env_file).items() if v is not None}
+    if not values.get(ENV_API_KEY):  # the key is in the environment; its address may not be
+        values[ENV_BASE_URL] = resolve(root).api_url
     own = checkout_environment(ensure_checkout_id(root))
     named = values.setdefault("RHESIS_ENVIRONMENT", own)
     if named != own and is_checkout_environment(named):
@@ -249,6 +252,9 @@ def _connect_if_needed(root: Path, requested: str) -> Path:
     found = env_file_for(root, requested)
     if found is not None:
         return found
+    if os.environ.get(ENV_API_KEY) and _key_is_the_projects(Api()):
+        # As in a CI job: no new key for every run, and none left in a file.
+        return root / requested
     with contextlib.redirect_stdout(sys.stderr):  # so `--json` stays JSON
         cmd_connect(
             argparse.Namespace(env_file=str(root / requested), code=None, otlp=False, json=False)
@@ -257,6 +263,16 @@ def _connect_if_needed(root: Path, requested: str) -> Path:
     if found is None:
         raise CliError("rhesis connect wrote no key.", "Run `rhesis connect` and read its error.")
     return found
+
+
+def _key_is_the_projects(api: Api) -> bool:
+    """Whether an agent can connect with the key in the environment. An older key belongs to no
+    project, and one of another project would serve that one."""
+    try:
+        project = api.request("GET", "/tokens/current").get("project_id")
+    except CliError:
+        return False
+    return project is not None and project == api.settings.project_id
 
 
 def _registered(api: Api, function: str | None) -> bool:

@@ -102,6 +102,40 @@ def test_the_env_file_with_the_key_is_used(tmp_path):
     assert env_file_for(tmp_path, ".env") == tmp_path / ".env"
 
 
+def test_a_key_in_the_environment_is_used_as_it_is(api, api_key, repo, monkeypatch):
+    """A CI job has its key there. It gets no other one, and none is written to a file."""
+    monkeypatch.setenv("RHESIS_PROJECT_ID", "p-1")
+    api.route("GET", "/tokens/current", Reply(body={"project_id": "p-1"}))
+    api.route("GET", "/connector/check", Reply(body=CONNECTED))
+    started = []
+    monkeypatch.setattr(
+        serve_command, "start_supervisor", lambda *args: started.append(args) or _Child()
+    )
+
+    assert main(["serve", "bot.graph:ask"]) == 0
+
+    assert not any("enrollments" in r.path for r in api.requests)
+    assert not list(repo.glob(".env*"))
+    values = serve_command.agent_environment(repo, started[0][2])
+    assert (values["RHESIS_API_KEY"], values["RHESIS_PROJECT_ID"]) == (api_key, "p-1")
+    assert values["RHESIS_BASE_URL"] == api.url
+
+
+@pytest.mark.parametrize("belongs_to", [None, "p-2"])
+def test_a_key_the_agent_cannot_use_is_traded_for_one(api, api_key, repo, monkeypatch, belongs_to):
+    monkeypatch.setenv("RHESIS_PROJECT_ID", "p-1")
+    api.route("GET", "/tokens/current", Reply(body={"project_id": belongs_to}))
+    traded = []
+
+    def connect(args):
+        traded.append(args)
+        (repo / ".env").write_text("RHESIS_API_KEY=rh-agent\n")
+
+    monkeypatch.setattr(serve_command, "cmd_connect", connect)
+    assert serve_command._connect_if_needed(repo, ".env") == repo / ".env"
+    assert len(traded) == 1
+
+
 def test_stop_with_nothing_running(repo, capsys):
     assert main(["serve", "--stop"]) == 0
     assert "Nothing was running." in capsys.readouterr().out
