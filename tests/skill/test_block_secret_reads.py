@@ -2,6 +2,8 @@
 
 import importlib.util
 import json
+import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -71,6 +73,19 @@ def test_other_files(path):
         "declare -p GOOGLE_API_KEY",
         "typeset -x",
         "set",
+        "cat $(echo notes) .env",
+        "cat 2>/dev/null .env",
+        "cat .env > /tmp/copy",
+        "grep '>' .env",
+        'echo "$(cat .env)"',
+        "echo `cat .env`",
+        "diff <(cat .env) other",
+        "for f in a b; do cat .env; done",
+        'bash -c "cd app && cat .env"',
+        "eval 'cat .env'",
+        "bash <<'EOF'\ncat .env\nEOF",
+        "cat <<EOF\n$(cat .env)\nEOF",
+        "echo $((1 << 2))\ncat .env",
     ],
 )
 def test_bash_commands_that_print_secrets(command):
@@ -94,6 +109,16 @@ def test_bash_commands_that_print_secrets(command):
         "export FOO",
         "source .venv/bin/activate",
         "git status",
+        "python -c 'd = defaultdict(set)'",
+        "python - <<'PY'\nd = defaultdict(set)\nprint(env)\nPY",
+        "node -e 'const s = new Set(); (env) => env'",
+        "git commit -m 'docs: explain (env); cat .env is refused'",
+        "cat > .env <<'EOF'\nRHESIS_BASE_URL=http://localhost\nEOF",
+        "cat >> .env <<-EOF\n\tA=1\n\tEOF",
+        "grep -q RHESIS_API_KEY .env",
+        "grep -rn refund . --exclude=.env",
+        "sed -i '' 's/a/b/' .env",
+        "pytest tests 2>&1 | tail -5  # env",
     ],
 )
 def test_bash_commands_left_alone(command):
@@ -144,3 +169,21 @@ def test_the_mirror_ships_the_hook(tmp_path):
     assert (out / "hooks" / "block_secret_reads.py").is_file()
     assert "${CLAUDE_PLUGIN_ROOT}/hooks/block_secret_reads.py" in command["command"]
     assert not (out / "hooks" / "hooks.json").exists()
+
+
+def test_a_missing_hook_file_blocks_nothing(tmp_path):
+    """Python exits with 2 for a missing file, and Claude Code takes a 2 as "block this"."""
+    spec = importlib.util.spec_from_file_location("build_mirror", BUILD)
+    build = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build)
+    command = build.build_claude_hooks()["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+    env = {"PATH": os.environ["PATH"], "CLAUDE_PLUGIN_ROOT": str(tmp_path)}
+
+    done = subprocess.run(command, shell=True, env=env, input="{}", capture_output=True, text=True)
+    assert (done.returncode, done.stdout) == (0, "")
+
+    (tmp_path / "hooks").mkdir()
+    shutil.copy(HOOK, tmp_path / "hooks")
+    event = json.dumps({"tool_name": "Bash", "tool_input": {"command": "cat .env"}})
+    done = subprocess.run(command, shell=True, env=env, input=event, capture_output=True, text=True)
+    assert done.returncode == 0 and "deny" in done.stdout

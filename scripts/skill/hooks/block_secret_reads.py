@@ -8,8 +8,11 @@ the skill loads. A plugin hook runs on every tool call once the plugin is enable
 closes that gap.
 
 Covers the Read and Grep tools, and Bash commands that read a file (cat, grep, source, ...)
-or print the environment. Template files such as `.env.example` stay readable. Standard
-library only; any error lets the call through, so a broken hook never blocks the agent.
+or print the environment. Left alone are text that the shell doesn't run, such as quoted code
+or the body of a heredoc, and commands that only write to such a file. Template files such as
+`.env.example` stay readable. Runs on whatever `python3` the developer has, so standard library
+only and nothing newer than Python 3.9. Any error lets the call through, so a broken hook never
+blocks the agent.
 """
 
 from __future__ import annotations
@@ -42,7 +45,11 @@ READERS = {
     "dotenv", "column", "paste", "tr", "openssl",
 }  # fmt: skip
 ENV_PRINTERS = {"env", "printenv", "export", "declare", "typeset", "set"}
-SEGMENT_SPLIT = re.compile(r"\|\||&&|[|;&\n()]")
+SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
+# Words that can stand before a command.
+PREFIXES = {"sudo", "then", "do", "else", "!", "{", "time"}
+HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^'\n]+)'|\"([^\"\n]+)\"|\\?([^\s;&|<>()'\"]+))")
+WORD = re.compile(r"""[ \t]*((?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s;&|<>()'"\\])*)""", re.S)
 # Names a glob is tried against: one aimed at secrets matches some, a broad `*` is let through.
 SECRET_SAMPLES = (".env", ".env.local", ".env.production", "app.env", "id_rsa", "server.pem")
 BROAD_GLOBS = {"*", "**", "**/*"}
@@ -66,9 +73,120 @@ def is_secret_file(path: str) -> bool:
     return lower in KEY_NAMES or lower.endswith(KEY_EXTENSIONS)
 
 
+class Shell:
+    """Splits a command line into the simple commands that the shell would run.
+
+    Each is its text without redirects, plus the files that `<` feeds to it.
+    """
+
+    def __init__(self, text: str, quoted: bool = False) -> None:
+        self.text = text
+        self.commands: list[tuple[str, list[str]]] = []
+        self.heredocs: list[tuple[str, bool, bool, str]] = []
+        if quoted:
+            self._quoted(0, "")
+        else:
+            self._read(0, "")
+
+    def _read(self, i: int, end: str) -> int:
+        """Read up to *end*, and return where to go on."""
+        text, command, inputs = self.text, "", []
+        while i < len(text):
+            char, pair = text[i], text[i : i + 2]
+            if char == end:
+                i += 1
+                break
+            if char == "\\":
+                command += pair
+                i += 2
+            elif char == "'":
+                close = text.find("'", i + 1)
+                close = len(text) if close < 0 else close
+                command += text[i : close + 1]
+                i = close + 1
+            elif char == '"':
+                start, i = i, self._quoted(i + 1, '"')
+                command += text[start:i]
+            elif pair == "$(" or char == "`":
+                i = self._read(i + 1, "`") if char == "`" else self._read(i + 2, ")")
+                command += "$"
+            elif char == "#" and (not command or command[-1].isspace()):
+                newline = text.find("\n", i)
+                i = len(text) if newline < 0 else newline
+            elif pair == "<<" and text[i + 2 : i + 3] != "<" and (here := HEREDOC.match(text, i)):
+                dash, single, double, bare = here.groups()
+                quoted = bare is None or text[here.end() - len(bare) - 1] == "\\"
+                self.heredocs.append((single or double or bare, bool(dash), quoted, command))
+                i = here.end()
+            elif pair == "<<":
+                command += "<<<"
+                i += 3
+            elif char in "<>" and text[i + 1 : i + 2] != "(":
+                i, target = self._redirect(i)
+                command = re.sub(r"(^|\s)\d+$", r"\1", command)
+                if char == "<" and target:
+                    inputs.append(target)
+            elif pair == "&>":
+                i += 1
+            elif char in "|;&\n()":
+                self._add(command, inputs)
+                command, inputs = "", []
+                i += 1
+                if char == "(":
+                    i = self._read(i, ")")
+                elif char == "\n":
+                    i = self._skip_heredocs(i)
+            else:
+                command += char
+                i += 1
+        self._add(command, inputs)
+        return i
+
+    def _add(self, command: str, inputs: list[str]) -> None:
+        if command.strip() or inputs:
+            self.commands.append((command, inputs))
+
+    def _quoted(self, i: int, end: str) -> int:
+        """Skip text, but read the `$(commands)` in it, which the shell runs."""
+        while i < len(self.text):
+            if self.text[i] == end:
+                return i + 1
+            if self.text[i] == "\\":
+                i += 2
+            elif self.text.startswith("$(", i):
+                i = self._read(i + 2, ")")
+            elif self.text[i] == "`":
+                i = self._read(i + 1, "`")
+            else:
+                i += 1
+        return i
+
+    def _redirect(self, i: int) -> tuple[int, str]:
+        while i < len(self.text) and self.text[i] in "<>&|":
+            i += 1
+        word = WORD.match(self.text, i)
+        return word.end(), word[1].strip("\"'")
+
+    def _skip_heredocs(self, i: int) -> int:
+        """Skip the bodies that start here. One fed to a shell is a script, so that is read."""
+        while self.heredocs:
+            word, dash, quoted, command = self.heredocs.pop(0)
+            tabs = r"\t*" if dash else ""
+            close = re.compile(f"^{tabs}{re.escape(word)}$", re.M).search(self.text, i)
+            if not close:  # not a heredoc after all, such as `$((1 << 2))`
+                continue
+            body = self.text[i : close.start()]
+            if _command_word(_words(command))[0] in SHELLS:
+                self.commands += Shell(body).commands
+            elif not quoted:
+                self.commands += Shell(body, quoted=True).commands
+            i = close.end()
+        return i
+
+
 def _words(segment: str) -> list[str]:
     try:
-        return shlex.split(segment, comments=True)
+        return shlex.split(segment)
     except ValueError:
         return segment.split()
 
@@ -76,7 +194,7 @@ def _words(segment: str) -> list[str]:
 def _command_word(words: list[str]) -> tuple[str, list[str]]:
     """The command a segment runs, after `sudo`, `VAR=value` prefixes and paths."""
     rest = list(words)
-    while rest and (rest[0] == "sudo" or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", rest[0])):
+    while rest and (rest[0] in PREFIXES or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", rest[0])):
         rest = rest[1:]
     if not rest:
         return "", []
@@ -84,25 +202,39 @@ def _command_word(words: list[str]) -> tuple[str, list[str]]:
 
 
 def bash_reason(command: str) -> str | None:
-    for segment in SEGMENT_SPLIT.split(command):
-        words = _words(segment)
-        if not words:
-            continue
-        # `< .env` feeds the file to whatever runs.
-        for i, word in enumerate(words):
-            target = word[1:] if word.startswith("<") and len(word) > 1 else None
-            if word == "<" and i + 1 < len(words):
-                target = words[i + 1]
-            if target and is_secret_file(target):
-                return f"`{os.path.basename(target)}`"
-        name, args = _command_word(words)
-        if name in READERS:
-            for arg in args:
-                if is_secret_file(arg):
-                    return f"`{os.path.basename(arg)}`"
+    for segment, inputs in Shell(command).commands:
+        name, args = _command_word(_words(segment))
+        files = list(inputs)
+        if name in READERS and not _prints_nothing(name, args):
+            files += [a for a in args if not a.startswith("--exclude")]
+        for file in files:
+            if is_secret_file(file):
+                return f"`{os.path.basename(file)}`"
         if name in ENV_PRINTERS and _prints_environment(name, args):
             return "the environment"
+        script = _inner_script(name, args)
+        if script and (reason := bash_reason(script)):
+            return reason
     return None
+
+
+def _inner_script(name: str, args: list[str]) -> str:
+    """The commands in `bash -c "..."` and `eval "..."`."""
+    if name == "eval":
+        return " ".join(args)
+    if name in SHELLS:
+        for i, arg in enumerate(args[:-1]):
+            if re.fullmatch(r"-[a-z]*c", arg):
+                return args[i + 1]
+    return ""
+
+
+def _prints_nothing(name: str, args: list[str]) -> bool:
+    """`grep -q KEY .env` only answers yes or no, and `sed -i` only changes the file."""
+    flags = [a for a in args if re.match(r"-[A-Za-z]|--", a)]
+    if name in ("grep", "egrep", "fgrep", "rg"):
+        return any(f in ("--quiet", "--count") or re.fullmatch(r"-[a-zA-Z]*[qc]", f) for f in flags)
+    return name == "sed" and any(f.startswith(("-i", "--in-place")) for f in flags)
 
 
 def _prints_environment(name: str, args: list[str]) -> bool:

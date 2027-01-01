@@ -117,7 +117,8 @@ def build_claude_plugin() -> dict:
 
 def build_claude_hooks() -> dict:
     """Refuse reads of .env and key files from the first tool call, before any skill loads."""
-    command = f'python3 "${{CLAUDE_PLUGIN_ROOT}}/hooks/{SECRET_HOOK}"'
+    # `|| true`: Python exits with 2 when the file is missing, which would block every tool call.
+    command = f'python3 "${{CLAUDE_PLUGIN_ROOT}}/hooks/{SECRET_HOOK}" || true'
     return {
         "description": "Keep .env and key files out of the chat",
         "hooks": {
