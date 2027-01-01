@@ -206,7 +206,9 @@ def test_old_versions_stay_out_of_lists_counts_and_filters(sync, get):
     now = sync([a_test("a", "30 days", topic="New topic")], metrics=[{**METRIC, "threshold": 0.5}])
     sync([a_test("a", "40 days", topic="Branch topic")], branch="feature")
     tests = get("/tests/")
-    assert [t["id"] for t in tests.json() if t["topic"]["name"].endswith(" topic")] == [
+    # Other tests can leave one without a topic.
+    with_topic = [t for t in tests.json() if t["topic"]]
+    assert [t["id"] for t in with_topic if t["topic"]["name"].endswith(" topic")] == [
         ids(now)["a"]
     ]
     assert int(tests.headers["X-Total-Count"]) == len(tests.json())
