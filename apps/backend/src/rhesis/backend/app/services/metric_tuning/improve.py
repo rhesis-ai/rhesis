@@ -464,8 +464,6 @@ def explorer_rejections(
         entry = metrics[key]
         if not isinstance(entry, dict) or "is_successful" not in entry:
             continue
-        if entry.get("not_applicable"):
-            continue
 
         automated_pass = bool(entry.get("is_successful"))
         if annotation_passed(db, label) == automated_pass:
