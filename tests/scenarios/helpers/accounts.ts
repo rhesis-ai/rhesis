@@ -2,7 +2,7 @@
 import { type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { execFileSync } from 'child_process';
 import path from 'path';
-import { Scenario, FRONTEND, MAIL, MOCK_JUDGE, REPO, STAMP, STUB, named, sleep } from '../fixture';
+import { Scenario, FRONTEND, MAIL, MOCK_JUDGE, REPO, STAMP, STUB, named, psql, sleep } from '../fixture';
 import { question } from './common';
 
 export type Mail = { to: string[]; subject: string; text: string; links: string[] };
@@ -156,3 +156,7 @@ export async function stubSetup(sc: Scenario, acc: Account, n: number) {
   await sc.must('POST', `/test_sets/${set.id}/metrics/${metric.id}`, undefined, as(acc));
   return { endpoint: endpoint.id as string, set: set.id as string };
 }
+
+/** How many of an org's runs have ended. */
+export const finishedRuns = (orgId: string) =>
+  Number(psql(`SELECT count(*) FROM test_run r JOIN status s ON s.id = r.status_id WHERE r.organization_id = '${orgId}' AND s.name = 'Completed'`));

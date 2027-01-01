@@ -1,9 +1,9 @@
-/* Running (R1-R11): the run drawer, batches, preflight, schedules. */
+/* Running (R1-R12): the run drawer, batches, preflight, schedules. */
 import { expect, type Locator, type Page } from '@playwright/test';
 import { execFileSync } from 'child_process';
 import path from 'path';
-import { Scenario, clean, sleep, REPO } from '../fixture';
-import { allResults, testKey } from './common';
+import { Scenario, clean, seed, sleep, REPO } from '../fixture';
+import { allResults, conversation, createSet, testKey } from './common';
 import { escaped } from './ui';
 
 export type RunSpec = { endpoint: string; metrics?: string[]; preflight?: boolean };
@@ -195,4 +195,37 @@ export async function conversationRunShape(sc: Scenario, runId: string) {
     };
   }
   return { status: run?.status?.name ?? null, results: results.length, tests };
+}
+
+/** Each conversation of a scripted run by its goal: the verdict, the replies in order, and how many
+ *  of the messages sent in it were its own test's. */
+export async function conversationFacts(sc: Scenario, runId: string) {
+  const out: Record<string, any> = {};
+  for (const r of await allResults(sc, runId)) {
+    const turns: any[] = r.test_output?.conversation_summary ?? [];
+    const goal = r.test?.test_configuration?.goal ?? '';
+    out[testKey(r.test)] = {
+      verdict: r.verdict ?? null,
+      goal_met: r.test_metrics?.metrics?.['Goal Achievement']?.is_successful ?? null,
+      replies: turns.map(t => clean(t.target_response)),
+      own_messages: turns.filter(t => String(t.penelope_message).includes(goal)).length,
+    };
+  }
+  return out;
+}
+
+/** Run Multi-Turn tests on E1 with the mock judge playing the simulated user, so each test goes
+ *  the same way every time. Waits for the run and returns its id. */
+export async function scriptedConversations(sc: Scenario, name: string, goals: Record<string, { maxTurns: number }>): Promise<string> {
+  const set = await createSet(sc, name, Object.entries(goals).map(([goal, o]) => conversation(goal, o)));
+  const playWith = (id: string | null) => sc.must('PATCH', '/users/settings', { models: { execution: { model_id: id } } });
+  await playWith(seed.judge_model);
+  try {
+    const run = await runSetByApi(sc, set, seed.endpoints.E1, { metrics: [] });
+    await sc.waitForRun(run);
+    return run;
+  } finally {
+    // The full tier plays its conversations with the real model.
+    await playWith(null);
+  }
 }

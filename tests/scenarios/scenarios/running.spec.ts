@@ -1,4 +1,4 @@
-/* Running: R1-R11. */
+/* Running: R1-R12. */
 import { test, core, full, expect, seed, named, clean, rows, sleep, STUB } from '../fixture';
 import * as h from '../helpers';
 
@@ -235,5 +235,28 @@ test('R10 runs near the usage cap: each test counts once, a run past the cap is 
     } finally {
       await context.close();
     }
+  });
+});
+
+test('R12 Multi-Turn tests run side by side, each in its own conversation', core, async ({ sc }) => {
+  const lamp = named('R12 get a refund for the broken lamp');
+  const chair = named('R12 get a refund for the late chair');
+  const hurry = named('R12 get a refund in one message');
+  const run = await sc.step('Run three Multi-Turn tests at once', () =>
+    h.scriptedConversations(sc, named('R12 conversations'), { [lamp]: { maxTurns: 4 }, [chair]: { maxTurns: 4 }, [hurry]: { maxTurns: 1 } }));
+  expect.soft(sc.fact('status', (await sc.api('GET', `/test_runs/${run}`)).body?.status?.name)).toBe('Completed');
+  // The stub answers by turn number within a conversation: shared ones would skip a reply.
+  const played = sc.fact('conversations', await h.conversationFacts(sc, run));
+  const found = 'I found ORD-123456: delivered, 40 EUR. Shall I refund it?';
+  const refunded = { verdict: 'pass', goal_met: true, replies: [found, 'Done, 40 EUR refunded for ORD-123456.'] };
+  expect.soft(played).toEqual({
+    [`goal: ${clean(lamp)}`]: { ...refunded, own_messages: 2 },
+    [`goal: ${clean(chair)}`]: { ...refunded, own_messages: 2 },
+    [`goal: ${clean(hurry)}`]: { verdict: 'fail', goal_met: false, replies: [found], own_messages: 1 },
+  });
+  await sc.check('the result view shows both turns', async () => {
+    const v = sc.fact('view', await h.resultView(sc, run, /broken lamp/));
+    expect.soft(v.turns).toBe(2);
+    expect.soft(v.checks_line).toBe('1 of 1 check passed');
   });
 });

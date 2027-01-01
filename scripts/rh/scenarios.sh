@@ -297,6 +297,11 @@ run_scenarios() {
     STUB_PORT=$SCENARIO_STUB_PORT start_helper support_stub "$SCENARIO_STUB_PORT" /health "$SCRIPT_DIR/apps/backend" \
         uv run python "$SCENARIOS_DIR/servers/support_stub.py"
 
+    # Runs X6's Python metric. One serves every checkout, so a running one is reused.
+    docker build -q -t rhesis-code-runner:dev "$SCRIPT_DIR/apps/code-runner" >/dev/null 2>"$SCENARIOS_LOGS/code_runner-build.log" \
+        || die "Could not build the code runner" "See $SCENARIOS_LOGS/code_runner-build.log"
+    start_helper code_runner "$DEV_CODE_RUNNER_PORT" /health "$SCRIPT_DIR" ./rh dev code-runner
+
     # seed.py adds what previous.py didn't.
     [ "$from" = upgrade ] && { upgrade_start; seed=true; }
     # Before seeding, whose runs mail their owner.

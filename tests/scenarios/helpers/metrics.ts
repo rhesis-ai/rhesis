@@ -1,4 +1,4 @@
-/* Metrics (X1-X4): the metric editor, cards and attaching metrics. */
+/* Metrics (X1-X6): the metric editor, cards and attaching metrics. */
 import { expect } from '@playwright/test';
 import { Scenario, clean, rows } from '../fixture';
 import { choose, nameBox, previewText, startFrom, toast } from './ui';

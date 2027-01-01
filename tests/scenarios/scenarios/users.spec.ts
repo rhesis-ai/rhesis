@@ -1,5 +1,6 @@
-/* Users and admin: U1-U5. */
+/* Users and admin: U1-U8. */
 import path from 'path';
+import type { Page } from '@playwright/test';
 import { test, core, expect, seed, named, clean, rows, psql, FRONTEND, sleep } from '../fixture';
 import * as h from '../helpers';
 
@@ -162,4 +163,137 @@ test('U3 deleting an org removes its rows and keeps every other org\'s', core, a
   const lost = Object.entries(othersBefore).filter(([t, n]) => (othersAfter[t] ?? 0) < n).map(([t]) => t);
   expect.soft(sc.fact('other_orgs_tables_that_lost_rows', lost)).toEqual([]);
   expect.soft((await sc.api('GET', `/test_sets/${seed.UT1.set}`)).status, 'a main-org set still opens').toBe(200);
+});
+
+test('U6 leave an organization, remove a member, and the owner leaves last', core, async ({ sc, browser }) => {
+  const owner = await h.accountWithOrg(sc, 'owner', { edition: 'enterprise' });
+  const orgName = (await sc.must('GET', `/organizations/${owner.orgId}`, undefined, h.as(owner))).name;
+  const join = async (label: string) => {
+    const email = h.address(label);
+    return { email, id: (await sc.must('POST', '/users/', { email, name: `Scenario ${label}`, send_invite: false }, h.as(owner))).id as string };
+  };
+  const leaver = await join('leaver');
+  await sc.must('POST', `/projects/${owner.projectId}/members`, { user_id: leaver.id }, h.as(owner));
+  const removed = await join('removed');
+  const orgOf = (id: string) => psql(`SELECT coalesce(organization_id::text, 'none') FROM "user" WHERE id = '${id}'`);
+  const leave = async (page: Page) => {
+    await page.goto('/organizations/settings?tab=danger');
+    await page.getByRole('button', { name: 'Leave Organization' }).click();
+    const dialog = page.getByRole('alertdialog');
+    await dialog.getByRole('textbox').fill(orgName);
+    await dialog.getByRole('button', { name: 'Leave Organization' }).click();
+  };
+  const { context, page } = await h.signInAs(sc, browser, owner.userId, owner.email, 'owner', owner.projectId);
+  try {
+    await sc.step('The owner cannot leave while others are in it', async () => {
+      await leave(page);
+      await expect(page.getByText(/You own this organization/).first()).toBeVisible({ timeout: 30_000 });
+    });
+    expect.soft(sc.fact('owner_still_in', orgOf(owner.userId) === owner.orgId)).toBe(true);
+
+    await sc.step('The owner removes a member on the team page', async () => {
+      await page.goto('/organizations/settings?tab=team');
+      const row = page.getByRole('row').filter({ hasText: removed.email });
+      await row.hover();
+      await row.getByRole('button', { name: 'Remove from organization' }).click();
+      const done = page.waitForResponse(r => r.url().includes(`/users/${removed.id}`) && r.request().method() === 'DELETE');
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Remove from Organization' }).click();
+      expect((await done).status()).toBe(200);
+      await expect(row).toHaveCount(0, { timeout: 30_000 });
+    });
+    expect.soft(sc.fact('removed_member_org', orgOf(removed.id))).toBe('none');
+
+    const member = await h.signInAs(sc, browser, leaver.id, leaver.email, 'leaver', owner.projectId);
+    try {
+      await sc.step('A member leaves', async () => {
+        await member.page.goto('/architect');
+        await h.skipSurvey(member.page);
+        await leave(member.page);
+        await member.page.waitForURL(u => !u.pathname.startsWith('/organizations'), { timeout: 60_000 });
+      });
+    } finally {
+      await member.context.close();
+    }
+    expect.soft(sc.fact('leaver_org', orgOf(leaver.id))).toBe('none');
+
+    await sc.step('Alone, the owner can leave', async () => {
+      await leave(page);
+      await page.waitForURL(u => !u.pathname.startsWith('/organizations'), { timeout: 60_000 });
+    });
+    expect.soft(sc.fact('owner_org', orgOf(owner.userId))).toBe('none');
+  } finally {
+    await context.close();
+  }
+});
+
+test('U7 a custom role allows what it grants, until it changes', core, async ({ sc, browser }) => {
+  const admin = sc.page;
+  const role = named('U7 Test author');
+  const openRoles = () => admin.goto('/organizations/settings?tab=roles');
+  const setLevel = async (area: string, level: string) => {
+    const box = admin.getByRole('dialog').getByText(area, { exact: true }).locator('xpath=ancestor::*[.//button[text()="Manage"]][1]');
+    await box.getByRole('button', { name: level, exact: true }).click();
+  };
+  await sc.step('Create the role: edit tests, nothing else', async () => {
+    await openRoles();
+    await admin.getByRole('button', { name: /new role/i }).click();
+    await admin.getByRole('dialog').getByLabel('Role name').fill(role);
+    await setLevel('Test Resources', 'Edit');
+    await admin.getByRole('dialog').getByRole('button', { name: 'Create role' }).click();
+    await expect(admin.getByText(role)).toBeVisible({ timeout: 30_000 });
+  });
+  const email = h.address('author');
+  const member = await sc.must('POST', '/users/', { email, name: email, send_invite: false }, { project: null });
+  await sc.must('POST', `/projects/${seed.projects.P}/members`, { user_id: member.id });
+  await sc.step('Give it to a member on the team page', async () => {
+    await admin.goto('/organizations/settings?tab=team');
+    await admin.getByPlaceholder('Search team members…').fill(email);
+    const saved = admin.waitForResponse(r => r.url().includes(`/organization-members/${member.id}/role`) && r.request().method() === 'PUT');
+    await admin.getByRole('row').filter({ hasText: email }).getByRole('combobox', { name: 'Role' }).click();
+    await admin.getByRole('option', { name: role, exact: true }).click();
+    expect((await saved).status()).toBe(200);
+  });
+  const { context, page } = await h.signInAs(sc, browser, member.id, email, 'author');
+  try {
+    const createTest = async () => (await h.apiAs(page, 'POST', '/tests/', { ...h.question(named('U7 written by the author')), project_id: seed.projects.P })).status;
+    expect.soft(sc.fact('edit_tests', {
+      test: await createTest(),
+      audit_log: (await h.apiAs(page, 'GET', '/audit-events/?limit=1', undefined, null)).status,
+      invite: (await h.apiAs(page, 'POST', '/users/', { email: h.address('uninvited'), send_invite: false }, null)).status,
+    })).toEqual({ test: 200, audit_log: 403, invite: 403 });
+    await sc.step('Lower the role to viewing tests', async () => {
+      await openRoles();
+      // The cell covers its own button (MUI tooltip clone), so dispatch the click.
+      await admin.getByRole('row').filter({ hasText: role }).getByRole('button', { name: 'Edit role' }).dispatchEvent('click');
+      await setLevel('Test Resources', 'View');
+      await admin.getByRole('dialog').getByRole('button', { name: 'Save changes' }).click();
+      await expect(admin.getByRole('dialog')).toBeHidden({ timeout: 30_000 });
+    });
+    // Roles are cached for a short while.
+    await expect.poll(createTest, { timeout: 90_000, intervals: [3000] }).toBe(403);
+    expect.soft(sc.fact('reads_tests', (await h.apiAs(page, 'GET', '/tests/?limit=1')).status)).toBe(200);
+  } finally {
+    await context.close();
+  }
+});
+
+test('U8 delete a test set and restore it with its tests and run', core, async ({ sc }) => {
+  const page = sc.page;
+  const set = await h.createSet(sc, named('U8 set'), [h.question(named('U8 answer in JSON: status of ORD-123456?')), h.question(named('U8 what is your refund policy?'))]);
+  const run = await h.freshRuleRun(sc, set);
+  const before = (await h.runFacts(sc, run)).counts;
+  await sc.step('Delete the set on its page', async () => {
+    await page.goto(`/test-sets/${set}`);
+    await page.getByRole('button', { name: 'Delete test set' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.waitForURL(u => u.pathname === '/test-sets', { timeout: 60_000 });
+  });
+  expect.soft(sc.fact('deleted_status', (await sc.api('GET', `/test_sets/${set}`)).status)).toBe(410);
+  await sc.step('Open it again and restore it', async () => {
+    await page.goto(`/test-sets/${set}`);
+    await page.getByRole('button', { name: 'Restore' }).click();
+    await expect(page.getByRole('button', { name: 'Execute test set', exact: true })).toBeVisible({ timeout: 60_000 });
+  });
+  expect.soft(sc.fact('tests_after', (await h.testsInSet(sc, set)).length)).toBe(2);
+  expect.soft(sc.fact('run_after', (await h.runFacts(sc, run)).counts)).toEqual(before);
 });

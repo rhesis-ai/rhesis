@@ -38,19 +38,18 @@ accounts than they allow in an hour). It also holds a licence key pair made for 
 the seed signs an enterprise licence with. The pair only works on this local stack.
 
 `./rh scenarios` checks the backend and frontend answer, starts the helpers (mock judge, support
-stub, mail catcher, mock identity provider, connector app, and in the full tier the travel agent),
-seeds when needed, runs Playwright one
-scenario at a time and prints a pass/fail summary with the outcome file, video and trace of each
-failure. It stops the helpers when it ends. It seeds again by itself when the database was reset
-since the last seed. All ports come from `scripts/rh/ports.sh`, so two worktrees can run the
-suite at once. A helper that already answers its health check is reused; anything else on its
-port stops the run.
+stub, mail catcher, mock identity provider, code runner, connector app, and in the full tier the
+travel agent), seeds when needed, runs Playwright one scenario at a time and prints a pass/fail
+summary with the outcome file, video and trace of each failure. It stops the helpers when it ends.
+It seeds again by itself when the database was reset since the last seed. All ports come from
+`scripts/rh/ports.sh`, so two worktrees can run the suite at once. A helper that already answers its
+health check is reused; anything else on its port stops the run.
 
 | Tier        | Needs                                                                                                                                                                    | Takes            |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------- |
-| `core`      | the dev stack; judges run on the mock judge, endpoints are the stub                                                                                                      | about 20 minutes |
+| `core`      | the dev stack; judges run on the mock judge, endpoints are the stub                                                                                                      | about 25 minutes |
 | `full-only` | the stack's real model in `apps/backend/.env` (`DEFAULT_*_MODEL` and its key), and `GEMINI_API_KEY` there for the travel agent (Vertex credentials alone don't start it) | about 20 minutes |
-| `full`      | both of the above, in one run                                                                                                                                            | about 40 minutes |
+| `full`      | both of the above, in one run                                                                                                                                            | about 45 minutes |
 
 The real-model scenarios (Penelope conversations, generation, the Architect, the travel agent)
 make a few hundred calls on a small, cheap model.
@@ -63,9 +62,9 @@ seeds it through its own API with `seed/previous.py`. Then it runs this checkout
 stops if one fails (output in `out/logs/upgrade-migrate.log`). It starts this checkout's backend and
 worker itself and checks that the release's data reads back as it was: tests (what each asks and
 expects), a run's answers and verdicts, a file, an annotation, a report, and an Explorer session with
-its outputs and labels, which must also still run. A tier other than core also runs a Multi-Turn set
-on the release and annotates its first turn, then checks its turns, status and turn annotation. If
-something doesn't read back, the scenarios still run and the run fails at the end. `seed.py` adds
+its outputs and labels, which must also still run. It also runs a Multi-Turn set on the release and
+annotates its first turn, then checks its turns, status and turn annotation. If something doesn't
+read back, the scenarios still run and the run fails at the end. `seed.py` adds
 the rest of the seed, then the tier runs. Stop your own backend and worker first and leave the frontend running. It needs Docker
 Desktop, because the release's containers reach the helpers on `host.docker.internal` and on Linux
 the helpers listen only on 127.0.0.1.
@@ -92,9 +91,10 @@ release's run against this one, and labels each `same`, `differs`, `fixed` or `b
 
 ## Scenarios
 
-`@core` scenarios are deterministic. The stub's replies decide every rule metric, so they assert
-exact verdicts. `@full` scenarios use the real model and assert only shape (counts within limits,
-a verdict present, the asked kind of test), never text.
+`@core` scenarios are deterministic. The stub's replies decide every rule metric, and the mock judge
+plays the simulated user of their Multi-Turn tests, so they assert exact verdicts. `@full` scenarios
+use the real model and assert only shape (counts within limits, a verdict present, the asked kind of
+test), never text.
 
 | Id  | Tier | What it checks                                                                                                                                                                                                                                                                                                                  |
 | --- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -121,6 +121,7 @@ a verdict present, the asked kind of test), never text.
 | R9  | core | Cancel a run in flight                                                                                                                                                                                                                                                                                                          |
 | R10 | core | Near the usage cap: each test counts once (not its judge calls), a run past the cap gets a 402, the usage page shows the count                                                                                                                                                                                                  |
 | R11 | full | Run on a real agent over the SDK connector (the travel agent)                                                                                                                                                                                                                                                                   |
+| R12 | core | Run three Multi-Turn tests at once: each keeps to its own conversation, two reach their goal and one runs out of turns                                                                                                                                                                                                          |
 | A1  | core | Result view of a Single-Turn test: tabs, checks and one score per metric                                                                                                                                                                                                                                                        |
 | A2  | core | Run grid status filter and pagination                                                                                                                                                                                                                                                                                           |
 | A3  | core | Compare two runs of a set                                                                                                                                                                                                                                                                                                       |
@@ -131,11 +132,13 @@ a verdict present, the asked kind of test), never text.
 | A7  | core | The endpoint report panel                                                                                                                                                                                                                                                                                                       |
 | A8  | core | Re-score a run with another metric: a new run, the old one unchanged                                                                                                                                                                                                                                                            |
 | A9  | core | A saved report's numbers                                                                                                                                                                                                                                                                                                        |
+| A10 | core | 320 failed tests and over 100 runs: Insights counts them all, and its link lists every failed test                                                                                                                                                                                                                              |
 | X1  | core | Create a rule metric and a judge metric with targets and preview                                                                                                                                                                                                                                                                |
 | X2  | core | Attach metrics to a requirement and a set                                                                                                                                                                                                                                                                                       |
 | X3  | full | Improve a metric from annotated tuning cases                                                                                                                                                                                                                                                                                    |
 | X4  | full | Generate a metric from a prompt                                                                                                                                                                                                                                                                                                 |
 | X5  | core | Create a judge with `@Expected response` in the app: it is stored as `{{ expected.response }}`, listed first, and runs only on the test that has one; an unknown name is refused                                                                                                                                                |
+| X6  | core | Write a metric in Python in the app, try it, save it and run it; its code can read no files                                                                                                                                                                                                                                     |
 | P1  | core | Stub and OTLP traces arrive and are scored by project trace metrics                                                                                                                                                                                                                                                             |
 | P2  | core | Trace list filters                                                                                                                                                                                                                                                                                                              |
 | P3  | core | Re-score production traces in place                                                                                                                                                                                                                                                                                             |
@@ -146,11 +149,15 @@ a verdict present, the asked kind of test), never text.
 | G4  | core | MCP schedule tools: create, pause, run now                                                                                                                                                                                                                                                                                      |
 | G6  | core | SDK: pull a set, edit, push, export CSV                                                                                                                                                                                                                                                                                         |
 | G7  | core | `rhesis migrate` copies a project and verifies                                                                                                                                                                                                                                                                                  |
+| G8  | core | `rhesis run` with a test set pulled into a file: it starts a local agent, tests it and stops it, and says the fixed agent is better                                                                                                                                                                                             |
 | U1  | core | A viewer can't edit tests or schedules, a member can (RBAC, magic-link sign-in)                                                                                                                                                                                                                                                 |
 | U2  | core | The audit log records test, set, schedule and run changes                                                                                                                                                                                                                                                                       |
 | U3  | core | Deleting an org with runs and schedules (the operator procedure) removes all its rows and keeps every other org's                                                                                                                                                                                                               |
 | U4  | core | Sign in, switch project, land on the Architect                                                                                                                                                                                                                                                                                  |
 | U5  | core | A connector app registers on this SDK; the PyPI release registers or is told which version to install                                                                                                                                                                                                                           |
+| U6  | core | A member leaves the organization, the owner removes another, and the owner can leave only when alone                                                                                                                                                                                                                            |
+| U7  | core | A custom role made on the Roles tab allows what it grants and nothing else; lowering it takes the access away                                                                                                                                                                                                                   |
+| U8  | core | Delete a test set on its page and restore it, with its tests and run                                                                                                                                                                                                                                                            |
 | S1  | core | Add a model provider on the models page; Connect waits for a passing connection test; a wrong endpoint fails the test                                                                                                                                                                                                           |
 | S2  | core | Test an unsaved and a saved endpoint, and from the endpoint page                                                                                                                                                                                                                                                                |
 | S3  | full | Auto-configure an endpoint from its URL; the mapping it finds answers                                                                                                                                                                                                                                                           |
@@ -171,8 +178,9 @@ a verdict present, the asked kind of test), never text.
 | I2  | core | An API client trades an identity provider token for API access; read scope can't write; rotating and disabling cut it off                                                                                                                                                                                                       |
 | I3  | core | A finished run mails its owner; a schedule mails when set to "always" and not when set to "never"                                                                                                                                                                                                                               |
 | I4  | core | Sign in with a link from the mail; the link works once                                                                                                                                                                                                                                                                          |
-| I5  | core | Sign up with a password, verify the address from the mail, sign in; a wrong password is refused                                                                                                                                                                                                                                 |
+| I5  | core | Sign up with a password, verify the address from the mail, sign in; a wrong password is refused; reset it from the mail                                                                                                                                                                                                         |
 | I6  | core | Set up SSO on the SSO tab with the mock identity provider; a member signs in through it, an unknown address doesn't                                                                                                                                                                                                             |
+| I7  | core | `rhesis login` is allowed in the browser; signing the app out on the API tokens page ends it                                                                                                                                                                                                                                    |
 
 Ids follow the original scenario list. R11 is R3's real-agent half, split out so R3 stays
 deterministic. Not carried over:
@@ -197,7 +205,7 @@ is fixed. It carries a `bug` annotation, which the summary prints under the fail
 Second", a connector key, an enterprise licence for RBAC, the audit log and OTLP ingest, the mock
 judge as the evaluation model, three stub endpoints, four metrics, test sets TS1-TS3 and the variant sets
 UT1, UT2, UT6 and UT10, then finished runs, a saved report and production traffic. Generation and
-Penelope keep the stack's default model.
+Penelope keep the stack's default model, except while a core scenario plays its conversations.
 
 ## Add a scenario
 

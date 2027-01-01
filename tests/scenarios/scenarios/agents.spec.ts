@@ -1,4 +1,6 @@
-/* Agents and tools: G1-G4, G6, G7. */
+/* Agents and tools: G1-G4, G6-G8. */
+import fs from 'fs';
+import path from 'path';
 import { test, core, full, expect, seed, named, clean, rows, sortBy, BACKEND, STAMP } from '../fixture';
 import * as h from '../helpers';
 
@@ -153,4 +155,46 @@ test('G7 rhesis migrate copies a project to another project', core, async ({ sc 
     { prompt: 'G7 refund policy?', expected_response: '30 days', topic: 'Returns/Gifts' },
   ]);
   expect.soft(copy['G7 conversations']?.tests).toMatchObject([{ goal: 'G7 get a refund', instructions: 'Be polite.', max_turns: 3 }]);
+});
+
+const LOCAL_AGENT = (policy: string) => `from rhesis.sdk import endpoint
+
+
+@endpoint()
+def ask(input: str) -> dict:
+    return {"output": "${policy}"}
+`;
+
+test('G8 rhesis run tests a local agent from a test set file, and compares after a change', core, async ({ sc }) => {
+  test.setTimeout(15 * 60_000);
+  const { projectId } = await h.sandboxProject(sc, 'G8 Local agent', 'G8 Support');
+  const set = await h.createSet(sc, 'G8 refunds', Array.from({ length: 6 }, (_, i) => h.question(`G8 question ${i + 1}: how long do I have for a refund?`)), projectId);
+  const rule = await sc.must('POST', '/metrics/', {
+    name: 'G8 Names the days', class_name: 'FieldRule', metric_type: 'rule', backend_type: 'rhesis', evaluation_prompt: 'Rule', score_type: 'numeric',
+    min_score: 0, max_score: 1, threshold: 1, threshold_operator: '>=', project_id: projectId, config: { field: 'output', op: 'contains', value: '30 days', target: { on: 'turn' } },
+  });
+  await sc.must('POST', `/test_sets/${set}/metrics/${rule.id}`);
+  const cli = h.cliHome(sc, named('G8 Local agent'));
+  const agent = (policy: string) => fs.writeFileSync(path.join(cli.dir, 'agent.py'), LOCAL_AGENT(policy));
+  try {
+    await sc.step('Sign the command line in', () => h.signInCli(sc, cli));
+    fs.writeFileSync(path.join(cli.dir, '.gitignore'), '.env\n__pycache__/\n');
+    agent('Ask our support team.');
+    const pulled = await sc.step('Move the test set into a file', async () => cli.run(['pull', 'G8 refunds']));
+    expect(sc.fact('pull', { rc: pulled.rc, line: clean(pulled.out).match(/Wrote \S+: \d+ tests/)?.[0] })).toEqual({ rc: 0, line: 'Wrote .rhesis/test-sets/g8-refunds.yaml: 6 tests' });
+    cli.git('add', '.');
+    cli.git('commit', '-qm', 'agent');
+
+    const verdict = (out: string) => out.match(/G8 Names the days: (\d+ of \d+)/)?.[1] ?? null;
+    const first = await sc.step('Run it: the agent starts, answers and stops', async () => cli.run(['run', 'agent:ask', '--repeats', '1']));
+    expect.soft(sc.fact('first_run', { rc: first.rc, passed: verdict(first.out) })).toEqual({ rc: 0, passed: '0 of 6' });
+    agent('You have 30 days.');
+    const second = await sc.step('Fix the agent and run again', async () => cli.run(['run', 'agent:ask', '--repeats', '1']));
+    expect.soft(sc.fact('second_run', { rc: second.rc, passed: verdict(second.out), better: /^Verdict: better /m.test(second.out) })).toEqual({ rc: 0, passed: '6 of 6', better: true });
+    expect.soft(sc.fact('agent_still_running', /\(connected\)/.test(cli.run(['check']).out)), 'the agent stops with the run').toBe(false);
+    expect.soft(sc.fact('inventory', (await h.projectInventory(sc, projectId)).sets), 'the file is the same test set').toEqual([{ name: 'G8 refunds', tests: 6, multi_turn: 0 }]);
+  } finally {
+    cli.run(['serve', '--stop']);
+    cli.remove();
+  }
 });
