@@ -114,10 +114,10 @@ class SourceGrounding:
                 failure = e
                 failed_in_a_row += 1
                 if fails_every_call(e) or failed_in_a_row == _MAX_FAILED_CHUNKS_IN_A_ROW:
-                    break
+                    # Also after some tests, so the caller learns why the rest is missing.
+                    raise
 
-        # Also after some tests, so the caller learns why the rest is missing.
-        if failure is not None and (not yielded or fails_every_call(failure)):
+        if failure is not None and not yielded:
             raise failure
 
     def _compute_tests_per_chunk(self, num_tests: int, chunks: List[Chunk]) -> list[int]:

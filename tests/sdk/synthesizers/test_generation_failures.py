@@ -166,13 +166,21 @@ def test_an_error_about_one_prompt_does_not_stop_the_others(kind, error):
 
 
 @both_types
+@pytest.mark.parametrize(
+    "fail",
+    [
+        {"<1>": ModelCallRefused("daily limit")},
+        {f"<{i}>": RuntimeError("daily limit") for i in (1, 2, 3)},
+    ],
+    ids=["refused", "three in a row"],
+)
 @pytest.mark.asyncio
-async def test_a_stream_says_why_it_ends_early(kind):
-    model = ScriptedModel({"<1>": ModelCallRefused("daily limit")})
+async def test_a_stream_says_why_it_ends_early(kind, fail):
+    model = ScriptedModel(fail)
     tests = []
 
-    with pytest.raises(ModelCallRefused, match="daily limit"):
-        async for test in _build(kind, model, sources=3).generate_stream(num_tests=3):
+    with pytest.raises(Exception, match="daily limit"):
+        async for test in _build(kind, model, sources=5).generate_stream(num_tests=5):
             tests.append(test)
 
     assert _names(tests) == ["S0"]
