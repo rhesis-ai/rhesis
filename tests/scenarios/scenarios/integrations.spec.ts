@@ -116,7 +116,7 @@ test('I5 sign up, sign in with a password and reset it', core, async ({ sc, brow
     });
     await sc.step('The reset link a second time is refused', async () => {
       const again = await sc.api('POST', '/auth/reset-password', { token: resetLink.searchParams.get('token'), new_password: `${h.PASSWORD}-3` }, h.ANON);
-      expect.soft(sc.fact('reused_reset_link_works', again.status < 400)).toBe(false);
+      expect.soft(sc.fact('reused_reset_link_status', again.status)).toBe(400);
     });
     await sc.step('Only the new password signs in', async () => {
       await page.goto('about:blank');
