@@ -151,6 +151,9 @@ test('S6 create a project, switch to it, and its data stays its own', core, asyn
     await page.getByLabel('Project Name').fill(name);
     await page.getByLabel('Description').fill('Release scenario S6');
     await page.getByRole('button', { name: 'Continue' }).click();
+    // The button moves when the owner's details arrive, and a click just then is lost.
+    await expect(page.getByRole('button', { name: 'Create Project' })).toBeVisible();
+    await expect(page.getByText('Loading owner details...')).toHaveCount(0);
     await page.getByRole('button', { name: 'Create Project' }).click();
     await page.waitForURL(u => !u.pathname.startsWith('/projects/create-new'), { timeout: 60_000 });
   });

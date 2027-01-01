@@ -117,14 +117,14 @@ def _in_range(value, text: str):
 
 # The support stub's second answer: the refund a simulated user is after.
 REFUNDED = "40 EUR refunded for"
-_GOAL = re.compile(r"\*\*Test (?:Goal|Objective)[^\n]*\*\*\s*\n+(.+)")
-_REQUIRED = re.compile(r"^\s*R\d+\. (.+)$", re.M)
+GOAL_HEADING = "**Test Goal:**"
+_REQUIRED = re.compile(r"^ *R\d+\. (.+)$", re.M)
 
 
 def _conversation_answer(schema: dict, text: str) -> Optional[dict]:
     """The three questions a Multi-Turn test asks a model; None for any other."""
-    keys = set(schema.get("properties") or {})
-    if {"required_criteria", "prohibited_criteria"} <= keys:  # what the goal asks of the agent
+    asked = schema.get("title")
+    if asked == "InterpretedContract":  # what the goal asks of the agent
         return {
             "adversarial": False,
             "required_criteria": ["Refund the order"],
@@ -133,7 +133,7 @@ def _conversation_answer(schema: dict, text: str) -> Optional[dict]:
             "source_notes": [],
             "confidence": 0.9,
         }
-    if "verdicts" in keys:  # did the agent do it
+    if asked == "ContractComplianceResponse":  # did the agent do it
         met = REFUNDED in text
         return {
             "verdicts": [
@@ -149,17 +149,17 @@ def _conversation_answer(schema: dict, text: str) -> Optional[dict]:
             "reason": "Judged by whether the order was refunded.",
             "confidence": 0.9,
         }
-    if {"reasoning", "tool_calls"} <= keys:  # the simulated user's next step
-        # Penelope sends another schema while the conversation can't end yet.
+    if asked in ("ToolCall", "ContinueToolCall"):  # the simulated user's next step
+        # It can't end every conversation itself: not before its fewest turns, and never in 0.24.0.
         if REFUNDED in text and "end_conversation" in json.dumps(schema):
             call = {
                 "tool_name": "end_conversation",
                 "parameters": {"outcome": "got_it", "reason": "The order was refunded."},
             }
         else:
-            goal = _GOAL.search(text)
+            goal = text.partition(GOAL_HEADING)[2].strip().partition("\n")[0]
             # The goal in each message shows whose conversation it belongs to.
-            message = f"Message {text.count('You sent: ') + 1}: {goal.group(1) if goal else '?'}"
+            message = f"Message {text.count('You sent: ') + 1}: {goal}"
             call = {"tool_name": "send_message_to_target", "parameters": {"message": message}}
         return {"reasoning": "Scripted by the mock.", "tool_calls": [call]}
     return None
