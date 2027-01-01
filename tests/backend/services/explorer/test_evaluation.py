@@ -17,7 +17,7 @@ from rhesis.backend.app.services.explorer.evaluation import (
     aggregate_metric_verdict,
     run_metrics_on_text,
 )
-from rhesis.sdk.metrics import MetricConfig
+from rhesis.sdk.metrics import MetricConfig, MetricResult
 from rhesis.sdk.metrics.providers.native.code_metric import CodeMetric
 
 _FACTORY_PATCH = "rhesis.sdk.metrics.factory.MetricFactory.create"
@@ -559,6 +559,21 @@ class TestRunMetricsOnText:
         results = await run_metrics_on_text([_code_metric(_RAN)], "Hi", "Hello")
         assert results["Code"]["is_successful"] is True
         assert "error" not in results["Code"]
+
+    async def test_no_verdict_and_no_score_stays_out_of_the_mean(self):
+        undecided = MagicMock()
+        undecided.name = "Undecided"
+        undecided.a_evaluate = AsyncMock(
+            return_value=MetricResult(score=None, details={"is_successful": None})
+        )
+        results = await run_metrics_on_text(
+            [_code_metric(_RAN), (undecided, MetricConfig(class_name="X"))], "Hi", "Hello"
+        )
+        verdict = aggregate_metric_verdict(results, ["Code", "Undecided"])
+
+        assert verdict.label == ""
+        assert verdict.model_score == 1.0
+        assert verdict.metrics["Undecided"]["score"] == 0.0
 
     async def test_an_error_in_the_code_is_an_error(self):
         failed = {**_RAN, "status": "error", "score": None, "error": {"message": "boom"}}

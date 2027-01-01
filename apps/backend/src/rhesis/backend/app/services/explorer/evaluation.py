@@ -139,9 +139,9 @@ def aggregate_metric_verdict(
     if not valid:
         return None
 
-    # A metric with nothing to judge has no say.
+    # Only real scores count: not one with nothing to judge, or with no verdict and no score.
     applied = {k: v for k, v in valid.items() if not v.get("not_applicable")}
-    scores = [v.get("score", 0.0) for v in applied.values()]
+    scores = [s for v in applied.values() if (s := v.get("score", 0.0)) is not None]
     execution, verdict = classify_metrics(valid)
     return MetricVerdict(
         label=_EXPLORER_LABEL_BY_OUTCOME[outcome_of(execution, verdict).value],
@@ -262,7 +262,7 @@ async def run_metrics_on_text(
 
         score = result.score
         if score is None or not isinstance(score, (int, float)):
-            score = 0.0 if is_successful else 1.0
+            score = None if is_successful is None else 0.0 if is_successful else 1.0
 
         reason = details.get("reason")
         serialized_details = _serialize_details_for_api(details)
@@ -355,7 +355,8 @@ def _collect_evaluation_targets(
         # A person's label counts as a label here, the same as a metric's. It
         # lives in an annotation rather than the metadata, so leaving it out
         # would re-score exactly the tests someone has already judged.
-        already_labelled = bool(meta.get("label", "").strip()) or any(
+        # Metrics without a label mean it was judged, with no verdict.
+        already_labelled = bool(meta.get("label", "").strip() or meta.get("metrics")) or any(
             label_of(annotation) for annotation in entity_level(annotations.get(t.id, ()))
         )
         if not overwrite and already_labelled:
@@ -479,7 +480,7 @@ async def evaluate_tests_for_explorer_set(
                     {
                         "label": _metric_label(r),
                         "labeler": key,
-                        "model_score": r.get("score", 0.0),
+                        "model_score": r.get("score") or 0.0,
                     }
                     for key, r in verdict.per_metric.items()
                     if not r.get("not_applicable")

@@ -204,7 +204,13 @@ class TestEvaluateSuggestionsStream:
         self, test_db: Session, test_org_id, authenticated_user_id
     ):
         """Every suggestion gets an item event, followed by a single summary."""
-        run_metrics = AsyncMock(return_value={"Correctness": {"score": 1.0, "is_successful": True}})
+        # The second reaches no verdict, which still counts as evaluated.
+        run_metrics = AsyncMock(
+            side_effect=[
+                {"Correctness": {"score": 1.0, "is_successful": True}},
+                {"Correctness": {"score": None, "is_successful": None}},
+            ]
+        )
 
         with (
             patch(_RESOLVE_METRICS_PATCH, return_value=[]),
@@ -230,7 +236,8 @@ class TestEvaluateSuggestionsStream:
         assert summary == [{"type": "summary", "evaluated": 2, "total": 2}]
         assert events[-1]["type"] == "summary"
         assert {i["index"] for i in items} == {0, 1}
-        assert all(i["label"] == "pass" and i["error"] is None for i in items)
+        assert {i["label"] for i in items} == {"pass", ""}
+        assert all(i["error"] is None for i in items)
 
     async def test_missing_output_is_unlabeled_and_excluded_from_evaluated(
         self, test_db: Session, test_org_id, authenticated_user_id

@@ -202,7 +202,12 @@ function buildTopicTree(topics: Topic[], tests: TestNode[]): TopicTreeNode[] {
   for (const test of tests) {
     if (!test.topic) continue;
     testCounts.set(test.topic, (testCounts.get(test.topic) || 0) + 1);
-    if (test.model_score !== null && test.model_score !== undefined) {
+    // Without a label there is no verdict, so its score of 0 means nothing.
+    if (
+      test.label &&
+      test.model_score !== null &&
+      test.model_score !== undefined
+    ) {
       scoreSums.set(
         test.topic,
         (scoreSums.get(test.topic) || 0) + test.model_score
@@ -1203,6 +1208,12 @@ function TestDetailDrawer({
               </Typography>
             </ScoreMetricsTooltip>
           )}
+        </Box>
+      )}
+
+      {!label && test?.metrics && (
+        <Box sx={{ mb: -3 }}>
+          <UnlabelledChip metrics={test.metrics} />
         </Box>
       )}
 
