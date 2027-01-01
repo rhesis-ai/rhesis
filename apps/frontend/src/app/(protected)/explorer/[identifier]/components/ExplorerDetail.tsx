@@ -158,7 +158,10 @@ function safeDecodeURIComponent(value: string): string {
 /**
  * Build a hierarchical tree from flat topic list and tests.
  */
-function buildTopicTree(topics: Topic[], tests: TestNode[]): TopicTreeNode[] {
+export function buildTopicTree(
+  topics: Topic[],
+  tests: TestNode[]
+): TopicTreeNode[] {
   const nodeMap = new Map<string, TopicTreeNode>();
 
   // Create nodes from topics
@@ -244,9 +247,8 @@ function buildTopicTree(topics: Topic[], tests: TestNode[]): TopicTreeNode[] {
     scoreCount: number;
   } {
     let totalCount = node.directTestCount;
-    let scoreSum =
-      node.avgScore !== null ? node.avgScore * node.directTestCount : 0;
-    let scoreCount = node.avgScore !== null ? node.directTestCount : 0;
+    let scoreSum = scoreSums.get(node.path) ?? 0;
+    let scoreCount = scoreCounts.get(node.path) ?? 0;
 
     for (const child of node.children) {
       const childStats = computeTotals(child);
