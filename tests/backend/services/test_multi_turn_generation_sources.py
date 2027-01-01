@@ -154,3 +154,28 @@ def test_job_saves_the_source_on_the_tests(
     assert [_source_names({"metadata": t.test_metadata}) for t in saved.tests] == [
         ["Refund policy"]
     ] * 2
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        (
+            "/services/generate/tests",
+            {
+                "test_type": "Multi-Turn",
+                "config": {"generation_prompt": "A shop assistant", "requirements": ["Accuracy"]},
+            },
+        ),
+        (
+            "/services/generate/multiturn-tests",
+            {"generation_prompt": "A shop assistant", "requirements": ["Accuracy"]},
+        ),
+    ],
+)
+def test_preview_works_without_sources(authenticated_client, model, path, body):
+    response = authenticated_client.post(path, json={**body, "num_tests": 1})
+
+    assert response.status_code == 200, response.text
+    (test,) = response.json()["tests"]
+    assert _source_names(test) == []
