@@ -1,6 +1,6 @@
-/* Results and analysis: A1-A9. Read-only scenarios use the seeded runs (UT8, UT9); scenarios that
+/* Results and analysis: A1-A10. Read-only scenarios use the seeded runs (UT8, UT9); scenarios that
  * change a run (A4, A8) make their own rule run first. */
-import { test, core, expect, seed, clean, rows } from '../fixture';
+import { test, core, expect, seed, named, clean, rows } from '../fixture';
 import * as h from '../helpers';
 
 const UT8 = () => seed.UT8;
@@ -63,11 +63,13 @@ test('A5 insights: filter sections and grouping by category and topic', core, as
 });
 
 test('A5b insights split into Single-Turn and Multi-Turn tests', core, async ({ sc }) => {
-  const filters = { test_run_ids: [UT8().single_run] };
+  const conversations = await sc.step('Run two Multi-Turn tests', () =>
+    h.scriptedConversations(sc, named('A5b conversations'), { [named('A5b get a refund')]: { maxTurns: 3 }, [named('A5b get a refund in one message')]: { maxTurns: 1 } }));
+  const filters = { test_run_ids: [UT8().single_run, conversations] };
   const typeId = async (name: string) => rows((await sc.api('GET', `/type_lookups/?$filter=type_name eq 'TestType' and type_value eq '${name}'&limit=1`)).body)[0]?.id;
-  const count = async (name: string) => (await h.insightsQuery(sc, { filters: { ...filters, test_type_ids: [await typeId(name)] } })).rows.map((r: any) => r.count ?? 0);
-  expect.soft(sc.fact('single', await count('Single-Turn'))).toEqual([9]);
-  expect.soft(sc.fact('multi', await count('Multi-Turn'))).toEqual([0]);
+  const count = async (name: string) => (await h.insightsQuery(sc, { filters: { ...filters, test_type_ids: [await typeId(name)] } })).rows.map((r: any) => ({ count: r.count, passed: r.passed, failed: r.failed }));
+  expect.soft(sc.fact('single', await count('Single-Turn'))).toEqual([{ count: 9, passed: 1, failed: 8 }]);
+  expect.soft(sc.fact('multi', await count('Multi-Turn'))).toEqual([{ count: 2, passed: 1, failed: 1 }]);
 });
 
 test('A6 export results to CSV', core, async ({ sc }) => {
@@ -102,4 +104,57 @@ test('A9 open a saved report', core, async ({ sc }) => {
   expect.soft(r.title).toBe('UT9 Saved report');
   expect.soft(r.totals).toMatchObject({ results: 9, passed: 1, failed: 8, errored: 0 });
   expect.soft(r.rendered_pass_rate).toBe('11.1%');
+});
+
+test('A10 insights and the Tests page with hundreds of failed tests and over 100 runs', core, async ({ sc, browser }) => {
+  test.setTimeout(20 * 60_000);
+  const tests = 320;
+  const runs = 105;
+  // Its own org, so the numbers on the page are this scenario's alone.
+  const acc = await h.accountWithOrg(sc, 'large', { edition: 'enterprise' });
+  const { endpoint } = await h.stubSetup(sc, acc, 1);
+  const rule = await sc.must('POST', '/metrics/', {
+    name: 'Reply is JSON', class_name: 'FieldRule', metric_type: 'rule', backend_type: 'rhesis', evaluation_prompt: 'Rule', score_type: 'numeric',
+    min_score: 0, max_score: 1, threshold: 1, threshold_operator: '>=', project_id: acc.projectId, config: { field: 'output', op: 'is_json', target: { on: 'turn' } },
+  }, h.as(acc));
+  const execute = async (name: string, asks: string[]) => {
+    const set = await sc.must('POST', '/test_sets/bulk', { name, project_id: acc.projectId, test_set_type: 'Single-Turn', tests: asks.map(a => h.question(a)) }, h.as(acc));
+    return async () => (await sc.must('POST', `/test_sets/${set.id}/execute/${endpoint}`, {
+      execution_options: { execution_mode: 'Parallel' }, metrics: [{ id: rule.id, name: rule.name }],
+    }, h.as(acc))).test_run_id as string;
+  };
+  // None of the answers is JSON, so every test fails. The small set's test passes.
+  const large = await sc.step(`Run ${tests} tests that fail`, async () =>
+    (await execute('Large set', Array.from({ length: tests }, (_, i) => `A10 question ${i + 1}: what is your refund policy?`)))());
+  expect.soft(sc.fact('large_run', await sc.waitForRun(large, 10 * 60_000, h.as(acc)))).toBe('Completed');
+  await sc.step(`Run one passing test ${runs - 1} times`, async () => {
+    const again = await execute('Small set', ['A10 answer in JSON: status of ORD-123456?']);
+    // An org may have 10 jobs at once.
+    for (let done = 1; done < runs; done = await h.finishedRuns(acc.orgId)) {
+      const group = Math.min(8, runs - done);
+      await Promise.all(Array.from({ length: group }, again));
+      await expect.poll(() => h.finishedRuns(acc.orgId), { timeout: 3 * 60_000, intervals: [500] }).toBe(done + group);
+    }
+  });
+
+  const { context, page } = await h.signInAs(sc, browser, acc.userId, acc.email, 'large', acc.projectId);
+  try {
+    await sc.step('Open the insights of the endpoint', async () => {
+      await page.goto('/insights');
+      const failed = page.getByRole('button', { name: 'View failed test results' });
+      await expect(failed).toBeEnabled({ timeout: 60_000 });
+      const main = clean(await page.locator('main').innerText());
+      expect.soft(sc.fact('insights', main.match(/\d+\/\d+ test results passed, \d+\/\d+ failed/)?.[0]))
+        .toBe(`${runs - 1}/${tests + runs - 1} test results passed, ${tests}/${tests + runs - 1} failed`);
+    });
+    await sc.step('Follow the link to the failed tests', async () => {
+      await page.getByRole('button', { name: 'View failed test results' }).click();
+      await page.waitForURL(/\/tests\?/, { timeout: 60_000 });
+      await expect(page.getByText(`1–25 of ${tests}`)).toBeVisible({ timeout: 60_000 });
+      await page.getByRole('button', { name: /next page/i }).first().click();
+      await expect(page.getByText(`26–50 of ${tests}`)).toBeVisible({ timeout: 30_000 });
+    });
+  } finally {
+    await context.close();
+  }
 });

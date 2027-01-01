@@ -1,4 +1,4 @@
-/* Results and analysis (A1-A9): the result drawer, run grid, comparison, annotations, insights,
+/* Results and analysis (A1-A10): the result drawer, run grid, comparison, annotations, insights,
  * CSV export, the endpoint report, re-score and saved reports. */
 import { expect, type Page } from '@playwright/test';
 import fs from 'fs';

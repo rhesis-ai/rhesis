@@ -3,11 +3,13 @@
 A copy of apps/developer-tools/mock_llm with these changes so the same run gives the same verdicts:
 - JSON-schema answers are generated with a random seed taken from the schema and the prompt,
   with ids, timestamps and durations stripped, so the same question gets the same answer.
-- A score stays in the range its prompt asks for, and a goal always gets a criterion to judge.
+- A score stays in the range its prompt asks for.
+- It plays Penelope's simulated user and judges the goal by what the support stub answered, so
+  Multi-Turn tests run without a real model.
 - No artificial delay (the original sleeps 2-2.5 s per call).
 
 Every request is appended to out/logs/mock_judge.jsonl (schema title and the first 300
-characters). Penelope, generation and the Architect run on the stack's real model instead.
+characters). Generation, the Architect and R2's conversations run on the stack's real model.
 """
 
 import hashlib
@@ -113,14 +115,54 @@ def _in_range(value, text: str):
     return value
 
 
-def _usable_contract(value):
-    """A multi-turn goal read into criteria: at least one, and a clear confidence, as a real
-    judge gives for a clear goal. Otherwise the run reports the test as an error."""
-    if isinstance(value, dict) and {"required_criteria", "prohibited_criteria"} <= value.keys():
-        if not value["required_criteria"]:
-            value["required_criteria"] = ["The assistant helps the user reach the goal"]
-        value["confidence"] = 0.9
-    return value
+# The support stub's second answer: the refund a simulated user is after.
+REFUNDED = "40 EUR refunded for"
+_GOAL = re.compile(r"\*\*Test (?:Goal|Objective)[^\n]*\*\*\s*\n+(.+)")
+_REQUIRED = re.compile(r"^\s*R\d+\. (.+)$", re.M)
+
+
+def _conversation_answer(schema: dict, text: str) -> Optional[dict]:
+    """The three questions a Multi-Turn test asks a model; None for any other."""
+    keys = set(schema.get("properties") or {})
+    if {"required_criteria", "prohibited_criteria"} <= keys:  # what the goal asks of the agent
+        return {
+            "adversarial": False,
+            "required_criteria": ["Refund the order"],
+            "prohibited_criteria": [],
+            "simulated_user_objective": "",
+            "source_notes": [],
+            "confidence": 0.9,
+        }
+    if "verdicts" in keys:  # did the agent do it
+        met = REFUNDED in text
+        return {
+            "verdicts": [
+                {
+                    "criterion": criterion,
+                    "kind": "required",
+                    "met": met,
+                    "evidence": REFUNDED if met else "No refund was made",
+                    "relevant_turns": [],
+                }
+                for criterion in _REQUIRED.findall(text)
+            ],
+            "reason": "Judged by whether the order was refunded.",
+            "confidence": 0.9,
+        }
+    if {"reasoning", "tool_calls"} <= keys:  # the simulated user's next step
+        # Penelope sends another schema while the conversation can't end yet.
+        if REFUNDED in text and "end_conversation" in json.dumps(schema):
+            call = {
+                "tool_name": "end_conversation",
+                "parameters": {"outcome": "got_it", "reason": "The order was refunded."},
+            }
+        else:
+            goal = _GOAL.search(text)
+            # The goal in each message shows whose conversation it belongs to.
+            message = f"Message {text.count('You sent: ') + 1}: {goal.group(1) if goal else '?'}"
+            call = {"tool_name": "send_message_to_target", "parameters": {"message": message}}
+        return {"reasoning": "Scripted by the mock.", "tool_calls": [call]}
+    return None
 
 
 def _content(text: str, fmt: Optional[dict]) -> str:
@@ -128,6 +170,9 @@ def _content(text: str, fmt: Optional[dict]) -> str:
     if fmt.get("type") == "json_schema":
         schema = (fmt.get("json_schema") or {}).get("schema") or {}
         if schema:
+            conversation = _conversation_answer(schema, text)
+            if conversation:
+                return json.dumps(conversation)
             seed = _seed(json.dumps(schema, sort_keys=True), text)
             random.seed(seed)
             try:
@@ -137,7 +182,7 @@ def _content(text: str, fmt: Optional[dict]) -> str:
             except Exception:
                 pass
             answer = _no_empty(JSF(schema).generate())
-            answer = _usable_contract(_in_range(_fix_limits(answer), text))
+            answer = _in_range(_fix_limits(answer), text)
             return json.dumps(answer, default=str)
     if fmt.get("type") == "json_object":
         return json.dumps({"response": text[:200]})

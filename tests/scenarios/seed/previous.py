@@ -6,7 +6,6 @@ host.docker.internal. Never prints a key.
 """
 
 import json
-import os
 import sys
 
 import seed
@@ -179,15 +178,22 @@ def release_run(state, P):
     }
 
 
+def play_with(model):
+    """The model Penelope runs on; None is the stack's own."""
+    req("PATCH", "/users/settings", json={"models": {"execution": {"model_id": model}}})
+
+
 def release_conversation(state, P):
-    """A conversation run with a reviewer's verdict on its first turn (full tier: Penelope
-    needs the real model)."""
+    """A conversation run with a reviewer's verdict on its first turn. The mock judge plays the
+    simulated user."""
     # Its own set: the release caches the judge's reading of each goal on the test, and R2
     # needs TS2 read by this checkout.
     goal = seed.conversation("Get a refund for ORD-123456", 3, tool_calls=seed.REFUND_CALLS)
     ts = seed.new_set(P, "Release conversation", [goal])
+    play_with(state["judge_model"])
     run = seed.execute(P, ts, state["endpoints"]["E1"])
     print("release conversation run", seed.wait_run(P, run), flush=True)
+    play_with(None)
     res = next(r for r in seed.results(P, run) if r.get("test_output"))
     statuses = {s["name"]: s["id"] for s in rows(req("GET", "/statuses/?limit=100"))}
     fail = statuses.get("Fail") or statuses["Failed"]
@@ -265,8 +271,7 @@ def seed_release():
     save(state)
     release_run(state, P)
     release_explorer(state, P)
-    if os.environ.get("SCENARIO_TIER", "core") != "core":
-        release_conversation(state, P)
+    release_conversation(state, P)
     state["release"]["sets"] = SENT
     save(state)
     print("release seeded", flush=True)

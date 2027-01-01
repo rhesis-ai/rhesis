@@ -1,6 +1,7 @@
-/* Metrics: X1-X5. */
+/* Metrics: X1-X6. */
 import { test, core, full, expect, seed, named, clean, rows, sleep } from '../fixture';
 import * as h from '../helpers';
+import { nameBox, toast } from '../helpers/ui';
 
 
 test('X1 create a rule metric and a judge metric with targets, preview, save', core, async ({ sc }) => {
@@ -116,6 +117,67 @@ test('X5 a judge that compares with @Expected response runs only where the test 
     });
     expect.soft(sc.fact('unknown.status', r.status)).toBe(422);
     expect.soft(JSON.stringify(r.body)).toContain('expected.response');
+  });
+  await sc.api('DELETE', `/metrics/${metric.id}`);
+});
+
+// One entry per line; the editor indents the body by itself.
+const ORDER_CHECK = [
+  'import re',
+  '',
+  'def evaluate(output):',
+  'found = re.search("order_id", output)',
+  'return {"score": bool(found), "reason": "Names the order." if found else "Names no order."}',
+];
+
+test('X6 a metric written in Python: try it, save it, and it judges a run', core, async ({ sc }) => {
+  const name = named('X6 Names the order');
+  const page = sc.page;
+  await sc.step('Write the code and try it on recent traces', async () => {
+    await page.goto('/metrics');
+    await page.getByRole('button', { name: 'Create metric', exact: true }).first().click();
+    await page.getByRole('menuitem', { name: 'Code', exact: true }).click();
+    const code = page.getByTestId('code-fields');
+    await expect(code.locator('.monaco-editor').first()).toContainText('evaluate', { timeout: 60_000 });
+    await code.locator('.monaco-editor').first().click();
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.press('Delete');
+    for (const line of ORDER_CHECK) {
+      await page.keyboard.insertText(line);
+      await page.keyboard.press('Enter');
+    }
+    const tried = page.waitForResponse(r => r.url().includes('/metrics/code/try'));
+    await page.getByRole('button', { name: 'Try it' }).click();
+    const body = await (await tried).json();
+    expect.soft(sc.fact('try', { ran: body.rows?.length > 0, errors: (body.rows ?? []).filter((r: any) => r.error).length })).toEqual({ ran: true, errors: 0 });
+    await sc.checkpoint('tried');
+  });
+  await sc.step('Save it', async () => {
+    await nameBox(page).fill(name);
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    // A model reviews the code first; without one the save goes on after a wait.
+    await page.getByRole('button', { name: 'Create Metric' }).click();
+    await toast(page, /Metric created/, 60_000);
+  });
+  const metric = await h.findMetric(sc, name);
+  const json = named('X6 answer in JSON: what is the status of ORD-123456?');
+  const plain = named('X6 what is your refund policy?');
+  const set = await h.createSet(sc, named('X6 set'), [h.question(json), h.question(plain)]);
+  const run = await h.runSetByApi(sc, set, seed.endpoints.E1, { metrics: [{ id: metric.id, name }] });
+  expect.soft(sc.fact('run.status', await sc.waitForRun(run))).toBe('Completed');
+  const got: Record<string, any> = {};
+  for (const r of await h.allResults(sc, run)) {
+    const [m] = Object.values<any>(r.test_metrics?.metrics ?? {});
+    got[h.resultKey(r)] = { verdict: r.verdict, reason: m?.reason };
+  }
+  expect.soft(sc.fact('results', got)).toEqual({
+    [clean(json).slice(0, 80)]: { verdict: 'pass', reason: 'Names the order.' },
+    [clean(plain).slice(0, 80)]: { verdict: 'fail', reason: 'Names no order.' },
+  });
+  await sc.check('the code can read no files', async () => {
+    const r = await sc.api('POST', '/metrics/code/try', { project_id: sc.project, target: 'turn', code: 'def evaluate(output):\n    return bool(open("/etc/passwd").read())\n' });
+    const rowsTried = r.body?.rows ?? [];
+    expect.soft(sc.fact('reads_a_file', { status: r.status, errors: rowsTried.length > 0 && rowsTried.every((x: any) => x.error && x.is_successful == null) })).toEqual({ status: 200, errors: true });
   });
   await sc.api('DELETE', `/metrics/${metric.id}`);
 });

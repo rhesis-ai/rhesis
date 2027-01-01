@@ -1,4 +1,4 @@
-/* Integrations and sign-in: I1-I6. Mail goes to the mail catcher, SSO to the mock IdP. */
+/* Integrations and sign-in: I1-I7. Mail goes to the mail catcher, SSO to the mock IdP. */
 import { test, core, expect, seed, named, clean, rows, IDP, BACKEND, STAMP } from '../fixture';
 import * as h from '../helpers';
 
@@ -38,7 +38,7 @@ test('I4 sign in with a link from the mail', core, async ({ sc, browser }) => {
   }
 });
 
-test('I5 sign up and sign in with a password', core, async ({ sc, browser }) => {
+test('I5 sign up, sign in with a password and reset it', core, async ({ sc, browser }) => {
   const email = h.address('password');
   const { context, page } = await h.freshBrowser(sc, browser, 'password');
   try {
@@ -81,6 +81,30 @@ test('I5 sign up and sign in with a password', core, async ({ sc, browser }) => 
     await sc.step('The right password signs in', async () => {
       await signIn(h.PASSWORD);
       expect.soft(sc.fact('signed_in_as', (await h.waitSignedIn(page)) === email)).toBe(true);
+    });
+
+    const changed = `${h.PASSWORD}-2`;
+    await sc.step('Reset a forgotten password with the link from the mail', async () => {
+      await page.goto('about:blank');
+      await context.clearCookies();
+      await page.goto('/auth/forgot-password');
+      await page.getByLabel('Email').fill(email);
+      await page.getByRole('button', { name: 'Send reset link' }).click();
+      const mail = await h.mailTo(email, /reset/i);
+      await h.follow(page, h.linkIn(mail, '/auth/reset-password'));
+      await page.getByLabel('New password').fill(changed);
+      await page.getByRole('textbox', { name: 'Confirm password' }).fill(changed);
+      const saved = page.waitForResponse(r => r.url().includes('/auth/reset-password') && r.request().method() === 'POST');
+      await page.getByRole('button', { name: 'Reset password' }).click();
+      expect.soft(sc.fact('reset_status', (await saved).status())).toBe(200);
+    });
+    await sc.step('Only the new password signs in', async () => {
+      await page.goto('about:blank');
+      await context.clearCookies();
+      await signIn(h.PASSWORD);
+      expect.soft(sc.fact('old_password_signs_in', !!(await h.waitSignedIn(page, 5000)))).toBe(false);
+      await signIn(changed);
+      expect.soft(sc.fact('new_password_signs_in', (await h.waitSignedIn(page)) === email)).toBe(true);
     });
   } finally {
     await context.close();
@@ -241,4 +265,27 @@ test('I6 set up SSO with an identity provider and sign in through it', core, asy
   expect.soft(sc.fact('member_signs_in', (await ssoSignIn(acc.email, 'sso-member')) === acc.email)).toBe(true);
   // New users aren't provisioned unless the org turns that on.
   expect.soft(sc.fact('stranger_signs_in', await ssoSignIn(h.address('sso-stranger'), 'sso-stranger'))).toBe(null);
+});
+
+test('I7 rhesis login is approved in the browser, and signing the app out ends it', core, async ({ sc }) => {
+  const cli = h.cliHome(sc, 'i7-agent');
+  try {
+    const login = await sc.step('Allow the command line in the browser', () => h.signInCli(sc, cli));
+    expect.soft(sc.fact('login', { rc: login.rc, signed_in: /Signed in to .* as admin@local\.dev/.test(login.out) })).toEqual({ rc: 0, signed_in: true });
+    const who = cli.run(['whoami']);
+    expect.soft(sc.fact('whoami', { rc: who.rc, session: /Auth: signed-in session/.test(who.out) })).toEqual({ rc: 0, session: true });
+
+    await sc.step('Sign the app out on the API tokens page', async () => {
+      await sc.page.goto('/tokens');
+      const apps = sc.page.getByRole('button', { name: /^Sign out / });
+      await expect(apps.first()).toBeVisible({ timeout: 30_000 });
+      const before = await apps.count();
+      await apps.first().click();
+      await sc.page.getByRole('alertdialog').getByRole('button', { name: 'Sign out', exact: true }).click();
+      await expect(apps).toHaveCount(before - 1, { timeout: 30_000 });
+    });
+    expect.soft(sc.fact('whoami_after_sign_out', cli.run(['whoami']).rc), 'the command line is signed out').not.toBe(0);
+  } finally {
+    cli.remove();
+  }
 });

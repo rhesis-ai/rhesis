@@ -1,9 +1,10 @@
-/* Agents and tools (G1-G7): a sandbox project, the Architect, project migration. */
+/* Agents and tools (G1-G8, I7): a sandbox project, the Architect, project migration, the command line. */
 import { expect } from '@playwright/test';
-import { execFileSync } from 'child_process';
+import { execFileSync, spawn, spawnSync } from 'child_process';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
-import { Scenario, ADMIN_TOKEN, FRONTEND, REPO, STUB, rows, clean, named } from '../fixture';
+import { Scenario, ADMIN_TOKEN, BACKEND, FRONTEND, REPO, STUB, rows, clean, named, sleep } from '../fixture';
 
 /** A fresh project for one scenario, with a stub REST endpoint, made the active project. */
 export async function sandboxProject(sc: Scenario, label: string, endpointName: string) {
@@ -143,4 +144,58 @@ export function migrateTable(out: string) {
     res[parts[0]] = Object.fromEntries(cols.map((c, i) => [c, Number(parts[i + 1])]));
   }
   return res;
+}
+
+// ------------------------------------------------------------------ the rhesis command line (G8, I7)
+
+/** A git checkout of its own, outside this repository, where the `rhesis` command of this SDK runs
+ *  with its own settings and sign-in. Rhesis finds a repository's project by its folder's name, so
+ *  `folder` is the project's name. `remove` deletes it all, keys included. */
+export function cliHome(sc: Scenario, folder: string) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'rhesis-scenario-'));
+  const dir = path.join(home, folder);
+  fs.mkdirSync(dir);
+  // No RHESIS_* of the developer's: their key would win over the sign-in.
+  const own = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('RHESIS_')));
+  const full = { ...own, XDG_CONFIG_HOME: path.join(home, 'config') } as NodeJS.ProcessEnv;
+  const rhesis = path.join(REPO, 'sdk', '.venv', 'bin', 'rhesis');
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Scenario', '-c', 'user.email=scenario@local.dev', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, stdio: 'ignore' });
+  const run = (args: string[]) => {
+    const r = spawnSync(rhesis, args, { cwd: dir, env: full, encoding: 'utf8', timeout: 8 * 60_000 });
+    const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
+    fs.appendFileSync(path.join(sc.dir, 'cli.log'), `$ rhesis ${args.join(' ')}\n${out}\n`);
+    return { rc: r.status ?? 1, out };
+  };
+  /** Start a command that waits for something else. */
+  const start = (args: string[]) => {
+    const child = spawn(rhesis, args, { cwd: dir, env: full, stdio: ['ignore', 'pipe', 'pipe'] });
+    let text = '';
+    child.stdout.on('data', d => (text += d));
+    child.stderr.on('data', d => (text += d));
+    const ended = new Promise<number>(resolve => child.on('exit', code => resolve(code ?? 1)));
+    const waitFor = async (pattern: RegExp, timeoutMs = 60_000) => {
+      for (const t0 = Date.now(); Date.now() - t0 < timeoutMs; await sleep(300)) {
+        const found = text.match(pattern);
+        if (found) return found[0];
+      }
+      child.kill();
+      throw new Error(`rhesis ${args.join(' ')} never printed ${pattern}: ${text.slice(-300)}`);
+    };
+    return { waitFor, ended, output: () => text };
+  };
+  git('init', '-q', '-b', 'main');
+  const made = run(['init', '--local', '--url', BACKEND]);
+  if (made.rc !== 0) throw new Error(`rhesis init: ${made.out}`);
+  return { dir, git, run, start, remove: () => fs.rmSync(home, { recursive: true, force: true }) };
+}
+
+/** `rhesis login`, allowed in the browser as the local admin. */
+export async function signInCli(sc: Scenario, cli: ReturnType<typeof cliHome>) {
+  const login = cli.start(['login', '--no-browser']);
+  const url = new URL(await login.waitFor(/https?:\S+\/oauth\/authorize\?\S+/));
+  await sc.page.goto(`${url.pathname}${url.search}`);
+  await expect(sc.page.getByRole('heading', { name: /wants to use your account/ })).toBeVisible({ timeout: 60_000 });
+  await sc.checkpoint('approval');
+  await sc.page.getByRole('button', { name: 'Allow', exact: true }).click();
+  return { rc: await login.ended, out: login.output() };
 }

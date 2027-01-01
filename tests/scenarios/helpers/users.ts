@@ -1,4 +1,4 @@
-/* Users and admin (U1-U5): members and roles, magic-link sign-in, the audit log, connector apps. */
+/* Users and admin (U1-U8): members and roles, magic-link sign-in, the audit log, connector apps. */
 import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { execFileSync, spawn } from 'child_process';
 import path from 'path';
@@ -64,16 +64,20 @@ export async function apiAs(page: Page, method: string, p: string, body?: any, p
   return { status: r.status(), detail: typeof parsed?.detail === 'string' ? clean(parsed.detail).slice(0, 160) : null, body: parsed };
 }
 
-/** Edit affordances on a test's page, as the page renders them for this user. */
-export async function testPageAffordances(page: Page, testId: string) {
-  await page.goto(`/tests/${testId}`);
-  // A new member is asked about themselves first, in a dialog that hides the page.
+/** A new member is asked about themselves first, in a dialog that hides the page. */
+export async function skipSurvey(page: Page) {
   const survey = page.getByRole('dialog', { name: 'Tell us a bit about yourself' });
   await survey.waitFor({ timeout: 10_000 }).catch(() => undefined);
   if (await survey.isVisible()) {
     await survey.getByRole('button', { name: 'Skip' }).click();
     await expect(survey).toBeHidden();
   }
+}
+
+/** Edit affordances on a test's page, as the page renders them for this user. */
+export async function testPageAffordances(page: Page, testId: string) {
+  await page.goto(`/tests/${testId}`);
+  await skipSurvey(page);
   await expect(page.getByRole('tab').or(page.getByRole('heading')).first()).toBeVisible();
   await page.waitForLoadState('networkidle').catch(() => undefined);
   await page.waitForTimeout(2000);
