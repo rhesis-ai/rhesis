@@ -70,5 +70,7 @@ class CompareRunsRequest(BaseModel):
     baseline: str = Field(
         "auto",
         max_length=64,
-        description="auto (this branch's previous run on other code), previous, or a run id.",
+        description="auto (this branch's previous run on other code, else the default branch's), "
+        "previous, default_branch (the default branch's newest, also when this branch has runs), "
+        "or a run id.",
     )

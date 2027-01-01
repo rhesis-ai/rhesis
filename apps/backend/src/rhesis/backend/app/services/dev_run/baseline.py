@@ -4,6 +4,8 @@
 code version and the same git branch: this checkout's own work first, then another checkout of
 the branch. A branch without one is compared with the default branch's newest, which it started
 from. A run on any other branch is never the baseline: its code differs for other reasons.
+``default_branch`` skips the branch's own runs, for a pull request's check: what matters there is
+what a merge would change, not what the last push did.
 """
 
 from __future__ import annotations
@@ -71,7 +73,9 @@ def _candidates(db: Session, run: TestRun) -> Query:
     )
 
 
-def previous_baseline(db: Session, run: TestRun) -> Optional[TestRun]:
+def previous_baseline(
+    db: Session, run: TestRun, default_branch_only: bool = False
+) -> Optional[TestRun]:
     if run.dev_work_id is None:
         return None
     query = _candidates(db, run).filter(TestRun.origin != RunOrigin.PLATFORM.value)
@@ -79,17 +83,17 @@ def previous_baseline(db: Session, run: TestRun) -> Optional[TestRun]:
         query = query.filter(
             or_(TestRun.code_version_id.is_(None), TestRun.code_version_id != run.code_version_id)
         )
+    on_branch = query.join(DevWork, TestRun.dev_work_id == DevWork.id)
+    on_default = on_branch.filter(DevWork.branch.in_(_default_branches(run)))
+    if default_branch_only:
+        return on_default.first()
     found = query.filter(TestRun.dev_work_id == run.dev_work_id).first()
     if found is not None:
         return found
     group = db.get(DevWork, run.dev_work_id)
     if group is None:
         return None
-    query = query.join(DevWork, TestRun.dev_work_id == DevWork.id)
-    return (
-        query.filter(DevWork.branch == group.branch).first()
-        or query.filter(DevWork.branch.in_(_default_branches(run))).first()
-    )
+    return on_branch.filter(DevWork.branch == group.branch).first() or on_default.first()
 
 
 def _default_branches(run: TestRun) -> Sequence[str]:
@@ -133,13 +137,14 @@ def _explicit(db: Session, run: TestRun, baseline_id: str) -> TestRun:
 def choose_baseline(db: Session, run: TestRun, baseline: str) -> Tuple[TestRun, BaselineKind]:
     if baseline not in {k.value for k in BaselineKind if k != BaselineKind.EXPLICIT}:
         return _explicit(db, run, baseline), BaselineKind.EXPLICIT
-    found = previous_baseline(db, run)
+    only_default = baseline == BaselineKind.DEFAULT_BRANCH
+    found = previous_baseline(db, run, default_branch_only=only_default)
     if found is None:
+        where = "the default branch" if only_default else "this branch or the default one"
         raise DevWorkProblem(
             404,
             DevRunError.NO_BASELINE,
-            "No earlier completed run of this test set on other code, on this branch or the "
-            "default one.",
+            f"No earlier completed run of this test set on other code, on {where}.",
             "This run is the baseline. After a change, run the same tests again.",
         )
     return found, BaselineKind.PREVIOUS

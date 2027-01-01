@@ -406,6 +406,21 @@ class TestCompareRuns:
         baseline = _compare(authenticated_client, second).json()["baseline"]
         assert baseline["id"] == str(first.id) and "branch" not in baseline
 
+    def test_a_pull_request_is_compared_with_the_default_branch(self, authenticated_client, world):
+        """Also on its second push, when the branch has a run of its own."""
+        branch = world.group("fix/refunds", "ab12cd34")
+        alone = world.run(BROKEN, created=WHEN, group=branch)
+        response = _compare(authenticated_client, alone, baseline="default_branch")
+        assert response.json()["detail"]["code"] == "no_baseline"
+        on_main = world.run(BROKEN, created=WHEN + timedelta(minutes=1))
+        world.run(set(), created=WHEN + timedelta(minutes=2), group=branch)
+        second = world.run(set(), created=WHEN + timedelta(minutes=3), group=branch)
+        baseline = _compare(authenticated_client, second, baseline="default_branch").json()[
+            "baseline"
+        ]
+        assert (baseline["id"], baseline["kind"]) == (str(on_main.id), "previous")
+        assert baseline["branch"] == "main"
+
     def test_a_file_says_which_branch_is_the_default(self, authenticated_client, world):
         world.test_set.key = "refunds"
         world.test_set.file_source = {"branch": "develop", "on_default_branch": True}

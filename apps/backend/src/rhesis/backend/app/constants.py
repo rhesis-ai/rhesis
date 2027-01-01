@@ -250,9 +250,11 @@ class ComparisonVerdict(str, Enum):
 
 
 class BaselineKind(str, Enum):
-    """How a comparison's baseline was chosen. ``auto`` is this branch's previous run."""
+    """How a comparison's baseline is chosen. ``auto`` is this branch's previous run. It and
+    ``default_branch`` are only asked for: what they find is stored as ``previous``."""
 
     AUTO = "auto"
+    DEFAULT_BRANCH = "default_branch"
     PREVIOUS = "previous"
     EXPLICIT = "explicit"
 
