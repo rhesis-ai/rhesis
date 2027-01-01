@@ -97,6 +97,11 @@ describe('oauthLoginUrl', () => {
       'https://app.example.com/api/backend/auth/sso/acme?return_to=%2Fhome'
     );
   });
+
+  it('asks for another account after "Use another account"', () => {
+    const url = oauthLoginUrl({ name: 'sso' }, '/home', true);
+    expect(new URL(url).searchParams.get('switch_account')).toBe('true');
+  });
 });
 
 describe('AuthForm — same-origin requests', () => {
@@ -215,6 +220,30 @@ describe('AuthForm — login mode', () => {
     expect(
       screen.getByText(/we've sent a sign-in link to/i)
     ).toBeInTheDocument();
+  });
+
+  it('sends where the person was heading with the magic link', async () => {
+    const user = userEvent.setup();
+    const consent = '/oauth/authorize?client_id=cli&state=x%2By';
+    window.history.replaceState(
+      {},
+      '',
+      `/?${new URLSearchParams({ return_to: consent })}`
+    );
+    mockFetch(makeProvidersResponse(), 200, {});
+
+    render(<AuthForm />);
+    await user.click(
+      await screen.findByRole('button', { name: /continue with email/i })
+    );
+    await user.click(screen.getByText(/email me a link/i));
+    await user.type(screen.getByLabelText(/^email/i), 'user@example.com');
+    await user.click(screen.getByRole('button', { name: /email me a link/i }));
+    await screen.findByText(/check your email/i);
+    window.history.replaceState({}, '', '/');
+
+    const [, request] = (global.fetch as jest.Mock).mock.calls[1];
+    expect(JSON.parse(request.body).return_to).toBe(consent);
   });
 
   it('shows migration warning when password_not_set error code is returned', async () => {

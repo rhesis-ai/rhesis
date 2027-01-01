@@ -3,6 +3,9 @@ import { DEFAULT_AUTHENTICATED_PATH } from '@/constants/paths';
 /** Query parameter that carries the post-login destination. */
 export const RETURN_TO_PARAM = 'return_to';
 
+/** Query parameter that asks the identity provider for another account. */
+export const SWITCH_ACCOUNT_PARAM = 'switch_account';
+
 // Placeholder origin used only to parse the value; never navigated to.
 const PARSE_BASE = 'https://return-to.invalid';
 
@@ -29,6 +32,18 @@ export function safeReturnTo(
   } catch {
     return fallback;
   }
+}
+
+/** `path` with the post-login destination added, when there is one. */
+export function withReturnTo(
+  path: string,
+  returnTo: string | null | undefined
+): string {
+  if (!returnTo) return path;
+  const query = new URLSearchParams({
+    [RETURN_TO_PARAM]: safeReturnTo(returnTo),
+  });
+  return `${path}?${query}`;
 }
 
 /**

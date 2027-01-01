@@ -25,7 +25,13 @@ import Link from 'next/link';
 import { useState, useEffect, useRef } from 'react';
 import { signIn } from 'next-auth/react';
 import { getBaseUrl } from '../../utils/url-resolver';
-import { RETURN_TO_PARAM, goToReturnTo, safeReturnTo } from '@/utils/return-to';
+import {
+  RETURN_TO_PARAM,
+  SWITCH_ACCOUNT_PARAM,
+  goToReturnTo,
+  safeReturnTo,
+  withReturnTo,
+} from '@/utils/return-to';
 import {
   DEFAULT_PASSWORD_POLICY,
   validatePassword,
@@ -52,25 +58,26 @@ interface ProviderInfo {
  */
 export function oauthLoginUrl(
   provider: Pick<ProviderInfo, 'name' | 'login_url'>,
-  returnTo: string
+  returnTo: string,
+  switchAccount = false
 ): string {
   // String join, not `new URL(path, base)`: an absolute path would drop `/api/backend`.
   const path = provider.login_url ?? `/auth/login/${provider.name}`;
   const url = new URL(`${getBaseUrl()}${path}`);
   url.searchParams.set(RETURN_TO_PARAM, returnTo);
+  if (switchAccount) url.searchParams.set(SWITCH_ACCOUNT_PARAM, 'true');
   return url.toString();
+}
+
+/** Where the user was heading, as the page's URL says it. */
+function requestedReturnTo(): string | undefined {
+  const query = new URLSearchParams(window.location.search);
+  return query.get(RETURN_TO_PARAM) ?? undefined;
 }
 
 /** A sign-in or sign-up link that keeps where the user was heading. */
 function keepReturnTo(path: string): string {
-  const returnTo = new URLSearchParams(window.location.search).get(
-    RETURN_TO_PARAM
-  );
-  if (!returnTo) return path;
-  const query = new URLSearchParams({
-    [RETURN_TO_PARAM]: safeReturnTo(returnTo),
-  });
-  return `${path}?${query}`;
+  return withReturnTo(path, requestedReturnTo());
 }
 
 interface PasswordPolicy {
@@ -188,8 +195,9 @@ export default function AuthForm({ isRegistration = false }: AuthFormProps) {
   const handleOAuthLogin = async (provider: ProviderInfo) => {
     const searchParams = new URLSearchParams(window.location.search);
     const returnTo = safeReturnTo(searchParams.get(RETURN_TO_PARAM));
+    const switchAccount = searchParams.get(SWITCH_ACCOUNT_PARAM) === 'true';
 
-    window.location.href = oauthLoginUrl(provider, returnTo);
+    window.location.href = oauthLoginUrl(provider, returnTo, switchAccount);
   };
 
   const handleEmailSubmit = (e: React.FormEvent) => {
@@ -218,7 +226,12 @@ export default function AuthForm({ isRegistration = false }: AuthFormProps) {
         : `${getBaseUrl()}/auth/login/email`;
 
       const body = register
-        ? { email, password, name: name || undefined }
+        ? {
+            email,
+            password,
+            name: name || undefined,
+            return_to: requestedReturnTo(),
+          }
         : { email, password };
 
       const response = await fetch(endpoint, {
@@ -284,9 +297,7 @@ export default function AuthForm({ isRegistration = false }: AuthFormProps) {
 
       // Read before signing in: the page around the form redirects as soon as
       // the session appears, and the URL changes with it.
-      const returnTo = new URLSearchParams(window.location.search).get(
-        RETURN_TO_PARAM
-      );
+      const returnTo = requestedReturnTo();
       const result = await signIn('credentials', {
         code: data.auth_code,
         redirect: false,
@@ -311,7 +322,7 @@ export default function AuthForm({ isRegistration = false }: AuthFormProps) {
       const response = await fetch(`${getBaseUrl()}/auth/resend-verification`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email, return_to: requestedReturnTo() }),
       });
       setResendState(response.ok ? 'sent' : 'failed');
     } catch {
@@ -329,7 +340,7 @@ export default function AuthForm({ isRegistration = false }: AuthFormProps) {
       const response = await fetch(`${getBaseUrl()}/auth/magic-link`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email, return_to: requestedReturnTo() }),
       });
 
       if (!response.ok) {

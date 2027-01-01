@@ -168,14 +168,16 @@ def _get_org_or_404(db: Session, org_identifier: str) -> Organization:
 
 
 def _validate_return_to(return_to: Optional[str]) -> str:
-    """Validate and sanitize the return_to parameter."""
+    """``return_to`` unchanged when it is a same-origin path, else the default.
+
+    The path is also checked decoded, so %2F%2F, %5C or %09 can't slip past. The query
+    stays encoded: an app's sign-in request carries a ``+`` or an encoded ``&`` in it.
+    """
     from urllib.parse import unquote
 
-    if not return_to:
-        return DEFAULT_RETURN_TO
-
-    # Validate the decoded form so %2F%2F, %5C or %09 can't slip past.
-    return safe_return_path(unquote(unquote(return_to)))
+    target = safe_return_path(return_to)
+    path = target.partition("?")[0].partition("#")[0]
+    return target if safe_return_path(unquote(unquote(path)), default="") else DEFAULT_RETURN_TO
 
 
 def _get_sso_callback_url(request: Request) -> str:
@@ -412,6 +414,7 @@ async def sso_login(
     request: Request,
     org_id: str,
     return_to: Optional[str] = None,
+    switch_account: bool = False,
     db: OffLoopSession = Depends(get_off_loop_db_session),
 ):
     """Initiate SSO login for an organization."""
@@ -461,6 +464,7 @@ async def sso_login(
             code_challenge=code_challenge,
             nonce=nonce,
             return_to=return_to,
+            switch_account=switch_account,
         )
     except (ValueError, SSRFError) as e:
         return login_error_redirect(frontend, "idp_unreachable", org_id=org_id, detail=e)
