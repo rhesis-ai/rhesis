@@ -41,10 +41,20 @@ test('I4 sign in with a link from the mail', core, async ({ sc, browser }) => {
 
 test('I5 sign up, sign in with a password and reset it', core, async ({ sc, browser }) => {
   const email = h.address('password');
+  // Where the person was heading. A new account has no org yet, and onboarding is open to it.
+  const heading = '/onboarding?from=i5';
+  const keep = `return_to=${encodeURIComponent(heading)}`;
   const { context, page } = await h.freshBrowser(sc, browser, 'password');
+  const landsOn = async () => {
+    await page.waitForURL(u => u.pathname === '/onboarding', { timeout: 60_000 }).catch(() => {});
+    const url = new URL(page.url());
+    return `${url.pathname}${url.search}`;
+  };
   try {
+    // Quick Start would sign the local admin in instead of showing the form.
+    await page.route('**/auth/local-login', route => route.abort());
     await sc.step('Create an account on the sign-up page', async () => {
-      await page.goto('/auth/register');
+      await page.goto(`/auth/register?${keep}`);
       await page.getByLabel('Name').fill('Scenario Password');
       await page.getByLabel('Email').fill(email);
       await h.passwordBox(page).fill(h.PASSWORD);
@@ -60,14 +70,16 @@ test('I5 sign up, sign in with a password and reset it', core, async ({ sc, brow
       await h.follow(page, h.linkIn(verify, '/auth/verify-email'));
       await expect(page.getByText(/verified/i).first()).toBeVisible({ timeout: 30_000 });
       await signedIn;
+      await page.getByRole('link', { name: 'Go back to app' }).click();
     });
+    expect.soft(sc.fact('after_verifying', await landsOn()), 'the mail leads back to where they were heading').toBe(heading);
     // Leave the page so nothing still running on it can set a session after the cookies go.
     await page.goto('about:blank');
     await context.clearCookies();
     expect(sc.fact('signed_out_before_sign_in', await h.signedInAs(page))).toBeNull();
 
-    const signIn = async (password: string) => {
-      await page.goto(h.SIGN_IN);
+    const signIn = async (password: string, from = h.SIGN_IN) => {
+      await page.goto(from);
       await page.getByRole('button', { name: 'Continue with email' }).click();
       await page.getByLabel('Email').fill(email);
       await h.passwordBox(page).fill(password);
@@ -85,27 +97,35 @@ test('I5 sign up, sign in with a password and reset it', core, async ({ sc, brow
     });
 
     const changed = `${h.PASSWORD}-2`;
+    let backToSignIn = '';
+    let resetLink: URL;
     await sc.step('Reset a forgotten password with the link from the mail', async () => {
       await page.goto('about:blank');
       await context.clearCookies();
-      await page.goto('/auth/forgot-password');
+      await page.goto(`/auth/forgot-password?${keep}`);
       await page.getByLabel('Email').fill(email);
       await page.getByRole('button', { name: 'Send reset link' }).click();
-      const mail = await h.mailTo(email, /reset/i);
-      await h.follow(page, h.linkIn(mail, '/auth/reset-password'));
+      resetLink = h.linkIn(await h.mailTo(email, /reset/i), '/auth/reset-password');
+      await h.follow(page, resetLink);
       await page.getByLabel('New password').fill(changed);
       await page.getByRole('textbox', { name: 'Confirm password' }).fill(changed);
       const saved = page.waitForResponse(r => r.url().includes('/auth/reset-password') && r.request().method() === 'POST');
       await page.getByRole('button', { name: 'Reset password' }).click();
       expect.soft(sc.fact('reset_status', (await saved).status())).toBe(200);
+      backToSignIn = (await page.getByRole('link', { name: /sign in/i }).first().getAttribute('href')) ?? '';
+    });
+    await sc.step('The reset link a second time is refused', async () => {
+      const again = await sc.api('POST', '/auth/reset-password', { token: resetLink.searchParams.get('token'), new_password: `${h.PASSWORD}-3` }, h.ANON);
+      expect.soft(sc.fact('reused_reset_link_works', again.status < 400)).toBe(false);
     });
     await sc.step('Only the new password signs in', async () => {
       await page.goto('about:blank');
       await context.clearCookies();
       await signIn(h.PASSWORD);
       expect.soft(sc.fact('old_password_signs_in', !!(await h.waitSignedIn(page, 5000)))).toBe(false);
-      await signIn(changed);
+      await signIn(changed, backToSignIn);
       expect.soft(sc.fact('new_password_signs_in', (await h.waitSignedIn(page)) === email)).toBe(true);
+      expect.soft(sc.fact('after_resetting', await landsOn()), 'the reset leads back to where they were heading').toBe(heading);
     });
   } finally {
     await context.close();
@@ -286,7 +306,30 @@ test('I6 set up SSO with an identity provider and sign in through it', core, asy
   });
   expect.soft(sc.fact('sso_offered', back), 'the browser remembers the organization').toEqual({ before: 0, after: 1 });
   // New users aren't provisioned unless the org turns that on.
-  expect.soft(sc.fact('stranger_signs_in', await ssoSignIn(h.address('sso-stranger'), 'sso-stranger'))).toBe(null);
+  const refused = await sc.step('An unknown address is refused, and can try another account', async () => {
+    await fetch(`${IDP}/next-login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: h.address('sso-stranger') }) });
+    const { context, page } = await h.freshBrowser(sc, browser, 'sso-stranger');
+    try {
+      // Quick Start would sign the local admin in instead of showing the form.
+      await page.route('**/auth/local-login', route => route.abort());
+      await page.goto(`/?force_logout=true&org=${slug}&return_to=${encodeURIComponent('/test-sets?from=i6')}`);
+      await page.getByRole('button', { name: 'Continue with SSO' }).click();
+      await expect(page.getByText('You don’t have an account in this organization yet')).toBeVisible({ timeout: 30_000 });
+      const back = await page.getByRole('link', { name: 'Back to sign in' }).getAttribute('href');
+      const kept = new URL(back ?? '', page.url()).searchParams;
+      return {
+        signed_in_as: await h.signedInAs(page),
+        keeps_the_organization: [slug, acc.orgId].includes(kept.get('org') ?? ''),
+        asks_for_another_account: kept.get('switch_account') === 'true',
+        return_to: kept.get('return_to'),
+      };
+    } finally {
+      await context.close();
+    }
+  });
+  expect.soft(sc.fact('stranger', refused)).toEqual({
+    signed_in_as: null, keeps_the_organization: true, asks_for_another_account: true, return_to: '/test-sets?from=i6',
+  });
 });
 
 test('I7 rhesis login is approved in the browser, and signing the app out ends it', core, async ({ sc }) => {
