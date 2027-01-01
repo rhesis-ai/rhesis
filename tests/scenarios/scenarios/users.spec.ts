@@ -173,7 +173,6 @@ test('U6 leave an organization, remove a member, and the owner leaves last', cor
     return { email, id: (await sc.must('POST', '/users/', { email, name: `Scenario ${label}`, send_invite: false }, h.as(owner))).id as string };
   };
   const leaver = await join('leaver');
-  await sc.must('POST', `/projects/${owner.projectId}/members`, { user_id: leaver.id }, h.as(owner));
   const removed = await join('removed');
   const orgOf = (id: string) => psql(`SELECT coalesce(organization_id::text, 'none') FROM "user" WHERE id = '${id}'`);
   const leave = async (page: Page) => {
@@ -205,8 +204,11 @@ test('U6 leave an organization, remove a member, and the owner leaves last', cor
 
     const member = await h.signInAs(sc, browser, leaver.id, leaver.email, 'leaver', owner.projectId);
     try {
-      await sc.step('A member leaves', async () => {
+      await sc.step('A member in no project leaves', async () => {
         await member.page.goto('/architect');
+        await expect(member.page.getByText('No project access')).toBeVisible({ timeout: 60_000 });
+        await sc.checkpoint('no-project');
+        await member.page.goto('/organizations/settings?tab=danger');
         await h.skipSurvey(member.page);
         await leave(member.page);
         await member.page.waitForURL(u => !u.pathname.startsWith('/organizations'), { timeout: 60_000 });

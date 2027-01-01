@@ -149,8 +149,8 @@ export function migrateTable(out: string) {
 // ------------------------------------------------------------------ the rhesis command line (G8, I7)
 
 /** A git checkout of its own, outside this repository, where the `rhesis` command of this SDK runs
- *  with its own settings and sign-in. Rhesis finds a repository's project by its folder's name, so
- *  `folder` is the project's name. `remove` deletes it all, keys included. */
+ *  with its own settings and sign-in. Without a saved project, Rhesis looks for one named like
+ *  `folder`. `remove` deletes it all, keys included. */
 export function cliHome(sc: Scenario, folder: string) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'rhesis-scenario-'));
   const dir = path.join(home, folder);

@@ -174,10 +174,12 @@ test('G8 rhesis run tests a local agent from a test set file, and compares after
     min_score: 0, max_score: 1, threshold: 1, threshold_operator: '>=', project_id: projectId, config: { field: 'output', op: 'contains', value: '30 days', target: { on: 'turn' } },
   });
   await sc.must('POST', `/test_sets/${set}/metrics/${rule.id}`);
-  const cli = h.cliHome(sc, named('G8 Local agent'));
+  // Another name than the project's, so only the saved project leads there.
+  const cli = h.cliHome(sc, 'support-agent');
   const agent = (policy: string) => fs.writeFileSync(path.join(cli.dir, 'agent.py'), LOCAL_AGENT(policy));
   try {
     await sc.step('Sign the command line in', () => h.signInCli(sc, cli));
+    expect(cli.run(['init', '--project', projectId]).rc).toBe(0);
     fs.writeFileSync(path.join(cli.dir, '.gitignore'), '.env\n__pycache__/\n');
     agent('Ask our support team.');
     const pulled = await sc.step('Move the test set into a file', async () => cli.run(['pull', 'G8 refunds']));
