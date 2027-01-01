@@ -22,3 +22,7 @@ def test_a_run_returns_all_its_results():
 def test_a_result_tells_its_outcome():
     passed = [r for r in TestResults.all("test_run_id eq 'run-1'") if r.verdict == "pass"]
     assert [(r.id, r.execution) for r in passed] == [("0", "ok")]
+
+
+def test_a_cancelled_run_can_be_read():
+    assert TestRun(id="run-1", status={"name": "Cancelled"}).status == "Cancelled"

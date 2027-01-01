@@ -18,6 +18,7 @@ class RunStatus(str, Enum):
     COMPLETED = "Completed"
     PARTIAL = "Partial"
     FAILED = "Failed"
+    CANCELLED = "Cancelled"
 
 
 class TestRun(BaseEntity):
