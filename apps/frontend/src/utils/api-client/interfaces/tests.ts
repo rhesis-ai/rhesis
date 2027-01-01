@@ -71,7 +71,11 @@ export interface TestCreate extends TestBase {
   status?: string;
 }
 
-export type TestUpdate = Partial<TestBase>;
+export interface TestUpdate extends Partial<TestBase> {
+  // Gives the test its own prompt. Editing the prompt itself would change
+  // every test that shares it.
+  prompt?: TestPromptCreate;
+}
 
 export interface Test extends TestBase {
   id: UUID;

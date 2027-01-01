@@ -91,11 +91,8 @@ def _test_result_exchanges(
 ) -> Dict[uuid.UUID, Exchange]:
     """``{annotation_id: exchange}``: two annotations on one result can name different turns."""
     results = get_test_results_with_prompts(db, _ids_of(annotations, EntityType.TEST_RESULT))
-    # A result whose test is gone still names the prompt it ran.
-    orphan_prompts = get_prompt_contents(
-        db,
-        [r.prompt_id for r in results.values() if r.prompt_id and not (r.test and r.test.prompt)],
-    )
+    # The prompt a result ran: its test may be gone, or edited to another one since.
+    asked = get_prompt_contents(db, [r.prompt_id for r in results.values() if r.prompt_id])
     exchanges = {}
     for annotation in annotations:
         result = results.get(annotation.entity_id)
@@ -107,8 +104,9 @@ def _test_result_exchanges(
         if turn:
             exchanges[annotation.id] = turn
             continue
-        prompt = result.test.prompt if result.test else None
-        prompt_text = prompt.content if prompt else orphan_prompts.get(result.prompt_id)
+        prompt_text = asked.get(result.prompt_id)
+        if prompt_text is None and result.test and result.test.prompt:
+            prompt_text = result.test.prompt.content
         exchanges[annotation.id] = (_text(prompt_text), output_text(result.test_output))
     return exchanges
 

@@ -56,6 +56,7 @@ import { TAB_KEYS, TAB_LABELS, tabIndexFromKey } from '../utils/tab-key';
 import TestRunAnnotationsTab from './TestRunAnnotationsTab';
 import TestResultDrawer, { TEST_RESULT_DRAWER_TAB } from './TestResultDrawer';
 import { PAGE_HEADERS, directoryCrumb } from '@/constants/page-headers';
+import { getPromptContent } from './test-run-results-grid-utils';
 import { runTestsTagged } from '@/utils/test-run-utils';
 
 interface TabPanelProps {
@@ -219,9 +220,7 @@ export default function TestRunMainView({
       const query = filter.searchQuery.toLowerCase();
       filtered = filtered.filter(test => {
         const promptContent = (
-          (test.prompt_id && prompts[test.prompt_id]
-            ? prompts[test.prompt_id].content
-            : test.test?.prompt?.content) || ''
+          getPromptContent(test, prompts) || ''
         ).toLowerCase();
         const goalContent =
           test.test_output?.test_configuration?.goal?.toLowerCase() || '';

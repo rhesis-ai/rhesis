@@ -15,6 +15,7 @@ from rhesis.backend.app import models
 
 # _TEST_SET_RELATED_FIELDS lives with the test-set CRUD: the test-set reads all share the
 # tuple, and this module only owns the Explorer slice.
+from rhesis.backend.app.crud.prompt import copy_prompt
 from rhesis.backend.app.crud.test_set import _TEST_SET_RELATED_FIELDS
 from rhesis.backend.app.models.test import test_test_set_association
 from rhesis.backend.app.schemas.explorer_metadata import (
@@ -507,8 +508,8 @@ def update_explorer_test(
         The same instance, flushed and refreshed.
     """
     if prompt_content is not None and db_test.prompt:
-        db_test.prompt.content = prompt_content
-        db.add(db_test.prompt)
+        if prompt_content != db_test.prompt.content:
+            db_test.prompt = copy_prompt(db, db_test.prompt, prompt_content)
 
     if metadata is not None:
         dumped = metadata.model_dump(mode="json", exclude_none=True)

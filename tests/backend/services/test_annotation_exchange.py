@@ -2,10 +2,13 @@
 trace's reply comes from when the span carries no conversation output."""
 
 import json
+import uuid
 from types import SimpleNamespace
 
+from rhesis.backend.app import models
 from rhesis.backend.app.services.annotation_exchange import (
     _span_io,
+    _test_result_exchanges,
     annotated_turn,
     conversation_turn,
 )
@@ -79,3 +82,31 @@ class TestSpanIo:
     def test_plain_text_result_is_used_as_is(self):
         span = self._span(**{"function.result": "Where to?"})
         assert _span_io(span) == (None, "Where to?")
+
+
+def test_a_result_keeps_the_question_it_was_asked(test_db, test_org_id, authenticated_user_id):
+    """Editing a test gives it another prompt; its old answers belong to the old question."""
+    owner = {"organization_id": test_org_id, "user_id": authenticated_user_id}
+    asked = models.Prompt(content="Old question", **owner)
+    edited = models.Prompt(content="New question", **owner)
+    test_db.add_all([asked, edited])
+    test_db.flush()
+    test = models.Test(prompt_id=edited.id, **owner)
+    test_db.add(test)
+    test_db.flush()
+    result = models.TestResult(
+        test_id=test.id, prompt_id=asked.id, test_output={"output": "Old answer"}, **owner
+    )
+    test_db.add(result)
+    test_db.flush()
+    annotation = SimpleNamespace(
+        id=uuid.uuid4(),
+        entity_type="TestResult",
+        entity_id=result.id,
+        target_type="test_result",
+        target_reference=None,
+    )
+
+    exchanges = _test_result_exchanges(test_db, [annotation])
+
+    assert exchanges[annotation.id] == ("Old question", "Old answer")
