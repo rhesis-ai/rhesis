@@ -45,6 +45,13 @@ function isChromelessRoute(pathname: string | null): boolean {
 }
 
 /**
+ * Pages that work without a project: creating one, the organization's own pages (leaving it
+ * is one of them) and the person's own settings.
+ */
+const PROJECTLESS_ROUTE_PATTERN =
+  /^\/(projects\/create-new|organizations|settings)(\/|$)/;
+
+/**
  * Inner shell rendered only when the user has an organisation and the route
  * is not chromeless. Must be a child of ActiveProjectProvider so it can call
  * useActiveProject().
@@ -59,12 +66,9 @@ function AppContent({
   const { projects, loading } = useActiveProject();
   const hasNoProjects = !loading && projects.length === 0;
 
-  // Routes that bypass the no-project gate (project creation, onboarding)
-  const pathname = usePathname();
-  const isProjectCreation =
-    pathname?.startsWith('/projects/create-new') ?? false;
+  const needsProject = !PROJECTLESS_ROUTE_PATTERN.test(usePathname() ?? '');
 
-  if (hasNoProjects && !isOnboarding && !isProjectCreation) {
+  if (hasNoProjects && !isOnboarding && needsProject) {
     return (
       <AppShell sidebar={<Sidebar />}>
         <NoProjectAccess />
