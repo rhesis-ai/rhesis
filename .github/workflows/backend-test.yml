@@ -14,7 +14,7 @@ on:
       - 'tests/notifications/**'
       - '.github/workflows/backend-test.yml'
   pull_request:
-    branches: [main, 'experimental/**']
+    branches: [main, 'release/**', 'experimental/**']
     paths:
       - 'apps/backend/**'
       - 'apps/worker/**'
