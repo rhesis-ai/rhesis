@@ -289,15 +289,16 @@ It saves the test set file, starts the agent, runs each test 3 times, waits, sto
 prints what the run cost, the checks with their pass counts, the failures grouped by cause with
 where in the code, and the verdict against this branch's previous run on other code. A branch's
 first run is compared with the newest run on `main`; when there is none, it is the baseline. Name
-`--test-set <file name>` only when it asks which. The baseline is chosen for you, so there is no
-option for it: `compare_runs` in step 7 compares two runs you name.
+`--test-set <file name>` only when it asks which. The baseline is chosen for you: `compare_runs` in
+step 7 compares two runs you name.
 
 You decide which kind of run it is:
 
 - **Development run**, `rhesis run --dev`: you are changing the agent or its tests. This includes the
   baseline you take before the change. Rhesis marks the run and Insights leave it out.
 - **Regular run**, `rhesis run`: you change nothing and the developer only wants the tests run, or it
-  is a run in CI, on a schedule, or on the default branch after a merge. It counts in Insights.
+  is a run on a schedule or on the default branch after a merge. It counts in Insights. Running the
+  tests on every pull request: `ci.md`.
 
 Both kinds can be compared with each other.
 
