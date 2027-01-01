@@ -102,6 +102,14 @@ class _World:
             self.db.flush()
         return group
 
+    def code_version(self, fingerprint):
+        version = models.CodeVersion(
+            organization_id=self.org, project_id=self.project.id, fingerprint=fingerprint
+        )
+        self.db.add(version)
+        self.db.flush()
+        return version
+
     def run(self, failing, *, origin=RunOrigin.LOCAL, code_version=None, created=WHEN, group=None):
         """A completed run in ``group`` (default: main); tests whose index is in ``failing``
         refund twice."""
@@ -405,6 +413,50 @@ class TestCompareRuns:
         second = world.run(set(), created=WHEN + timedelta(minutes=4), group=branch)
         baseline = _compare(authenticated_client, second).json()["baseline"]
         assert baseline["id"] == str(first.id) and "branch" not in baseline
+
+    def test_a_pull_request_is_compared_with_the_default_branch(self, authenticated_client, world):
+        """Also on its second push, when the branch has a run of its own."""
+        branch = world.group("fix/refunds", "ab12cd34")
+        alone = world.run(BROKEN, created=WHEN, group=branch)
+        response = _compare(authenticated_client, alone, baseline="default_branch")
+        assert response.json()["detail"]["code"] == "no_baseline"
+        on_main = world.run(BROKEN, created=WHEN + timedelta(minutes=1), origin=RunOrigin.CLI)
+        world.run(set(), created=WHEN + timedelta(minutes=2), group=branch)
+        # Someone trying a change on their own main.
+        world.run({0}, created=WHEN + timedelta(minutes=2, seconds=30), origin=RunOrigin.LOCAL)
+        second = world.run(set(), created=WHEN + timedelta(minutes=3), group=branch)
+        baseline = _compare(authenticated_client, second, baseline="default_branch").json()[
+            "baseline"
+        ]
+        assert (baseline["id"], baseline["kind"]) == (str(on_main.id), "previous")
+        assert baseline["branch"] == "main"
+
+    def test_the_default_branch_may_be_named(self, authenticated_client, world):
+        """A test set made on Rhesis doesn't know it."""
+        world.run(BROKEN, created=WHEN + timedelta(minutes=1), origin=RunOrigin.CLI)
+        develop = world.run(
+            BROKEN, created=WHEN, group=world.group("develop", "ab12cd34"), origin=RunOrigin.CLI
+        )
+        group = world.group("fix/refunds", "ab12cd34")
+        run = world.run(set(), created=WHEN + timedelta(minutes=2), group=group)
+        ask = {"baseline": "default_branch", "default_branch": "develop"}
+        baseline = _compare(authenticated_client, run, **ask).json()["baseline"]
+        assert (baseline["id"], baseline["branch"]) == (str(develop.id), "develop")
+
+    def test_a_branch_without_a_change_is_compared_with_the_same_code(
+        self, authenticated_client, world
+    ):
+        """Not with an older version of the agent, which may have been better."""
+        old, new = (world.code_version(name) for name in ("old", "new"))
+        world.run(set(), created=WHEN, code_version=old, origin=RunOrigin.CLI)
+        newest = world.run(
+            BROKEN, created=WHEN + timedelta(minutes=1), code_version=new, origin=RunOrigin.CLI
+        )
+        group = world.group("fix/refunds", "ab12cd34")
+        run = world.run(BROKEN, created=WHEN + timedelta(minutes=2), code_version=new, group=group)
+        body = _compare(authenticated_client, run, baseline="default_branch").json()
+        assert body["baseline"]["id"] == str(newest.id)
+        assert body["verdict"] == "not_distinguishable"
 
     def test_a_file_says_which_branch_is_the_default(self, authenticated_client, world):
         world.test_set.key = "refunds"

@@ -7,7 +7,7 @@ from rhesis.backend.app.models.base import Base
 from rhesis.backend.app.models.guid import GUID
 from rhesis.backend.app.models.mixins import OrganizationMixin, ProjectMixin
 
-_KINDS = ",".join(f"'{k.value}'" for k in BaselineKind if k != BaselineKind.AUTO)
+_KINDS = ",".join(f"'{k.value}'" for k in (BaselineKind.PREVIOUS, BaselineKind.EXPLICIT))
 _VERDICTS = ",".join(f"'{v.value}'" for v in ComparisonVerdict)
 
 

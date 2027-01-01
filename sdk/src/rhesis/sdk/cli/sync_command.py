@@ -13,14 +13,14 @@ from rhesis.sdk.cli.common import Api, CliError, api_parent, counted, output
 from rhesis.sdk.config import TEST_SET_SYNC_TIMEOUT
 from rhesis.sdk.entities.test_set import TOO_OLD_FOR_FILES, TestSet, synced_versions
 from rhesis.sdk.entities.test_set_yaml import TestSetFileError, requirement_definitions
-from rhesis.sdk.repo_settings import SETTINGS_DIR, run_git
+from rhesis.sdk.repo_settings import SETTINGS_DIR, RepoSettings, resolve, run_git
 
 TEST_SETS_DIR = f"{SETTINGS_DIR}/test-sets"
 
 
-def test_set_files(api: Api) -> dict[str, Path]:
+def test_set_files(settings: RepoSettings) -> dict[str, Path]:
     """The repository's test set files by key, which is the file's name."""
-    folder = Path(api.settings.repo_root) / TEST_SETS_DIR
+    folder = Path(settings.repo_root) / TEST_SETS_DIR
     files: dict[str, Path] = {}
     for path in sorted([*folder.glob("*.yaml"), *folder.glob("*.yml")]):
         if path.stem in files:
@@ -35,6 +35,11 @@ def test_set_files(api: Api) -> dict[str, Path]:
 
 def sync_files(api: Api, files: dict[str, Path]) -> dict[str, dict[str, Any]]:
     """Rhesis's answer for each file. Every file is read before the first one is saved."""
+    return {key: sync_test_set(api, key, test_set) for key, test_set in _read(files).items()}
+
+
+def _read(files: dict[str, Path]) -> dict[str, TestSet]:
+    """Every file's test set, or everything that is wrong with them. Asks Rhesis nothing."""
     test_sets, problems = {}, []
     for key, path in files.items():
         try:
@@ -46,7 +51,7 @@ def sync_files(api: Api, files: dict[str, Path]) -> dict[str, dict[str, Any]]:
     if problems:
         raise CliError("\n".join(problems), "Fix the files. Nothing was saved on Rhesis.")
     _refuse_two_definitions(files, test_sets)
-    return {key: sync_test_set(api, key, test_set) for key, test_set in test_sets.items()}
+    return test_sets
 
 
 def _refuse_two_definitions(files: dict[str, Path], test_sets: dict[str, TestSet]) -> None:
@@ -176,12 +181,24 @@ def _file_named(files: dict[str, Path], wanted: str) -> str | None:
 
 
 def cmd_sync(args: argparse.Namespace) -> None:
-    api = Api()
-    files = test_set_files(api)
+    settings = resolve()
+    files = test_set_files(settings)
     if not files:
         raise CliError(
             f"No test sets in {TEST_SETS_DIR}/.", "Add one as a YAML file, such as refunds.yaml."
         )
+    if args.check:
+        checked = _read(files)
+        output(
+            args,
+            [{"key": key, "tests": len(t.tests or [])} for key, t in checked.items()],
+            *(
+                f"{key}: {counted(len(t.tests or []), 'test')}, no problem"
+                for key, t in checked.items()
+            ),
+        )
+        return
+    api = Api(settings)
     synced = list(sync_files(api, files).values())
     lines = [synced_line(saved, api.branch) for saved in synced]
     output(args, synced, *lines, *left_over_lines(api, synced))
@@ -192,5 +209,10 @@ def register(sub: argparse._SubParsersAction) -> None:
         "sync",
         parents=[api_parent()],
         help=f"save the test sets in {TEST_SETS_DIR}/ on Rhesis (`run` does it for you)",
+    )
+    p.add_argument(
+        "--check",
+        action="store_true",
+        help="only read the files and report mistakes; saves nothing and needs no sign-in",
     )
     p.set_defaults(func=cmd_sync)

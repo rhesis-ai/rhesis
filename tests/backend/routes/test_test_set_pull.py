@@ -109,7 +109,8 @@ def shown(test_db, test_set_id):
 
 
 def synced(api):
-    return next(iter(sync_command.sync_files(api, sync_command.test_set_files(api)).values()))
+    files = sync_command.test_set_files(api.settings)
+    return next(iter(sync_command.sync_files(api, files).values()))
 
 
 def edit(path, old, new):

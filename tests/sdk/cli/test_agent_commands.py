@@ -117,7 +117,7 @@ def test_run_says_how_far_it_is_while_it_waits(api, api_key, capsys, monkeypatch
 
     captured = capsys.readouterr()
     assert captured.err == "Run r-1: progress, 2 of 6\n"
-    assert json.loads(captured.out) == DONE
+    assert json.loads(captured.out)["run"] == DONE["run"]
 
 
 def test_a_run_ends_when_the_agent_it_started_crashes(api, api_key, capsys, monkeypatch, tmp_path):
@@ -321,12 +321,75 @@ def test_run_no_wait_returns_at_once(api, api_key, capsys):
     assert "Started run r-1." in capsys.readouterr().out
 
 
-def test_run_json_prints_the_summary(api, api_key, capsys, monkeypatch):
+def test_run_json_prints_the_summary_and_the_comparison(api, api_key, capsys, monkeypatch):
     _finished(api, monkeypatch)
 
     assert main(["run", "--json"]) == 0
 
-    assert json.loads(capsys.readouterr().out) == DONE
+    assert json.loads(capsys.readouterr().out) == {**DONE, "comparison": COMPARED}
+
+
+NO_BASELINE = Reply(404, {"detail": {"code": "no_baseline", "message": "No earlier run."}})
+FAILED = {**DONE, "run": {**DONE["run"], "status": "failed"}}
+
+
+@pytest.mark.parametrize(
+    "summary, compare, code",
+    [
+        (DONE, NO_BASELINE, "no_baseline"),
+        (DONE, Reply(500, {"detail": "Internal error"}), "comparison_failed"),
+        (FAILED, NO_BASELINE, "run_not_completed"),
+    ],
+)
+def test_run_json_says_why_there_is_no_comparison(
+    api, api_key, capsys, monkeypatch, summary, compare, code
+):
+    _finished(api, monkeypatch, compare=compare)
+    api.route("GET", "/test_runs/r-1/summary", Reply(body=summary))
+
+    main(["run", "--json"])
+
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["comparison"] is None
+    assert answer["not_compared"]["code"] == code and answer["not_compared"]["message"]
+
+
+@pytest.mark.parametrize("known", ["develop", None])
+def test_a_run_can_ask_for_the_default_branch_as_its_baseline(api, api_key, monkeypatch, known):
+    _finished(api, monkeypatch)
+    monkeypatch.setattr(agent_commands, "default_branch", lambda root: known)
+
+    assert main(["run", "--baseline", "default-branch"]) == 0
+
+    [asked] = api.calls("POST", "/test_runs/r-1/comparisons")
+    named = {"default_branch": known} if known else {}
+    assert asked.json == {"baseline": "default_branch", **named}
+
+
+def test_without_a_run_on_the_default_branch_it_says_to_make_one(api, api_key, capsys, monkeypatch):
+    """This branch's run never becomes the baseline, so running again would not help."""
+    _finished(api, monkeypatch, compare=NO_BASELINE)
+
+    assert main(["run", "--baseline", "default-branch", "--fail-on", "worse"]) == 0
+
+    out = capsys.readouterr().out
+    assert "No earlier run on the default branch" in out and "this one is the baseline" not in out
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        Reply(404, {"detail": {"code": "run_not_found", "message": "No baseline run."}}),
+        Reply(422, {"detail": [{"loc": ["body", "default_branch"], "msg": "Extra inputs"}]}),
+    ],
+)
+def test_an_older_rhesis_says_it_does_not_know_the_option(
+    api, api_key, capsys, monkeypatch, answer
+):
+    _finished(api, monkeypatch, compare=answer)
+    args = ["run", "--baseline", "default-branch", "--fail-on", "worse"]
+    assert main(args) == agent_commands.RUN_FAILED
+    assert "too old for --baseline" in capsys.readouterr().out
 
 
 def test_summary_splits_the_cost_into_the_agent_and_rhesis(api, api_key, capsys):

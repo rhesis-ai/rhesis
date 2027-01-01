@@ -86,7 +86,7 @@ def report_error(error: CliError) -> None:
 def api_parent() -> argparse.ArgumentParser:
     """Options every command that calls the API takes."""
     parent = argparse.ArgumentParser(add_help=False)
-    parent.add_argument("--json", action="store_true", help="print the route's JSON")
+    parent.add_argument("--json", action="store_true", help="print the answer as JSON")
     return parent
 
 
@@ -135,6 +135,7 @@ def error_from_response(response: requests.Response) -> CliError:
         return CliError(
             f"Rhesis refused the request: {_validation_errors(detail)}",
             "Fix those fields; `rhesis tool <name> --describe` shows what a tool takes.",
+            status=response.status_code,
         )
     message = detail if isinstance(detail, str) else f"HTTP {response.status_code}"
     return CliError(f"Rhesis answered: {message}", status=response.status_code)

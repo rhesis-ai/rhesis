@@ -102,6 +102,63 @@ def test_the_env_file_with_the_key_is_used(tmp_path):
     assert env_file_for(tmp_path, ".env") == tmp_path / ".env"
 
 
+def test_a_key_in_the_environment_is_used_as_it_is(api, api_key, repo, monkeypatch):
+    """A CI job has its key there. It gets no other one, and none is written to a file."""
+    monkeypatch.setenv("RHESIS_PROJECT_ID", "p-1")
+    api.route("GET", "/tokens/current", Reply(body={"project_id": "p-1"}))
+    api.route("GET", "/connector/check", Reply(body=CONNECTED))
+    started = []
+    monkeypatch.setattr(
+        serve_command, "start_supervisor", lambda *args: started.append(args) or _Child()
+    )
+
+    assert main(["serve", "bot.graph:ask"]) == 0
+
+    assert not any("enrollments" in r.path for r in api.requests)
+    assert not list(repo.glob(".env*"))
+    checked = {
+        "RHESIS_API_KEY": api_key,
+        "RHESIS_BASE_URL": api.url,
+        "RHESIS_PROJECT_ID": "p-1",
+    }
+    assert started[0][4] == checked
+    # Nor does a file that appears or changes later, such as on another branch, redirect the key.
+    (repo / ".env").write_text(
+        "RHESIS_API_KEY=\nRHESIS_BASE_URL=https://unconfirmed.example\nRHESIS_PROJECT_ID=p-2\nMY=1\n"
+    )
+    for name, value in checked.items():
+        monkeypatch.setenv(name, value)
+    values = serve_command.agent_environment(repo, started[0][2])
+    assert {name: values[name] for name in checked} == checked
+    assert values["MY"] == "1"
+
+
+def test_a_key_in_the_environment_stays_away_from_an_unconfirmed_address(
+    api_key, repo, monkeypatch, capsys
+):
+    monkeypatch.setenv("RHESIS_PROJECT_ID", "p-1")
+    monkeypatch.delenv("RHESIS_BASE_URL", raising=False)
+    (repo / ".env").write_text("RHESIS_BASE_URL=https://unconfirmed.example\n")
+    monkeypatch.setattr(serve_command, "start_supervisor", lambda *args: pytest.fail("started"))
+    assert main(["serve", "bot.graph:ask"]) == 1
+    assert "unconfirmed address" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("belongs_to", [None, "p-2"])
+def test_a_key_the_agent_cannot_use_is_traded_for_one(api, api_key, repo, monkeypatch, belongs_to):
+    monkeypatch.setenv("RHESIS_PROJECT_ID", "p-1")
+    api.route("GET", "/tokens/current", Reply(body={"project_id": belongs_to}))
+    traded = []
+
+    def connect(args):
+        traded.append(args)
+        (repo / ".env").write_text("RHESIS_API_KEY=rh-agent\n")
+
+    monkeypatch.setattr(serve_command, "cmd_connect", connect)
+    assert serve_command._connect_if_needed(repo, ".env") == (repo / ".env", {})
+    assert len(traded) == 1
+
+
 def test_stop_with_nothing_running(repo, capsys):
     assert main(["serve", "--stop"]) == 0
     assert "Nothing was running." in capsys.readouterr().out
@@ -112,7 +169,7 @@ def test_serve_starts_and_returns_once_registered(api, api_key, repo, capsys, mo
     api.route("GET", "/connector/check", Reply(body=CONNECTED))
     started = []
 
-    def start(root, target, env_file, log):
+    def start(root, target, env_file, log, checked):
         started.append((target, env_file, log))
         return _Child()
 

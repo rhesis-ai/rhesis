@@ -28,12 +28,15 @@ from rhesis.sdk.cli.common import Api, CliError, output
 from rhesis.sdk.cli.connect_commands import FALLBACK_ENV_FILE, cmd_connect
 from rhesis.sdk.repo_settings import (
     ENV_API_KEY,
+    ENV_BASE_URL,
+    ENV_PROJECT_ID,
     SETTINGS_DIR,
     ensure_checkout_id,
     ensure_git_excluded,
     resolve,
 )
 
+CHECKED = (ENV_API_KEY, ENV_BASE_URL, ENV_PROJECT_ID)
 LOG_FILE = "serve.log"
 PID_FILE = "serve.pid"
 TARGET_FILE = "serve.target"  # the module:function being served
@@ -124,6 +127,10 @@ def env_file_for(root: Path, requested: str) -> Path | None:
 
 def agent_environment(root: Path, env_file: Path) -> dict[str, str]:
     values = {k: v for k, v in dotenv_values(env_file).items() if v is not None}
+    if not values.get(ENV_API_KEY):
+        # The key is the environment's, checked with this address and project: a file can't
+        # send it elsewhere.
+        values = {k: v for k, v in values.items() if k not in CHECKED}
     own = checkout_environment(ensure_checkout_id(root))
     named = values.setdefault("RHESIS_ENVIRONMENT", own)
     if named != own and is_checkout_environment(named):
@@ -245,10 +252,17 @@ def _gone_within(pid: int, seconds: float) -> bool:
         time.sleep(0.05)
 
 
-def _connect_if_needed(root: Path, requested: str) -> Path:
+def _connect_if_needed(root: Path, requested: str) -> tuple[Path, dict[str, str]]:
+    """The agent's env file, and what the agent needs besides it."""
     found = env_file_for(root, requested)
     if found is not None:
-        return found
+        return found, {}
+    if os.environ.get(ENV_API_KEY):
+        api = Api()
+        if _key_is_the_projects(api):
+            # As in a CI job: no new key for every run, and none left in a file.
+            checked = (os.environ[ENV_API_KEY], api.settings.api_url, api.settings.project_id)
+            return root / requested, dict(zip(CHECKED, checked, strict=True))
     with contextlib.redirect_stdout(sys.stderr):  # so `--json` stays JSON
         cmd_connect(
             argparse.Namespace(env_file=str(root / requested), code=None, otlp=False, json=False)
@@ -256,7 +270,17 @@ def _connect_if_needed(root: Path, requested: str) -> Path:
     found = env_file_for(root, requested)
     if found is None:
         raise CliError("rhesis connect wrote no key.", "Run `rhesis connect` and read its error.")
-    return found
+    return found, {}
+
+
+def _key_is_the_projects(api: Api) -> bool:
+    """Whether an agent can connect with the key in the environment. An older key belongs to no
+    project, and one of another project would serve that one."""
+    try:
+        project = api.request("GET", "/tokens/current").get("project_id")
+    except CliError:
+        return False
+    return project is not None and project == api.settings.project_id
 
 
 def _registered(api: Api, function: str | None) -> bool:
@@ -412,13 +436,20 @@ def _answers(api: Api, function: str | None) -> bool:
     return any(f.get("connected") for f in result.get("functions", []))
 
 
-def start_supervisor(root: Path, target: str, env_file: Path, log: Path) -> subprocess.Popen:
+def start_supervisor(
+    root: Path, target: str, env_file: Path, log: Path, checked: dict[str, str]
+) -> subprocess.Popen:
     """The supervisor in its own process group, so `--stop` ends it and its agent together."""
     # -P: a module of the agent, such as its own secrets.py, never replaces a standard one.
     command = [sys.executable, "-P", "-c", SUPERVISOR, target, str(env_file)]
     with open(log, "a") as sink:
         return subprocess.Popen(
-            command, cwd=root, stdout=sink, stderr=subprocess.STDOUT, start_new_session=True
+            command,
+            cwd=root,
+            env={**os.environ, **checked},
+            stdout=sink,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
         )
 
 
@@ -454,7 +485,7 @@ def start_agent(
 ) -> tuple[subprocess.Popen, Path, str | None]:
     """Start the agent in the background and return once its function is registered. *run_pid*
     is the `rhesis run` it belongs to."""
-    env_file = _connect_if_needed(root, requested_env_file)
+    env_file, checked = _connect_if_needed(root, requested_env_file)
     stop(root)
     folder = _state_dir(root)
     log = folder / LOG_FILE
@@ -464,7 +495,7 @@ def start_agent(
     if run_pid is not None:
         (folder / RUN_FILE).write_text(str(run_pid))
     log_start = log.stat().st_size if log.exists() else 0
-    process = start_supervisor(root, target, env_file, log)
+    process = start_supervisor(root, target, env_file, log, checked)
     (folder / PID_FILE).write_text(str(process.pid))
     function = target.partition(":")[2] or None
     _wait_until_registered(Api(), function, process, log, log_start)

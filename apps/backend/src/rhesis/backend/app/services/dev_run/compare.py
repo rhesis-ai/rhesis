@@ -587,9 +587,11 @@ def _read_sides(db: Session, baseline: TestRun, run: TestRun) -> Tuple[Side, Sid
     return before, after
 
 
-def compare(db: Session, run: TestRun, baseline_choice: str) -> Dict[str, Any]:
+def compare(
+    db: Session, run: TestRun, baseline_choice: str, default_branch: Optional[str] = None
+) -> Dict[str, Any]:
     _require_finished(run)
-    baseline, kind = choose_baseline(db, run, baseline_choice)
+    baseline, kind = choose_baseline(db, run, baseline_choice, default_branch)
     _require_finished(baseline)
     verdict, result = comparison_result(db, *_read_sides(db, baseline, run), kind)
     return _store(db, run, baseline, kind.value, verdict, result)

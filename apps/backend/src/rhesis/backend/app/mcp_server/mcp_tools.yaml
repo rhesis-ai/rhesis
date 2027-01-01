@@ -3890,7 +3890,7 @@ tools:
       test_run_id:
         description: "REQUIRED. The run after the change."
       baseline:
-        description: "auto (default, this branch's previous run on other code, else the default branch's) or a run id."
+        description: "auto (default, this branch's previous run on other code, else the default branch's), default_branch (always the default branch's newest) or a run id."
 
   # ── Background Jobs ─────────────────────────────────────
   - name: get_job_status

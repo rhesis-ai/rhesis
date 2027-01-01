@@ -70,5 +70,14 @@ class CompareRunsRequest(BaseModel):
     baseline: str = Field(
         "auto",
         max_length=64,
-        description="auto (this branch's previous run on other code), previous, or a run id.",
+        description="auto (this branch's previous run on other code, else the default branch's), "
+        "previous, default_branch (the default branch's newest regular run, also when this branch "
+        "has runs), "
+        "or a run id.",
+    )
+    default_branch: Optional[str] = Field(
+        None,
+        max_length=255,
+        description="The repository's default branch, for baseline default_branch. Without it, "
+        "the one its test set files were synced from, else main or master.",
     )

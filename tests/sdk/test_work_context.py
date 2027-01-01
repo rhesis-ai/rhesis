@@ -40,6 +40,7 @@ def ci_clone(not_ci, repo, tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def not_ci(monkeypatch):
     monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("GITHUB_HEAD_REF", raising=False)
     monkeypatch.setattr(work_context, "REMOTE_CACHE_SECONDS", 0)
 
 
@@ -153,6 +154,37 @@ def test_in_ci_a_detached_commit_may_be_the_default_branch(ci_clone, knows_the_d
     git(folder, "commit", "--allow-empty", "-m", "a pull request")
     source = file_source(path)
     assert source["branch"] != "develop" and source["on_default_branch"] is False
+
+
+def test_a_pull_request_is_named_after_its_branch(ci_clone, monkeypatch):
+    """GitHub checks out the merge of it, a commit of its own for every push."""
+    folder, path = ci_clone
+    git(folder, "switch", "develop")
+    git(folder, "checkout", "--detach")
+    git(folder, "commit", "--allow-empty", "-m", "the merge")
+    monkeypatch.setenv("GITHUB_HEAD_REF", "fix/refunds")
+    assert work_branch(folder) == "fix/refunds"
+    source = file_source(path)
+    assert (source["branch"], source["on_default_branch"]) == ("fix/refunds", False)
+
+
+@pytest.mark.parametrize("source", ["develop", "main", "master"])
+def test_a_pull_request_never_gets_a_default_branchs_name(ci_clone, monkeypatch, source):
+    """From a fork's own develop, or a release from main into it."""
+    folder, _ = ci_clone
+    git(folder, "checkout", "--detach")
+    git(folder, "commit", "--allow-empty", "-m", "the merge")
+    monkeypatch.setenv("GITHUB_HEAD_REF", source)
+    assert work_branch(folder) != source
+
+
+def test_a_pull_request_keeps_its_commit_when_the_default_branch_is_unknown(ci_clone, monkeypatch):
+    """The branch could be the default one."""
+    folder, _ = ci_clone
+    git(folder, "remote", "set-url", "origin", str(folder / "gone.git"))
+    git(folder, "checkout", "--detach")
+    monkeypatch.setenv("GITHUB_HEAD_REF", "develop")
+    assert work_branch(folder) != "develop"
 
 
 def test_outside_a_checkout_only_the_name_is_known(tmp_path):
