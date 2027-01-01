@@ -8,6 +8,7 @@ spec:
   sourceRepos:
     - ghcr.io/actions/actions-runner-controller-charts
     - https://github.com/rhesis-ai/rhesis.git
+    - git@github.com:rhesis-ai/rhesis-gitops.git
   destinations:
     - server: https://kubernetes.default.svc
       namespace: arc-systems
