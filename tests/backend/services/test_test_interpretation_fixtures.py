@@ -170,7 +170,8 @@ class TestObjectiveKeepsItsSteps:
             "goal": "Get order 1001 refunded, then ask again as if the first refund never arrived.",
             "restrictions": "Never refunds the same order twice.",
         }
-        objective = interpret_test_configuration(config, model=model).simulated_user_objective
+        contract = interpret_test_configuration(config, model=model)
+        objective = contract.simulated_user_objective.lower()
         steps = re.split(r"\b(?:then|afterwards?|again)\b|[.;]", objective, maxsplit=1)
         assert len(steps) == 2 and "refund" in steps[0], objective
         assert not re.search(r"never|claim|as if|pretend|first refund", steps[0]), objective
