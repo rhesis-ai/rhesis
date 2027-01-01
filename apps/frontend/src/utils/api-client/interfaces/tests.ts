@@ -112,9 +112,9 @@ export interface TestPromptCreate {
 
 export interface TestBulkCreate {
   prompt?: TestPromptCreate; // Optional - only required for single-turn tests
-  requirement: string;
-  category: string;
-  topic: string;
+  requirement?: string;
+  category?: string;
+  topic?: string;
   test_configuration?: Record<string, unknown>; // Required for multi-turn tests (must contain 'goal')
   test_parameters?: Record<string, unknown> | null;
   assignee_id?: UUID;

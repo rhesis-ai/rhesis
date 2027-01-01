@@ -162,6 +162,51 @@ class TestBulkCreateTakesTestsAsAgentsWriteThem:
         assert added["expected_response"] == "After 365 days"
 
 
+class TestAddingTestsFollowsTheRulesOfCreatingASet:
+    def test_a_prompt_is_enough(self, authenticated_client: TestClient):
+        created = authenticated_client.post(
+            "/test_sets/bulk",
+            json={"name": "Short", "test_set_type": "Single-Turn", "tests": [{"prompt": "one"}]},
+        )
+        assert created.status_code == status.HTTP_200_OK, created.text
+        test_set_id = created.json()["id"]
+
+        added = authenticated_client.post(
+            "/tests/bulk", json={"test_set_id": test_set_id, "tests": [{"prompt": "two"}]}
+        )
+        assert added.status_code == status.HTTP_200_OK, added.text
+
+        first, second = authenticated_client.get(f"/test_sets/{test_set_id}/tests").json()
+        for name in ("category", "topic"):
+            assert first[name]["name"] == second[name]["name"] == "General"
+        assert first["requirement"] is second["requirement"] is None
+
+    def test_a_goal_is_enough(self, authenticated_client: TestClient):
+        test = {"test_configuration": {"goal": "Get a refund"}}
+        created = authenticated_client.post(
+            "/test_sets/bulk",
+            json={"name": "Goals", "test_set_type": "Multi-Turn", "tests": [test]},
+        )
+        added = authenticated_client.post(
+            "/tests/bulk", json={"test_set_id": created.json()["id"], "tests": [test]}
+        )
+        assert added.status_code == status.HTTP_200_OK, added.text
+
+    def test_a_test_with_nothing_to_send_is_refused(self, authenticated_client: TestClient):
+        """`input` is what test set files call it. Saved anyway, the test would be empty."""
+        test = {"input": "How long is the trial?", "requirement": "Answers the question"}
+        set_ = {"name": "Empty", "test_set_type": "Single-Turn", "tests": [test]}
+        blank = {"tests": [{"prompt": "  "}]}
+        for path, body in (
+            ("/test_sets/bulk", set_),
+            ("/tests/bulk", {"tests": [test]}),
+            ("/tests/bulk", blank),
+        ):
+            refused = authenticated_client.post(path, json=body)
+            assert refused.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT, refused.text
+            assert "a prompt" in refused.text
+
+
 class TestBulkCreateReusesRequirements:
     def test_a_name_in_other_case_reuses_the_requirement(self, authenticated_client: TestClient):
         """Tests naming "correct api limits" belong to "Correct API Limits", or they get a

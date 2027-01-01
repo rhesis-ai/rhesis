@@ -116,6 +116,8 @@ class TestPrompt(BaseModel):
 
 
 class TestData(BaseModel):
+    """One test, as creating a set and adding to one both take it."""
+
     # Optional for Multi-Turn tests. A plain string is the prompt's content (see the
     # validator); naming str here puts that form in the OpenAPI and MCP schemas.
     prompt: Optional[Union[TestPrompt, str]] = None
@@ -190,6 +192,13 @@ class TestData(BaseModel):
         from rhesis.backend.app.schemas.validators import validate_test_config_content
 
         return validate_test_config_content(v)
+
+    @model_validator(mode="after")
+    def has_something_to_send(self) -> "TestData":
+        """The check above runs only when a test_configuration was sent."""
+        if not self.test_configuration and not (self.prompt and self.prompt.content.strip()):
+            raise ValueError("give it a prompt, or a test_configuration with a goal")
+        return self
 
 
 class TestSetBulkCreate(BaseModel):
@@ -291,8 +300,6 @@ class SyncedTest(TestData):
     @classmethod
     def note_the_limits(cls, data: Any, handler: ModelWrapValidatorHandler) -> "SyncedTest":
         test = handler(data)
-        if test.prompt is None and not test.test_configuration:
-            raise ValueError("give it a prompt, or a test_configuration with a goal")
         sent = (data.get("test_configuration") if isinstance(data, dict) else None) or {}
         test._own_limits = frozenset(n for n in sent if sent[n] is not None and "turns" in n)
         return test
