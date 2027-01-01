@@ -215,6 +215,16 @@ uv run --extra mcp examples/telemetry/mcp_streamable_http_example.py \
   --args '{"query": "hello"}'
 ```
 
+### 13. Mastra (TypeScript)
+**Folder**: [`mastra/`](mastra/README.md)
+
+Demonstrates:
+- A Mastra agent with a tool, traced through Mastra's own OpenTelemetry exporter, without the Rhesis SDK
+- Agent, model and tool spans with messages, tokens and tool results
+- Two turns grouped into one conversation with a `threadId`
+
+**Use Case**: Trace a TypeScript agent in Rhesis. It runs with `npm`, see its README.
+
 ## Prerequisites
 
 This project uses `uv` for package management. Install it first:
