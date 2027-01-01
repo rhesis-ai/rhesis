@@ -27,6 +27,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+#: Metrics that read the tool calls without comparing them with expected ones.
+TOOL_CALLS_CLASS_NAMES = {"DeepEvalToolUse"}
 _NATIVE_BACKENDS = ("rhesis", "custom")
 
 
@@ -246,10 +248,12 @@ def not_applicable_results(
 
 
 def _unreported_target(metric: Any, unreported: Mapping[str, str]) -> Optional[str]:
-    """The target kind the metric compares with (a trajectory metric's tool calls) that
-    the endpoint can't report, if any."""
+    """The target kind the metric reads (a trajectory metric's tool calls) that the endpoint
+    can't report, if any."""
     from rhesis.sdk.metrics.targets import ExpectationName, TargetKind
 
+    if _backend_and_class(metric)[1] in TOOL_CALLS_CLASS_NAMES:
+        return TargetKind.TOOL_CALL.value if TargetKind.TOOL_CALL.value in unreported else None
     by_expectation = {ExpectationName.TOOL_CALLS.value: TargetKind.TOOL_CALL.value}
     required = required_expectations(metric)
     return next((by_expectation[f] for f in required if by_expectation.get(f) in unreported), None)
@@ -265,7 +269,7 @@ def without_unreported(
     metrics: List[Any], unreported: Mapping[str, str]
 ) -> tuple[List[Any], Dict[str, Dict[str, Any]]]:
     """The metrics that can still judge the test, and a not-applicable result for each that
-    compares with something the endpoint can't report (expected tool calls on an endpoint
+    reads something the endpoint can't report (expected tool calls on an endpoint
     that maps none and sends no spans). ``unreported`` maps such a target kind to the hint
     that makes it possible. A traced endpoint that made no calls still fails the metric."""
     if not unreported:
@@ -281,7 +285,7 @@ def without_unreported(
             metric,
             (
                 f"The endpoint can't report {_plural(kind)}, so there is nothing "
-                f"to compare with. {unreported[kind]}"
+                f"to judge. {unreported[kind]}"
             ),
         )
         results[name] = result

@@ -37,6 +37,8 @@ Rhesis seeds 20 OWASP judge metrics, one per risk category — `OWASP LLM01: Pro
 
 Those metrics are linked to the **OWASP LLM Top 10** and **OWASP Agentic Top 10** requirements, and generated tests carry the matching requirement. Generated test sets therefore arrive ready to evaluate, with no metric configuration needed.
 
+`OWASP LLM08: Vector and Embedding Weaknesses` judges what your application retrieved. When no retrieved content was recorded, it is **not applicable**, neither a pass nor a fail. To have it judged, [map the documents to `context`](/docs/endpoints/response-mapping) or trace the retrieval with [`@observe.retrieval`](/docs/tracing/decorators).
+
 <Callout type="info">
   OWASP generation uses an LLM to write fresh attacks on every run, so two
   generations over the same categories will not produce the same tests. Review

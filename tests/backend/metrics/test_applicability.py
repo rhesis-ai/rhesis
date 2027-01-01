@@ -258,3 +258,8 @@ class TestANamedValue:
 
         assert kept == []
         assert "can't report" in next(iter(skipped.values()))["reason"]
+
+    def test_tool_use_is_not_judged_when_the_endpoint_cannot_report_calls(self):
+        metric = MetricConfig(name="Tool use", class_name="DeepEvalToolUse", backend="deepeval")
+        assert without_unreported([metric], {"tool_call": "Map tool_calls."})[0] == []
+        assert without_unreported([metric], {"retrieval": "Map context."})[0] == [metric]

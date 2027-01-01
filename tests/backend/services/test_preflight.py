@@ -930,7 +930,7 @@ class TestCheckMetricCompatibility:
 
         assert result.status == PreflightCheckStatus.WARNING
         # Named in the message itself, not folded behind a count.
-        assert result.message.startswith("Faithfulness requires context")
+        assert result.message.startswith("Faithfulness needs retrieved context")
         assert result.detail is None  # one issue is the message, not repeated
 
     @pytest.mark.asyncio

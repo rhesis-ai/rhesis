@@ -13,7 +13,7 @@ from rhesis.sdk.metrics.mentions import missing
 from rhesis.sdk.metrics.providers.native.base import JudgeBase
 from rhesis.sdk.metrics.providers.native.configs import JudgeInput, NumericJudgeConfig
 from rhesis.sdk.metrics.providers.native.evaluation_patterns import NumericEvaluationMixin
-from rhesis.sdk.metrics.providers.native.rules import rule_not_applicable
+from rhesis.sdk.metrics.providers.native.rules import NO_CONTEXT, rule_not_applicable
 from rhesis.sdk.metrics.providers.native.span_references import (
     SPAN_REFERENCE_INSTRUCTION,
     SpanReferences,
@@ -70,6 +70,7 @@ class NumericJudge(JudgeBase, NumericEvaluationMixin):
         judge_input: Union[JudgeInput, str] = JudgeInput.INPUT_OUTPUT,
         trace_text_max_chars: Optional[int] = None,
         requires_ground_truth: Optional[bool] = False,
+        requires_context: Optional[bool] = False,
         **kwargs,
     ):
         """
@@ -102,6 +103,8 @@ class NumericJudge(JudgeBase, NumericEvaluationMixin):
                 text, from 1,000 to 200,000. Defaults to 40,000.
             requires_ground_truth (bool, optional): Whether a test needs an expected response for
                 this metric to judge it. Defaults to False.
+            requires_context (bool, optional): Whether this metric is not applicable when no
+                retrieved context was recorded. Defaults to False.
             **kwargs: Additional keyword arguments passed to the base class
 
         Raises:
@@ -128,6 +131,7 @@ class NumericJudge(JudgeBase, NumericEvaluationMixin):
             judge_input=judge_input,
             trace_text_max_chars=trace_text_max_chars,
             requires_ground_truth=requires_ground_truth,
+            requires_context=requires_context,
         )
         super().__init__(config=self.config, model=model)
 
@@ -250,6 +254,8 @@ class NumericJudge(JudgeBase, NumericEvaluationMixin):
             else self._goal_place(trace)
         )
         self._validate_evaluate_inputs(input, output, expected, context)
+        if self.requires_context and not context:
+            return rule_not_applicable(NO_CONTEXT)
 
         prompt = self._get_prompt_template(input, output, expected or "", context, **template_vars)
 

@@ -40,7 +40,7 @@ from rhesis.sdk.metrics.expectations import ExpectationsLike
 from rhesis.sdk.metrics.providers.native.serialization import fetch_metric, save_metric
 from rhesis.sdk.metrics.saved_model import note_saved
 from rhesis.sdk.metrics.saved_targets import SavedTargetReference
-from rhesis.sdk.metrics.targets import ResultKey, check_target
+from rhesis.sdk.metrics.targets import TARGETS, ResultKey, TargetKind, check_target
 from rhesis.sdk.metrics.utils import (
     MetricConfigKey,
     SavedTargetField,
@@ -85,6 +85,12 @@ _TOKENS_OUTPUT = AIAttributes.LLM_TOKENS_OUTPUT
 _TOKENS_TOTAL = AIAttributes.LLM_TOKENS_TOTAL
 _CONVERSATION_INPUT = ConversationContext.SpanAttributes.CONVERSATION_INPUT
 _CONVERSATION_OUTPUT = ConversationContext.SpanAttributes.CONVERSATION_OUTPUT
+
+
+NO_CONTEXT = (
+    "No retrieved context was recorded, so there is nothing to judge. "
+    + TARGETS[TargetKind.RETRIEVAL].hint
+)
 
 
 def rule_not_applicable(reason: str) -> MetricResult:
@@ -575,7 +581,6 @@ def _span_kind(kind: Optional[str]) -> Optional[str]:
     """A span kind (``tool.invoke``) from itself or a target's name (``tool_call``)."""
     if kind is None:
         return None
-    from rhesis.sdk.metrics.targets import TARGETS, TargetKind
 
     try:
         preset = TARGETS[TargetKind(kind)]
