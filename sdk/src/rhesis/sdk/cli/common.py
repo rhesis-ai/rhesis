@@ -19,6 +19,10 @@ from rhesis.sdk.work_context import work_headers
 
 HTTP_TIMEOUT_S = 60
 FIX_LOGIN = "Run `rhesis login`. It opens a browser to sign in. In CI, set RHESIS_API_KEY."
+FIX_PROJECT = (
+    "This repo names that project in RHESIS_PROJECT_ID, .env or `rhesis init --project`. Ask a "
+    "project owner to add you, or name another project."
+)
 #: Sign-in goes to Rhesis cloud until the repo names another instance.
 LOCAL_FIRST = "For a local or self-hosted Rhesis, run `rhesis init --local --url <address>` first."
 
@@ -203,7 +207,11 @@ class Api:
             self.auth = credentials.Auth(credentials.AuthKind.SESSION, token)
             response = self._send(method, url, json_body, all_headers, timeout)
         if response.status_code >= 400:
-            raise error_from_response(response)
+            error = error_from_response(response)
+            project_id = self.settings.project_id
+            if error.fix is None and project_id and project_id in error.message:
+                error.fix = FIX_PROJECT
+            raise error
         if not response.content:
             return None
         try:
@@ -221,6 +229,9 @@ class Api:
     ) -> requests.Response:
         identity = backend_headers(self.auth.token) if self.auth else {"User-Agent": USER_AGENT}
         headers = {**headers, **identity}
+        # Without it, Rhesis picks the project by the repository's remote or folder name.
+        if self.auth and self.settings.project_id:
+            headers["X-Project-Id"] = self.settings.project_id
         try:
             return requests.request(method, url, json=json_body, headers=headers, timeout=timeout)
         except requests.RequestException as exc:
