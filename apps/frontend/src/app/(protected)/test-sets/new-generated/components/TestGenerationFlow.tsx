@@ -60,6 +60,16 @@ const singularizeCategoryName = (category: keyof ConfigChips): string => {
 };
 
 // API response types for generated tests
+interface GeneratedTestMetadata {
+  sources?: Array<{
+    name?: string;
+    source?: string;
+    title?: string;
+    description?: string;
+    content?: string;
+  }>;
+}
+
 interface GeneratedMultiTurnTest {
   test_configuration: {
     goal: string;
@@ -70,25 +80,28 @@ interface GeneratedMultiTurnTest {
   requirement: string;
   topic: string;
   category: string;
+  metadata?: GeneratedTestMetadata | null;
 }
 
 interface GeneratedSingleTurnTest {
   prompt: { content: string; expected_response?: string };
   requirement: string;
   topic: string;
-  metadata?: {
-    sources?: Array<{
-      name?: string;
-      source?: string;
-      title?: string;
-      description?: string;
-      content?: string;
-    }>;
-  };
+  metadata?: GeneratedTestMetadata | null;
 }
 
+/** The sources a generated test came from, as the sample card shows them. */
+const toSampleContext = (metadata?: GeneratedTestMetadata | null) =>
+  metadata?.sources
+    ?.map(source => ({
+      name: source.name || source.source || source.title || '',
+      description: source.description || '',
+      content: source.content || '',
+    }))
+    .filter(source => source.name.trim().length > 0);
+
 // Helper function to generate samples based on test type
-const generateSamplesForTestType = async (
+export const generateSamplesForTestType = async (
   servicesClient: ServicesClient,
   testType: TestType,
   activeRequirements: string[],
@@ -111,6 +124,7 @@ const generateSamplesForTestType = async (
       },
       test_type: testType,
       num_tests: numTests,
+      sources,
       ...(modelId ? { model_id: modelId } : {}),
     });
 
@@ -132,7 +146,7 @@ const generateSamplesForTestType = async (
             category: t.category,
             rating: null,
             feedback: '',
-            context: [],
+            context: toSampleContext(t.metadata),
           };
         }
       );
@@ -171,13 +185,7 @@ const generateSamplesForTestType = async (
           topic: t.topic,
           rating: null,
           feedback: '',
-          context: t.metadata?.sources
-            ?.map(source => ({
-              name: source.name || source.source || source.title || '',
-              description: source.description || '',
-              content: source.content || '',
-            }))
-            .filter(src => src.name && src.name.trim().length > 0),
+          context: toSampleContext(t.metadata),
         };
       });
     }
@@ -208,7 +216,7 @@ const categoryColorVariant: Record<
   categories: 'purple',
 };
 
-const convertTestEventToSample = (
+export const convertTestEventToSample = (
   event: Extract<TestPipelineEvent, { type: 'test' }>
 ): AnyTestSample => {
   if (event.test_type === 'Multi-Turn') {
@@ -227,7 +235,7 @@ const convertTestEventToSample = (
       category: t.category,
       rating: null,
       feedback: '',
-      context: [],
+      context: toSampleContext(t.metadata),
     };
   }
   const t = event.test as unknown as GeneratedSingleTurnTest;
@@ -239,13 +247,7 @@ const convertTestEventToSample = (
     topic: t.topic,
     rating: null,
     feedback: '',
-    context: t.metadata?.sources
-      ?.map(source => ({
-        name: source.name || source.source || source.title || '',
-        description: source.description || '',
-        content: source.content || '',
-      }))
-      .filter(src => src.name && src.name.trim().length > 0),
+    context: toSampleContext(t.metadata),
   };
 };
 
@@ -692,13 +694,7 @@ export default function TestGenerationFlow({
               topic: t?.topic || '',
               rating: null,
               feedback: '',
-              context: t?.metadata?.sources
-                ?.map(source => ({
-                  name: source.name || source.source || source.title || '',
-                  description: source.description || '',
-                  content: source.content || '',
-                }))
-                .filter(src => src.name && src.name.trim().length > 0),
+              context: toSampleContext(t?.metadata),
             };
 
             setTestSamples(prev =>

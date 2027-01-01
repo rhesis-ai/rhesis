@@ -19,7 +19,7 @@ Use this file when concepts get mixed up. Do **not** duplicate glossary definiti
 
 **PRD section title vs requirement** — "Security" or "Operate Safely" is not a requirement. Split numbered requirements and acceptance criteria into testable expectations (see `spec-workflow.md`).
 
-**Source vs pasted PRD** — Pasted chat text is ephemeral. For large specs, `create_source` then pass the source id into `generate_test_set` (Single-Turn only). See glossary: `knowledge`.
+**Source vs pasted PRD** — Pasted chat text is ephemeral. For large specs, `create_source` then pass the source id into `generate_test_set`. See glossary: `knowledge`.
 
 **Endpoint vs MCP** — Endpoint = the AI app under test. MCP has two meanings: knowledge import vs Rhesis agent tool server. See glossary: `endpoint`, `mcp`.
 

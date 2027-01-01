@@ -314,3 +314,20 @@ Generate multi-turn tests with **step-by-step instructions**, **restrictions tha
 {{ additional_context }}
 ### End of Additional Context
 {% endif %}
+{% if source %}
+
+## Source Material
+
+Base every test on the source material below. Each test takes one specific fact, rule or process from it, and the user in the conversation asks about that in their own words.
+
+The conversation is judged by someone who never sees this material and only has the **goal** and **restrictions**. So spell out the facts there, with the exact names, numbers and conditions:
+
+- Too vague: "Explain the conditions and the cost of changing a booking"
+- Specific: "Explain that a booking can be changed up to 3 days before arrival, for a fee of 20 EUR"
+
+Use only facts from the material, and write them as plain statements about the target system.
+
+### Start of Source Material
+{{ source }}
+### End of Source Material
+{% endif %}

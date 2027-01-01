@@ -188,6 +188,7 @@ class MultiTurnTest(BaseModel):
     category: str
     topic: str
     test_type: str
+    metadata: Optional[TestMetadata] = None
 
 
 class GenerateTestsResponse(BaseModel):

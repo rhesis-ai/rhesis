@@ -286,6 +286,7 @@ async def test_generation_pipeline_stream(
                 user=user,
                 config=config_dict,
                 num_tests=num_tests,
+                sources=sources,
                 model_id=model_id,
             ):
                 yield ndjson(

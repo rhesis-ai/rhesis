@@ -641,6 +641,7 @@ def generate_and_save_test_set(
                 config=generation_config,
                 batch_size=batch_size,
                 model=model,
+                sources=source_specifications or None,
             )
         else:
             raise ValueError(f"Unsupported test_type {test_type!r}")

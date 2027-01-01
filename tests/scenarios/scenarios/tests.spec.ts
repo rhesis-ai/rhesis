@@ -116,6 +116,8 @@ test('T6 generate a set from a prompt and from a source, Single-Turn and Multi-T
     ['prompt_multi', { config: cfg, num_tests: 2, name: named('T6 prompt multi'), test_type: 'Multi-Turn', project_id: sc.project }],
     ['source_single', { config: { ...cfg, generation_prompt: 'Questions about the refund policy.' }, num_tests: 3, name: named('T6 source single'),
       test_type: 'Single-Turn', project_id: sc.project, sources: [{ id: seed.UT4.source }] }],
+    ['source_multi', { config: { ...cfg, generation_prompt: 'Conversations about the refund policy.' }, num_tests: 2, name: named('T6 source multi'),
+      test_type: 'Multi-Turn', project_id: sc.project, sources: [{ id: seed.UT4.source }] }],
   ] as const;
   for (const [key, body] of cases) {
     const r = await sc.step(`Generate ${key}`, () => h.generateSet(sc, body));

@@ -33,7 +33,7 @@ Accept markdown, exports, or attachments. Read for: stakeholders, persona storie
 
 If guardrails are vague, ask **one** focused question — otherwise note assumptions in the plan.
 
-Large specs: offer `create_source` (title + content) for Single-Turn grounding.
+Large specs: offer `create_source` (title + content) to ground the tests.
 
 ---
 

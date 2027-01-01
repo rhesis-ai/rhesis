@@ -434,8 +434,8 @@ async def generate_tests_endpoint(
     """
     Generate a few tests to preview, without saving them.
 
-    `test_type` chooses single-turn (the default) or multi-turn tests. Sources are
-    used for single-turn tests only. Multi-turn tests need `config.generation_prompt`.
+    `test_type` chooses single-turn (the default) or multi-turn tests. Multi-turn tests
+    need `config.generation_prompt`.
     """
     if request.test_type == TestSetType.MULTI_TURN:
         if not request.config.generation_prompt:
@@ -444,7 +444,7 @@ async def generate_tests_endpoint(
             )
         # The generator looks the descriptions up itself.
         config = request.config.model_dump(exclude={"requirement_descriptions"})
-        generate = partial(_multiturn_tests, config=config)
+        generate = partial(_multiturn_tests, config=config, sources=request.sources)
     else:
         generate = partial(generate_tests, config=request.config, sources=request.sources)
 
