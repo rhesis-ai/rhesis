@@ -5,6 +5,7 @@ const meta: MetaRecord = {
   'quick-start': 'Quick Start',
   'docker-compose': 'Docker Compose',
   'kubernetes': 'Kubernetes (Minikube)',
+  aws: 'AWS (ECS Fargate)',
   'gcp-terraform': 'GCP (Terraform)',
   'kubernetes-helm': 'Kubernetes (Helm)',
   'code-runner': 'Code Runner',

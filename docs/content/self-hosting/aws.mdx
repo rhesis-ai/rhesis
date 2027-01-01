@@ -1,0 +1,339 @@
+import { CodeBlock } from '@/components/CodeBlock'
+
+# AWS (ECS Fargate)
+
+Run Rhesis on AWS managed services: ECS Fargate for the containers, RDS for PostgreSQL, ElastiCache
+for Redis and S3 for files. This page lists what to create and the settings Rhesis needs. Use any
+tool to create it, such as Terraform, CloudFormation or the console.
+
+## Architecture
+
+```mermaid
+flowchart TB
+    users["Users<br/><small>browser, SDK, MCP</small>"]
+
+    subgraph vpc["Your VPC, two Availability Zones"]
+        alb["Application Load Balancer<br/><small>public subnets, TLS from ACM</small>"]
+        subgraph ecs["ECS Fargate, private subnets"]
+            frontend["Frontend<br/><small>port 3000</small>"]
+            backend["Backend<br/><small>port 8080</small>"]
+            worker["Worker<br/><small>runs jobs</small>"]
+            beat["Beat<br/><small>schedules jobs</small>"]
+        end
+        rds[("RDS<br/>PostgreSQL")]
+        redis[("ElastiCache<br/>Redis")]
+        nat["NAT gateway<br/><small>public subnet</small>"]
+    end
+
+    aws["S3 and Secrets Manager"]
+    external["GHCR, model providers,<br/>your LLM application"]
+
+    users -->|HTTPS| alb
+    alb --> frontend
+    alb --> backend
+    frontend --> backend
+    backend --> rds
+    backend --> redis
+    worker --> rds
+    worker --> redis
+    beat --> redis
+    ecs -->|outbound| nat
+    nat --> aws
+    nat --> external
+```
+
+The images are public and run on ARM64 and x86. These sizes are a starting point:
+
+| Service | Image | CPU / memory | Tasks | Container health check |
+|---|---|---|---|---|
+| Frontend | `ghcr.io/rhesis-ai/frontend` | 0.5 vCPU / 1 GB | 2 | `/api/health` on 3000 |
+| Backend | `ghcr.io/rhesis-ai/backend` | 1 vCPU / 4 GB | 2 | `/health` on 8080 |
+| Worker | `ghcr.io/rhesis-ai/worker` | 1 vCPU / 3 GB | 1 or more | `/health/basic` on 8080 |
+| Beat | `ghcr.io/rhesis-ai/worker` | 0.25 vCPU / 0.5 GB | exactly 1 | None |
+
+Pin every image to the same [release](https://github.com/rhesis-ai/rhesis/releases), such as
+`0.24.0`. Image tags have no `v` prefix.
+
+You also need two host names. This page uses `app.example.com` for the app and `api.example.com` for
+the SDK and other API clients.
+
+## 1. Network
+
+Create a VPC with public and private subnets in two Availability Zones, a NAT gateway for outbound
+traffic, and these security groups:
+
+| Security group | Allow inbound from | Ports |
+|---|---|---|
+| Load balancer | Your users: the internet, or your office and VPN ranges | 80, 443 |
+| ECS tasks | Load balancer | 3000, 8080 |
+| ECS tasks | ECS tasks (frontend to backend) | 8080 |
+| RDS | ECS tasks | 5432 |
+| Redis | ECS tasks | 6379 |
+
+Create a private DNS namespace in AWS Cloud Map, such as `apps.internal`, with a service named
+`backend`. The frontend calls the backend through it.
+
+## 2. Data stores
+
+Create these, with RDS and ElastiCache in private subnets:
+
+- **RDS for PostgreSQL 16**, with encryption, automated backups and deletion protection. Start with
+  `db.t4g.medium` and 20 GB.
+- **ElastiCache for Redis 7**, with encryption in transit and an auth token. Use only letters and
+  digits in the token, because it goes into a URL. Start with `cache.t4g.small`.
+- **An S3 bucket** with public access blocked.
+
+### Create the database and its roles
+
+Rhesis uses two roles: `rhesis-admin` owns the tables and runs migrations, and `rhesis-app` is what
+the services run as. From inside the VPC, for example in a one-off ECS task, connect to the
+`postgres` database as the RDS master user and run:
+
+<CodeBlock filename="psql" language="sql">
+{`CREATE ROLE "rhesis-admin" LOGIN PASSWORD 'your-admin-password';
+CREATE ROLE "rhesis-app" LOGIN PASSWORD 'your-app-password';
+GRANT "rhesis-admin" TO CURRENT_USER;
+CREATE DATABASE "rhesis-db" OWNER "rhesis-admin";
+
+\\connect rhesis-db
+
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+CREATE EXTENSION IF NOT EXISTS vector;
+
+GRANT USAGE ON SCHEMA public TO "rhesis-app";
+ALTER DEFAULT PRIVILEGES FOR ROLE "rhesis-admin" IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO "rhesis-app";
+ALTER DEFAULT PRIVILEGES FOR ROLE "rhesis-admin" IN SCHEMA public
+  GRANT USAGE, SELECT ON SEQUENCES TO "rhesis-app";`}
+</CodeBlock>
+
+Keep the name `rhesis-db`, which Rhesis requires. Don't install other extensions in `public` before
+the first start, because migrations can fail on views they don't own.
+
+## 3. Secrets
+
+Store these in Secrets Manager. The environment variable reference shows how to generate the
+[required keys](/self-hosting/environment-variables#required) and the
+[two enterprise keys](/self-hosting/environment-variables#enterprise-features), `SSO_ENCRYPTION_KEY`
+and `AUDIT_HASH_KEY`.
+
+| Secret | Used by |
+|---|---|
+| `DB_ENCRYPTION_KEY`, `JWT_SECRET_KEY`, `SESSION_SECRET_KEY`, `SSO_ENCRYPTION_KEY`, `AUDIT_HASH_KEY` | Backend, worker, beat |
+| `APP_DB_PASS`, `BROKER_URL`, `CELERY_RESULT_BACKEND` | Backend, worker, beat |
+| `ADMIN_DB_PASS` | Backend |
+| `NEXTAUTH_SECRET` | Frontend |
+
+For Redis over TLS, use `rediss://` and `ssl_cert_reqs=required`. The value `CERT_REQUIRED` fails.
+
+<CodeBlock filename="Redis URLs" language="bash">
+{`BROKER_URL=rediss://:your-auth-token@your-redis-endpoint:6379/0?ssl_cert_reqs=required
+CELERY_RESULT_BACKEND=rediss://:your-auth-token@your-redis-endpoint:6379/1?ssl_cert_reqs=required`}
+</CodeBlock>
+
+<Callout type="warning">
+Never change `DB_ENCRYPTION_KEY` or `SSO_ENCRYPTION_KEY` after the first start, or the data they
+encrypt becomes unreadable.
+</Callout>
+
+## 4. Load balancer
+
+Create an internet-facing Application Load Balancer in the public subnets, and point both host names
+at it with a CNAME or a Route 53 alias. In the same region, request an ACM certificate for both names
+and add its validation records to your DNS.
+
+Redirect port 80 to HTTPS. On port 443, add these rules, with `/ws` first:
+
+```mermaid
+flowchart LR
+    request["HTTPS request"] --> host["Listener :443"]
+    host -->|"app.example.com/ws"| backend["Backend target group<br/><small>port 8080, health check /ready</small>"]
+    host -->|"app.example.com"| frontend["Frontend target group<br/><small>port 3000, health check /api/health</small>"]
+    host -->|"api.example.com"| backend
+    host -->|"any other host"| notfound["404"]
+```
+
+- Set the target type to `ip`, which Fargate requires.
+- Raise the idle timeout above its 60-second default, up to 4000 seconds. API clients that call a slow
+  endpoint through Rhesis keep a connection open until it answers.
+- Don't sign up over plain HTTP. It can fail with "Cross-site request rejected".
+
+## 5. ECS services
+
+### IAM roles
+
+- **Execution role**: the AWS managed policy `AmazonECSTaskExecutionRolePolicy`, plus
+  `secretsmanager:GetSecretValue` on your secrets.
+- **Task role** for backend, worker and beat: `s3:ListBucket` and `s3:GetBucketLocation` on the
+  bucket, and `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` and `s3:AbortMultipartUpload` on its
+  objects. Rhesis then needs no S3 access keys.
+
+### Environment
+
+Set these on the backend, worker and beat:
+
+<CodeBlock filename="Backend, worker and beat" language="bash">
+{`BACKEND_ENV=production
+WORKER_ENV=production
+DB_HOST=your-rds-endpoint
+DB_PORT=5432
+DB_NAME=rhesis-db
+APP_DB_USER=rhesis-app
+FRONTEND_URL=https://app.example.com
+RHESIS_PUBLIC_API_URL=https://api.example.com
+TRUSTED_PROXY_COUNT=1
+STORAGE_SERVICE_URI=s3://your-bucket
+STORAGE_SERVICE_REGION=your-region`}
+</CodeBlock>
+
+On the backend, also set `ADMIN_DB_USER=rhesis-admin`. On the frontend, set:
+
+<CodeBlock filename="Frontend" language="bash">
+{`FRONTEND_ENV=production
+HOSTNAME=0.0.0.0
+FRONTEND_URL=https://app.example.com
+NEXTAUTH_URL=https://app.example.com
+BACKEND_URL=http://backend.apps.internal:8080`}
+</CodeBlock>
+
+`BACKEND_URL` is the private address from Cloud Map, not the public API host. Without `HOSTNAME`, the
+container health check can fail and ECS keeps replacing the task.
+
+### Task definition
+
+This is a shortened backend example. Add the remaining variables and secrets from above, and use the
+same structure for the other services.
+
+<CodeBlock filename="backend-task.json" language="json">
+{`{
+  "family": "rhesis-backend",
+  "requiresCompatibilities": ["FARGATE"],
+  "networkMode": "awsvpc",
+  "cpu": "1024",
+  "memory": "4096",
+  "runtimePlatform": { "cpuArchitecture": "ARM64", "operatingSystemFamily": "LINUX" },
+  "executionRoleArn": "arn:aws:iam::123456789012:role/rhesis-execution",
+  "taskRoleArn": "arn:aws:iam::123456789012:role/rhesis-task",
+  "containerDefinitions": [
+    {
+      "name": "backend",
+      "image": "ghcr.io/rhesis-ai/backend:0.24.0",
+      "portMappings": [{ "containerPort": 8080 }],
+      "environment": [
+        { "name": "BACKEND_ENV", "value": "production" },
+        { "name": "ADMIN_DB_USER", "value": "rhesis-admin" }
+      ],
+      "secrets": [
+        {
+          "name": "DB_ENCRYPTION_KEY",
+          "valueFrom": "arn:aws:secretsmanager:us-east-1:123456789012:secret:rhesis/app-AbCdEf:DB_ENCRYPTION_KEY::"
+        }
+      ],
+      "healthCheck": {
+        "command": ["CMD-SHELL", "curl -fsS http://localhost:8080/health || exit 1"],
+        "startPeriod": 300
+      },
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/rhesis",
+          "awslogs-region": "us-east-1",
+          "awslogs-stream-prefix": "backend"
+        }
+      }
+    }
+  ]
+}`}
+</CodeBlock>
+
+The suffix `:DB_ENCRYPTION_KEY::` in `valueFrom` selects one key from a secret stored as JSON.
+
+### Create the services
+
+Run the services in the private subnets without public IPs. Create the backend first, and the others
+once it is healthy.
+
+- **Backend**: set the health check grace period to 15 minutes, because the first start runs every
+  migration. Register the service in Cloud Map and in its target group.
+- **Worker**: set `stopTimeout` to 120 seconds, the most Fargate allows.
+- **Beat**: run one task, because two would queue every scheduled job twice. Set the minimum healthy
+  percent to 0 and the maximum to 100, so a deployment stops the old task first. Override the command:
+
+<CodeBlock filename="Beat container definition" language="json">
+{`"command": [
+  "celery", "-A", "rhesis.backend.worker.app", "beat",
+  "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"
+]`}
+</CodeBlock>
+
+## 6. Check it and sign in
+
+<CodeBlock filename="Terminal" language="bash">
+{`curl https://app.example.com/api/health   # frontend
+curl https://api.example.com/ready        # backend and database`}
+</CodeBlock>
+
+Check that all four ECS deployments show **Completed**. Healthy load balancer targets can still be
+old tasks. Then open `https://app.example.com`, sign up, and
+[connect a model](/self-hosting/quick-start#connect-a-model).
+
+Anyone who can reach the app can sign up. Once your first admin has an account, set
+`AUTH_REGISTRATION_ENABLED=false` on the backend to allow only invited users.
+
+## Optional: email with SES
+
+Rhesis sends invitations and magic links by email. In SES, verify your domain, create SMTP
+credentials and request production access, because new accounts can only send to verified addresses.
+Then set these, with the user and password from Secrets Manager:
+
+<CodeBlock filename="Backend, worker and beat" language="bash">
+{`SMTP_HOST=email-smtp.your-region.amazonaws.com
+SMTP_PORT=587
+SMTP_USER=your-ses-smtp-user
+SMTP_PASSWORD=your-ses-smtp-password
+FROM_EMAIL=noreply@example.com`}
+</CodeBlock>
+
+Also set [`EMAIL_IMPRINT`](/self-hosting/environment-variables#smtp-and-email) to your company's legal
+details. Without it, emails show a "No imprint configured" notice.
+
+## Optional: models on Amazon Bedrock
+
+Rhesis authenticates with a Bedrock API key, not the task role. Store the key in Secrets Manager and
+set:
+
+<CodeBlock filename="Backend, worker and beat" language="bash">
+{`AWS_BEARER_TOKEN_BEDROCK=your-bedrock-api-key
+AWS_REGION_NAME=your-region
+DEFAULT_GENERATION_MODEL=bedrock/your-model-or-inference-profile-id
+DEFAULT_EVALUATION_MODEL=bedrock/your-model-or-inference-profile-id
+DEFAULT_EXECUTION_MODEL=bedrock/your-model-or-inference-profile-id`}
+</CodeBlock>
+
+Before you deploy this, call the model once from your account. If the call is refused, check:
+
+- the model's agreement is accepted
+- its quota in Service Quotas is above 0; raising it from 0 can need an AWS support case
+- your AWS organization's policies allow it, including the other regions an inference profile uses
+
+## Running it
+
+- **Upgrades**: Take an RDS snapshot, then change the image tag on all four services. See
+  [Upgrading](/self-hosting/upgrading).
+- **Deployments**: Deploy the worker when no test runs are active. A deployment cuts off any run that
+  needs more than 120 seconds to finish.
+- **Slow test runs**: Add worker tasks, or raise `CELERY_WORKER_CONCURRENCY` along with the worker's
+  CPU and memory.
+- **Availability**: Turn on Multi-AZ for RDS and add a Redis replica. Otherwise an outage in one zone
+  can stop the app.
+- **Code metrics**: Not available on Fargate. The [code runner](/self-hosting/code-runner) only starts
+  without a network, and every Fargate task has one.
+
+## Troubleshooting
+
+| Symptom | What to do |
+|---|---|
+| A task stops at once and has no logs | Read the stopped reason in ECS. Often a secret lacks a key that the task definition names, or the execution role can't read it. |
+| "Failed to load authentication options" | The frontend can't reach the backend. Check `BACKEND_URL`, the Cloud Map service and the ECS security group's rule for 8080 from itself. |
+| Exit code 137 | The task ran out of memory. Increase it. |
+| A changed secret has no effect | ECS reads secrets when a task starts. Force a new deployment. |
