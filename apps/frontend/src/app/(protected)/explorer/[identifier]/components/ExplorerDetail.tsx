@@ -55,7 +55,6 @@ import { PageLayout } from '@/components/layout/PageLayout';
 import { Fab, FabGroup } from '@/components/common/Fab';
 import { DeleteModal } from '@/components/common/DeleteModal';
 import { Can } from '@/components/common/Can';
-import { NOT_APPLICABLE_LABEL } from '@/constants/outcomes';
 import { Capability } from '@/constants/capabilities';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
@@ -83,20 +82,15 @@ import { Endpoint } from '@/utils/api-client/interfaces/endpoint';
 import { useEndpointOptions, type EndpointOption } from '@/hooks/useEndpoints';
 import type { MetricDetail } from '@/utils/api-client/interfaces/metric';
 import SuggestionsDialog from './SuggestionsDialog';
-import { ScoreMetricsTooltip } from './scoreMetricsTooltip';
+import {
+  SCORE_CHIP_FOCUS,
+  ScoreMetricsTooltip,
+  UnlabelledChip,
+} from './scoreMetricsTooltip';
 import { metricRunsOnTestType } from '@/utils/metric-targets';
 import { TEST_TYPES } from '@/constants/test-types';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import { rem } from '@/styles/theme-constants';
-
-// A Chip drops the outline, but these open their reasons on focus.
-const SCORE_CHIP_FOCUS = {
-  '&:focus-visible': {
-    outline: '2px solid',
-    outlineColor: 'primary.main',
-    outlineOffset: 2,
-  },
-};
 
 const GENERATE_PROGRESS_NOTIFICATION_KEY = 'explorer-generate-progress';
 const EVALUATE_PROGRESS_NOTIFICATION_KEY = 'explorer-evaluate-progress';
@@ -1749,23 +1743,7 @@ function TestsList({
         const label = row.label;
         const score = params.value;
         if (!label) {
-          const unjudged = (
-            <Chip
-              label={row.metrics ? NOT_APPLICABLE_LABEL : 'N/A'}
-              size="small"
-              variant="outlined"
-              tabIndex={row.metrics ? 0 : undefined}
-              sx={SCORE_CHIP_FOCUS}
-            />
-          );
-          // Evaluated, but no metric had anything to judge: the reasons say why.
-          return row.metrics ? (
-            <ScoreMetricsTooltip metrics={row.metrics}>
-              {unjudged}
-            </ScoreMetricsTooltip>
-          ) : (
-            unjudged
-          );
+          return <UnlabelledChip metrics={row.metrics} />;
         }
         return (
           <ScoreMetricsTooltip metrics={row.metrics}>

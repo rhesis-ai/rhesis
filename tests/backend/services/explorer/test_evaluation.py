@@ -13,6 +13,7 @@ from rhesis.backend.app.services.explorer import (
 )
 from rhesis.backend.app.services.explorer.evaluation import (
     MetricVerdict,
+    _metric_label,
     aggregate_metric_verdict,
     run_metrics_on_text,
 )
@@ -71,6 +72,29 @@ class TestMetricVerdict:
         assert (alone.label, alone.model_score) == ("", 0.0)
         assert alone.metrics["B"]["reason"] == "None."
 
+    def test_an_inconclusive_metric_is_no_fail(self):
+        undecided = {"score": 0.4, "is_successful": None, "reason": "No threshold."}
+        passed = {"score": 0.8, "is_successful": True}
+        verdict = aggregate_metric_verdict({"A": undecided, "B": passed}, ["A", "B"])
+        assert verdict.label == ""
+        assert "is_successful" not in verdict.metrics["A"]
+        assert verdict.metrics["B"]["is_successful"] is True
+
+        failed = {"score": 0.1, "is_successful": False}
+        assert aggregate_metric_verdict({"A": undecided, "C": failed}, ["A", "C"]).label == "fail"
+
+    @pytest.mark.parametrize(
+        "result, label",
+        [
+            ({"is_successful": True}, "pass"),
+            ({"is_successful": False}, "fail"),
+            ({"is_successful": None}, ""),
+            ({"is_successful": None, "error": "rate limited"}, "error"),
+        ],
+    )
+    def test_each_metric_has_its_own_label(self, result, label):
+        assert _metric_label(result) == label
+
     def test_any_metric_failing_gives_fail(self):
         results = {
             "A": {"score": 1.0, "is_successful": True},
@@ -81,11 +105,11 @@ class TestMetricVerdict:
         assert verdict is not None
         assert verdict.label == "fail"
 
-    def test_missing_is_successful_counts_as_failure(self):
+    def test_missing_is_successful_is_no_verdict(self):
         verdict = aggregate_metric_verdict({"A": {"score": 1.0}}, ["A"])
 
         assert verdict is not None
-        assert verdict.label == "fail"
+        assert verdict.label == ""
 
     def test_model_score_is_the_mean(self):
         results = {

@@ -35,7 +35,7 @@ import {
 } from '@/utils/api-client/interfaces/explorer';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { useNotifications } from '@/components/common/NotificationContext';
-import { ScoreMetricsTooltip } from './scoreMetricsTooltip';
+import { ScoreMetricsTooltip, UnlabelledChip } from './scoreMetricsTooltip';
 
 interface SuggestionRow extends SuggestedTest {
   _id: string;
@@ -689,7 +689,7 @@ export default function SuggestionsDialog({
         const label = row.label;
         const score = params.value;
         if (!label) {
-          return <Chip label="N/A" size="small" variant="outlined" />;
+          return <UnlabelledChip metrics={row.metrics} />;
         }
         return (
           <ScoreMetricsTooltip metrics={row.metrics}>

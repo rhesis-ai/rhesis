@@ -1,6 +1,11 @@
 import type { ReactNode } from 'react';
-import { Box, Tooltip, Typography } from '@mui/material';
+import { Box, Chip, Tooltip, Typography } from '@mui/material';
 import type { TooltipProps } from '@mui/material/Tooltip';
+import {
+  applicableMetrics,
+  NOT_APPLICABLE_LABEL,
+  STATUS_LABEL,
+} from '@/constants/outcomes';
 import type { ExplorerMetricEvalDetail } from '@/utils/api-client/interfaces/explorer';
 
 function resolveMetricReason(m: ExplorerMetricEvalDetail): string | null {
@@ -67,6 +72,38 @@ export function ScoreMetricsTooltip({
     >
       {children}
     </Tooltip>
+  );
+}
+
+// A Chip drops the outline, but these open their reasons on focus.
+export const SCORE_CHIP_FOCUS = {
+  '&:focus-visible': {
+    outline: '2px solid',
+    outlineColor: 'primary.main',
+    outlineOffset: 2,
+  },
+};
+
+/** The score cell of a test without a label: not evaluated, or no verdict and why. */
+export function UnlabelledChip({
+  metrics,
+}: {
+  metrics: Record<string, ExplorerMetricEvalDetail> | null | undefined;
+}) {
+  if (!metrics || Object.keys(metrics).length === 0) {
+    return <Chip label="N/A" size="small" variant="outlined" />;
+  }
+  const applied = Object.keys(applicableMetrics(metrics)).length > 0;
+  return (
+    <ScoreMetricsTooltip metrics={metrics}>
+      <Chip
+        label={applied ? STATUS_LABEL.Inconclusive : NOT_APPLICABLE_LABEL}
+        size="small"
+        variant="outlined"
+        tabIndex={0}
+        sx={SCORE_CHIP_FOCUS}
+      />
+    </ScoreMetricsTooltip>
   );
 }
 

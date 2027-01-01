@@ -45,6 +45,8 @@ export interface ExportExplorerTestSetResponse {
 
 /** Per-metric evaluation row (tree/API key is metric name). */
 export interface ExplorerMetricEvalDetail {
+  /** The metric had nothing to judge. */
+  not_applicable?: boolean;
   reason?: string | null;
   details?: Record<string, unknown> | null;
 }

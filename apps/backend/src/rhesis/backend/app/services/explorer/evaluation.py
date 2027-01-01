@@ -60,7 +60,7 @@ def build_metrics_summary_for_response(
     for name, v in valid.items():
         detail = ExplorerMetricEvalDetail(
             score=v.get("score") or 0.0,
-            is_successful=None if v.get("not_applicable") else bool(v.get("is_successful")),
+            is_successful=v.get("is_successful"),
             not_applicable=v.get("not_applicable") or None,
             reason=v.get("reason"),
             details=v.get("details") or None,
@@ -103,13 +103,17 @@ class MetricVerdict:
 _EXPLORER_LABEL_BY_OUTCOME = {
     "pass": "pass",
     "fail": "fail",
-    # The explorer's label vocabulary predates Inconclusive and has no
-    # concept of it; matches the old `all(v.get('is_successful', False)
-    # for v in valid.values())` behavior, where a present-but-None
-    # is_successful was falsy and so counted as a fail.
-    "inconclusive": "fail",
+    # Neither a pass nor a fail, so the test stays unlabelled; its metrics say why.
+    "inconclusive": "",
     "error": "error",
 }
+
+
+def _metric_label(result: Dict[str, Any]) -> str:
+    """One metric's own label; empty when it reached no verdict."""
+    if result.get("error"):
+        return "error"
+    return {True: "pass", False: "fail"}.get(result.get("is_successful"), "")
 
 
 def aggregate_metric_verdict(
@@ -135,13 +139,12 @@ def aggregate_metric_verdict(
     if not valid:
         return None
 
-    # A metric with nothing to judge has no say; when none had, the test stays unlabelled.
+    # A metric with nothing to judge has no say.
     applied = {k: v for k, v in valid.items() if not v.get("not_applicable")}
     scores = [v.get("score", 0.0) for v in applied.values()]
     execution, verdict = classify_metrics(valid)
-    label = _EXPLORER_LABEL_BY_OUTCOME[outcome_of(execution, verdict).value] if applied else ""
     return MetricVerdict(
-        label=label,
+        label=_EXPLORER_LABEL_BY_OUTCOME[outcome_of(execution, verdict).value],
         labeler=", ".join(metric_names),
         model_score=sum(scores) / len(scores) if scores else 0.0,
         metrics=build_metrics_summary_for_response(valid),
@@ -474,7 +477,7 @@ async def evaluate_tests_for_explorer_set(
             if len(sdk_metrics) > 1:
                 meta.evaluation = [
                     {
-                        "label": "pass" if r.get("is_successful") else "fail",
+                        "label": _metric_label(r),
                         "labeler": key,
                         "model_score": r.get("score", 0.0),
                     }
