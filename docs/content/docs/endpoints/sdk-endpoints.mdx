@@ -217,6 +217,19 @@ async def research(input: str) -> dict:
 
 Then set the endpoint's **Timeout (seconds)** above the longest job you expect. An `async` function waits without holding a thread, so many tests can wait at once.
 
+## Ways to Write the Function
+
+Your agent can stay as it is. `@endpoint` takes sync and `async` functions, methods, functions that return a coroutine, and functions that stream their reply with `yield`. The pieces of a stream are joined into one reply.
+
+Tests call the function side by side. An `async` function runs on your app's event loop, and a sync one on a thread. Inside a sync function you can call `agent.run_sync(input)` from Pydantic AI or `Runner.run_sync(agent, input)` from the OpenAI Agents SDK. During a test the agent then runs on your app's event loop, so sync and `async` functions can use the same agent.
+
+Avoid blocking calls inside `async` code, such as `time.sleep` or `requests.get` in an async tool. They hold up the event loop, so calls wait for each other, and in a web app your other requests wait too.
+
+Some code fails in any Python program, and so here too:
+
+- calling `run_sync` or `asyncio.run` inside an `async` function
+- using one async client in several `asyncio.run` calls, or in event loops of your own on several threads. Write the function as `async` instead.
+
 ## SDK vs. REST Endpoints
 
 | Aspect | SDK Endpoints | REST Endpoints |
