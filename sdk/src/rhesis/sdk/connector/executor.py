@@ -1,7 +1,6 @@
 """Test executor for remote function execution."""
 
 import asyncio
-import contextvars
 import inspect
 import json
 import logging
@@ -11,6 +10,7 @@ from functools import partial
 from typing import Any
 
 from rhesis.dev_cycle import MAX_PROBE_STATE_BYTES
+from rhesis.sdk.connector.agent_calls import call
 from rhesis.sdk.connector.schemas import TestStatus
 from rhesis.sdk.connector.serializer import TypeSerializer
 from rhesis.sdk.decorators.direct_call import connector_call
@@ -59,18 +59,6 @@ def _probe_state(state: Any) -> dict[str, Any]:
             f"{MAX_PROBE_STATE_BYTES // 1024} KB limit; read only this test's rows by ctx.tag"
         )
     return json.loads(text)
-
-
-async def _call(func: Callable, *args: Any, **kwargs: Any) -> Any:
-    """Await a coroutine function; run a sync one on a thread, so a long call (an LLM, say)
-    doesn't block the WebSocket's pings. The thread gets a copy of the context, so
-    contextvars such as the test execution context reach the function and the tracer."""
-    if asyncio.iscoroutinefunction(func):
-        return await func(*args, **kwargs)
-    ctx = contextvars.copy_context()
-    return await asyncio.get_running_loop().run_in_executor(
-        None, partial(ctx.run, func, *args, **kwargs)
-    )
 
 
 class TestExecutor:
@@ -271,19 +259,15 @@ class TestExecutor:
                 # Execute function (sync or async). The platform records this turn's input
                 # and output, so the endpoint doesn't record them as a direct call would.
                 with connector_call():
-                    result = await _call(func, **prepared_inputs)
-
-                # Handle generators (consume and collect output)
-                result = await self._consume_generator(result)
+                    result = await call(func, **prepared_inputs)
 
                 # Get trace_id BEFORE serialization (which creates a new object)
-                # For sync functions in thread pools, context vars don't propagate back,
-                # so check for trace_id stored in thread-safe dict by tracer
+                # The tracer also stores it by the result's address. Always taken out, as
+                # another result can get the same address later.
                 trace_id = None
                 if not disable_tracing:
-                    trace_id = get_root_trace_id()
-                    if trace_id is None and result is not None:
-                        trace_id = pop_result_trace_id(result)
+                    stored = pop_result_trace_id(result) if result is not None else None
+                    trace_id = get_root_trace_id() or stored
 
                 if test_context and not disable_tracing:
                     await _flush_spans()
@@ -363,7 +347,7 @@ class TestExecutor:
                     filtered_inputs["expectations"]
                 )
 
-            result = await _call(metric_func, **filtered_inputs)
+            result = await call(metric_func, **filtered_inputs)
 
             # Normalize result to score + details
             if isinstance(result, dict):
@@ -419,7 +403,7 @@ class TestExecutor:
         start_time = time.time()
         args = (context,) if takes_context else ()
         try:
-            state = _probe_state(await _call(probe_func, *args))
+            state = _probe_state(await call(probe_func, *args))
             status, error = TestStatus.SUCCESS, None
         except Exception as e:
             logger.error(f"Error running probe {probe_name}: {e}")
@@ -430,26 +414,3 @@ class TestExecutor:
             "error": error,
             "duration_ms": (time.time() - start_time) * 1000,
         }
-
-    async def _consume_generator(self, result: Any) -> Any:
-        """
-        Consume generator if result is a generator.
-
-        Args:
-            result: Function result (potentially a generator)
-
-        Returns:
-            Original result if not a generator, joined string if generator
-        """
-        # Check if result is a generator and consume it
-        if inspect.isgenerator(result) or inspect.isasyncgen(result):
-            chunks = []
-            if inspect.isasyncgen(result):
-                async for chunk in result:
-                    chunks.append(str(chunk))
-            else:
-                for chunk in result:
-                    chunks.append(str(chunk))
-            return "".join(chunks)
-
-        return result

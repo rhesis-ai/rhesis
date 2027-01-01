@@ -1,10 +1,12 @@
 """Core tracing functionality using OpenTelemetry."""
 
 import inspect
+import itertools
 import json
 import logging
 import threading
-from collections.abc import Callable, Generator
+from collections.abc import AsyncGenerator, Callable, Coroutine, Generator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any, Optional
@@ -14,6 +16,7 @@ from opentelemetry import trace
 from rhesis.sdk.telemetry.code_location import code_attributes
 from rhesis.sdk.telemetry.content_capture import content_capture_enabled
 from rhesis.sdk.telemetry.retrieval import record_documents, record_query, retrieval_query
+from rhesis.sdk.telemetry.streams import relay
 from rhesis.telemetry.attributes import AIAttributes
 from rhesis.telemetry.constants import ConversationContext as ConvContextConstants
 from rhesis.telemetry.constants import TestExecutionContext as TestContextConstants
@@ -482,6 +485,7 @@ class Tracer:
         # after the context manager has recorded an exception, if there was one.
         span = None
         streaming = False
+        handed_back = False
         try:
             with self.tracer.start_as_current_span(
                 name=final_span_name,
@@ -550,6 +554,15 @@ class Tracer:
                             close_root=bool(is_root and trace_id),
                         )
 
+                    # A sync function can also hand back work that only runs once the caller
+                    # awaits or reads it. Its span stays open until then, like a generator's.
+                    if inspect.iscoroutine(result):
+                        streaming = handed_back = True
+                        return self._finish_coroutine(span, result, trace_id)
+                    if inspect.isasyncgen(result):
+                        streaming = handed_back = True
+                        return self._wrap_async_generator(span, result, trace_id)
+
                     # Handle regular functions
                     span.set_status(trace.Status(trace.StatusCode.OK))
                     self._capture_function_result(span, result)
@@ -569,8 +582,9 @@ class Tracer:
                 finally:
                     if turn_root is not None:
                         _TURN_ROOT.reset(turn_root)
-                    # A stream's spans are still being made while it is read.
-                    if is_root and trace_id and not streaming:
+                    # A stream's spans are still being made while it is read. Async work sets the
+                    # root again itself: it may run in another context than this one.
+                    if is_root and trace_id and (handed_back or not streaming):
                         _end_direct_root()
         finally:
             if span is not None and not streaming:
@@ -686,6 +700,58 @@ class Tracer:
                     _TURN_ROOT.reset(turn_root)
                 if is_root and trace_id:
                     _end_direct_root()
+
+    @contextmanager
+    def _ending(self, span: trace.Span) -> Generator[None, None, None]:
+        """Ends *span*, with its status, when the work handed back to the caller is over."""
+        try:
+            yield
+            span.set_status(trace.Status(trace.StatusCode.OK))
+        except Exception as e:
+            span.set_status(trace.Status(trace.StatusCode.ERROR, description=str(e)))
+            span.record_exception(e)
+            raise
+        finally:
+            span.end()
+
+    @staticmethod
+    @contextmanager
+    def _current(span: trace.Span, root_trace_id: Optional[str]) -> Generator[None, None, None]:
+        """*span* as the current one, and its trace as the call's when it is the root. Only
+        while the function's own code runs: the caller's other calls are traces of their own."""
+        before = get_root_trace_id()
+        turn_root = _TURN_ROOT.set(span) if root_trace_id else None
+        if root_trace_id:
+            set_root_trace_id(root_trace_id)
+        try:
+            with trace.use_span(span, record_exception=False, set_status_on_exception=False):
+                yield
+        finally:
+            if turn_root is not None:
+                _TURN_ROOT.reset(turn_root)
+                # The connector reads it after the call and clears it itself.
+                if not _via_connector():
+                    set_root_trace_id(before)
+
+    async def _finish_coroutine(
+        self, span: trace.Span, coroutine: Coroutine, root_trace_id: Optional[str]
+    ) -> Any:
+        with self._ending(span):
+            with self._current(span, root_trace_id):
+                result = await coroutine
+            self._capture_function_result(span, result)
+            return result
+
+    def _wrap_async_generator(
+        self, span: trace.Span, generator: AsyncGenerator, root_trace_id: Optional[str]
+    ) -> AsyncGenerator:
+        chunks = itertools.count(1)
+        return relay(
+            generator,
+            whole=self._ending(span),
+            step=lambda: self._current(span, root_trace_id),
+            on_item=lambda: span.set_attribute(AIAttributes.FUNCTION_OUTPUT_CHUNKS, next(chunks)),
+        )
 
     def _wrap_generator(
         self,

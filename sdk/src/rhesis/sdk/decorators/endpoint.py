@@ -2,14 +2,17 @@
 
 import inspect
 import logging
-from collections.abc import Callable
+import weakref
+from collections.abc import Callable, Generator
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from enum import Enum
-from functools import wraps
+from functools import partial, wraps
 from typing import Any
 
 from rhesis.sdk.decorators._state import decorator_client
 from rhesis.sdk.decorators.direct_call import recording_turn
+from rhesis.sdk.telemetry.streams import relay
 from rhesis.telemetry.attributes import AIAttributes
 
 # Module-level logger
@@ -87,6 +90,48 @@ def endpoint_attributes(client: Any, function_name: str) -> dict | None:
     manager = getattr(client, "_connector_manager", None)
     endpoint_id = manager.endpoint_id(function_name) if manager is not None else None
     return {AIAttributes.ENDPOINT_ID: endpoint_id} if isinstance(endpoint_id, str) else None
+
+
+def _name_of(func: Callable) -> str:
+    name = getattr(func, "__name__", None)
+    if name is None:
+        # A functools.partial or an object. A name made up from it could belong to two endpoints.
+        raise ValueError(f"Give this endpoint a name, @endpoint(name=...): {func!r} has none.")
+    return name
+
+
+def _is_unfinished(result: Any) -> bool:
+    return inspect.iscoroutine(result) or inspect.isgenerator(result) or inspect.isasyncgen(result)
+
+
+def _then(unfinished: Any, done: Callable[[], None]) -> Any:
+    """*unfinished*, calling *done* once it has been awaited or read, or is thrown away."""
+
+    @contextmanager
+    def finishing() -> Generator[None, None, None]:
+        never_started.detach()
+        try:
+            yield
+        finally:
+            done()
+
+    async def coroutine() -> Any:
+        with finishing():
+            return await unfinished
+
+    def generator() -> Any:
+        with finishing():
+            return (yield from unfinished)
+
+    if inspect.iscoroutine(unfinished):
+        handed_back: Any = coroutine()
+    elif inspect.isasyncgen(unfinished):
+        handed_back = relay(unfinished, whole=finishing(), step=nullcontext)
+    else:
+        handed_back = generator()
+    # Python runs no `finally` of work that nobody started.
+    never_started = weakref.finalize(handed_back, done)
+    return handed_back
 
 
 def endpoint(
@@ -278,7 +323,7 @@ def endpoint(
         if _default_client is None:
             return func
 
-        func_name = name or func.__name__
+        func_name = name or _name_of(func)
 
         # Include mappings in metadata sent to backend
         enriched_metadata = metadata.copy()
@@ -443,23 +488,30 @@ def endpoint(
             # Initialize cleanup_handlers before try block to ensure cleanup
             # even if inject_bound_params fails midway through initialization
             cleanup_handlers = []
+            unfinished = False
             try:
                 # Inject bound parameters (populates cleanup_handlers in-place)
                 kwargs = inject_bound_params(args, kwargs, cleanup_handlers)
 
                 if not observe:
-                    return func(*args, **kwargs)
-                traced = recording_turn(func, args, kwargs, request_mapping, response_mapping)
-                return trace_func(
-                    func_name,
-                    traced,
-                    args,
-                    kwargs,
-                    span_name,
-                    extra_attributes=endpoint_attributes(_default_client, func_name),
-                )
+                    result = func(*args, **kwargs)
+                else:
+                    traced = recording_turn(func, args, kwargs, request_mapping, response_mapping)
+                    result = trace_func(
+                        func_name,
+                        traced,
+                        args,
+                        kwargs,
+                        span_name,
+                        extra_attributes=endpoint_attributes(_default_client, func_name),
+                    )
+                unfinished = bool(cleanup_handlers) and _is_unfinished(result)
+                if unfinished:
+                    return _then(result, partial(cleanup_resources, cleanup_handlers))
+                return result
             finally:
-                cleanup_resources(cleanup_handlers)
+                if not unfinished:
+                    cleanup_resources(cleanup_handlers)
 
         _default_client.register_endpoint(func_name, wrapper, enriched_metadata)
         return wrapper

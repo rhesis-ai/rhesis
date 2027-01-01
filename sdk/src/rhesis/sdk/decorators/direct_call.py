@@ -119,14 +119,17 @@ def recording_turn(
     names = ConversationContext.SpanAttributes
     text_in = turn_input(func, args, kwargs, request_mapping)
 
+    async def finish(coroutine: Any) -> Any:
+        result = await coroutine
+        _record(names.CONVERSATION_OUTPUT, turn_output(result, response_mapping))
+        return result
+
     if _is_async(func):
 
         @wraps(func)
         async def recorded_async(*a: Any, **kw: Any) -> Any:
             _record(names.CONVERSATION_INPUT, text_in)
-            result = await func(*a, **kw)
-            _record(names.CONVERSATION_OUTPUT, turn_output(result, response_mapping))
-            return result
+            return await finish(func(*a, **kw))
 
         return recorded_async
 
@@ -136,8 +139,10 @@ def recording_turn(
 
         _record(names.CONVERSATION_INPUT, text_in)
         result = func(*a, **kw)
+        if inspect.iscoroutine(result):
+            return finish(result)
         # A stream's output is only known once it is read; it is left unrecorded.
-        if not inspect.isgenerator(result):
+        if not inspect.isgenerator(result) and not inspect.isasyncgen(result):
             _record(names.CONVERSATION_OUTPUT, turn_output(result, response_mapping))
         return result
 
