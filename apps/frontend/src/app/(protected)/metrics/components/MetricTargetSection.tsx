@@ -151,14 +151,14 @@ export default function MetricTargetSection({
         return true;
       } catch (error) {
         const refusal = targetApiError(error);
-        // A refused target is shown on the condition it names, not only in a toast.
+        // A refused target is shown in the builder, on the condition it names.
         setSaveError(refusal);
-        notifications.show(
-          refusal
-            ? `The target was refused: ${refusal.message}`
-            : getApiErrorMessage(error, 'Failed to update target'),
-          { severity: 'error' }
-        );
+        if (!refusal) {
+          notifications.show(
+            getApiErrorMessage(error, 'Failed to update target'),
+            { severity: 'error' }
+          );
+        }
         return false;
       }
     },

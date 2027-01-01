@@ -582,9 +582,6 @@ export default function NewMetricForm({
         // Back to the builder, with the refusal on the row it names.
         setSaveTargetError(refusal);
         setActiveStep(0);
-        notifications.show(`The target was refused: ${refusal.message}`, {
-          severity: 'error',
-        });
       } else if (isCode && (error as { status?: number }).status === 422) {
         // Back to the editor, with what is wrong under the code.
         setSaveCodeError(getApiErrorMessage(error, 'The code was refused'));

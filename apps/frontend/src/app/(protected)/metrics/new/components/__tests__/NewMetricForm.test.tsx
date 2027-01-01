@@ -314,10 +314,7 @@ describe('NewMetricForm target', () => {
     expect(within(row).getByTestId('target-condition-error')).toHaveTextContent(
       'Write [0-9] instead'
     );
-    expect(show).toHaveBeenCalledWith(
-      'The target was refused: Write [0-9] instead',
-      { severity: 'error' }
-    );
+    expect(show).not.toHaveBeenCalled();
   });
 
   it('shows refused code once, under the editor', async () => {
