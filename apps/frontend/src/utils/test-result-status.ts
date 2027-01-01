@@ -223,6 +223,15 @@ export function isPassedStatusName(statusName: string): boolean {
   return statusName === TEST_RESULT_STATUS_NAMES.PASSED;
 }
 
+/** Whether a test ran with nothing to judge it: no metric, and no goal evaluation. */
+export function ranWithoutMetrics(test: TestResultDetail): boolean {
+  return (
+    test.execution === 'ok' &&
+    Object.keys(test.test_metrics?.metrics ?? {}).length === 0 &&
+    !test.test_output?.goal_evaluation
+  );
+}
+
 /**
  * Checks if a test has a conflicting human annotation
  * (i.e., a human annotation exists but doesn't match the automated result)
@@ -235,7 +244,7 @@ export function hasConflictingAnnotation(test: TestResultDetail): boolean {
   // Without an automated pass or fail, a person's verdict disagrees with nothing.
   const automated = automatedStatusOf(metrics);
   const undecided =
-    Object.keys(metrics).length > 0 &&
+    (Object.keys(metrics).length > 0 || ranWithoutMetrics(test)) &&
     automated !== 'Pass' &&
     automated !== 'Fail';
   return (

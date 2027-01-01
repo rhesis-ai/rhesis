@@ -227,6 +227,22 @@ describe('testResultStatus', () => {
       expect(hasConflictingAnnotation(test as TestResultDetail)).toBe(false);
     });
 
+    it('sees no conflict on a test that ran without metrics', () => {
+      const test = {
+        execution: 'ok',
+        test_metrics: { metrics: {} },
+        last_annotation: createAnnotation('Pass'),
+        matches_annotation: false,
+      } as unknown as TestResultDetail;
+      expect(hasConflictingAnnotation(test)).toBe(false);
+
+      const withGoal = {
+        ...test,
+        test_output: { goal_evaluation: { all_criteria_met: false } },
+      } as unknown as TestResultDetail;
+      expect(hasConflictingAnnotation(withGoal)).toBe(true);
+    });
+
     it('should return false when no review exists', () => {
       const test: Partial<TestResultDetail> = {
         execution: 'ok',
