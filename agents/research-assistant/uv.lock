@@ -55,7 +55,7 @@ constraints = [
     { name = "multidict", specifier = ">=6.9.1" },
     { name = "opentelemetry-api", specifier = ">=1.45.2" },
     { name = "orjson", specifier = ">=3.11.7" },
-    { name = "pyarrow", specifier = ">=23.0.1" },
+    { name = "pyarrow", specifier = ">=26.0.1" },
     { name = "pyasn1", specifier = ">=0.6.5" },
     { name = "pydantic-settings", specifier = ">=2.14.2" },
     { name = "pyjwt", specifier = ">=2.15.0" },
@@ -1947,7 +1947,7 @@ provides-extras = ["all", "sdk", "telemetry"]
 
 [[package]]
 name = "rhesis-sdk"
-version = "0.21.2"
+version = "0.24.0"
 source = { editable = "../../sdk" }
 dependencies = [
     { name = "aiohttp" },
@@ -1978,7 +1978,7 @@ requires-dist = [
     { name = "cryptography", marker = "extra == 'all'", specifier = ">=48.0.1" },
     { name = "deepeval", marker = "extra == 'all'", specifier = "==3.7.9" },
     { name = "deepteam", marker = "extra == 'all'", specifier = ">=0.2.5" },
-    { name = "garak", marker = "extra == 'garak'", specifier = ">=0.14.0" },
+    { name = "garak", marker = "extra == 'garak'", specifier = ">=0.18.0" },
     { name = "google-adk", marker = "extra == 'all-integrations'", specifier = ">=2.6,<3" },
     { name = "google-adk", marker = "extra == 'google-adk'", specifier = ">=2.6,<3" },
     { name = "google-auth", marker = "extra == 'all'", specifier = ">=2.40.0" },
@@ -1998,7 +1998,7 @@ requires-dist = [
     { name = "langgraph", marker = "extra == 'langgraph'", specifier = ">=1.2.0" },
     { name = "langgraph-checkpoint", marker = "extra == 'all-integrations'", specifier = ">=4.1.0" },
     { name = "langgraph-checkpoint", marker = "extra == 'langgraph'", specifier = ">=4.1.0" },
-    { name = "litellm", marker = "extra == 'all'", specifier = ">=1.95.1" },
+    { name = "litellm", marker = "extra == 'all'", specifier = ">=1.103.7" },
     { name = "mammoth", marker = "extra == 'all'", specifier = ">=1.11.0" },
     { name = "markitdown", extras = ["pdf", "docx", "pptx", "xlsx"], marker = "extra == 'all'", specifier = ">=0.1.0" },
     { name = "mcp", marker = "extra == 'all'", specifier = ">=1.30.0,<2" },
@@ -2028,14 +2028,14 @@ dev = [
     { name = "agent-framework-orchestrations", specifier = ">=1.0.0b260421" },
     { name = "anthropic", specifier = ">=0.40.0" },
     { name = "cohere", specifier = ">=5.13.0" },
-    { name = "garak", specifier = ">=0.14.0" },
+    { name = "garak", specifier = ">=0.18.0" },
     { name = "google-adk", specifier = ">=2.6,<3" },
     { name = "hatch", specifier = ">=1.14.1" },
     { name = "haystack-ai", specifier = ">=2.22.0" },
     { name = "langchain-anthropic", specifier = ">=1.7.0" },
     { name = "langchain-openai", specifier = ">=1.4.0" },
     { name = "mistralai", specifier = ">=1.2.0" },
-    { name = "myst-parser", specifier = ">=4.0.0" },
+    { name = "openai-agents", specifier = ">=0.20.0,<0.21" },
     { name = "pre-commit", specifier = ">=4.3.0" },
     { name = "psycopg", extras = ["binary"], specifier = "==3.3.6" },
     { name = "pydantic-ai-slim", specifier = ">=0.0.49" },
@@ -2045,10 +2045,6 @@ dev = [
     { name = "rhesis-penelope", editable = "../../penelope" },
     { name = "rhesis-sdk", extras = ["all"] },
     { name = "ruff", specifier = ">=0.11.6" },
-    { name = "sphinx", specifier = ">=8.1.3" },
-    { name = "sphinx-autodoc-typehints", specifier = ">=3.0.1" },
-    { name = "sphinx-copybutton", specifier = ">=0.5.2" },
-    { name = "sphinx-rtd-theme", specifier = ">=3.0.2" },
     { name = "types-pytz", specifier = ">=2025.2.0.20250326" },
     { name = "types-requests", specifier = ">=2.32.0" },
     { name = "virtualenv", specifier = ">=21.14.9" },
