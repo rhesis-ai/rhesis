@@ -1,3 +1,4 @@
+import { askedPrompt } from '@/utils/asked-prompt';
 import {
   TestResultDetail,
   MetricResult,
@@ -38,14 +39,14 @@ function truncateText(text: string, maxLength: number) {
   return `${text.substring(0, maxLength)}...`;
 }
 
-/** The question a result was asked; an edited test no longer has that prompt. */
+/** The question a result was asked. */
 export function getPromptContent(
   test: TestResultDetail,
   prompts: Record<string, { content: string }>
 ): string | undefined {
   return (
     (test.prompt_id && prompts[test.prompt_id]?.content) ||
-    test.test?.prompt?.content
+    askedPrompt(test)?.content
   );
 }
 

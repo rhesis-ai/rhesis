@@ -799,7 +799,6 @@ export default function TestsTableView({
         onClose={handleCloseDrawer}
         test={selectedTest}
         loading={false}
-        prompts={prompts}
         testRunId={testRunId}
         onTestResultUpdate={handleTestResultUpdateInDrawer}
         currentUserId={currentUserId}

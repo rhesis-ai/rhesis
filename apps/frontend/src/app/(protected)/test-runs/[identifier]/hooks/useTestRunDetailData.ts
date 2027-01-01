@@ -1,5 +1,6 @@
 'use client';
 
+import { askedPrompt } from '@/utils/asked-prompt';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
 import { Prompt } from '@/utils/api-client/interfaces/prompt';
@@ -35,11 +36,12 @@ function buildPromptsMap(
 ): Record<string, Prompt> {
   return testResults.reduce(
     (acc, testResult) => {
-      if (testResult.test?.prompt) {
-        acc[testResult.test.prompt.id] = {
-          id: testResult.test.prompt.id,
-          content: testResult.test.prompt.content,
-          expected_response: testResult.test.prompt.expected_response,
+      const prompt = askedPrompt(testResult);
+      if (prompt) {
+        acc[prompt.id] = {
+          id: prompt.id,
+          content: prompt.content,
+          expected_response: prompt.expected_response,
           language_code: '',
         } as Prompt;
       }

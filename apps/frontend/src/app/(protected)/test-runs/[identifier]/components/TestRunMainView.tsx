@@ -684,7 +684,6 @@ export default function TestRunMainView({
           open={openedResult !== null}
           onClose={() => setOpenedResultId(null)}
           test={openedResult}
-          prompts={prompts}
           testRunId={testRunId}
           onTestResultUpdate={handleTestResultUpdate}
           currentUserId={currentUserId}

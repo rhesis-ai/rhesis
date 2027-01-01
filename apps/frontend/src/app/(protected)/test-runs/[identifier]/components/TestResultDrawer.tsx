@@ -1,5 +1,6 @@
 'use client';
 
+import { askedPrompt } from '@/utils/asked-prompt';
 import { useTestResultAnnotationTargets } from '@/components/annotations/useAnnotationTargets';
 import React, { useState, useRef, useCallback } from 'react';
 import { toMentionId } from '@/components/common/MentionTextInput';
@@ -69,10 +70,6 @@ interface TestResultDrawerProps {
   onClose: () => void;
   test: TestResultDetail | null;
   loading?: boolean;
-  prompts: Record<
-    string,
-    { content: string; name?: string; expected_response?: string }
-  >;
   testRunId: string;
   onTestResultUpdate: (updatedTest: TestResultDetail) => void;
   currentUserId: string;
@@ -160,7 +157,6 @@ export default function TestResultDrawer({
   onClose,
   test,
   loading = false,
-  prompts,
   testRunId,
   onTestResultUpdate,
   currentUserId,
@@ -505,11 +501,7 @@ export default function TestResultDrawer({
             <TestDetailEvaluationTab
               test={conversationTest ?? test}
               metricsSource={metricsSource}
-              expectedResponse={
-                (test.prompt_id &&
-                  prompts[test.prompt_id]?.expected_response) ||
-                test.test?.prompt?.expected_response
-              }
+              expectedResponse={askedPrompt(test)?.expected_response}
               onAnnotateMetric={handleAnnotateMetric}
               projectId={test.project_id ?? projectId}
               testSetType={testSetType}

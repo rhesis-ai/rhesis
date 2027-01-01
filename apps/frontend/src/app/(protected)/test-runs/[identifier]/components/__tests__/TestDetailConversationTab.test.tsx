@@ -109,6 +109,17 @@ describe('TestDetailConversationTab — single-turn turn status', () => {
     expect(lastSummary[0].success).toBe(true);
   });
 
+  it('shows the question the result was asked, not the edited one', () => {
+    const test = makeSingleTurnResult({
+      prompt: { id: u(20), content: 'Old question' },
+      test: { prompt: { content: 'New question' } },
+    } as unknown as Partial<TestResultDetail>);
+
+    render(<TestDetailConversationTab test={test} />);
+
+    expect(lastSummary[0].penelope_message).toBe('Old question');
+  });
+
   it('marks the turn failed when the call to the endpoint failed', () => {
     const test = makeSingleTurnResult({
       execution: 'error',
