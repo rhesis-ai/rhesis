@@ -23,6 +23,7 @@ from rhesis.sdk.cli.common import (
     problem_lines,
 )
 from rhesis.sdk.cli.evidence_commands import comparison_lines
+from rhesis.sdk.cli.pull_command import LIST_THEM, test_set_named
 from rhesis.sdk.cli.serve_command import (
     agent_for_a_run,
     as_module,
@@ -297,13 +298,18 @@ def _start(api: Api, body: dict[str, Any]) -> dict[str, Any]:
     try:
         return api.request("POST", "/dev_work/runs", body)
     except CliError as error:
-        files = test_set_files(api.settings) if error.code == TEST_SET_NOT_FOUND else {}
-        if not files:
+        if error.code != TEST_SET_NOT_FOUND:
             raise
-        raise CliError(
-            f"No test set is named {body['test_set_id']!r}, in {TEST_SETS_DIR}/ or on Rhesis.",
-            f"The files are {', '.join(files)}. For one made on Rhesis, pass its id.",
-        ) from error
+    # Rhesis only looks for ids.
+    wanted = body["test_set_id"]
+    if found := test_set_named(api, wanted):
+        return api.request("POST", "/dev_work/runs", {**body, "test_set_id": found["id"]})
+    files = test_set_files(api.settings)
+    raise CliError(
+        f"No test set is named {wanted!r}, in {TEST_SETS_DIR}/ or on Rhesis.",
+        (f"The files are {', '.join(files)}. For one made on Rhesis: " if files else "")
+        + LIST_THEM,
+    )
 
 
 def _check_target(args: argparse.Namespace) -> None:
@@ -467,8 +473,8 @@ def register(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--env-file", default=".env", help="env file with the key (default .env)")
     p.add_argument(
         "--test-set",
-        help=f"a file in {TEST_SETS_DIR}/ or the name in it, or a test set id "
-        "(default: the only file, else this branch's own test set)",
+        help=f"a file in {TEST_SETS_DIR}/ or the name in it, or the name or id of a test set on "
+        "Rhesis (default: the only file, else this branch's own test set)",
     )
     p.add_argument("--function", help="the @endpoint function (default: the only one served)")
     p.add_argument("--repeats", type=int, default=3, help="times each test plays (1 to 10)")

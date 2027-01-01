@@ -22,6 +22,7 @@ from rhesis.sdk.entities.test_set import TestSet
 from rhesis.sdk.entities.test_set_yaml import key_from
 
 PAGE = 100
+LIST_THEM = "Run `rhesis tool list_test_sets` for their names."
 
 
 def _is_id(text: str) -> bool:
@@ -32,24 +33,26 @@ def _is_id(text: str) -> bool:
     return True
 
 
-def _find(api: Api, name_or_id: str) -> dict[str, Any]:
-    if _is_id(name_or_id):
-        return api.request("GET", f"/test_sets/{name_or_id}")
-    quoted = name_or_id.replace("'", "''")
-    query = urlencode({"$filter": f"name eq '{quoted}'", "limit": PAGE})
+def test_set_named(api: Api, name: str) -> dict[str, Any] | None:
+    """The test set on Rhesis with this name, in any case. None when there is none."""
+    quoted = name.strip().lower().replace("'", "''")
+    query = urlencode({"$filter": f"tolower(name) eq '{quoted}'", "limit": PAGE})
     found = api.request("GET", f"/test_sets/?{query}")
-    if not found:
-        raise CliError(
-            f"No test set is named {name_or_id!r} in this project.",
-            "Run `rhesis tool list_test_sets` for their names.",
-        )
     if len(found) > 1:
         ids = ", ".join(test_set["id"] for test_set in found)
         raise CliError(
-            f"{len(found)} test sets are named {name_or_id!r}: {ids}.",
+            f"{len(found)} test sets are named {name!r}: {ids}.",
             "Run again with the id of one.",
         )
-    return found[0]
+    return found[0] if found else None
+
+
+def _find(api: Api, name_or_id: str) -> dict[str, Any]:
+    if _is_id(name_or_id):
+        return api.request("GET", f"/test_sets/{name_or_id}")
+    if found := test_set_named(api, name_or_id):
+        return found
+    raise CliError(f"No test set is named {name_or_id!r} in this project.", LIST_THEM)
 
 
 def _requirement(api: Api, requirement_id: str) -> dict[str, Any] | None:

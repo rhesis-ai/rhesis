@@ -74,7 +74,9 @@ def test_pull_writes_the_file_and_names_the_rows_it_came_from(stored, folder, ca
         "tests": {"question-1": "test-1", "question-2": "test-2"},
     }
     assert sync_body(stored)["source"]["path"] == ".rhesis/test-sets/refund-checks.yaml"
-    assert stored.calls("GET", "/test_sets/")[0].query["$filter"] == "name eq 'Refund checks'"
+    assert (
+        stored.calls("GET", "/test_sets/")[0].query["$filter"] == "tolower(name) eq 'refund checks'"
+    )
     out = capsys.readouterr().out
     assert "Wrote .rhesis/test-sets/refund-checks.yaml: 2 tests" in out
     assert "stays as it was until the default branch has the file" in out

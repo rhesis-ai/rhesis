@@ -231,9 +231,29 @@ def test_run_of_an_unknown_test_set_lists_the_files(platform, add_file, capsys):
     add_file("refunds.yaml")
     detail = {"code": "test_set_not_found", "message": "No test set with this id.", "fix": "x"}
     platform.route("POST", "/dev_work/runs", Reply(404, {"detail": detail}))
+    platform.route("GET", "/test_sets/", Reply(200, []))
     assert main(["run", "--no-wait", "--test-set", "refund"]) == 1
     error = capsys.readouterr().err
     assert "No test set is named 'refund'" in error and "The files are refunds." in error
+
+
+def test_run_takes_the_name_of_a_test_set_made_on_rhesis(platform, add_file):
+    add_file("refunds.yaml")
+    start = platform.routes[("POST", "/dev_work/runs")]
+    detail = {"code": "test_set_not_found", "message": "No test set with this id."}
+
+    def only_ids(request):
+        known = request.json["test_set_id"] == "ts-9"
+        return start(request) if known else Reply(404, {"detail": detail})
+
+    platform.route("POST", "/dev_work/runs", only_ids)
+    platform.route("GET", "/test_sets/", Reply(200, [{"id": "ts-9", "name": "Bob's attacks"}]))
+
+    assert main(["run", "--no-wait", "--test-set", "Bob's attacks"]) == 0
+
+    tried = [call.json["test_set_id"] for call in platform.calls("POST", "/dev_work/runs")]
+    assert tried == ["Bob's attacks", "ts-9"]
+    assert synced(platform) == []
 
 
 def test_run_json_prints_only_the_answer(platform, add_file, capsys):
