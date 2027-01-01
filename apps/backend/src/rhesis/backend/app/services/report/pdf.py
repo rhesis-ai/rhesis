@@ -297,7 +297,7 @@ def _metric_results(metrics: Dict[str, Any]) -> List[Any]:
     rows, bold, indent, fail = [], [], [], []
     for group in groups:
         bold.append(len(rows))
-        rows.append([group["name"], "", "", "", ""])
+        rows.append([group["name"], "", "", "", "", ""])
         for metric in group["metrics"]:
             indent.append(len(rows))
             if metric["failed"]:
@@ -308,6 +308,7 @@ def _metric_results(metrics: Dict[str, Any]) -> List[Any]:
                     METRIC_KINDS.get(metric["kind"], metric["kind"]),
                     metric["passed"],
                     metric["failed"],
+                    metric.get("not_applicable", 0),
                     kit.pass_rate_text(metric.get("pass_rate")),
                 ]
             )
@@ -315,13 +316,14 @@ def _metric_results(metrics: Dict[str, Any]) -> List[Any]:
         *kit.heading(
             "Metrics by requirement",
             "How each metric judged the requirement's results. LLM: an LLM judge. "
-            "JEV: a classifier with a Jev model. Code: a code check.",
+            "JEV: a classifier with a Jev model. Code: a code check. "
+            "Not applicable: the metric had nothing to judge.",
         ),
         kit.data_table(
-            ["Requirement / metric", "Kind", "Passed", "Failed", "Pass rate"],
+            ["Requirement / metric", "Kind", "Passed", "Failed", "Not applicable", "Pass rate"],
             rows,
-            widths=[0.5, 0.12, 0.12, 0.12, 0.14],
-            right=[2, 3, 4],
+            widths=[0.42, 0.1, 0.11, 0.1, 0.15, 0.12],
+            right=[2, 3, 4, 5],
             bold_rows=bold,
             indent_rows=indent,
             fail_cells=fail,

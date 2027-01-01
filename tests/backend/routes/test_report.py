@@ -391,6 +391,25 @@ class TestReportFindings:
         # Weakest metric first.
         assert groups[0]["metrics"][0]["name"] == "Tone judge"
 
+    def test_a_metric_that_never_applied_is_still_listed(
+        self, authenticated_client, build, db_endpoint
+    ):
+        requirement = build.requirement("Judged")
+        run = build.run()
+        result = build.result(run, build.test(requirement), "pass")
+        skipped = {"is_successful": None, "not_applicable": True, "reason": "No context."}
+        result.test_metrics = {"metrics": {"Tone": {"is_successful": True}, "Leaks": skipped}}
+        build.commit()
+        report = _create(
+            authenticated_client, db_endpoint.id, runs=[run], requirements=[requirement]
+        )
+
+        (group,) = _detail(authenticated_client, report["id"])["metrics"]["metric_results"]
+
+        leaks = next(m for m in group["metrics"] if m["name"] == "Leaks")
+        assert (leaks["passed"], leaks["failed"], leaks["not_applicable"]) == (0, 0, 1)
+        assert leaks["pass_rate"] is None
+
     def test_a_metric_that_errored_is_not_counted_as_failed(
         self, authenticated_client, build, db_endpoint
     ):

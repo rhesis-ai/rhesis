@@ -460,3 +460,15 @@ def test_summary_shows_a_warning_that_names_no_probe(api, api_key, capsys):
     api.route("GET", "/test_runs/r-1/summary", Reply(body={**DONE, "warnings": [warning]}))
     assert main(["summary", "r-1"]) == 0
     assert "Warning agent_steps_missing: Trace the agent's steps." in capsys.readouterr().out
+
+
+def test_the_summary_names_the_metrics_that_judged_nothing():
+    """Otherwise a run where a check never ran reads as if everything was checked."""
+    skipped = {"name": "Faithfulness", "count": 6, "reason": "No retrieved context."}
+    metric = {"name": "Refund policy", "passed": 4, "of": 4, "not_applicable": 2}
+    out = agent_commands._summary_lines({**DONE, "metrics": [metric], "never_applied": [skipped]})
+
+    assert "  Refund policy: 4 of 4 (not applicable to 2 more)" in out
+    assert (
+        "  Faithfulness: judged nothing, not applicable to 6 conversations. No retrieved context."
+    ) in out

@@ -163,7 +163,9 @@ def get_test_results_for_test_run(
                     reason = metric_result.get("reason", "")
 
                     # Format based on metric type
-                    if reference_score is not None:
+                    if metric_result.get("not_applicable"):
+                        value = status
+                    elif reference_score is not None:
                         # Binary/categorical metric
                         value = f"{status} ({score} vs {reference_score})"
                     elif threshold is not None:
