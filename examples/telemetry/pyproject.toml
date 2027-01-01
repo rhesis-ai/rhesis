@@ -63,6 +63,7 @@ exclude-newer = "1 week"
 exclude-newer-package = { pydantic-settings = false, langsmith = false, langchain = false, langchain-core = false, litellm = false, aiohttp = false, tornado = false, starlette = false, cryptography = false, python-multipart = false, pydantic-ai = false, pydantic-ai-slim = false, certifi = false, nltk = false, pillow = false, uv = false, pyasn1 = false }
 # Force minimum versions for transitive dependencies with security advisories
 constraint-dependencies = [
+    "pyarrow>=26.0.1",
     "opentelemetry-api>=1.45.2",
     "nltk>=3.10.4",
     "certifi>=2026.10.19",
