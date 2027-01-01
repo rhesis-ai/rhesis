@@ -115,10 +115,10 @@ A run in a few hundred tokens. Poll it until `run.status` is no longer `"queued"
 
 **Returns:** while running `run` (`id`, `status`, `done`, `of`) and `url`; when done `run`
 (`code`, `tests`, `repeats`, `minutes`, `cost_usd`), `verdict`, `metrics` (`name`, `passed`,
-`of`, and `not_applicable` when it could not judge some conversations), `never_applied` (`name`,
+`of`, and `not_applicable` when it was not applicable to some conversations), `never_applied` (`name`,
 `count`, `reason`: metrics not applicable to any conversation in this run, so tell the user), `failures` (the top 5 groups as in `list_failure_groups`, one `sample` each),
 `held_out` (`tests`, `passed`, `of`: the tests a test set file holds out, left out of everything
-else here), `effects` (`probe`, `tests_changed`, `keys_changed`), `errors`, `not_judged` (inconclusive conversations), `warnings`
+else here), `effects` (`probe`, `tests_changed`, `keys_changed`), `errors`, `not_judged` (conversations not applicable or inconclusive), `warnings`
 (`code`, `count`, `fix`; `probe_failed` also names the `probe` and its `error`), `url`.
 
 ---

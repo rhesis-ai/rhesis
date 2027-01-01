@@ -86,7 +86,7 @@ def get_test_statistics(test_run: TestRun, db) -> Tuple[int, int, int, int, int]
 
 
 def count_not_applicable_tests(test_run: TestRun, db) -> int:
-    """The run's inconclusive tests that no metric applied to."""
+    """The run's tests whose every metric was not applicable."""
     from rhesis.backend.app import models
     from rhesis.backend.app.outcomes import Execution, Verdict, nothing_applied
 
@@ -95,7 +95,7 @@ def count_not_applicable_tests(test_run: TestRun, db) -> int:
         models.TestResult.execution == Execution.OK.value,
         models.TestResult.verdict == Verdict.INCONCLUSIVE.value,
     )
-    return sum(nothing_applied((metrics or {}).get("metrics")) for (metrics,) in rows)
+    return sum(nothing_applied((metrics or {}).get("metrics")) for (metrics,) in rows.yield_per(500))
 
 
 def get_test_statistics_for_runs(
