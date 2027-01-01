@@ -196,7 +196,12 @@ class TestAddingTestsFollowsTheRulesOfCreatingASet:
         """`input` is what test set files call it. Saved anyway, the test would be empty."""
         test = {"input": "How long is the trial?", "requirement": "Answers the question"}
         set_ = {"name": "Empty", "test_set_type": "Single-Turn", "tests": [test]}
-        for path, body in (("/test_sets/bulk", set_), ("/tests/bulk", {"tests": [test]})):
+        blank = {"tests": [{"prompt": "  "}]}
+        for path, body in (
+            ("/test_sets/bulk", set_),
+            ("/tests/bulk", {"tests": [test]}),
+            ("/tests/bulk", blank),
+        ):
             refused = authenticated_client.post(path, json=body)
             assert refused.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT, refused.text
             assert "a prompt" in refused.text

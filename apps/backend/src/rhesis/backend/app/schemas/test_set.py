@@ -196,7 +196,7 @@ class TestData(BaseModel):
     @model_validator(mode="after")
     def has_something_to_send(self) -> "TestData":
         """The check above runs only when a test_configuration was sent."""
-        if self.prompt is None and not self.test_configuration:
+        if not self.test_configuration and not (self.prompt and self.prompt.content.strip()):
             raise ValueError("give it a prompt, or a test_configuration with a goal")
         return self
 
