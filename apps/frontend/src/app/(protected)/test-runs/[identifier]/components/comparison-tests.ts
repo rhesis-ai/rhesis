@@ -1,17 +1,21 @@
 import type { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
 import { getEffectiveTestResultStatus } from '@/utils/test-result-status';
 
-export type TestChange = 'improved' | 'regressed' | 'unchanged';
+/** `unclear` when a side has only errors or inconclusive results. */
+export type TestChange = 'improved' | 'regressed' | 'unchanged' | 'unclear';
 
 export interface RunsOfTest {
   passed: number;
+  /** Results that passed or failed, as the verdict counts them. */
   total: number;
+  /** Errors and inconclusive results. */
+  other: number;
 }
 
 /** One test of the set, with every result its repeats produced on each side. */
 export interface ComparisonTest {
   id: string;
-  /** The first result of the test in each run, shown in the row and the drawer. */
+  /** A result that shows how the test went in each run. */
   current: TestResultDetail;
   baseline?: TestResultDetail;
   currentRuns: RunsOfTest;
@@ -21,7 +25,7 @@ export interface ComparisonTest {
 }
 
 interface Group extends RunsOfTest {
-  first: TestResultDetail;
+  results: TestResultDetail[];
 }
 
 const passed = (result: TestResultDetail) =>
@@ -35,9 +39,17 @@ function groupByTest(results: TestResultDetail[]): Map<string, Group> {
   const groups = new Map<string, Group>();
   for (const result of results) {
     const key = keyOf(result);
-    const group = groups.get(key) ?? { first: result, passed: 0, total: 0 };
-    group.total += 1;
-    if (passed(result)) group.passed += 1;
+    const group = groups.get(key) ?? {
+      results: [],
+      passed: 0,
+      total: 0,
+      other: 0,
+    };
+    const status = getEffectiveTestResultStatus(result);
+    group.results.push(result);
+    if (status === 'Pass') group.passed += 1;
+    if (status === 'Pass' || status === 'Fail') group.total += 1;
+    else group.other += 1;
     groups.set(key, group);
   }
   return groups;
@@ -49,15 +61,30 @@ const FAILING_SHARE = 0.5;
 
 const failing = ({ passed: p, total }: RunsOfTest) => p / total < FAILING_SHARE;
 
+/** A failing result when the test fails, a passing one when it passes. */
+function typicalOf({ results, ...runs }: Group): TestResultDetail {
+  const wanted = failing(runs) ? 'Fail' : 'Pass';
+  return (
+    results.find(r => getEffectiveTestResultStatus(r) === wanted) ?? results[0]
+  );
+}
+
 function changeOf(current: RunsOfTest, baseline: RunsOfTest): TestChange {
+  if (!current.total || !baseline.total) return 'unclear';
   if (failing(baseline) && !failing(current)) return 'improved';
   if (!failing(baseline) && failing(current)) return 'regressed';
   return 'unchanged';
 }
 
-const runsOf = ({ passed: p, total }: Group): RunsOfTest => ({
+// What got worse is what the reader came for.
+const ORDER: TestChange[] = ['regressed', 'improved', 'unclear', 'unchanged'];
+const rank = ({ change }: ComparisonTest) =>
+  change ? ORDER.indexOf(change) : ORDER.length;
+
+const runsOf = ({ passed: p, total, other }: Group): RunsOfTest => ({
   passed: p,
   total,
+  other,
 });
 
 export function buildComparisonTests(
@@ -65,17 +92,33 @@ export function buildComparisonTests(
   baseline: TestResultDetail[]
 ): ComparisonTest[] {
   const before = groupByTest(baseline);
-  return [...groupByTest(current).entries()].map(([key, now]) => {
+  const tests = [...groupByTest(current).entries()].map(([key, now]) => {
     const then = before.get(key);
     return {
-      id: now.first.id,
-      current: now.first,
-      baseline: then?.first,
+      id: now.results[0].id,
+      current: typicalOf(now),
+      baseline: then && typicalOf(then),
       currentRuns: runsOf(now),
       baselineRuns: then ? runsOf(then) : undefined,
       change: then ? changeOf(now, then) : undefined,
     };
   });
+  return tests.sort((a, b) => rank(a) - rank(b));
+}
+
+/** The test of `resultId`, showing that result beside one the baseline passed. */
+export function exampleOf(
+  resultId: string,
+  tests: ComparisonTest[],
+  current: TestResultDetail[],
+  baseline: TestResultDetail[]
+): ComparisonTest | undefined {
+  const shown = current.find(result => result.id === resultId);
+  if (!shown) return undefined;
+  const key = keyOf(shown);
+  const test = tests.find(t => keyOf(t.current) === key);
+  const before = baseline.find(r => keyOf(r) === key && passed(r));
+  return test && { ...test, current: shown, baseline: before ?? test.baseline };
 }
 
 /** Counts over the tests both runs played. */
@@ -86,15 +129,10 @@ export function countChanges(
     improved: 0,
     regressed: 0,
     unchanged: 0,
+    unclear: 0,
   };
   for (const test of tests) {
     if (test.change) counts[test.change] += 1;
   }
   return counts;
-}
-
-/** "2 of 3 runs passed", only when the test was repeated. */
-export function runsLabel(runs?: RunsOfTest): string | null {
-  if (!runs || runs.total < 2) return null;
-  return `${runs.passed} of ${runs.total} runs passed`;
 }

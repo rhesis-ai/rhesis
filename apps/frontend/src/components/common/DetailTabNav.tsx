@@ -7,6 +7,7 @@ import {
   SkeletonSlot,
   useSkeletonMode,
 } from '@/components/loading/SkeletonMode';
+import { TextPlaceholder } from '@/components/loading/TextPlaceholder';
 import { BORDER_RADIUS, rem } from '@/styles/theme-constants';
 
 const NARROW = '@media (max-width: 599px)';
@@ -36,6 +37,8 @@ export interface DetailTabNavProps {
   scrollable?: boolean;
   /** `compact`: 14px labels and a 2px underline that sits on the row's bottom edge, for dense panels. */
   size?: 'default' | 'compact';
+  /** In a loading view, grey out the labels too. */
+  pendingLabels?: boolean;
   sx?: SxProps<Theme>;
 }
 
@@ -52,6 +55,7 @@ export function DetailTabNav({
   tabGap = '50px',
   scrollable = false,
   size = 'default',
+  pendingLabels = false,
   sx,
 }: DetailTabNavProps) {
   const compact = size === 'compact';
@@ -194,7 +198,11 @@ export function DetailTabNav({
                   whiteSpace: 'nowrap',
                 }}
               >
-                {tab.label}
+                {pendingLabels ? (
+                  <TextPlaceholder>{tab.label}</TextPlaceholder>
+                ) : (
+                  tab.label
+                )}
               </Typography>
               {skeleton && tab.badge ? (
                 <SkeletonSlot sx={{ borderRadius: BORDER_RADIUS.pill }}>
@@ -212,7 +220,11 @@ export function DetailTabNav({
                 sx={{
                   width: '100%',
                   height: '3px',
-                  bgcolor: theme => theme.palette.greyscale.title,
+                  // Keeps its height while pending, so nothing moves afterwards.
+                  bgcolor: theme =>
+                    pendingLabels
+                      ? 'transparent'
+                      : theme.palette.greyscale.title,
                   flexShrink: 0,
                 }}
               />

@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen } from '@/test-utils';
 import '@testing-library/jest-dom';
 import { axe } from 'jest-axe';
-import ComparisonVerdict from '../ComparisonVerdict';
+import ComparisonVerdict, { noiseSentence } from '../ComparisonVerdict';
 import type {
   ComparedMetric,
   RunComparison,
@@ -27,13 +27,28 @@ const comparison = (overrides: Partial<RunComparison> = {}): RunComparison => ({
 });
 
 describe('ComparisonVerdict', () => {
-  it('says better with the metric before and after and the noise band', () => {
+  it('says better with the metric before and after', () => {
     render(<ComparisonVerdict comparison={comparison()} />);
     expect(screen.getByText('Better')).toBeInTheDocument();
     expect(screen.getByText('Factual Accuracy: 21% → 92%')).toBeInTheDocument();
+  });
+
+  it('adds what a model summed up', () => {
+    const explanation = {
+      differences: [],
+      model: { summary: 'The prefix is cut off.' },
+    };
+    render(<ComparisonVerdict comparison={comparison({ explanation })} />);
+    expect(screen.getByText('The prefix is cut off.')).toBeInTheDocument();
+  });
+
+  it('puts the noise band in a sentence', () => {
+    expect(noiseSentence(metric())).toBe(
+      'Outside the noise band of ±54 points (p 0.0312).'
+    );
     expect(
-      screen.getByText('Outside the noise band of ±54 points (p 0.0312).')
-    ).toBeInTheDocument();
+      noiseSentence(metric({ verdict: 'not_distinguishable', p: 0.4 }))
+    ).toBe('Within the noise band of ±54 points (p 0.4).');
   });
 
   it('says worse', () => {
@@ -73,7 +88,7 @@ describe('ComparisonVerdict', () => {
     expect(screen.queryByText(/Passed every check/)).not.toBeInTheDocument();
   });
 
-  it('says no clear change, within the noise band, with what would settle it', () => {
+  it('says no clear change, with what would settle it', () => {
     const settle =
       'Run the new code again with repeats=6 to settle Factual Accuracy.';
     render(
@@ -86,9 +101,6 @@ describe('ComparisonVerdict', () => {
       />
     );
     expect(screen.getByText('No clear change')).toBeInTheDocument();
-    expect(
-      screen.getByText('Within the noise band of ±54 points (p 0.4).')
-    ).toBeInTheDocument();
     expect(screen.getByText(settle)).toBeInTheDocument();
   });
 

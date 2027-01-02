@@ -1,5 +1,4 @@
 import { askedPrompt } from '@/utils/asked-prompt';
-import { Box } from '@mui/material';
 import { entityErrorView } from '@/utils/entity-error-view';
 import { createServerApiFactory } from '@/utils/api-client/server-factory';
 import { requireSession } from '@/utils/require-session';
@@ -7,7 +6,6 @@ import { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
 import ComparePageClient from './ComparePageClient';
 import DocumentTitle from '@/components/common/DocumentTitle';
 import { detailPageTitle } from '@/utils/document-title';
-import { scaledVh } from '@/styles/viewport-scaling';
 
 export default async function TestRunComparePage({
   params,
@@ -99,34 +97,44 @@ export default async function TestRunComparePage({
         sort_order: 'desc',
         filter: `test_configuration/test_set/id eq '${testSetId}'`,
       });
-      availableTestRuns = response.data
-        .filter(run => run.id !== identifier)
-        .map(run => ({
-          id: run.id,
-          name: run.name,
-          created_at:
-            (typeof run.attributes?.started_at === 'string'
-              ? run.attributes.started_at
-              : null) ||
-            (typeof run.created_at === 'string' ? run.created_at : '') ||
-            '',
-          experiment_id: run.experiment_id ?? undefined,
-          parameter_version:
-            typeof run.attributes?.parameter_version === 'string'
-              ? (run.attributes.parameter_version as string)
-              : undefined,
-          experiment_name:
-            typeof run.attributes?.parameter_experiment_name === 'string'
-              ? (run.attributes.parameter_experiment_name as string)
-              : undefined,
-        }));
+      const runs = response.data.filter(run => run.id !== identifier);
+      // A link can name a baseline older than the listed runs.
+      if (
+        initialBaselineId &&
+        initialBaselineId !== identifier &&
+        !runs.some(run => run.id === initialBaselineId)
+      ) {
+        const linked = await testRunsClient
+          .getTestRun(initialBaselineId)
+          .catch(() => null);
+        if (linked) runs.push(linked);
+      }
+      availableTestRuns = runs.map(run => ({
+        id: run.id,
+        name: run.name,
+        created_at:
+          (typeof run.attributes?.started_at === 'string'
+            ? run.attributes.started_at
+            : null) ||
+          (typeof run.created_at === 'string' ? run.created_at : '') ||
+          '',
+        experiment_id: run.experiment_id ?? undefined,
+        parameter_version:
+          typeof run.attributes?.parameter_version === 'string'
+            ? (run.attributes.parameter_version as string)
+            : undefined,
+        experiment_name:
+          typeof run.attributes?.parameter_experiment_name === 'string'
+            ? (run.attributes.parameter_experiment_name as string)
+            : undefined,
+      }));
     } catch {
       availableTestRuns = [];
     }
   }
 
   return (
-    <Box sx={{ minHeight: scaledVh(), bgcolor: 'background.default' }}>
+    <>
       <DocumentTitle
         title={
           testRun.name?.trim()
@@ -134,49 +142,37 @@ export default async function TestRunComparePage({
             : 'Compare Test Runs'
         }
       />
-      {/* Spacing per Figma "Content" frame (node 1645:25346):
-          margins 120 (left/right) and 35 (bottom); padding 80 (top),
-          37 (left/right), 30 (bottom). */}
-      <Box
-        sx={{
-          mx: '120px',
-          mb: '35px',
-          pt: '80px',
-          px: '37px',
-          pb: '30px',
+      <ComparePageClient
+        currentTestRun={{
+          id: testRun.id,
+          name: testRun.name,
+          permitted_actions: testRun.permitted_actions,
+          created_at:
+            (typeof testRun.attributes?.started_at === 'string'
+              ? testRun.attributes.started_at
+              : null) ||
+            testRun.created_at ||
+            '',
+          experiment_id: testRun.experiment_id ?? undefined,
+          parameter_version:
+            typeof testRun.attributes?.parameter_version === 'string'
+              ? (testRun.attributes.parameter_version as string)
+              : undefined,
+          experiment_name:
+            typeof testRun.attributes?.parameter_experiment_name === 'string'
+              ? (testRun.attributes.parameter_experiment_name as string)
+              : undefined,
         }}
-      >
-        <ComparePageClient
-          currentTestRun={{
-            id: testRun.id,
-            name: testRun.name,
-            created_at:
-              (typeof testRun.attributes?.started_at === 'string'
-                ? testRun.attributes.started_at
-                : null) ||
-              testRun.created_at ||
-              '',
-            experiment_id: testRun.experiment_id ?? undefined,
-            parameter_version:
-              typeof testRun.attributes?.parameter_version === 'string'
-                ? (testRun.attributes.parameter_version as string)
-                : undefined,
-            experiment_name:
-              typeof testRun.attributes?.parameter_experiment_name === 'string'
-                ? (testRun.attributes.parameter_experiment_name as string)
-                : undefined,
-          }}
-          currentTestResults={testResults}
-          availableTestRuns={availableTestRuns}
-          prompts={promptsMap}
-          initialBaselineId={initialBaselineId}
-          testSetType={
-            testRun.test_configuration?.test_set?.test_set_type?.type_value
-          }
-          project={testRun.test_configuration?.endpoint?.project}
-          projectName={testRun.test_configuration?.endpoint?.project?.name}
-        />
-      </Box>
-    </Box>
+        currentTestResults={testResults}
+        availableTestRuns={availableTestRuns}
+        prompts={promptsMap}
+        initialBaselineId={initialBaselineId}
+        testSetType={
+          testRun.test_configuration?.test_set?.test_set_type?.type_value
+        }
+        project={testRun.test_configuration?.endpoint?.project}
+        projectName={testRun.test_configuration?.endpoint?.project?.name}
+      />
+    </>
   );
 }

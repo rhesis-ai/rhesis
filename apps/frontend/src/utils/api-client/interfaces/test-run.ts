@@ -180,11 +180,31 @@ export interface ComparedMetric {
   verdict: ComparisonVerdictValue;
 }
 
+/** Something failing tries did and passing tries of the same tests didn't. */
+export interface FailureDifference {
+  what: string;
+  /** Counts as text, such as "21 of 21". */
+  failing: string;
+  passing: string;
+  /** A failing test result of the current run that shows it. */
+  example?: string;
+}
+
+/** What goes together with the tests that now fail. */
+export interface ComparisonExplanation {
+  differences: FailureDifference[];
+  /** What a model added. Missing until one was asked, empty when it found nothing more. */
+  model?: { summary?: string | null; differences?: FailureDifference[] };
+  /** Why no model could look. */
+  note?: string;
+}
+
 export interface RunComparison {
   verdict: ComparisonVerdictValue;
   metrics?: ComparedMetric[];
   runs_needed?: string;
   tests_matched?: number;
+  explanation?: ComparisonExplanation;
   /** One verdict over the tests the file holds out, by how often they passed every check. */
   held_out?: Omit<ComparedMetric, 'name'>;
 }

@@ -259,6 +259,17 @@ export class TestRunsClient extends BaseApiClient {
     );
   }
 
+  /** Compares and stores the result, with what a model finds in the tests that now fail. */
+  async createComparison(
+    testRunId: string,
+    baselineId: string
+  ): Promise<RunComparison> {
+    return this.fetch<RunComparison>(
+      `${API_ENDPOINTS.testRuns}/${testRunId}/comparisons`,
+      { method: 'POST', body: JSON.stringify({ baseline: baselineId }) }
+    );
+  }
+
   /** Whether another test run exists on the same test set -- gates the Compare FAB.
    * A single indexed EXISTS query server-side, in place of the paginated list
    * endpoint's full per-run stats aggregation. */

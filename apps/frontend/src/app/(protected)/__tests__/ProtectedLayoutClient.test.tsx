@@ -159,15 +159,6 @@ describe('ProtectedLayoutClient model setup gate', () => {
     expect(screen.queryByTestId('connect-model-step')).not.toBeInTheDocument();
   });
 
-  // Intended: the gate is hard, so a chromeless route gets the step too.
-  it('replaces a chromeless route as well', () => {
-    mockPathname = '/test-runs/run-1/compare';
-    renderLayout(false);
-
-    expect(screen.getByTestId('connect-model-step')).toBeInTheDocument();
-    expect(screen.queryByTestId('page')).not.toBeInTheDocument();
-  });
-
   it('leaves onboarding alone', () => {
     mockPathname = '/onboarding';
     renderLayout(false);

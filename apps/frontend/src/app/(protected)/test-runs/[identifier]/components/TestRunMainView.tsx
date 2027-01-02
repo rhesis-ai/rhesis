@@ -4,7 +4,7 @@ import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { Box, Typography, TextField } from '@mui/material';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import { testRunKeys } from '@/constants/query-keys';
+import { testRunKeys, testRunNameKeys } from '@/constants/query-keys';
 import DetailTabNav from '@/components/common/DetailTabNav';
 import RunBatchBanner from './RunBatchBanner';
 import { TabCountBadge } from '@/components/common/TabCountBadge';
@@ -428,12 +428,9 @@ export default function TestRunMainView({
   }, [testRun, notifications, testSetExists]);
 
   const handleCompare = useCallback(() => {
-    window.open(
-      `/test-runs/${testRunId}/compare`,
-      '_blank',
-      'noopener,noreferrer'
-    );
-  }, [testRunId]);
+    queryClient.setQueryData(testRunNameKeys.detail(testRunId), testRun.name);
+    router.push(`/test-runs/${testRunId}/compare`);
+  }, [queryClient, router, testRunId, testRun.name]);
 
   const handleRenameOpen = useCallback(() => {
     setRenameValue(testRun.name || '');

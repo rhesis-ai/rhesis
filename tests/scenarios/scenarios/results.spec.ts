@@ -27,8 +27,8 @@ test('A2 run page grid: filter by status and paginate', core, async ({ sc }) => 
 test('A3 compare two runs', core, async ({ sc }) => {
   // The seeded second run of the same set, against the first.
   const cmp = sc.fact('compare', await h.compareRuns(sc, UT8().second_run, UT8().single_run));
-  expect.soft(cmp.improved + cmp.regressed + cmp.unchanged, 'every test compared').toBe(9);
-  expect.soft(cmp.verdict_pairs).toBe(18);
+  expect.soft(cmp.improved + cmp.regressed + cmp.unchanged + cmp.unclear, 'every test compared').toBe(9);
+  expect.soft(cmp.sides_with_status, 'the chosen test shows both sides').toBe(2);
   expect.soft(cmp.pass_rates).toHaveLength(2);
 });
 

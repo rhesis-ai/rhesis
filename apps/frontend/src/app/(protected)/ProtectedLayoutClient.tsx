@@ -33,18 +33,6 @@ interface ExtendedUser {
 }
 
 /**
- * Routes that render as standalone full-screen views without the app
- * navigation chrome (sidebar). The test-run comparison view opens in its own
- * tab and, per design, should not show the sidebar/navbar.
- */
-const CHROMELESS_ROUTE_PATTERNS = [/^\/test-runs\/[^/]+\/compare\/?$/];
-
-function isChromelessRoute(pathname: string | null): boolean {
-  if (!pathname) return false;
-  return CHROMELESS_ROUTE_PATTERNS.some(pattern => pattern.test(pathname));
-}
-
-/**
  * Pages that work without a project: creating one, the organization's own pages (leaving it
  * is one of them) and the person's own settings.
  */
@@ -52,9 +40,8 @@ const PROJECTLESS_ROUTE_PATTERN =
   /^\/(projects\/create-new|organizations|settings)(\/|$)/;
 
 /**
- * Inner shell rendered only when the user has an organisation and the route
- * is not chromeless. Must be a child of ActiveProjectProvider so it can call
- * useActiveProject().
+ * Inner shell rendered only when the user has an organisation. Must be a child
+ * of ActiveProjectProvider so it can call useActiveProject().
  */
 function AppContent({
   children,
@@ -104,17 +91,14 @@ export function ProtectedLayoutClient({
   const isOnboarding =
     pathname === '/onboarding' ||
     (pathname?.startsWith('/onboarding/') ?? false);
-  const chromeless = isChromelessRoute(pathname);
   const hasOrganization = !!user?.organization_id && !isOnboarding;
 
-  const content =
-    hasOrganization && !chromeless ? (
-      <AppContent isOnboarding={isOnboarding}>{children}</AppContent>
-    ) : (
-      // During onboarding, when org is missing, or for chromeless routes
-      // (e.g. the comparison tab) render without nav chrome
-      <>{children}</>
-    );
+  const content = hasOrganization ? (
+    <AppContent isOnboarding={isOnboarding}>{children}</AppContent>
+  ) : (
+    // During onboarding or without an organization, render without the navigation
+    <>{children}</>
+  );
 
   return (
     <AuthErrorBoundary>
@@ -129,9 +113,9 @@ export function ProtectedLayoutClient({
                     initialTermsStatus={initialTermsStatus}
                   />
                 )}
-                {/* Hard gate: wraps the banners and chromeless routes too. */}
+                {/* Hard gate: wraps the banners too. */}
                 <ModelSetupGate hasOrganization={hasOrganization}>
-                  {!isOnboarding && !chromeless && (
+                  {!isOnboarding && (
                     <Box sx={{ '& > * + *': { display: 'none' } }}>
                       <QuotaBanner />
                       <VerificationBanner />
