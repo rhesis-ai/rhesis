@@ -7,8 +7,3 @@ output "provider_name" {
   description = "Provider resource name: the workload_identity_provider input of google-github-actions/auth."
   value       = google_iam_workload_identity_pool_provider.github.name
 }
-
-output "repository" {
-  description = "Repository the provider accepts from any branch."
-  value       = var.repository
-}
