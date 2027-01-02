@@ -494,7 +494,7 @@ def register(sub: argparse._SubParsersAction) -> None:
         "Rhesis (default: the only file, else this branch's own test set)",
     )
     p.add_argument("--function", help="the @endpoint function (default: the only one served)")
-    p.add_argument("--trials", type=int, default=3, help="times each test plays (1 to 10)")
+    p.add_argument("--trials", type=int, default=3, help="trials per test (1 to 10)")
     p.add_argument("--tag", action="append", default=[], help="run only tests with this tag")
     probes = p.add_mutually_exclusive_group()
     probes.add_argument(
