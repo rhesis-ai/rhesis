@@ -270,7 +270,7 @@ class TestResultsNameTheirTarget:
         from rhesis.backend.metrics.metric_config import MetricConfig
 
         config = MetricConfig(
-            name="Each turn", class_name="NumericJudge", backend="rhesis", target={"on": "run"}
+            name="Each turn", class_name="Judge", backend="rhesis", target={"on": "run"}
         )
         results = self._stamped({"Each turn": {"target": "turn"}}, config)
         assert results["Each turn"]["target"] == "turn"

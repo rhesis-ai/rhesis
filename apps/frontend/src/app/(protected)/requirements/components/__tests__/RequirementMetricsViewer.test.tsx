@@ -42,7 +42,7 @@ const REQUIREMENT = {
       score_type: 'numeric',
       config: { target: { on: 'tool_call', name: 'issue_refund' } },
       backend_type: { id: 'bt', type_value: 'custom' },
-      metric_type: { id: 'mt', type_value: 'custom-prompt' },
+      metric_type: { id: 'mt', type_value: 'judge' },
       target_summary: 'each tool call named `issue_refund`',
       target_summary_short: 'each tool call named `issue_refund`',
     },

@@ -63,9 +63,9 @@ jest.mock('../../../components/PythonEditor', () => ({
 jest.mock('@/hooks/useLookups', () => ({
   useTypeLookups: () => ({
     data: [
-      { id: 'mt-1', type_name: 'MetricType', type_value: 'custom-prompt' },
+      { id: 'mt-1', type_name: 'MetricType', type_value: 'judge' },
       { id: 'mt-rule', type_name: 'MetricType', type_value: 'rule' },
-      { id: 'mt-code', type_name: 'MetricType', type_value: 'custom-code' },
+      { id: 'mt-code', type_name: 'MetricType', type_value: 'code' },
       { id: 'bt-1', type_name: 'BackendType', type_value: 'custom' },
       { id: 'bt-rhesis', type_name: 'BackendType', type_value: 'rhesis' },
     ],
@@ -184,9 +184,9 @@ async function submit() {
 describe('NewMetricForm header', () => {
   it.each([
     ['unknown', 'LLM-as-a-Judge'],
-    ['custom-prompt', 'LLM-as-a-Judge'],
+    ['judge', 'LLM-as-a-Judge'],
     ['rule', 'Rule-based check'],
-    ['custom-code', 'Custom code'],
+    ['code', 'Custom code'],
   ])('names the type under the title for ?type=%s', (type, label) => {
     render(<NewMetricForm type={type} initialModels={[]} />);
 
@@ -204,7 +204,7 @@ describe('NewMetricForm target', () => {
   });
 
   it('defaults to each turn', async () => {
-    render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
+    render(<NewMetricForm type="judge" initialModels={[]} />);
 
     expect(screen.getByRole('button', { name: 'Each turn' })).toHaveAttribute(
       'aria-pressed',
@@ -221,7 +221,7 @@ describe('NewMetricForm target', () => {
   });
 
   it('asks which one only for a step and sends its name', async () => {
-    render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
+    render(<NewMetricForm type="judge" initialModels={[]} />);
     const picker = screen.getByTestId('metric-target-builder');
 
     expect(
@@ -250,7 +250,7 @@ describe('NewMetricForm target', () => {
   });
 
   it('drops the name when switching back to a whole-test target', async () => {
-    render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
+    render(<NewMetricForm type="judge" initialModels={[]} />);
     const picker = screen.getByTestId('metric-target-builder');
 
     fireEvent.click(
@@ -278,7 +278,7 @@ describe('NewMetricForm target', () => {
   });
 
   it('offers custom spans, starting from the preset kind it came from', async () => {
-    render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
+    render(<NewMetricForm type="judge" initialModels={[]} />);
     const builder = screen.getByTestId('metric-target-builder');
 
     fillRequiredFields();
@@ -295,7 +295,7 @@ describe('NewMetricForm target', () => {
   });
 
   it('lists the conditions on the confirmation step', async () => {
-    render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
+    render(<NewMetricForm type="judge" initialModels={[]} />);
     const builder = screen.getByTestId('metric-target-builder');
     fillRequiredFields();
     chooseCustomSpansFromToolCalls(builder);
@@ -321,7 +321,7 @@ describe('NewMetricForm target', () => {
         'API error: 422 - body: Value error, Invalid target: Condition 1: Write [0-9] instead'
       )
     );
-    render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
+    render(<NewMetricForm type="judge" initialModels={[]} />);
     fillRequiredFields();
     chooseCustomSpansFromToolCalls(screen.getByTestId('metric-target-builder'));
     await submit();
@@ -344,7 +344,7 @@ describe('NewMetricForm target', () => {
     mockCreateMetric.mockRejectedValue(
       Object.assign(new Error('Line 2: Opens a socket'), { status: 422 })
     );
-    render(<NewMetricForm type="custom-code" initialModels={[]} />);
+    render(<NewMetricForm type="code" initialModels={[]} />);
     fireEvent.change(screen.getByRole('textbox', { name: /^Name/ }), {
       target: { value: 'Order number check' },
     });
@@ -368,7 +368,7 @@ describe('NewMetricForm target', () => {
       id: 'metric-1',
       warnings: ['No recent span carries app.tier.'],
     });
-    render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
+    render(<NewMetricForm type="judge" initialModels={[]} />);
 
     fillRequiredFields();
     await submit();
@@ -389,7 +389,7 @@ describe('NewMetricForm judge input', () => {
   });
 
   it('reads the input and output unless the trace is chosen', async () => {
-    render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
+    render(<NewMetricForm type="judge" initialModels={[]} />);
 
     const judge = screen.getByTestId('judge-section');
     expect(
@@ -407,7 +407,7 @@ describe('NewMetricForm judge input', () => {
   });
 
   it('keeps the result explanation in the Judge section, named by its label', () => {
-    render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
+    render(<NewMetricForm type="judge" initialModels={[]} />);
 
     const judge = screen.getByTestId('judge-section');
     fireEvent.change(
@@ -422,7 +422,7 @@ describe('NewMetricForm judge input', () => {
   });
 
   it('drops the targets with no expected response when the prompt names it', () => {
-    render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
+    render(<NewMetricForm type="judge" initialModels={[]} />);
     const targets = screen.getByRole('group', {
       name: 'What should this metric judge?',
     });
@@ -554,7 +554,7 @@ describe('NewMetricForm rule', () => {
   });
 
   it('goes to the list with the new metric at the top', async () => {
-    render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
+    render(<NewMetricForm type="judge" initialModels={[]} />);
     fillRequiredFields();
     await submit();
 

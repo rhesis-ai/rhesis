@@ -240,7 +240,7 @@ def _reading_problems(settings: Dict[str, Any]) -> Iterator[str]:
 
 def _expected_value_problems(settings: Dict[str, Any]) -> Iterator[str]:
     from rhesis.sdk.metrics.mentions import MENTIONING_TEXT, mentions
-    from rhesis.sdk.metrics.providers.native.numeric_judge import NumericJudge
+    from rhesis.sdk.metrics.providers.native.judge import Judge
     from rhesis.sdk.metrics.saved_targets import split_metric_target
     from rhesis.sdk.metrics.targets import ExpectationName, supported_targets
 
@@ -258,7 +258,7 @@ def _expected_value_problems(settings: Dict[str, Any]) -> Iterator[str]:
     if target is None:
         return
     for why, expectation in compared:
-        kinds = [kind.value for kind in supported_targets(NumericJudge, (expectation,))]
+        kinds = [kind.value for kind in supported_targets(Judge, (expectation,))]
         if target["on"] not in kinds:
             choices = " or ".join(map(repr, kinds))
             yield f"{why}, so target must be {choices}, not {target['on']!r}"

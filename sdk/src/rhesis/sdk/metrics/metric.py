@@ -59,17 +59,13 @@ def _create(settings: Dict[str, Any]) -> "Metric":
 
 
 def _judge(settings: Dict[str, Any], by_category: bool) -> "Metric":
-    if by_category:
-        from rhesis.sdk.metrics.providers.native.categorical_judge import CategoricalJudge
+    from rhesis.sdk.metrics.providers.native.judge import Judge
 
+    if by_category:
         settings["categories"] = list(settings["categories"])
         if not isinstance(settings["passing_categories"], str):
             settings["passing_categories"] = list(settings["passing_categories"])
-        return CategoricalJudge(**settings)
-    from rhesis.sdk.metrics.base import MetricType
-    from rhesis.sdk.metrics.providers.native.numeric_judge import NumericJudge
-
-    return NumericJudge(metric_type=MetricType.CUSTOM_PROMPT, **settings)
+    return Judge(**settings)
 
 
 class Metric(metaclass=_MetricMeta):

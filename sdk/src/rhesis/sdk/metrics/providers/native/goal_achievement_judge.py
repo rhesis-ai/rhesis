@@ -3,26 +3,38 @@
 import logging
 import re
 from dataclasses import fields
-from typing import Any, Dict, List, Literal, Mapping, Optional, Sequence, Union
+from pathlib import Path
+from typing import Any, ClassVar, Dict, List, Literal, Mapping, Optional, Sequence, Union
 
 from pydantic import BaseModel, Field
 
 from rhesis.sdk.async_utils import run_sync
 from rhesis.sdk.entities.trace import Trace
 from rhesis.sdk.metrics.arguments import evaluation_arguments
-from rhesis.sdk.metrics.base import MetricResult, MetricType, ScoreType
+from rhesis.sdk.metrics.base import MetricResult, ScoreType
 from rhesis.sdk.metrics.constants import JUDGE_TEMPERATURE, ThresholdOperator
+from rhesis.sdk.metrics.conversational.base import ConversationalMetricBase
 from rhesis.sdk.metrics.conversational.types import ConversationHistory
 from rhesis.sdk.metrics.expectations import Expectations, ExpectationsLike
-from rhesis.sdk.metrics.providers.native.configs import ConversationalNumericConfig
-from rhesis.sdk.metrics.providers.native.conversational_judge import (
-    GOAL_DEFAULT,
-    ConversationalJudge,
+from rhesis.sdk.metrics.providers.native.configs import (
+    JUDGE_INPUT_KEY,
+    NumericConfig,
+    check_judge_input,
+    check_judge_settings,
 )
 from rhesis.sdk.metrics.providers.native.evaluation_patterns import NumericEvaluationMixin
+from rhesis.sdk.metrics.providers.native.serialization import BackendSyncMixin, SerializationMixin
+from rhesis.sdk.metrics.providers.native.shared_utils import (
+    get_base_details,
+    handle_evaluation_error,
+    setup_jinja_environment,
+)
 from rhesis.sdk.models.base import BaseLLM
 
 SCORE_TYPE = ScoreType.NUMERIC
+
+# What the prompt says when the goal is not specified
+GOAL_DEFAULT = "Infer from conversation"
 
 logger = logging.getLogger(__name__)
 
@@ -203,7 +215,9 @@ class GoalAchievementScoreResponse(BaseModel):
 _PROMPT_LABEL = re.compile(r"^[rp]\d+\.\s+")
 
 
-class GoalAchievementJudge(ConversationalJudge, NumericEvaluationMixin):
+class GoalAchievementJudge(
+    ConversationalMetricBase, SerializationMixin, BackendSyncMixin, NumericEvaluationMixin
+):
     """
     Native conversational metric that evaluates goal achievement in conversations.
 
@@ -215,6 +229,17 @@ class GoalAchievementJudge(ConversationalJudge, NumericEvaluationMixin):
     used when custom prompts are not provided. These defaults can be overridden by
     passing custom values for evaluation_prompt, evaluation_steps, or reasoning.
     """
+
+    MODEL_CALLS_PER_UNIT: ClassVar[Optional[int]] = 1
+
+    @classmethod
+    def validate_config(cls, config: Dict[str, Any]) -> Dict[str, Any]:
+        return check_judge_settings(config, reads_trace=False, class_name=cls.__name__)
+
+    @classmethod
+    def _refuse_trace(cls, settings: Dict[str, Any]) -> None:
+        """It reads the conversation; asked to read the trace, it says which judges do."""
+        check_judge_input(settings.get(JUDGE_INPUT_KEY), reads_trace=False, class_name=cls.__name__)
 
     @property
     def is_goal_achievement_metric(self) -> bool:
@@ -242,7 +267,6 @@ class GoalAchievementJudge(ConversationalJudge, NumericEvaluationMixin):
         threshold_operator: Union[ThresholdOperator, str] = ThresholdOperator.GREATER_THAN_OR_EQUAL,
         name: Optional[str] = None,
         description: Optional[str] = None,
-        metric_type: Optional[Union[str, MetricType]] = None,
         target: Optional[Union[str, Dict[str, Any]]] = None,
         model: Optional[Union[BaseLLM, str]] = None,
         id: Optional[str] = None,
@@ -263,7 +287,6 @@ class GoalAchievementJudge(ConversationalJudge, NumericEvaluationMixin):
             threshold_operator: Operator for threshold comparison.
             name: Unique name for this metric.
             description: Description of what this metric measures.
-            metric_type: Type of metric (defaults to CUSTOM_PROMPT).
             target: What the metric judges in a trace, kept with it when pushed.
             model: Language model to use for evaluation.
             id: ID from backend when pulled.
@@ -279,8 +302,7 @@ class GoalAchievementJudge(ConversationalJudge, NumericEvaluationMixin):
         """
 
         self._refuse_trace(kwargs)
-        # Use parent ConversationalNumericConfig which now includes numeric fields
-        self.config = ConversationalNumericConfig(
+        self.config = NumericConfig(
             evaluation_prompt=evaluation_prompt,
             evaluation_steps=evaluation_steps,
             reasoning=reasoning,
@@ -294,17 +316,131 @@ class GoalAchievementJudge(ConversationalJudge, NumericEvaluationMixin):
             threshold_operator=threshold_operator,
             name=name or "goal_achievement",
             description=description or "Evaluates how well a conversation achieves its stated goal",
-            metric_type=metric_type or MetricType.CUSTOM_PROMPT,
+            metric_type=self.METRIC_TYPE,
             target=target,
             score_type=SCORE_TYPE,
             class_name=self.__class__.__name__,
             id=id,
         )
-        # Numeric fields are automatically initialized by ConversationalJudge parent
         super().__init__(config=self.config, model=model)
+        self.evaluation_prompt = self.config.evaluation_prompt
+        self.evaluation_steps = self.config.evaluation_steps
+        self.reasoning = self.config.reasoning
+        self.evaluation_examples = self.config.evaluation_examples
+        self.min_score = self.config.min_score
+        self.max_score = self.config.max_score
+        self.threshold = self.config.threshold
+        self.threshold_operator = self.config.threshold_operator
+        self.jinja_env = setup_jinja_environment(Path(__file__).resolve().parent / "templates")
 
-        # Set up Jinja environment
-        self._setup_jinja_environment()
+    def _validate_evaluate_inputs(
+        self,
+        conversation_history: ConversationHistory,
+        goal: Optional[str] = None,
+    ) -> None:
+        """
+        Validate inputs for conversational evaluation.
+
+        Args:
+            conversation_history: The conversation to evaluate
+            goal: Optional conversation goal
+
+        Raises:
+            ValueError: If validation fails
+        """
+        if conversation_history is None:
+            raise ValueError(
+                f"{self.__class__.__name__} requires conversation_history to evaluate. "
+                "No conversation history was provided."
+            )
+        if not isinstance(conversation_history, ConversationHistory):
+            raise ValueError("conversation_history must be a ConversationHistory instance")
+
+        if len(conversation_history) == 0:
+            raise ValueError("conversation_history cannot be empty")
+
+        if goal is not None and not isinstance(goal, str):
+            raise ValueError("goal must be a string or None")
+
+    def _get_base_details(self, prompt: str) -> Dict[str, Any]:
+        """
+        Get base details dictionary common to all conversational metrics.
+
+        Args:
+            prompt: The evaluation prompt
+
+        Returns:
+            Base details dictionary
+        """
+        return get_base_details(self.score_type, prompt, metric_name=self.name)
+
+    def _handle_evaluation_error(
+        self, e: Exception, details: Dict[str, Any], default_score: Any
+    ) -> MetricResult:
+        """
+        Handle evaluation errors with consistent logging and error details.
+
+        Args:
+            e: The exception that occurred
+            details: Details dictionary to update
+            default_score: Default score to return on error
+
+        Returns:
+            Error result with default score
+        """
+        return handle_evaluation_error(e, self.name, self.model, details, default_score)
+
+    def _format_conversation(self, conversation_history: ConversationHistory) -> str:
+        """
+        Format conversation history as readable text for the prompt.
+
+        Delegates to ConversationHistory.format_conversation() which groups
+        user/assistant pairs into numbered turns and renders metadata, context,
+        and tool calls inline beneath each assistant response.
+
+        Args:
+            conversation_history: The conversation to format
+
+        Returns:
+            Formatted conversation text with per-turn metadata inline
+        """
+        return conversation_history.format_conversation()
+
+    @staticmethod
+    def _count_turns(conversation_history: ConversationHistory) -> int:
+        """
+        Count the number of interaction turns in a conversation.
+
+        A turn is a user-assistant exchange pair. A trailing user message
+        without an assistant response also counts as a turn.
+
+        Args:
+            conversation_history: The conversation to count turns for
+
+        Returns:
+            Number of interaction turns
+        """
+        simple_turns = conversation_history.get_simple_turns()
+        turn_count = 0
+        i = 0
+
+        while i < len(simple_turns):
+            msg = simple_turns[i]
+            if msg["role"] == "user":
+                turn_count += 1
+                # Skip over paired assistant message
+                if i + 1 < len(simple_turns) and simple_turns[i + 1]["role"] == "assistant":
+                    i += 2
+                else:
+                    i += 1
+            elif msg["role"] == "assistant":
+                # Standalone assistant message counts as a turn
+                turn_count += 1
+                i += 1
+            else:
+                i += 1
+
+        return turn_count
 
     def _get_prompt_template(
         self,
@@ -703,9 +839,9 @@ class GoalAchievementJudge(ConversationalJudge, NumericEvaluationMixin):
     def from_dict(cls, config: Dict[str, Any]) -> "GoalAchievementJudge":
         """Create a metric from a dictionary."""
         # Get all field names from the dataclass
-        valid_fields = {field.name for field in fields(ConversationalNumericConfig)}
+        valid_fields = {field.name for field in fields(NumericConfig)}
 
         # Filter config to only include keys that exist in the dataclass
         filtered_config = {k: v for k, v in config.items() if k in valid_fields}
 
-        return cls.from_config(ConversationalNumericConfig(**filtered_config))
+        return cls.from_config(NumericConfig(**filtered_config))

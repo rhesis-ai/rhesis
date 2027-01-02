@@ -1,30 +1,24 @@
 """How each metric judged each requirement's counted results.
 
-A metric is one of three kinds: an LLM judge (custom prompt or framework metric), a JEV
-classifier (a judge with a Jev decision model connected), or a code check.
+A metric's kind is its type: judge, rule, code or framework. A judge can use a Jev decision
+model, which the report notes beside it.
 """
 
 from typing import Any, Dict, List
 
 from sqlalchemy.orm import Session
 
+from rhesis.backend.app.constants import MetricType
 from rhesis.backend.app.crud import report as report_crud
 from rhesis.backend.app.outcomes import Execution
 from rhesis.backend.app.services.metric_results import effective_verdict
 from rhesis.backend.app.services.report.counting import CountedResult, pass_rate
 
-KIND_LLM = "llm"
-KIND_JEV = "jev"
-KIND_CODE = "code"
 
-
-def kind_of(metric_type: Any, provider: Any) -> str:
-    # A rule runs no model, like code.
-    if metric_type in ("custom-code", "rule"):
-        return KIND_CODE
-    if provider == "jev":
-        return KIND_JEV
-    return KIND_LLM
+def kind_of(metric_type: Any, provider: Any) -> Dict[str, Any]:
+    """A metric's ``kind``, and whether it judges with ``jev``."""
+    kind = metric_type or MetricType.JUDGE
+    return {"kind": kind, "jev": kind == MetricType.JUDGE and provider == "jev"}
 
 
 _PASSED, _FAILED, _NOT_APPLICABLE = range(3)
@@ -90,7 +84,7 @@ def metrics_by_requirement(
         metrics = [
             {
                 "name": name,
-                "kind": kind_of(*kinds.get(name, (None, None))),
+                **kind_of(*kinds.get(name, (None, None))),
                 "passed": passed,
                 "failed": failed,
                 "not_applicable": not_applicable,

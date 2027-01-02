@@ -352,7 +352,7 @@ class TestMetricJudgeModelIsGated:
 
         blocked_id = str(uuid.uuid4())
         config = MetricConfig(
-            class_name="NumericJudge",
+            class_name="Judge",
             backend="rhesis",
             name="judged",
             parameters={"model_id": blocked_id},
@@ -361,7 +361,7 @@ class TestMetricJudgeModelIsGated:
             resolved = _resolve_metric_judge_models(Mock(), "org", [config], {})
         assert isinstance(resolved[blocked_id], QuotaExceededError)
 
-        other = MetricConfig(class_name="NumericJudge", backend="rhesis", name="default judged")
+        other = MetricConfig(class_name="Judge", backend="rhesis", name="default judged")
         refused: list = []
         with patch.object(local, "create_metric", return_value=Mock()):
             tasks = local.prepare_metrics(
@@ -377,7 +377,7 @@ class TestMetricJudgeModelIsGated:
 
     def test_quota_blocked_metric_is_refused_not_rescored_on_the_default(self):
         config = MetricConfig(
-            class_name="NumericJudge",
+            class_name="Judge",
             backend="rhesis",
             name="judged",
             parameters={"model_id": str(uuid.uuid4())},

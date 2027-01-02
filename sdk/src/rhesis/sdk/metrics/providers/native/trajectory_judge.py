@@ -12,17 +12,14 @@ from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union
 from rhesis.sdk.async_utils import run_sync
 from rhesis.sdk.entities.trace import Trace
 from rhesis.sdk.metrics.arguments import evaluation_arguments
-from rhesis.sdk.metrics.base import MetricResult, MetricType
+from rhesis.sdk.metrics.base import MetricResult, ScoreType
 from rhesis.sdk.metrics.expectations import Expectations, ExpectationsLike, ExpectedToolCall
 from rhesis.sdk.metrics.providers.native.configs import (
     JUDGE_INPUT_KEY,
     JudgeInput,
     check_judge_settings,
 )
-from rhesis.sdk.metrics.providers.native.numeric_judge import (
-    NumericJudge,
-    NumericSpanScoreResponse,
-)
+from rhesis.sdk.metrics.providers.native.judge import Judge, NumericSpanScoreResponse
 from rhesis.sdk.metrics.providers.native.rules import rule_not_applicable
 from rhesis.sdk.metrics.providers.native.span_references import (
     SPAN_REFERENCE_INSTRUCTION,
@@ -65,7 +62,7 @@ _STEP_KINDS = frozenset(
 )
 
 
-class TrajectoryJudge(NumericJudge):
+class TrajectoryJudge(Judge):
     """Score the path an agent took through a unit's trace, from 0.0 to 1.0, passing at 0.7.
 
     It always reads the trace, and cites the spans its score rests on. It compares the steps
@@ -82,6 +79,8 @@ class TrajectoryJudge(NumericJudge):
         TargetKind.TURN,
         TargetKind.AGENT,
     )
+
+    SUPPORTED_MODEL_TYPES = (BaseLLM,)
 
     # Its prompt holds the expected tool calls already.
     TAKES_NAMES = False
@@ -122,7 +121,7 @@ class TrajectoryJudge(NumericJudge):
             threshold=DEFAULT_TRAJECTORY_THRESHOLD if threshold is None else threshold,
             name=name or "Trajectory Judge",
             description=description,
-            metric_type=MetricType.CUSTOM_PROMPT,
+            score_type=ScoreType.NUMERIC,
             target=target,
             model=model,
             id=id,

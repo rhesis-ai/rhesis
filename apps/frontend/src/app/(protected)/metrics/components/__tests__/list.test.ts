@@ -53,11 +53,11 @@ describe('metricsList filters', () => {
     expect(
       buildListFilter(metricsList, {
         ...empty,
-        type: ['grading'],
+        type: ['judge'],
         scoreType: ['numeric', 'categorical'],
       })
     ).toBe(
-      "tolower(metric_type/type_value) eq tolower('grading') and " +
+      "tolower(metric_type/type_value) eq tolower('judge') and " +
         "(tolower(score_type) eq tolower('numeric') or tolower(score_type) eq tolower('categorical'))"
     );
   });

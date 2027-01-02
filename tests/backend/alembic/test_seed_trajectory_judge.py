@@ -213,7 +213,8 @@ class TestSeedTrajectoryJudge:
             assert (
                 hashlib.md5(by_name[name]["evaluation_prompt"].encode()).hexdigest() == prompt_md5
             )
-        seeded = {k: v for k, v in _migration.TRAJECTORY_JUDGE.items()}
+        # A later migration renamed the type.
+        seeded = {**_migration.TRAJECTORY_JUDGE, "metric_type": "judge"}
         assert by_name["Trajectory Judge"] == seeded
         assert by_name[_migration.RULE_NAME]["description"] == _migration.RULE_DESCRIPTION_NOW
         moved = [m["name"] for m in metrics if (m.get("config") or {}).get("judge_input")]

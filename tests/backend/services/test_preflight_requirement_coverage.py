@@ -42,7 +42,7 @@ def coverage(test_db: Session, test_organization, db_user, db_status):
                 score_type="numeric",
                 evaluation_prompt="Evaluate",
                 backend_type_id=lookup("BackendType", "rhesis").id,
-                metric_type_id=lookup("MetricType", "custom-prompt").id,
+                metric_type_id=lookup("MetricType", "judge").id,
                 organization_id=org_id,
                 user_id=user_id,
             )

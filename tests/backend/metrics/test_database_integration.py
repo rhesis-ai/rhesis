@@ -39,7 +39,7 @@ class TestDatabaseIntegration:
         metric_type = get_or_create_type_lookup(
             test_db,
             type_name="metric_type",
-            type_value="custom-prompt",
+            type_value="judge",
             organization_id=test_org_id,
             user_id=authenticated_user_id,
         )
@@ -120,7 +120,7 @@ class TestDatabaseIntegration:
         metric_type = get_or_create_type_lookup(
             test_db,
             type_name="metric_type",
-            type_value="custom-prompt",
+            type_value="judge",
             organization_id=test_org_id,
             user_id=authenticated_user_id,
         )
@@ -165,7 +165,7 @@ class TestDatabaseIntegration:
         metric_type = get_or_create_type_lookup(
             test_db,
             type_name="metric_type",
-            type_value="custom-prompt",
+            type_value="judge",
             organization_id=test_org_id,
             user_id=authenticated_user_id,
         )

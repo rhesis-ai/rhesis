@@ -1,15 +1,13 @@
 from typing import ClassVar, List
 
 from rhesis.sdk.metrics.base import BaseMetric, BaseMetricFactory
-from rhesis.sdk.metrics.providers.native.categorical_judge import CategoricalJudge
 from rhesis.sdk.metrics.providers.native.code_metric import CodeMetric
 from rhesis.sdk.metrics.providers.native.configs import (
     JUDGE_INPUT_KEY,
     TRACE_TEXT_MAX_CHARS_KEY,
 )
-from rhesis.sdk.metrics.providers.native.conversational_judge import ConversationalJudge
 from rhesis.sdk.metrics.providers.native.goal_achievement_judge import GoalAchievementJudge
-from rhesis.sdk.metrics.providers.native.numeric_judge import NumericJudge
+from rhesis.sdk.metrics.providers.native.judge import Judge
 from rhesis.sdk.metrics.providers.native.rules import FieldRule, ResponseRule
 from rhesis.sdk.metrics.providers.native.tool_call_trajectory import ToolCallTrajectory
 from rhesis.sdk.metrics.providers.native.trajectory_judge import TrajectoryJudge
@@ -19,9 +17,7 @@ class RhesisMetricFactory(BaseMetricFactory):
     """Factory for creating Rhesis' custom metric instances."""
 
     _metrics: ClassVar[dict[str, type[BaseMetric]]] = {
-        "CategoricalJudge": CategoricalJudge,
-        "ConversationalJudge": ConversationalJudge,
-        "NumericJudge": NumericJudge,
+        "Judge": Judge,
         "GoalAchievementJudge": GoalAchievementJudge,
         "ToolCallTrajectory": ToolCallTrajectory,
         "FieldRule": FieldRule,
@@ -37,7 +33,6 @@ class RhesisMetricFactory(BaseMetricFactory):
     _base_metric_params: ClassVar[set[str]] = {
         "name",
         "description",
-        "metric_type",
         "target",
         "score_type",
         "requires_ground_truth",
@@ -56,7 +51,7 @@ class RhesisMetricFactory(BaseMetricFactory):
         TRACE_TEXT_MAX_CHARS_KEY,
     }
 
-    # Numeric scoring parameters (for NumericJudgeConfig and ConversationalNumericConfig)
+    # Numeric scoring parameters (for Judge and GoalAchievementJudge)
     _numeric_params: ClassVar[set[str]] = {
         "min_score",
         "max_score",
@@ -64,26 +59,12 @@ class RhesisMetricFactory(BaseMetricFactory):
         "threshold_operator",
     }
 
-    # Categorical-specific params (subset of base params that CategoricalJudge accepts)
-    # Note: CategoricalJudge hardcodes score_type and metric_type, so they're not in __init__
-    _categorical_base_params: ClassVar[set[str]] = {
-        "name",
-        "description",
-        "requires_ground_truth",
-        "requires_context",
-        "target",
-    }
-
     # Metric-specific parameters (in addition to common, base metric, and base judge params)
     _supported_params: ClassVar[dict[str, set[str]]] = {
-        "CategoricalJudge": _categorical_base_params
+        "Judge": _base_metric_params
         | _base_judge_params
-        | {
-            "categories",
-            "passing_categories",
-        },
-        "ConversationalJudge": _base_metric_params | _base_judge_params | _numeric_params,
-        "NumericJudge": _base_metric_params | _base_judge_params | _numeric_params,
+        | _numeric_params
+        | {"categories", "passing_categories"},
         "GoalAchievementJudge": _base_metric_params | _base_judge_params | _numeric_params,
         "ToolCallTrajectory": {"name", "description", "target", "match", "arguments"},
         "FieldRule": {
@@ -105,9 +86,7 @@ class RhesisMetricFactory(BaseMetricFactory):
 
     # Define required parameters for each metric class
     _required_params: ClassVar[dict[str, set[str]]] = {
-        "CategoricalJudge": {"categories", "passing_categories"},
-        "ConversationalJudge": set(),  # All params are optional with defaults
-        "NumericJudge": {"evaluation_prompt"},
+        "Judge": {"evaluation_prompt"},
         "GoalAchievementJudge": set(),  # All params are optional with defaults
         "ToolCallTrajectory": set(),
         "FieldRule": {"field", "op"},
@@ -124,7 +103,7 @@ class RhesisMetricFactory(BaseMetricFactory):
         """Create a metric instance using class name.
 
         Args:
-            class_name: The class name to instantiate (e.g., 'NumericJudge')
+            class_name: The class name to instantiate (e.g., 'Judge')
             **kwargs: Additional parameters to pass to the class constructor
 
         Returns:

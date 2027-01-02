@@ -939,7 +939,7 @@ class TestCheckMetricCompatibility:
 
         def metric(name, target):
             m = MagicMock()
-            m.name, m.class_name, m.target = name, "NumericJudge", {"on": target}
+            m.name, m.class_name, m.target = name, "Judge", {"on": target}
             m.context_required = m.ground_truth_required = False
             return m
 
@@ -990,7 +990,7 @@ class TestCheckMetricCompatibility:
         metric = Metric(
             id=uuid4(),
             name="Correctness",
-            class_name="NumericJudge",
+            class_name="Judge",
             context_required=False,
             ground_truth_required=True,
         )
@@ -1027,7 +1027,7 @@ class TestCheckMetricCompatibility:
 
         metric = MagicMock()
         metric.name = "ConvJudge"
-        metric.class_name = "ConversationalJudge"
+        metric.class_name = "GoalAchievementJudge"
         metric.context_required = False
         metric.ground_truth_required = True  # even if set, should not trigger query
         metric.target = None  # no run target, as a selected metric without one

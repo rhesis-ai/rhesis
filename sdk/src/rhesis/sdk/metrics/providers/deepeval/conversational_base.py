@@ -8,7 +8,7 @@ from deepeval.test_case import ConversationalTestCase
 from deepeval.test_case import Turn as DeepEvalTurn
 
 from rhesis.sdk.metrics.arguments import evaluation_arguments
-from rhesis.sdk.metrics.base import MetricConfig, MetricResult
+from rhesis.sdk.metrics.base import MetricConfig, MetricResult, MetricType
 from rhesis.sdk.metrics.conversational.base import ConversationalMetricBase
 from rhesis.sdk.metrics.conversational.types import ConversationHistory
 from rhesis.sdk.metrics.expectations import ExpectationsLike
@@ -22,6 +22,8 @@ if TYPE_CHECKING:
 
 class DeepEvalConversationalBase(ConversationalMetricBase):
     """Base class for DeepEval conversational metrics with common functionality."""
+
+    METRIC_TYPE = MetricType.FRAMEWORK
 
     def __init__(
         self,

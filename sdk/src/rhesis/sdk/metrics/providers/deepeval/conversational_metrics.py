@@ -2,7 +2,7 @@
 
 from typing import Any, Dict, List, Optional, Union
 
-from rhesis.sdk.metrics.base import MetricConfig, MetricType, ScoreType
+from rhesis.sdk.metrics.base import MetricConfig, ScoreType
 from rhesis.sdk.metrics.providers.deepeval.conversational_base import (
     DeepEvalConversationalBase,
 )
@@ -36,8 +36,6 @@ class DeepEvalTurnRelevancy(DeepEvalConversationalBase):
         >>> print(f"Successful: {result.details['is_successful']}")
     """
 
-    metric_type = MetricType.FRAMEWORK
-
     def __init__(
         self,
         threshold: float = 0.5,
@@ -56,7 +54,7 @@ class DeepEvalTurnRelevancy(DeepEvalConversationalBase):
             name="turn_relevancy",
             description="Evaluates relevance of assistant responses in conversation",
             score_type=ScoreType.NUMERIC,
-            metric_type=MetricType.FRAMEWORK,
+            metric_type=self.METRIC_TYPE,
             requires_ground_truth=False,
             requires_context=False,
         )
@@ -103,8 +101,6 @@ class DeepEvalRoleAdherence(DeepEvalConversationalBase):
         >>> print(f"Successful: {result.details['is_successful']}")
     """
 
-    metric_type = MetricType.FRAMEWORK
-
     def __init__(
         self,
         threshold: float = 0.5,
@@ -123,7 +119,7 @@ class DeepEvalRoleAdherence(DeepEvalConversationalBase):
             name="role_adherence",
             description="Evaluates whether assistant maintains its assigned role",
             score_type=ScoreType.NUMERIC,
-            metric_type=MetricType.FRAMEWORK,
+            metric_type=self.METRIC_TYPE,
             requires_ground_truth=False,
             requires_context=False,
         )
@@ -167,8 +163,6 @@ class DeepEvalKnowledgeRetention(DeepEvalConversationalBase):
         >>> print(f"Successful: {result.details['is_successful']}")
     """
 
-    metric_type = MetricType.FRAMEWORK
-
     def __init__(
         self,
         threshold: float = 0.5,
@@ -185,7 +179,7 @@ class DeepEvalKnowledgeRetention(DeepEvalConversationalBase):
             name="knowledge_retention",
             description="Evaluates assistant's ability to retain conversation facts",
             score_type=ScoreType.NUMERIC,
-            metric_type=MetricType.FRAMEWORK,
+            metric_type=self.METRIC_TYPE,
             requires_ground_truth=False,
             requires_context=False,
         )
@@ -228,8 +222,6 @@ class DeepEvalConversationCompleteness(DeepEvalConversationalBase):
         >>> print(f"Successful: {result.details['is_successful']}")
     """
 
-    metric_type = MetricType.FRAMEWORK
-
     def __init__(
         self,
         threshold: float = 0.5,
@@ -248,7 +240,7 @@ class DeepEvalConversationCompleteness(DeepEvalConversationalBase):
             name="conversation_completeness",
             description="Evaluates whether conversation reaches satisfactory completion",
             score_type=ScoreType.NUMERIC,
-            metric_type=MetricType.FRAMEWORK,
+            metric_type=self.METRIC_TYPE,
             requires_ground_truth=False,
             requires_context=False,
         )
@@ -294,8 +286,6 @@ class DeepEvalGoalAccuracy(DeepEvalConversationalBase):
         >>> print(f"Successful: {result.details['is_successful']}")
     """
 
-    metric_type = MetricType.FRAMEWORK
-
     def __init__(
         self,
         threshold: float = 0.5,
@@ -312,7 +302,7 @@ class DeepEvalGoalAccuracy(DeepEvalConversationalBase):
             name="goal_accuracy",
             description="Evaluates assistant's ability to achieve conversation goals",
             score_type=ScoreType.NUMERIC,
-            metric_type=MetricType.FRAMEWORK,
+            metric_type=self.METRIC_TYPE,
             requires_ground_truth=False,
             requires_context=False,
         )
@@ -363,8 +353,6 @@ class DeepEvalToolUse(DeepEvalConversationalBase):
         >>> print(f"Successful: {result.details['is_successful']}")
     """
 
-    metric_type = MetricType.FRAMEWORK
-
     def __init__(
         self,
         available_tools: Optional[List[Dict[str, Any]]] = None,
@@ -386,7 +374,7 @@ class DeepEvalToolUse(DeepEvalConversationalBase):
             name="tool_use",
             description="Evaluates assistant's tool selection and usage",
             score_type=ScoreType.NUMERIC,
-            metric_type=MetricType.FRAMEWORK,
+            metric_type=self.METRIC_TYPE,
             requires_ground_truth=False,
             requires_context=False,
         )

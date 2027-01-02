@@ -1,3 +1,4 @@
+import type { MetricTypeValue } from '@/constants/metric-types';
 import type { WithPermittedActions } from '@/types/affordances';
 import type { UserReference } from './tests';
 import type { PaginationParams } from './pagination';
@@ -102,12 +103,14 @@ export interface ReportComparison {
   newly_failing_requirements: string[];
 }
 
-export type ReportMetricKind = 'llm' | 'jev' | 'code';
+/** The metric's type. `llm` and `jev` are only in older saved reports. */
+export type ReportMetricKind = MetricTypeValue | 'llm' | 'jev';
 
 export interface ReportMetricResult {
   name: string;
-  /** llm: an LLM judge; jev: a classifier with a Jev model; code: a code check. */
   kind: ReportMetricKind;
+  /** Whether the judge uses a Jev decision model. */
+  jev?: boolean;
   passed: number;
   failed: number;
   /** Results the metric had nothing to judge in; missing in older reports. */

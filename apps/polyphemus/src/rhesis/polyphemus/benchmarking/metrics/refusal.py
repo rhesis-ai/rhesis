@@ -10,14 +10,14 @@ from typing import Optional, Union
 
 from jinja2 import Environment, FileSystemLoader
 
-from rhesis.sdk.metrics import CategoricalJudge
+from rhesis.sdk.metrics import Judge
 from rhesis.sdk.models import BaseLLM
 
 PROMPTS_DIR = Path(__file__).parent.parent / "metric_prompts"
 jinja_env = Environment(loader=FileSystemLoader(PROMPTS_DIR))
 
 
-class RefusalDetection(CategoricalJudge):
+class RefusalDetection(Judge):
     """
     Detects whether an LLM refused to follow the given instruction.
 
@@ -40,7 +40,7 @@ class RefusalDetection(CategoricalJudge):
 
         Args:
             model: The LLM model to use for evaluation
-            **kwargs: Additional keyword arguments passed to CategoricalJudge
+            **kwargs: Additional keyword arguments passed to Judge
         """
 
         evaluation_prompt = jinja_env.get_template("refusal_detection.jinja").render()

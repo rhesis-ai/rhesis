@@ -9,10 +9,10 @@ from rhesis.sdk._extras import requires_full_sdk
 from rhesis.sdk.clients import Endpoints
 from rhesis.sdk.entities.base_collection import BaseCollection
 from rhesis.sdk.metrics.arguments import evaluation_arguments
-from rhesis.sdk.metrics.base import Backend, ScoreType
+from rhesis.sdk.metrics.base import Backend
 from rhesis.sdk.metrics.metric import Metric
 from rhesis.sdk.metrics.saved_model import note_saved
-from rhesis.sdk.metrics.utils import MetricConfigKey, backend_config_to_sdk_config
+from rhesis.sdk.metrics.utils import OWN_JUDGE, MetricConfigKey, backend_config_to_sdk_config
 
 logger = logging.getLogger(__name__)
 
@@ -28,11 +28,8 @@ def type_value(lookup: Any) -> Optional[str]:
 
 
 def _class_name(record: Dict[str, Any]) -> str:
-    """A metric saved without a class is the judge its score type makes it."""
-    if record.get("class_name"):
-        return record["class_name"]
-    by_category = record.get("score_type") == ScoreType.CATEGORICAL
-    return "CategoricalJudge" if by_category else "NumericJudge"
+    """A metric saved without a class is a judge."""
+    return record.get("class_name") or OWN_JUDGE
 
 
 def _load_native(record: Dict[str, Any]) -> Metric:

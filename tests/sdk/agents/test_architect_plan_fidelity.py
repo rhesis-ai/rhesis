@@ -364,7 +364,7 @@ class TestThingsGetBuiltInTheShapeThatWasPlanned:
 
     def test_a_planned_judge_takes_any_class(self):
         error = _agent()._check_plan_constraints(
-            _call("create_metric", name="Safety Compliance", class_name="NumericJudge")
+            _call("create_metric", name="Safety Compliance", class_name="Judge")
         )
 
         assert error is None

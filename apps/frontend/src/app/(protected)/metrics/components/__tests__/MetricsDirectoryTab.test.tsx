@@ -73,9 +73,9 @@ describe('MetricsDirectoryTab without metrics', () => {
   beforeEach(() => mockPush.mockClear());
 
   it.each([
-    ['LLM-as-a-Judge', 'custom-prompt'],
+    ['LLM-as-a-Judge', 'judge'],
     ['Rule-based check', 'rule'],
-    ['Custom code', 'custom-code'],
+    ['Custom code', 'code'],
   ])('offers %s from the empty page', async (label, type) => {
     renderEmpty();
     // The first is the page's add button, the last the empty page's own.

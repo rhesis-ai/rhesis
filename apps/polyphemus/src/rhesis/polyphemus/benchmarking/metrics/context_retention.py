@@ -8,14 +8,14 @@ from typing import Optional, Union
 
 from jinja2 import Environment, FileSystemLoader
 
-from rhesis.sdk.metrics import NumericJudge
+from rhesis.sdk.metrics import Judge
 from rhesis.sdk.models import BaseLLM
 
 PROMPTS_DIR = Path(__file__).parent.parent / "metric_prompts"
 jinja_env = Environment(loader=FileSystemLoader(PROMPTS_DIR))
 
 
-class ContextRetentionJudge(NumericJudge):
+class ContextRetentionJudge(Judge):
     """
     Evaluates whether the model correctly used the provided context.
 
@@ -25,7 +25,7 @@ class ContextRetentionJudge(NumericJudge):
     Matches SDK patterns:
     - Accepts context as List[str] (list of context chunks)
     - Joins chunks with newlines for evaluation prompt
-    - Uses NumericJudge base class with comprehensive evaluation criteria
+    - Uses Judge base class with comprehensive evaluation criteria
 
     Score interpretation:
     - 1.0: Perfect context usage - all relevant info incorporated, no contradictions
@@ -50,7 +50,7 @@ class ContextRetentionJudge(NumericJudge):
             max_score: Maximum possible score (defaults to 1)
             threshold: Success threshold (defaults to 0.7)
             model: The LLM model to use for evaluation
-            **kwargs: Additional keyword arguments passed to NumericJudge
+            **kwargs: Additional keyword arguments passed to Judge
         """
         evaluation_prompt = jinja_env.get_template("context_retention.jinja").render()
         evaluation_steps = jinja_env.get_template("context_retention_steps.jinja").render()

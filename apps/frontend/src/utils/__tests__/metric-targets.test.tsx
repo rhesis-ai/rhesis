@@ -52,7 +52,7 @@ describe('metricRunsOnTestType', () => {
     expect(metricRunsOnTestType(reference, 'Multi-Turn')).toBe(false);
     const named = {
       ...turn,
-      class_name: 'NumericJudge',
+      class_name: 'Judge',
       reasoning: 'Quote {{ expected.response }}',
     };
     expect(metricRunsOnTestType(named, 'Multi-Turn')).toBe(false);

@@ -19,7 +19,7 @@ const empty: FilterState = {
 const full: FilterState = {
   search: '',
   backend: ['custom', 'owasp'],
-  type: ['custom-prompt'],
+  type: ['judge'],
   scoreType: ['numeric'],
   target: ['turn', 'tool_call'],
   savedTarget: ['5a7e0000-0000-4000-8000-000000000001'],

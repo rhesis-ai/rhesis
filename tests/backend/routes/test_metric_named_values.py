@@ -13,7 +13,7 @@ from rhesis.sdk.metrics.mentions import MENTIONING_TEXT
 def _judge(prompt, target="turn", **extra):
     return {
         "name": f"Judge {uuid.uuid4().hex[:8]}",
-        "class_name": "CategoricalJudge",
+        "class_name": "Judge",
         "evaluation_prompt": prompt,
         "score_type": "categorical",
         "categories": ["yes", "no"],
@@ -91,9 +91,7 @@ def test_the_backend_reads_the_texts_the_sdk_reads():
 @pytest.mark.unit
 def test_a_linked_target_is_held_to_what_the_stored_text_names():
     """An update that only links a saved target sends no text."""
-    stored = models.Metric(
-        class_name="CategoricalJudge", evaluation_prompt="{{ expected.response }}"
-    )
+    stored = models.Metric(class_name="Judge", evaluation_prompt="{{ expected.response }}")
     checked = _class_of(MetricUpdate(), stored)
 
     assert linked_config(checked, {"on": "turn"}, None)["target"]["on"] == "turn"

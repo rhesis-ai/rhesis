@@ -21,7 +21,7 @@ from rhesis.sdk.metrics import Expectations, MetricConfig
 CALLS = [{"name": "lookup_order"}]
 
 
-def config(class_name="NumericJudge", target=None, **fields):
+def config(class_name="Judge", target=None, **fields):
     return MetricConfig(
         class_name=class_name,
         backend="rhesis",
@@ -51,7 +51,7 @@ class TestMetricTarget:
 
     def test_without_one_the_class_default(self):
         assert metric_target(config()) == "turn"
-        assert metric_target(config("ConversationalJudge")) == "conversation"
+        assert metric_target(config("GoalAchievementJudge")) == "conversation"
         assert metric_target({"class_name": "DeepEvalTurnRelevancy"}) == "conversation"
         assert metric_target(config("ToolCallTrajectory")) == "run"
 
@@ -63,8 +63,8 @@ class TestMetricTarget:
 @pytest.mark.unit
 class TestFits:
     def test_a_conversation_target_needs_a_conversation(self):
-        assert not fits(config("ConversationalJudge"), conversation=False)
-        assert fits(config("ConversationalJudge"), conversation=True)
+        assert not fits(config("GoalAchievementJudge"), conversation=False)
+        assert fits(config("GoalAchievementJudge"), conversation=True)
 
     @pytest.mark.parametrize("target", [None, "turn", "run", "tool_call"])
     def test_other_targets_judge_both(self, target):
@@ -119,7 +119,7 @@ class TestFits:
         assert fits(garak, conversation=True)
 
     def test_applicable_keeps_what_fits(self):
-        turn, whole = config(name="turn"), config("ConversationalJudge", name="whole")
+        turn, whole = config(name="turn"), config("GoalAchievementJudge", name="whole")
 
         assert applicable([turn, whole], None) == [turn]
         assert applicable([turn, whole], None, conversation=True) == [turn, whole]
@@ -185,7 +185,7 @@ class TestAMissingReferenceAnswer:
         "expectations, judged",
         [(Expectations(), "The test"), (None, "A live trace")],
     )
-    @pytest.mark.parametrize("class_name", ["NumericJudge", "ResponseRule"])
+    @pytest.mark.parametrize("class_name", ["Judge", "ResponseRule"])
     def test_is_reported(self, class_name, expectations, judged):
         metric = config(class_name, **self.JUDGE)
         with patch.object(LocalStrategy, "evaluate") as judge:

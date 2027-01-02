@@ -20,8 +20,8 @@ logger = logging.getLogger(__name__)
 _CLEARABLE_TEXT = ("evaluation_prompt", *OPTIONAL_TEXT)
 
 
-#: The classes ``Metric(...)`` makes.
-_OWN_JUDGES = ("CategoricalJudge", "NumericJudge")
+#: The class ``Metric(...)`` makes.
+OWN_JUDGE = "Judge"
 
 
 class MetricConfigKey(StrEnum):
@@ -57,10 +57,9 @@ def sdk_config_to_backend_config(config: Dict[str, Any]) -> Dict[str, Any]:
     config.pop("id", None)
     config.pop("nano_id", None)
 
-    # Only from the judges that hold them: another class's False would replace a stored True.
-    if config.get("class_name") in _OWN_JUDGES:
+    # Only from the judge that holds them: another class's False would replace a stored True.
+    if config.get("class_name") == OWN_JUDGE:
         config["ground_truth_required"] = config.pop("requires_ground_truth", None)
-    if config.get("class_name") == "CategoricalJudge":
         config["context_required"] = config.pop("requires_context", None)
 
     if config.get("passing_categories"):
@@ -235,7 +234,7 @@ def _check_edits(metric: Any, held: Dict[str, Any], edits: Dict[str, Any]) -> No
     from rhesis.sdk.metrics.metric import METRIC_SETTINGS
     from rhesis.sdk.metrics.metric_input import check_changes
 
-    if metric.class_name not in _OWN_JUDGES:
+    if metric.class_name != OWN_JUDGE:
         return
     after = {**held, **edits}
     if "target" not in edits:  # A followed saved target is checked where it is defined.

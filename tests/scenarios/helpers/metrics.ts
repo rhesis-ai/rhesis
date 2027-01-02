@@ -51,10 +51,10 @@ export async function createRuleMetricInUI(sc: Scenario, spec: RuleMetricSpec) {
   return { rule_sentence: rule, preview_shown: preview, toast: clean(await toast(page, /Metric created/)) };
 }
 
-/** New judge metric on /metrics/new?type=custom-prompt: numeric, a target, Create. */
+/** New judge metric on /metrics/new?type=judge: numeric, a target, Create. */
 export async function createJudgeMetricInUI(sc: Scenario, spec: JudgeMetricSpec) {
   const page = sc.page;
-  await page.goto('/metrics/new?type=custom-prompt');
+  await page.goto('/metrics/new?type=judge');
   await expect(page.getByRole('textbox', { name: 'Evaluation Prompt' })).toBeVisible({ timeout: 60_000 });
   await nameBox(page).fill(spec.name);
   const prompt = page.getByRole('textbox', { name: 'Evaluation Prompt' });

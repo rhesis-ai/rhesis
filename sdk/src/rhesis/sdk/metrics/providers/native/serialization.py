@@ -197,13 +197,20 @@ def _same_name(metric: Any, overwrite: bool) -> Optional[str]:
             f"{len(found)} metrics are named {metric.name!r} ({ids}), so it is not clear which "
             "to overwrite. Delete those you don't need, with Metrics.pull(id=...).delete()."
         )
-    if found[0].get("class_name") != metric.class_name:
+    stored, own = (found[0].get("class_name"), found[0].get("score_type")), _kind(metric)
+    if stored != own:
         raise ValueError(
-            f"Metric {metric.name!r} ({ids}) is of another kind ({found[0].get('class_name')}, "
-            f"not {metric.class_name}), so it can't be overwritten. Delete it first, or give "
-            "this one another name."
+            f"Metric {metric.name!r} ({ids}) is of another kind ({' '.join(map(str, stored))}, "
+            f"not {' '.join(map(str, own))}), so it can't be overwritten. Delete it first, or "
+            "give this one another name."
         )
     return ids
+
+
+def _kind(metric: Any) -> tuple:
+    """What a metric keeps for good: its class, and whether it gives a score or a category."""
+    score_type = metric.score_type
+    return metric.class_name, getattr(score_type, "value", score_type)
 
 
 def _refuse_renaming_to_a_taken_name(metric: Any) -> None:

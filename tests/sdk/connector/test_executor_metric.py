@@ -7,7 +7,7 @@ import pytest
 
 from rhesis.sdk.connector.executor import TestExecutor
 from rhesis.sdk.connector.schemas import MetricResultMessage
-from rhesis.sdk.metrics import CategoricalJudge, NumericJudge
+from rhesis.sdk.metrics import Judge
 
 
 @pytest.fixture
@@ -248,11 +248,11 @@ async def test_execute_metric_object_result(executor):
 
 def _numeric_judge():
     # Scores run from 0 to 1 and pass at 0.5 or above.
-    return NumericJudge(name="helpfulness", evaluation_prompt="Is the answer helpful?")
+    return Judge(name="helpfulness", evaluation_prompt="Is the answer helpful?")
 
 
 def _categorical_judge():
-    return CategoricalJudge(
+    return Judge(
         name="tone",
         evaluation_prompt="What is the tone?",
         categories=["polite", "rude"],

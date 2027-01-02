@@ -7,7 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from rhesis.sdk.entities.trace import Span, Trace
-from rhesis.sdk.metrics import NumericJudge, ToolCallTrajectory
+from rhesis.sdk.metrics import Judge, ToolCallTrajectory
 from rhesis.sdk.metrics.arguments import evaluation_arguments
 from rhesis.sdk.metrics.base import BaseMetric, MetricConfig, MetricResult
 from rhesis.sdk.metrics.conversational.base import ConversationalMetricBase
@@ -184,9 +184,9 @@ def test_a_metric_reading_the_trace_takes_every_target():
 
 
 def test_judges_read_both():
-    supported = supported_targets(NumericJudge)
+    supported = supported_targets(Judge)
 
-    assert default_target(NumericJudge) is TargetKind.TURN
+    assert default_target(Judge) is TargetKind.TURN
     assert TargetKind.RETRIEVAL in supported and TargetKind.RUN in supported
 
 

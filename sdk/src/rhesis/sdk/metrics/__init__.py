@@ -35,17 +35,15 @@ from rhesis.sdk.metrics.factory import MetricFactory
 from rhesis.sdk.metrics.metric import Metric
 
 if TYPE_CHECKING:
-    from rhesis.sdk.metrics.providers.native.categorical_judge import CategoricalJudge
     from rhesis.sdk.metrics.providers.native.code_metric import CodeMetric
     from rhesis.sdk.metrics.providers.native.configs import JudgeInput
-    from rhesis.sdk.metrics.providers.native.conversational_judge import ConversationalJudge
     from rhesis.sdk.metrics.providers.native.factory import RhesisMetricFactory
     from rhesis.sdk.metrics.providers.native.goal_achievement_judge import (
         CriterionEvaluation,
         GoalAchievementJudge,
         GoalAchievementScoreResponse,
     )
-    from rhesis.sdk.metrics.providers.native.numeric_judge import NumericJudge
+    from rhesis.sdk.metrics.providers.native.judge import Judge
     from rhesis.sdk.metrics.providers.native.rules import FieldRule, ResponseRule, TraceRule
     from rhesis.sdk.metrics.providers.native.tool_call_trajectory import (
         ArgumentMatch,
@@ -67,15 +65,7 @@ if TYPE_CHECKING:
 _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "Metrics": ("rhesis.sdk.metrics.stored", "Metrics"),
     # Native — per-module import avoids loading all judges when only one is needed
-    "CategoricalJudge": (
-        "rhesis.sdk.metrics.providers.native.categorical_judge",
-        "CategoricalJudge",
-    ),
-    "ConversationalJudge": (
-        "rhesis.sdk.metrics.providers.native.conversational_judge",
-        "ConversationalJudge",
-    ),
-    "NumericJudge": ("rhesis.sdk.metrics.providers.native.numeric_judge", "NumericJudge"),
+    "Judge": ("rhesis.sdk.metrics.providers.native.judge", "Judge"),
     "GoalAchievementJudge": (
         "rhesis.sdk.metrics.providers.native.goal_achievement_judge",
         "GoalAchievementJudge",
@@ -223,9 +213,7 @@ __all__ = [
     "DeepEvalToolUse",
     # Rhesis native
     "RhesisMetricFactory",
-    "CategoricalJudge",
-    "NumericJudge",
-    "ConversationalJudge",
+    "Judge",
     "GoalAchievementJudge",
     "CriterionEvaluation",
     "GoalAchievementScoreResponse",

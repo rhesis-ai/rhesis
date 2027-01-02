@@ -62,6 +62,23 @@ def test_a_metric_keeps_its_hash():
     assert metric_of() == "f9e14ce9a3950190da5fe7029642a708d245e2cbaac7344a999a8b5022ef2b06"
 
 
+def test_a_judge_keeps_the_hash_its_old_class_had():
+    """Files pushed when a judge was a NumericJudge or a CategoricalJudge."""
+    kind = {"name": "m", "evaluation_prompt": "Is it kind?", "class_name": "Judge"}
+    score = MetricCreate(**{**METRIC, **kind})
+    category = MetricCreate(
+        **kind, score_type="categorical", categories=["a", "b"], passing_categories=["a"]
+    )
+    assert hash_metric(score) == "24fe4756a49f8610003fc0434f8630bfb661bc74f383587bfb4d3b9ee7fa7f5b"
+    assert (
+        hash_metric(category) == "2b068a7af507ddcbd9b851ed46811787aea864bdff0b1236242964839686ef58"
+    )
+
+
+def test_a_judge_with_another_score_type_still_has_a_version():
+    assert metric_of(class_name="Judge", score_type="binary")
+
+
 def test_labels_are_not_part_of_the_version():
     labelled = test_of(INPUT, topic="Trial", metadata={"a": 1})
     assert labelled == test_of(INPUT)

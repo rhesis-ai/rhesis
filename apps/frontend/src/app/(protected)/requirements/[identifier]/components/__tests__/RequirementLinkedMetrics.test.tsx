@@ -70,6 +70,6 @@ describe('RequirementLinkedMetrics', () => {
       />
     );
     createNew?.();
-    expect(mockPush).toHaveBeenCalledWith('/metrics/new?type=custom-prompt');
+    expect(mockPush).toHaveBeenCalledWith('/metrics/new?type=judge');
   });
 });

@@ -120,15 +120,19 @@ class MetricBackendType:
     RHESIS = "rhesis"
     DEEPEVAL = "deepeval"
     GARAK = "garak"
+    # A metric the application that defines it runs.
+    SDK = "sdk"
 
 
 class MetricType:
-    """Values for the MetricType type_lookup used on metrics."""
+    """How a metric scores: values for the MetricType type_lookup, as in the SDK's MetricType.
+    The server sets it (``metric_type_of``), whatever a caller sends."""
 
-    CUSTOM_PROMPT = "custom-prompt"
+    JUDGE = "judge"
     # Checked against a field of the trace or an expectation, with no model.
     RULE = "rule"
-    CUSTOM_CODE = "custom-code"
+    CODE = "code"
+    FRAMEWORK = "framework"
 
 
 # Marker requirement name stored in test_set.attributes["metadata"]["requirements"] for Explorer
@@ -652,11 +656,12 @@ class JobType(StrEnum):
     TRACE_RESCORE = "telemetry.rescore.rescore_traces"
 
 
-class JudgeClass(str, Enum):
-    """The judge a metric created without a class becomes, by its score type."""
-
-    NUMERIC = "NumericJudge"
-    CATEGORICAL = "CategoricalJudge"
+#: The class of a judge, also of one created without a class.
+JUDGE_CLASS = "Judge"
+GOAL_ACHIEVEMENT_CLASS = "GoalAchievementJudge"
+#: What ``Judge`` was before, by score type, and the class it replaced for conversations.
+RETIRED_JUDGE_CLASSES = {"numeric": "NumericJudge", "categorical": "CategoricalJudge"}
+RETIRED_METRIC_CLASSES = frozenset({*RETIRED_JUDGE_CLASSES.values(), "ConversationalJudge"})
 
 
 class TraceMetricsSection(str, Enum):

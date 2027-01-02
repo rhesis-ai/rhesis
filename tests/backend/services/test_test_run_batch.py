@@ -302,7 +302,7 @@ def test_the_quota_is_checked_once_for_every_test(test_db, org_sets, user, submi
 def test_chosen_metrics_keep_their_run_target(test_db, org_sets, user, submit, db_endpoint):
     metric = Metric(
         name="Relevance",
-        class_name="NumericJudge",
+        class_name="Judge",
         evaluation_prompt="p",
         score_type="numeric",
         organization_id=user.organization_id,

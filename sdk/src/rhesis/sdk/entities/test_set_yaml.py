@@ -506,6 +506,7 @@ def _metric_entry(metric: Any) -> Any:
     """A saved metric by its name, and one made in code by its settings."""
     from rhesis.sdk.metrics.metric import Metric
     from rhesis.sdk.metrics.providers.native.configs import JudgeInput
+    from rhesis.sdk.metrics.utils import OWN_JUDGE
 
     if isinstance(metric, str):
         return metric
@@ -517,7 +518,7 @@ def _metric_entry(metric: Any) -> Any:
     if metric.class_name in _rule_classes():
         settings = _held(metric, type(metric).__init__)
         entry |= {"class_name": metric.class_name, "config": settings}
-    elif metric.class_name in ("NumericJudge", "CategoricalJudge"):
+    elif metric.class_name == OWN_JUDGE:
         entry |= _held(metric, Metric.__init__)
         entry.pop("model", None)
         if entry.get("judge_input") == JudgeInput.INPUT_OUTPUT:

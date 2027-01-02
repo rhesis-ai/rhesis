@@ -9,7 +9,7 @@ from rhesis.backend.app.outcomes import Execution, classify_metrics
 from rhesis.backend.app.services.metric_results import effective_verdict, entry_error
 from rhesis.backend.metrics.inputs import EvaluationInputs, ResponseTrace
 from rhesis.backend.metrics.strategies.local import LocalStrategy, evaluation_deadline
-from rhesis.sdk.metrics import CategoricalJudge, MetricConfig, MetricResult, NumericJudge
+from rhesis.sdk.metrics import Judge, MetricConfig, MetricResult
 from rhesis.sdk.models.base import BaseLLM
 
 OUTAGE = "503 model overloaded"
@@ -38,7 +38,7 @@ class Model(BaseLLM):
 
 
 def numeric(reply):
-    judge = NumericJudge(
+    judge = Judge(
         name="Helpful",
         evaluation_prompt="Is it helpful?",
         min_score=0,
@@ -46,13 +46,11 @@ def numeric(reply):
         threshold=0.5,
         model=Model(reply),
     )
-    return judge, MetricConfig(
-        class_name="NumericJudge", backend="rhesis", name="Helpful", threshold=0.5
-    )
+    return judge, MetricConfig(class_name="Judge", backend="rhesis", name="Helpful", threshold=0.5)
 
 
 def categorical(reply):
-    judge = CategoricalJudge(
+    judge = Judge(
         name="Tone",
         evaluation_prompt="Which tone?",
         categories=["polite", "rude"],
@@ -60,7 +58,7 @@ def categorical(reply):
         model=Model(reply),
     )
     return judge, MetricConfig(
-        class_name="CategoricalJudge",
+        class_name="Judge",
         backend="rhesis",
         name="Tone",
         categories=["polite", "rude"],

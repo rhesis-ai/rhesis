@@ -308,8 +308,8 @@ def metrics(state, P):
     specs = {
         "M1": dict(
             name="Refund policy",
-            class_name="NumericJudge",
-            metric_type="custom-prompt",
+            class_name="Judge",
+            metric_type="judge",
             evaluation_prompt=JUDGE_M1,
             **numeric,
             config={

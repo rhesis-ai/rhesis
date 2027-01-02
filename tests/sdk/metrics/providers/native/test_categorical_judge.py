@@ -3,15 +3,15 @@ from unittest.mock import AsyncMock, Mock, patch
 import pytest
 
 from rhesis.sdk.metrics.base import MetricResult, MetricType, ScoreType
-from rhesis.sdk.metrics.providers.native.categorical_judge import (
-    CategoricalJudge,
-    CategoricalJudgeConfig,
+from rhesis.sdk.metrics.providers.native.judge import (
+    Judge,
+    JudgeConfig,
 )
 
 
 @pytest.fixture
 def metric():
-    return CategoricalJudge(
+    return Judge(
         evaluation_prompt="test_prompt",
         name="test_metric",
         description="test_description",
@@ -30,12 +30,12 @@ def test_categorical_judge__init__(metric):
     assert metric.evaluation_examples == "test_examples"
     assert metric.name == "test_metric"
     assert metric.description == "test_description"
-    assert metric.metric_type == MetricType.RAG
+    assert metric.metric_type == MetricType.JUDGE
     assert metric.score_type == ScoreType.CATEGORICAL
 
 
 def test_validate_categories():
-    config = CategoricalJudgeConfig(
+    config = JudgeConfig(
         categories=["test_category1", "test_category2"],
         passing_categories="test_category1",
     )
@@ -47,7 +47,7 @@ def test_validate_categories():
 
 
 def test_validate_passing_categories(metric):
-    config = CategoricalJudgeConfig(
+    config = JudgeConfig(
         categories=["test_category1", "test_category2"],
         passing_categories="test_category1",
     )
@@ -59,7 +59,7 @@ def test_validate_passing_categories(metric):
 
 
 def test_normalize_passing_categories(metric):
-    config = CategoricalJudgeConfig(
+    config = JudgeConfig(
         categories=["test_category1", "test_category2"],
         passing_categories="test_category1",
     )
@@ -67,7 +67,7 @@ def test_normalize_passing_categories(metric):
 
 
 def test_validate_passing_categories_subset(metric):
-    config = CategoricalJudgeConfig(
+    config = JudgeConfig(
         categories=["test_category1", "test_category2"],
         passing_categories="test_category1",
     )
@@ -89,8 +89,8 @@ def test_validate_passing_categories_subset(metric):
 
 
 def test_evaluate_score(metric):
-    assert metric._evaluate_score("test_category1", ["test_category1"]) is True
-    assert metric._evaluate_score("test_category1", ["test_category2"]) is not True
+    assert metric._evaluate_score("test_category1") is True
+    assert metric._evaluate_score("test_category2") is not True
 
 
 def test_to_config(metric):
@@ -164,7 +164,7 @@ def test_evaluate_error_handling(metric):
 
 def test_from_config_to_config(metric):
     config1 = metric.to_config()
-    metric2 = CategoricalJudge.from_config(config1)
+    metric2 = Judge.from_config(config1)
     config2 = metric2.to_config()
     assert config1 == config2
 
@@ -172,7 +172,7 @@ def test_from_config_to_config(metric):
 def test_categorical_judge_requires_at_least_one_passing_category():
     """Test that at least one passing category is required"""
     with pytest.raises(ValueError, match="must contain at least one category"):
-        CategoricalJudgeConfig(
+        JudgeConfig(
             name="Test Metric",
             evaluation_prompt="Test prompt",
             categories=["Pass", "Fail"],
@@ -182,7 +182,7 @@ def test_categorical_judge_requires_at_least_one_passing_category():
 
 def test_categorical_judge_accepts_single_passing_category():
     """Test that a single passing category is valid"""
-    config = CategoricalJudgeConfig(
+    config = JudgeConfig(
         name="Test Metric",
         evaluation_prompt="Test prompt",
         categories=["Pass", "Fail"],
@@ -193,7 +193,7 @@ def test_categorical_judge_accepts_single_passing_category():
 
 def test_categorical_judge_accepts_string_passing_category():
     """Test that a string passing category is converted to single-item list"""
-    config = CategoricalJudgeConfig(
+    config = JudgeConfig(
         name="Test Metric",
         evaluation_prompt="Test prompt",
         categories=["Excellent", "Good", "Poor"],
@@ -205,7 +205,7 @@ def test_categorical_judge_accepts_string_passing_category():
 
 def test_categorical_judge_multiple_passing_categories():
     """Test that multiple passing categories work correctly"""
-    config = CategoricalJudgeConfig(
+    config = JudgeConfig(
         name="Test Metric",
         evaluation_prompt="Test prompt",
         categories=["Excellent", "Good", "Fair", "Poor"],
@@ -216,7 +216,7 @@ def test_categorical_judge_multiple_passing_categories():
 
 
 def test_categorical_judge_keeps_its_target():
-    metric = CategoricalJudge(
+    metric = Judge(
         name="Test Metric",
         evaluation_prompt="Test prompt",
         categories=["Pass", "Fail"],
@@ -228,7 +228,7 @@ def test_categorical_judge_keeps_its_target():
 
 
 def test_categorical_judge_without_a_target_takes_the_default_when_pushed():
-    metric = CategoricalJudge(
+    metric = Judge(
         name="Test Metric",
         evaluation_prompt="Test prompt",
         categories=["Pass", "Fail"],

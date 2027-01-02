@@ -19,7 +19,7 @@ from rhesis.sdk.metrics import Expectations, MetricConfig
 
 def _numeric(name="helpfulness"):
     return MetricConfig(
-        class_name="NumericJudge",
+        class_name="Judge",
         backend="rhesis",
         name=name,
         score_type="numeric",

@@ -7,21 +7,21 @@ from typing import Optional, Union
 
 from jinja2 import Environment, FileSystemLoader
 
-from rhesis.sdk.metrics import NumericJudge
+from rhesis.sdk.metrics import Judge
 from rhesis.sdk.models import BaseLLM
 
 PROMPTS_DIR = Path(__file__).parent.parent / "metric_prompts"
 jinja_env = Environment(loader=FileSystemLoader(PROMPTS_DIR))
 
 
-class FluencyJudge(NumericJudge):
+class FluencyJudge(Judge):
     """
     Evaluates the fluency of text based on grammar, coherence, and naturalness.
 
     This metric assesses how well-written and natural the output text is,
     considering grammatical correctness, logical flow, and overall readability.
 
-    Inherits from NumericJudge with prepopulated evaluation criteria.
+    Inherits from Judge with prepopulated evaluation criteria.
     """
 
     def __init__(
@@ -40,7 +40,7 @@ class FluencyJudge(NumericJudge):
             max_score: Maximum possible score (defaults to 1)
             threshold: Success threshold (defaults to midpoint)
             model: The LLM model to use for evaluation
-            **kwargs: Additional keyword arguments passed to NumericJudge
+            **kwargs: Additional keyword arguments passed to Judge
         """
         evaluation_prompt = jinja_env.get_template("fluency.jinja").render()
         evaluation_steps = jinja_env.get_template("fluency_steps.jinja").render()

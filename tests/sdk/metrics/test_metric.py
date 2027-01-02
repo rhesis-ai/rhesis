@@ -22,14 +22,13 @@ from rhesis.sdk.entities.saved_target import SavedTarget, SavedTargets
 from rhesis.sdk.entities.test_set import TestSet
 from rhesis.sdk.entities.trace import Trace, Traces
 from rhesis.sdk.metrics import (
-    CategoricalJudge,
     ConversationalMetricBase,
     FieldRule,
     GoalAchievementJudge,
+    Judge,
     Metric,
     MetricResult,
     Metrics,
-    NumericJudge,
     ResponseRule,
     Target,
     ToolCallTrajectory,
@@ -69,7 +68,7 @@ def api():
         yield request
 
 
-def stored(class_name="CategoricalJudge", backend="custom", **fields):
+def stored(class_name="Judge", backend="custom", **fields):
     """A metric as ``GET /metrics`` returns it."""
     return {
         "id": METRIC_ID,
@@ -77,11 +76,11 @@ def stored(class_name="CategoricalJudge", backend="custom", **fields):
         "description": "How clear it is",
         "evaluation_prompt": "Is it clear?",
         "class_name": class_name,
-        "score_type": "categorical" if class_name == "CategoricalJudge" else "numeric",
-        "categories": ["clear", "unclear"] if class_name == "CategoricalJudge" else None,
-        "passing_categories": ["clear"] if class_name == "CategoricalJudge" else None,
+        "score_type": "categorical" if class_name == "Judge" else "numeric",
+        "categories": ["clear", "unclear"] if class_name == "Judge" else None,
+        "passing_categories": ["clear"] if class_name == "Judge" else None,
         "backend_type": {"id": OTHER_ID, "type_value": backend},
-        "metric_type": {"id": OTHER_ID, "type_value": "custom-prompt"},
+        "metric_type": {"id": OTHER_ID, "type_value": "judge"},
         "ground_truth_required": False,
         "context_required": False,
         "config": {"target": {"on": "turn"}},
@@ -89,7 +88,14 @@ def stored(class_name="CategoricalJudge", backend="custom", **fields):
     }
 
 
-class Judge(BaseLLM):
+def stored_score(**fields):
+    """A stored judge that answers with a score."""
+    return stored(
+        **{"score_type": "numeric", "categories": None, "passing_categories": None, **fields}
+    )
+
+
+class FakeJudgeModel(BaseLLM):
     """A model that answers with a fixed verdict and keeps the prompt it got."""
 
     def __init__(self, score):
@@ -114,8 +120,8 @@ class Judge(BaseLLM):
 class TestCreating:
     def test_categories_make_it_answer_with_a_category(self):
         metric = Metric(**CLARITY)
-        assert type(metric) is CategoricalJudge
-        assert metric.class_name == "CategoricalJudge"
+        assert type(metric) is Judge
+        assert metric.class_name == "Judge"
 
     @pytest.mark.parametrize(
         "scale",
@@ -127,7 +133,7 @@ class TestCreating:
     )
     def test_a_score_range_or_threshold_makes_it_answer_with_a_score(self, scale):
         metric = Metric(name="Quality", evaluation_prompt="How good?", **scale)
-        assert type(metric) is NumericJudge
+        assert type(metric) is Judge
         for key, value in scale.items():
             assert getattr(metric, key) == value
 
@@ -149,11 +155,11 @@ class TestCreating:
             Metric(**{k: v for k, v in CLARITY.items() if k != missing})
 
     def test_it_runs_without_a_reference_answer(self):
-        result = Metric(**CLARITY, model=Judge("clear")).evaluate(input="q", output="a")
+        result = Metric(**CLARITY, model=FakeJudgeModel("clear")).evaluate(input="q", output="a")
         assert (result.score, result.details["is_successful"]) == ("clear", True)
 
     def test_it_judges_a_conversation(self):
-        model = Judge("clear")
+        model = FakeJudgeModel("clear")
         metric = Metric(**CLARITY, target="conversation", model=model)
         result = metric.evaluate(
             conversation=[
@@ -172,7 +178,7 @@ class TestCreating:
         metric.push()
         body = api.call_args.kwargs["json"]
         assert api.call_args.kwargs["method"] == "POST"
-        assert body["class_name"] == "CategoricalJudge"
+        assert body["class_name"] == "Judge"
         assert body["config"]["target"] == {"on": "conversation"}
         assert metric.id == METRIC_ID
 
@@ -299,7 +305,7 @@ class TestWrongInput:
             for use in (test_set.add_metrics, test_set.remove_metrics, test_set._resolve_metrics):
                 with pytest.raises(TypeError, match="takes a list"):
                     use(one)
-        for wrong in (5, "", None, NumericJudge):
+        for wrong in (5, "", None, Judge):
             with pytest.raises(TypeError, match="its name or its id"):
                 test_set.add_metric(wrong)
             with pytest.raises(TypeError, match="its name or its id"):
@@ -310,20 +316,21 @@ class TestGenerated:
     """``Metric(**MetricSynthesizer().generate(...))``, as the docs show it."""
 
     @pytest.mark.parametrize(
-        "answer, cls",
+        "answer",
         [
-            ({"score_type": "categorical", **CLARITY, "min_score": None}, CategoricalJudge),
-            ({"score_type": "numeric", **SCORED, "threshold": 7, "categories": []}, NumericJudge),
+            {"score_type": "categorical", **CLARITY, "min_score": None},
+            {"score_type": "numeric", **SCORED, "threshold": 7, "categories": []},
         ],
     )
-    def test_a_generated_metric_can_be_created_and_saved(self, api, answer, cls):
+    def test_a_generated_metric_can_be_created_and_saved(self, api, answer):
         from rhesis.sdk.metrics import MetricSynthesizer
 
         texts = dict.fromkeys(("description", "evaluation_steps", "reasoning", "explanation"), "t")
         model = MagicMock()
         model.generate.return_value = {**texts, **answer, "target": {"on": "conversation"}}
         metric = Metric(**MetricSynthesizer(model=model).generate("judge it"))
-        assert type(metric) is cls
+        assert type(metric) is Judge
+        assert metric.score_type == answer["score_type"]
 
         api.return_value = response({"id": METRIC_ID})
         metric.push()
@@ -373,7 +380,7 @@ class TestGenerated:
         metric.push()
         assert api.call_args.kwargs["json"]["explanation"] == "second"
 
-    @pytest.mark.parametrize("class_name", ["CategoricalJudge", "TrajectoryJudge", "FieldRule"])
+    @pytest.mark.parametrize("class_name", ["Judge", "TrajectoryJudge", "FieldRule"])
     def test_a_stored_explanation_is_read(self, api, class_name):
         config = {"field": "status", "op": "==", "value": "ok"} if class_name == "FieldRule" else {}
         api.return_value = response([stored(class_name, explanation="why", config=config)])
@@ -389,7 +396,7 @@ class TestGenerated:
         metric.push()
         assert api.call_args.kwargs["json"]["threshold"] == 5
 
-        by_category = Metric(**CLARITY, model=Judge("clear"))
+        by_category = Metric(**CLARITY, model=FakeJudgeModel("clear"))
         by_category.passing_categories = "unclear"
         by_category.push()
         result = by_category.evaluate(input="q", output="a")
@@ -448,7 +455,7 @@ class TestWrongChanges:
             Metric(**SCORED).treshold = 3
 
     def test_your_own_class_and_other_names_are_left_alone(self):
-        class Mine(NumericJudge):
+        class Mine(Judge):
             pass
 
         mine = Mine(evaluation_prompt="p", name="n")
@@ -521,7 +528,7 @@ class TestYourOwnClass:
     """What a class of your own could do before ``Metric``, it still can."""
 
     def test_to_config_is_what_push_saves(self, api):
-        class Mine(NumericJudge):
+        class Mine(Judge):
             def to_config(self):
                 return replace(self.config, description="From to_config")
 
@@ -530,7 +537,7 @@ class TestYourOwnClass:
         assert platform.sent[0][1]["description"] == "From to_config"
 
     def test_a_config_that_cannot_be_copied(self):
-        class Mine(NumericJudge):
+        class Mine(Judge):
             def __init__(self):
                 super().__init__(name="n", evaluation_prompt="p")
                 self.config.parameters = {"client": Lock()}
@@ -541,7 +548,7 @@ class TestYourOwnClass:
         class Mine(BaseMetric):
             def __init__(self):
                 self.config = MetricConfig(name="m")
-                super().__init__(self.config, model=Judge(1))
+                super().__init__(self.config, model=FakeJudgeModel(1))
 
             def evaluate(self, input="", output=""):
                 return MetricResult(score=1.0)
@@ -619,7 +626,7 @@ class TestSameName:
             Metric(**CLARITY).push(overwrite=True)
 
     def test_overwriting_another_kind_is_refused(self, api):
-        api.side_effect = Platform(stored("NumericJudge"))
+        api.side_effect = Platform(stored_score())
         with pytest.raises(ValueError, match="another kind"):
             Metric(**CLARITY).push(overwrite=True)
 
@@ -671,10 +678,10 @@ class TestReferenceAnswer:
         metric.push()
         assert [b["ground_truth_required"] for _, b in platform.sent] == [True, True, False]
 
-    @pytest.mark.parametrize("make", [Metric, CategoricalJudge])
+    @pytest.mark.parametrize("make", [Metric, Judge])
     def test_it_is_off_unless_asked_for(self, api, make):
         api.side_effect = platform = Platform()
-        metric = make(**CLARITY, model=Judge("clear"))
+        metric = make(**CLARITY, model=FakeJudgeModel("clear"))
         metric.push()
         assert platform.sent[0][1]["ground_truth_required"] is False
         assert metric.evaluate(input="q", output="a").score == "clear"
@@ -840,7 +847,7 @@ class TestOnTraces:
     @pytest.mark.parametrize("judge_input", ["input_output", "trace"])
     @pytest.mark.parametrize("target", TARGETS_TO_JUDGE, ids=str)
     @pytest.mark.parametrize(
-        "settings, judge, score", [(CLARITY, CategoricalJudge, "clear"), (SCORED, NumericJudge, 7)]
+        "settings, judge, score", [(CLARITY, Judge, "clear"), (SCORED, Judge, 7)]
     )
     def test_same_verdict_and_prompts(self, api, settings, judge, score, target, judge_input):
         settings = {**settings, "target": target, "judge_input": judge_input}
@@ -853,7 +860,7 @@ class TestOnTraces:
 
         seen = []
         for each in (metric, direct, pulled):
-            each.model = Judge(score)
+            each.model = FakeJudgeModel(score)
             result = each.evaluate(trace=TRACE)
             seen.append((result.score, result.details, each.model.prompt))
         assert seen[0] == seen[1] == seen[2]
@@ -861,7 +868,7 @@ class TestOnTraces:
     def test_a_framework_metric_keeps_its_target(self, api):
         class Detector(BaseMetric):
             def __init__(self):
-                super().__init__(MetricConfig(name="d"), model=Judge(1))
+                super().__init__(MetricConfig(name="d"), model=FakeJudgeModel(1))
                 self.outputs = []
 
             def evaluate(self, input="", output=""):
@@ -972,7 +979,7 @@ class TestSavingToAFile:
 
 class TestEditing:
     def test_a_changed_setting_is_saved(self, api):
-        api.return_value = response([stored("NumericJudge", max_score=10, min_score=0)])
+        api.return_value = response([stored_score(max_score=10, min_score=0)])
         metric = Metrics.pull(name="Clarity")
         metric.evaluation_prompt = "Is it very clear?"
         metric.threshold = 8
@@ -987,7 +994,7 @@ class TestEditing:
     @pytest.mark.parametrize(
         "record, change",
         [
-            (stored("NumericJudge"), {"threshold": 99}),
+            (stored_score(), {"threshold": 99}),
             (stored(), {"passing_categories": ["great"]}),
         ],
     )
@@ -1031,7 +1038,7 @@ class TestEditing:
 class TestEveryMetricIsAMetric:
     def test_ready_made_metrics(self):
         for metric in (
-            NumericJudge(evaluation_prompt="x"),
+            Judge(evaluation_prompt="x"),
             GoalAchievementJudge(),
             TrajectoryJudge(),
             ToolCallTrajectory(),
@@ -1071,8 +1078,8 @@ class TestEveryMetricIsAMetric:
             Unfinished(None)
 
     def test_signatures_stay_readable(self):
-        assert "evaluation_prompt" in inspect.signature(NumericJudge).parameters
-        assert "self" not in inspect.signature(NumericJudge).parameters
+        assert "evaluation_prompt" in inspect.signature(Judge).parameters
+        assert "self" not in inspect.signature(Judge).parameters
         assert {"name", "categories", "threshold"} <= set(inspect.signature(Metric).parameters)
 
 
@@ -1080,8 +1087,8 @@ class TestFinding:
     @pytest.mark.parametrize(
         "record, cls",
         [
-            (stored(), CategoricalJudge),
-            (stored("NumericJudge", min_score=0, max_score=10, threshold=7), NumericJudge),
+            (stored(), Judge),
+            (stored_score(min_score=0, max_score=10, threshold=7), Judge),
             (stored("GoalAchievementJudge", threshold=0.7), GoalAchievementJudge),
             (stored("TrajectoryJudge", backend="rhesis"), TrajectoryJudge),
             (
@@ -1102,14 +1109,17 @@ class TestFinding:
                 ),
                 FieldRule,
             ),
-            # A metric created without a class is the judge its score type makes it.
-            (stored(class_name=None, threshold=0.5), NumericJudge),
+            # A metric created without a class is a judge.
+            (stored(class_name=None, threshold=0.5), Judge),
         ],
     )
     def test_each_comes_back_as_its_own_kind(self, api, record, cls):
         api.return_value = response([record])
         metric = Metrics.pull(name="Clarity")
         assert type(metric) is cls
+        assert metric.score_type == (
+            "numeric" if cls in (FieldRule, ResponseRule) else record["score_type"]
+        )
         assert (metric.id, metric.name) == (METRIC_ID, "Clarity")
 
     def test_settings_and_target_come_back(self, api):
@@ -1180,7 +1190,7 @@ class TestMetricsThatOnlyThePlatformRuns:
     def test_settings_its_class_refuses_do_not_break_the_list(self, api):
         api.return_value = response([stored(categories=["only one"]), stored(id=OTHER_ID)])
         broken, fine = Metrics.all()
-        assert (type(broken), type(fine)) == (Metric, CategoricalJudge)
+        assert (type(broken), type(fine)) == (Metric, Judge)
         with pytest.raises(ValueError, match="at least 2"):
             broken.evaluate(input="q", output="a")
 
@@ -1236,7 +1246,7 @@ class TestUsing:
         api.return_value = response([stored(), stored("my_check", backend="sdk")])
         for owner in (test_set, Requirement(id="r-1", name="Clear")):
             first, second = owner.get_metrics()
-            assert type(first) is CategoricalJudge
+            assert type(first) is Judge
             assert type(second) is Metric
 
     def test_in_a_run_and_a_rescore(self, api, metric, test_set):

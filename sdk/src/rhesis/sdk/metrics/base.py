@@ -48,18 +48,13 @@ class ScoreType(str, Enum):
 
 
 class MetricType(str, Enum):
-    # Original SDK metric types
-    RAG = "rag"
-    GENERATION = "generation"
-    CLASSIFICATION = "classification"
-    # Backend API metric types
-    GRADING = "grading"
-    API_CALL = "api-call"
-    CUSTOM_CODE = "custom-code"
-    CUSTOM_PROMPT = "custom-prompt"
-    FRAMEWORK = "framework"
+    """How a metric scores. The platform sets it from the metric's class and backend."""
+
+    JUDGE = "judge"
     # No model and no user code: a field of the trace or an expectation, checked
     RULE = "rule"
+    CODE = "code"
+    FRAMEWORK = "framework"
 
 
 class ThresholdOperator(str, Enum):
@@ -79,9 +74,7 @@ class MetricConfig:
     name: Optional[str] = None
     description: Optional[str] = None
     score_type: Optional[Union[str, ScoreType]] = None  # string or enum
-    metric_type: Optional[Union[str, MetricType]] = (
-        MetricType.CUSTOM_PROMPT
-    )  # Default for SDK metrics
+    metric_type: Optional[Union[str, MetricType]] = MetricType.JUDGE
     explanation: Optional[str] = None
     requires_ground_truth: Optional[bool] = False
     requires_context: Optional[bool] = False
@@ -195,6 +188,8 @@ class BaseMetric(Metric):
     SUPPORTED_MODEL_TYPES: tuple = (BaseLLM,)
     # Code metrics that judge without a model set this False.
     REQUIRES_MODEL: bool = True
+    # How metrics of this class score.
+    METRIC_TYPE: ClassVar[MetricType] = MetricType.JUDGE
     # Expectations fields a test must have for this metric to apply to it.
     REQUIRED_EXPECTATIONS: tuple = ()
     # Model calls one judged unit costs, for a cost estimate; None when it can't be known

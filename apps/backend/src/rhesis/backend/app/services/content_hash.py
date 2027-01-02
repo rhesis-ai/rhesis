@@ -14,7 +14,7 @@ import json
 from typing import Any, Dict
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import MetricConfigKey
+from rhesis.backend.app.constants import JUDGE_CLASS, RETIRED_JUDGE_CLASSES, MetricConfigKey
 from rhesis.backend.app.schemas.metric import MetricCreate
 from rhesis.backend.app.schemas.multi_turn_test_config import (
     EXPECTED_TOOL_CALLS_KEY,
@@ -103,6 +103,11 @@ def hash_metric(metric: MetricCreate) -> str:
     """Taken before the metric follows its saved target, whose own edits reach every metric
     that uses it and make no new version."""
     settings = metric.model_dump(mode="json", include=_METRIC_SETTINGS, exclude_none=True)
+    if settings.get("class_name") == JUDGE_CLASS:
+        # Hashed by the names it had before, so metrics in existing files keep their history.
+        settings["class_name"] = RETIRED_JUDGE_CLASSES.get(
+            settings.get("score_type"), RETIRED_JUDGE_CLASSES["numeric"]
+        )
     if saved_target := metric.saved_target_name or metric.saved_target_id:
         settings["saved_target"] = str(saved_target)
         config = settings.get("config") or {}

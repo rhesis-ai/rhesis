@@ -73,7 +73,7 @@ def conversation(real_commit_test_db):
         admin.flush()
         metric = models.Metric(
             name=NAME,
-            class_name="NumericJudge",
+            class_name="Judge",
             evaluation_prompt="Is it relevant?",
             score_type="numeric",
             threshold=0.5,
@@ -184,14 +184,14 @@ def test_a_trace_judged_whole_drops_no_new_result(conversation):
 
 PASSED = {"is_successful": True, "score": 5.0}
 FAILED = {"is_successful": False, "score": 0.0}
-TIMED_OUT = MetricResultBuilder.timeout(backend="rhesis", name=NAME, class_name="NumericJudge")
+TIMED_OUT = MetricResultBuilder.timeout(backend="rhesis", name=NAME, class_name="Judge")
 NOTHING_TO_JUDGE = MetricResultBuilder.success(
     score=None,
     reason="Nothing to judge.",
     is_successful=None,
     backend="rhesis",
     name=NAME,
-    class_name="NumericJudge",
+    class_name="Judge",
     extra={"not_applicable": True},
 )
 # What the SDK returns when the judge model's answer can't be read.
@@ -201,7 +201,7 @@ NO_VERDICT = MetricResultBuilder.success(
     is_successful=None,
     backend="rhesis",
     name=NAME,
-    class_name="NumericJudge",
+    class_name="Judge",
     extra={"inconclusive": True},
 )
 

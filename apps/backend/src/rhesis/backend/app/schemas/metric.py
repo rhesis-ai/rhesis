@@ -15,8 +15,10 @@ from pydantic import (
 from rhesis.backend.app.auth.capabilities import Permission, ResourceType
 from rhesis.backend.app.constants import (
     CODE_METRIC_CLASS,
+    JUDGE_CLASS,
     NOT_SETTINGS,
-    JudgeClass,
+    RETIRED_METRIC_CLASSES,
+    MetricBackendType,
     MetricConfigKey,
     MetricType,
 )
@@ -110,6 +112,19 @@ def builtin_metric_class(class_name: Optional[str]) -> Optional[type]:
     except ImportError:
         return None
     return DeepEvalMetricFactory._metrics.get(class_name)
+
+
+def metric_type_of(class_name: Optional[str], backend_type: Optional[str]) -> str:
+    """How a metric scores (a ``MetricType``), from what it runs. Raises ImportError on a core
+    install, which doesn't know the classes."""
+    backend = (backend_type or "").lower()
+    if backend == MetricBackendType.SDK:
+        return MetricType.CODE
+    if cls := builtin_metric_class(class_name):
+        return cls.METRIC_TYPE.value
+    if backend and backend not in (MetricBackendType.RHESIS, MetricBackendType.CUSTOM):
+        return MetricType.FRAMEWORK
+    return MetricType.CODE if class_name else MetricType.JUDGE
 
 
 #: A judge's texts, which can name expected values. The SDK's ``MENTIONING_TEXT``.
@@ -208,12 +223,9 @@ def target_summaries(
 
 
 def default_judge_class(score_type: Any) -> Optional[str]:
-    """The judge class a metric created without one gets, from its score type."""
+    """The class a metric created without one gets, when its score type is a judge's."""
     value = getattr(score_type, "value", score_type)
-    return {
-        ScoreType.NUMERIC.value: JudgeClass.NUMERIC.value,
-        ScoreType.CATEGORICAL.value: JudgeClass.CATEGORICAL.value,
-    }.get(value)
+    return JUDGE_CLASS if value in (ScoreType.NUMERIC.value, ScoreType.CATEGORICAL.value) else None
 
 
 def supported_target_values(
@@ -450,6 +462,18 @@ class _ChecksConfig:
 
     @model_validator(mode="before")
     @classmethod
+    def refuse_retired_classes(cls, data: Any) -> Any:
+        # Any other unknown class is taken for code of the customer's, so this would never run.
+        name = data.get("class_name") if isinstance(data, dict) else None
+        if isinstance(name, str) and name in RETIRED_METRIC_CLASSES:
+            raise ValueError(
+                f'{name} was replaced by class_name "{JUDGE_CLASS}", whose score_type says '
+                "whether it gives a score or a category. Upgrade rhesis-sdk if it sent this."
+            )
+        return data
+
+    @model_validator(mode="before")
+    @classmethod
     def drop_code_review(cls, data: Any) -> Any:
         # A client sending back the config it read sends the review too. Only the server's counts.
         config = data.get("config") if isinstance(data, dict) else None
@@ -528,11 +552,9 @@ class MetricCreate(_ChecksConfig, _NamesSavedTarget, _StepsAsList, _Named, Metri
         return self
 
     @model_validator(mode="after")
-    def label_code_as_code(self) -> "MetricCreate":
-        # The class decides how it runs; a caller that names another type is only mislabelling it.
+    def run_code_on_the_platform(self) -> "MetricCreate":
         if self.class_name == CODE_METRIC_CLASS:
-            self.metric_type = MetricType.CUSTOM_CODE
-            self.backend_type = self.backend_type or "rhesis"
+            self.backend_type = self.backend_type or MetricBackendType.RHESIS
         return self
 
 

@@ -14,8 +14,7 @@ from rhesis.backend.app.crud.project import create_project
 from rhesis.backend.app.crud.telemetry import create_trace_spans, move_spans_to_trace
 from rhesis.backend.app.models.enums import JobStatus
 from rhesis.backend.app.schemas.telemetry import OTELSpanCreate
-from tests.backend.fixtures.rls import scope_to_project
-from tests.backend.fixtures.rls import as_project
+from tests.backend.fixtures.rls import as_project, scope_to_project
 
 URL = "/telemetry/rescore"
 LAUNCH = "rhesis.backend.jobs.launch_job"
@@ -59,7 +58,7 @@ def _metric(db, org_id, user_id, name="Relevance", ground_truth_required=False):
     metric = models.Metric(
         name=name,
         ground_truth_required=ground_truth_required,
-        class_name="NumericJudge",
+        class_name="Judge",
         evaluation_prompt="p",
         score_type="numeric",
         organization_id=org_id,

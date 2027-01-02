@@ -8,9 +8,8 @@ import pytest
 
 from rhesis.sdk.metrics import UnsupportedModelType
 from rhesis.sdk.metrics.providers.garak.detector_metric import GarakDetectorMetric
-from rhesis.sdk.metrics.providers.native.categorical_judge import CategoricalJudge
 from rhesis.sdk.metrics.providers.native.goal_achievement_judge import GoalAchievementJudge
-from rhesis.sdk.metrics.providers.native.numeric_judge import NumericJudge
+from rhesis.sdk.metrics.providers.native.judge import Judge
 from rhesis.sdk.models import JevDecisionModel
 
 
@@ -21,7 +20,7 @@ def jev():
 
 @pytest.fixture
 def metric(jev):
-    return CategoricalJudge(
+    return Judge(
         name="tone",
         evaluation_prompt="Is the tone polite?",
         evaluation_steps="Read the reply.",
@@ -130,7 +129,7 @@ def test_categorical_judge_reports_jev_failure(metric):
 
 def test_numeric_judge_refuses_jev(jev):
     with pytest.raises(UnsupportedModelType, match="a decision model"):
-        NumericJudge(name="n", evaluation_prompt="p", min_score=0, max_score=1, model=jev)
+        Judge(name="n", evaluation_prompt="p", min_score=0, max_score=1, model=jev)
 
 
 def test_conversational_judge_refuses_jev(jev):
@@ -139,7 +138,7 @@ def test_conversational_judge_refuses_jev(jev):
 
 
 def test_switching_a_numeric_judge_to_jev_is_refused(jev):
-    metric = NumericJudge(name="n", evaluation_prompt="p", min_score=0, max_score=1)
+    metric = Judge(name="n", evaluation_prompt="p", min_score=0, max_score=1)
     with pytest.raises(UnsupportedModelType, match="a decision model"):
         metric.set_model(jev)
 

@@ -72,7 +72,7 @@ def _body(code=CODE, **config):
         "max_score": 1,
         "threshold": 1,
         "class_name": "CodeMetric",
-        "metric_type": "custom-code",
+        "metric_type": "code",
         "backend_type": "rhesis",
         "config": {"code": code, "target": {"on": "turn"}, **config},
     }
@@ -114,7 +114,7 @@ class TestSave:
         del body["backend_type"]
         saved = authenticated_client.post("/metrics/", json=body).json()
         found = authenticated_client.get(f"/metrics/{saved['id']}").json()
-        assert found["metric_type"]["type_value"] == "custom-code"
+        assert found["metric_type"]["type_value"] == "code"
         assert found["backend_type"]["type_value"] == "rhesis"
 
     def test_without_a_runner_only_new_code_is_refused(
@@ -169,8 +169,8 @@ class TestSave:
     ):
         judge = {
             **_body(),
-            "class_name": "NumericJudge",
-            "metric_type": "custom-prompt",
+            "class_name": "Judge",
+            "metric_type": "judge",
             "evaluation_prompt": "Is it good?",
         }
         saved = authenticated_client.post("/metrics/", json=judge)
@@ -200,7 +200,7 @@ class TestSave:
         )
         assert turned.status_code == 200, turned.text
         body = turned.json()
-        assert body["metric_type"]["type_value"] == "custom-code"
+        assert body["metric_type"]["type_value"] == "code"
         assert (body["min_score"], body["max_score"], body["threshold"]) == (0, 1, 1)
         assert body["threshold_operator"] == ">="
 
@@ -209,11 +209,11 @@ class TestSave:
         assert "code_review" in saved["config"]
         turned = authenticated_client.put(
             f"/metrics/{saved['id']}",
-            json={"class_name": "NumericJudge", "evaluation_prompt": "Is it good?"},
+            json={"class_name": "Judge", "evaluation_prompt": "Is it good?"},
         )
         assert turned.status_code == 200, turned.text
         body = turned.json()
-        assert body["metric_type"]["type_value"] == "custom-prompt"
+        assert body["metric_type"]["type_value"] == "judge"
         assert body["config"] == {"target": {"on": "turn"}}
 
     @pytest.mark.parametrize("code", [{"a": 1}, 7, "x" * 300_000, "def nope(): pass"])
@@ -255,8 +255,8 @@ class TestSave:
         judge = {
             **_body(),
             **fields,
-            "class_name": "NumericJudge",
-            "metric_type": "custom-prompt",
+            "class_name": "Judge",
+            "metric_type": "judge",
             "evaluation_prompt": "Is it good?",
             "config": {"code": code, "target": {"on": "turn"}},
         }

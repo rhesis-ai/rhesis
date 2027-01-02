@@ -136,7 +136,7 @@ class TestBuildRows:
         assert override_state({"is_successful": True, "override": {}}) == (True, False)
 
 
-_JUDGE = {"backend": "rhesis", "name": "Tone", "class_name": "NumericJudge"}
+_JUDGE = {"backend": "rhesis", "name": "Tone", "class_name": "Judge"}
 RATE_LIMITED = MetricResultBuilder.error(
     reason="Evaluation failed: rate limited", error="rate limited", **_JUDGE
 )

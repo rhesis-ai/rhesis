@@ -31,7 +31,7 @@ def trajectory(name="Tool Call Trajectory", **settings):
 
 def judge():
     return MetricConfig(
-        class_name="NumericJudge",
+        class_name="Judge",
         backend="rhesis",
         name="helpfulness",
         score_type="numeric",
@@ -236,7 +236,7 @@ class TestTheVerdictGrid:
                 self._row("Tool Call Trajectory", "ToolCallTrajectory"),
                 False,
             ),
-            ("helpfulness", self._row("helpfulness", "NumericJudge"), False),
+            ("helpfulness", self._row("helpfulness", "Judge"), False),
         ]
 
         without = _cell_keys_for_test(keyed, False, "t1", Expectations())

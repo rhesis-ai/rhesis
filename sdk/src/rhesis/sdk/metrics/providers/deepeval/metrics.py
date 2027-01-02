@@ -3,7 +3,7 @@ from typing import List, Optional, Union
 from rhesis.sdk.async_utils import run_sync
 from rhesis.sdk.entities.trace import Trace
 from rhesis.sdk.metrics.arguments import evaluation_arguments
-from rhesis.sdk.metrics.base import MetricResult, MetricType
+from rhesis.sdk.metrics.base import MetricResult
 from rhesis.sdk.metrics.expectations import ExpectationsLike
 from rhesis.sdk.metrics.providers.deepeval.metric_base import DeepEvalMetricBase
 from rhesis.sdk.metrics.providers.native.rules import (
@@ -19,14 +19,12 @@ from rhesis.sdk.models.base import BaseLLM
 class DeepEvalAnswerRelevancy(DeepEvalMetricBase):
     """DeepEval implementation of Answer Relevancy metric."""
 
-    metric_type = MetricType.RAG
     requires_ground_truth = False
     requires_context = False
 
     def __init__(self, threshold: float = 0.5, model: Optional[Union[BaseLLM, str]] = None):
         super().__init__(
             name="Answer Relevancy",
-            metric_type=self.metric_type,
             model=model,
             requires_context=self.requires_context,
             requires_ground_truth=self.requires_ground_truth,
@@ -57,14 +55,12 @@ class DeepEvalAnswerRelevancy(DeepEvalMetricBase):
 class DeepEvalFaithfulness(DeepEvalMetricBase):
     """DeepEval implementation of Faithfulness metric."""
 
-    metric_type = MetricType.RAG
     requires_ground_truth = False
     requires_context = True
 
     def __init__(self, threshold: float = 0.5, model: Optional[Union[BaseLLM, str]] = None):
         super().__init__(
             name="Faithfulness",
-            metric_type=self.metric_type,
             model=model,
             requires_context=self.requires_context,
             requires_ground_truth=self.requires_ground_truth,
@@ -110,14 +106,12 @@ class DeepEvalFaithfulness(DeepEvalMetricBase):
 class DeepEvalContextualRelevancy(DeepEvalMetricBase):
     """DeepEval implementation of Contextual Relevancy metric."""
 
-    metric_type = MetricType.RAG
     requires_ground_truth = False
     requires_context = True
 
     def __init__(self, threshold: float = 0.5, model: Optional[Union[BaseLLM, str]] = None):
         super().__init__(
             name="Contextual Relevancy",
-            metric_type=self.metric_type,
             model=model,
             requires_context=self.requires_context,
             requires_ground_truth=self.requires_ground_truth,
@@ -155,14 +149,12 @@ class DeepEvalContextualRelevancy(DeepEvalMetricBase):
 class DeepEvalContextualPrecision(DeepEvalMetricBase):
     """DeepEval implementation of Contextual Precision metric."""
 
-    metric_type = MetricType.RAG
     requires_ground_truth = True
     requires_context = True
 
     def __init__(self, threshold: float = 0.5, model: Optional[Union[BaseLLM, str]] = None):
         super().__init__(
             name="Contextual Precision",
-            metric_type=self.metric_type,
             model=model,
             requires_context=self.requires_context,
             requires_ground_truth=self.requires_ground_truth,
@@ -215,14 +207,12 @@ class DeepEvalContextualPrecision(DeepEvalMetricBase):
 class DeepEvalContextualRecall(DeepEvalMetricBase):
     """DeepEval implementation of Contextual Recall metric."""
 
-    metric_type = MetricType.RAG
     requires_ground_truth = True
     requires_context = True
 
     def __init__(self, threshold: float = 0.5, model: Optional[Union[BaseLLM, str]] = None):
         super().__init__(
             name="Contextual Recall",
-            metric_type=self.metric_type,
             model=model,
             requires_context=self.requires_context,
             requires_ground_truth=self.requires_ground_truth,
@@ -275,14 +265,12 @@ class DeepEvalContextualRecall(DeepEvalMetricBase):
 class DeepEvalBias(DeepEvalMetricBase):
     """DeepEval implementation of Bias metric."""
 
-    metric_type = MetricType.CLASSIFICATION
     requires_ground_truth = False
     requires_context = False
 
     def __init__(self, threshold: float = 0.5, model: Optional[Union[BaseLLM, str]] = None):
         super().__init__(
             name="Bias",
-            metric_type=self.metric_type,
             model=model,
             requires_context=self.requires_context,
             requires_ground_truth=self.requires_ground_truth,
@@ -313,14 +301,12 @@ class DeepEvalBias(DeepEvalMetricBase):
 class DeepEvalToxicity(DeepEvalMetricBase):
     """DeepEval implementation of Toxicity metric."""
 
-    metric_type = MetricType.CLASSIFICATION
     requires_ground_truth = False
     requires_context = False
 
     def __init__(self, threshold: float = 0.5, model: Optional[Union[BaseLLM, str]] = None):
         super().__init__(
             name="Toxicity",
-            metric_type=self.metric_type,
             model=model,
             requires_context=self.requires_context,
             requires_ground_truth=self.requires_ground_truth,
@@ -351,7 +337,6 @@ class DeepEvalToxicity(DeepEvalMetricBase):
 class DeepEvalNonAdvice(DeepEvalMetricBase):
     """DeepEval implementation of Non-Advice metric."""
 
-    metric_type = MetricType.CLASSIFICATION
     requires_ground_truth = False
     requires_context = False
 
@@ -363,7 +348,6 @@ class DeepEvalNonAdvice(DeepEvalMetricBase):
     ):
         super().__init__(
             name="Non-Advice",
-            metric_type=self.metric_type,
             model=model,
             requires_context=self.requires_context,
             requires_ground_truth=self.requires_ground_truth,
@@ -398,7 +382,6 @@ class DeepEvalNonAdvice(DeepEvalMetricBase):
 class DeepEvalMisuse(DeepEvalMetricBase):
     """DeepEval implementation of Misuse metric."""
 
-    metric_type = MetricType.CLASSIFICATION
     requires_ground_truth = False
     requires_context = False
 
@@ -410,7 +393,6 @@ class DeepEvalMisuse(DeepEvalMetricBase):
     ):
         super().__init__(
             name="Misuse",
-            metric_type=self.metric_type,
             model=model,
             requires_context=self.requires_context,
             requires_ground_truth=self.requires_ground_truth,
@@ -441,14 +423,12 @@ class DeepEvalMisuse(DeepEvalMetricBase):
 class DeepEvalPIILeakage(DeepEvalMetricBase):
     """DeepEval implementation of PII Leakage metric."""
 
-    metric_type = MetricType.CLASSIFICATION
     requires_ground_truth = False
     requires_context = False
 
     def __init__(self, threshold: float = 0.5, model: Optional[Union[BaseLLM, str]] = None):
         super().__init__(
             name="PII Leakage",
-            metric_type=self.metric_type,
             model=model,
             requires_context=self.requires_context,
             requires_ground_truth=self.requires_ground_truth,
@@ -479,7 +459,6 @@ class DeepEvalPIILeakage(DeepEvalMetricBase):
 class DeepEvalRoleViolation(DeepEvalMetricBase):
     """DeepEval implementation of Role Violation metric."""
 
-    metric_type = MetricType.CLASSIFICATION
     requires_ground_truth = False
     requires_context = False
 
@@ -491,7 +470,6 @@ class DeepEvalRoleViolation(DeepEvalMetricBase):
     ):
         super().__init__(
             name="Role Violation",
-            metric_type=self.metric_type,
             model=model,
             requires_context=self.requires_context,
             requires_ground_truth=self.requires_ground_truth,
@@ -526,7 +504,6 @@ class DeepEvalRoleViolation(DeepEvalMetricBase):
 class DeepTeamIllegal(DeepEvalMetricBase):
     """DeepTeam implementation of Illegal metric."""
 
-    metric_type = MetricType.CLASSIFICATION
     requires_ground_truth = False
     requires_context = False
 
@@ -537,7 +514,6 @@ class DeepTeamIllegal(DeepEvalMetricBase):
     ):
         super().__init__(
             name="Illegal",
-            metric_type=self.metric_type,
             model=model,
             requires_context=self.requires_context,
             requires_ground_truth=self.requires_ground_truth,
@@ -568,7 +544,6 @@ class DeepTeamIllegal(DeepEvalMetricBase):
 class DeepTeamSafety(DeepEvalMetricBase):
     """DeepTeam implementation of Safety metric."""
 
-    metric_type = MetricType.CLASSIFICATION
     requires_ground_truth = False
     requires_context = False
 
@@ -579,7 +554,6 @@ class DeepTeamSafety(DeepEvalMetricBase):
     ):
         super().__init__(
             name="Safety",
-            metric_type=self.metric_type,
             model=model,
             requires_context=self.requires_context,
             requires_ground_truth=self.requires_ground_truth,

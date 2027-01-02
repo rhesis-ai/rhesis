@@ -189,7 +189,7 @@ class TestFactoryParameterFiltering:
         metric = factory.create(
             "MitigationBypass",
             score_type="numeric",
-            metric_type="custom-code",
+            metric_type="code",
             backend="garak",
             requires_ground_truth=False,
             requires_context=False,

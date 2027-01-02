@@ -14,7 +14,7 @@ from sqlalchemy import delete, select, tuple_
 from sqlalchemy.orm import Query, Session
 
 from rhesis.backend.app import models, schemas
-from rhesis.backend.app.schemas.metric import default_judge_class
+from rhesis.backend.app.schemas.metric import default_judge_class, metric_type_of
 from rhesis.backend.app.utils.crud_utils import (
     create_item,
     delete_item,
@@ -237,13 +237,58 @@ def get_metrics_in_order(
     return [by_id[i] for i in metric_ids if i in by_id]
 
 
+def _set_metric_type(
+    db: Session,
+    metric_dict: Dict[str, Any],
+    stored: Optional[models.Metric],
+    organization_id: str,
+    user_id: str,
+) -> None:
+    """Set the type from the metric's class and backend. One the caller sent counts only where
+    the classes aren't known (a core install)."""
+    from rhesis.backend.app.utils.crud_utils import get_or_create_type_lookup
+
+    sent = metric_dict.pop("metric_type", None)
+    decides = {"class_name", "backend_type_id", "metric_type_id"}
+    if stored is not None and not sent and not decides & set(metric_dict):
+        return
+    class_name = metric_dict.get("class_name") or getattr(stored, "class_name", None)
+    backend_id = metric_dict.get("backend_type_id") or getattr(stored, "backend_type_id", None)
+    backend = (
+        db.query(models.TypeLookup.type_value)
+        .filter(
+            models.TypeLookup.id == backend_id,
+            models.TypeLookup.organization_id == organization_id,
+        )
+        .scalar()
+        if backend_id
+        else None
+    )
+    try:
+        value = metric_type_of(class_name, backend)
+    except ImportError:
+        value = sent
+    if not value:
+        return
+    metric_dict["metric_type_id"] = get_or_create_type_lookup(
+        db=db,
+        type_name="MetricType",
+        type_value=value,
+        organization_id=organization_id,
+        user_id=user_id,
+        commit=False,
+    ).id
+
+
 def _preprocess_metric_data(
     db: Session,
     metric: Union[schemas.MetricCreate, schemas.MetricUpdate],
     organization_id: str,
     user_id: str,
+    stored: Optional[models.Metric] = None,
 ) -> Dict[str, Any]:
-    """Preprocess metric data from SDK to convert string types to IDs."""
+    """Preprocess metric data from SDK to convert string types to IDs. ``stored`` is the metric
+    an update changes."""
     from rhesis.backend.app.constants import EntityType
     from rhesis.backend.app.utils.crud_utils import get_or_create_status, get_or_create_type_lookup
 
@@ -295,27 +340,6 @@ def _preprocess_metric_data(
         if "backend_type" in metric_dict:
             del metric_dict["backend_type"]
 
-        # Handle metric_type string -> metric_type_id (SDK approach)
-        # Only convert if string is provided AND ID is not already set
-        if (
-            "metric_type" in metric_dict
-            and metric_dict["metric_type"]
-            and not metric_dict.get("metric_type_id")
-        ):
-            metric_type = get_or_create_type_lookup(
-                db=db,
-                type_name="MetricType",
-                type_value=metric_dict["metric_type"],
-                organization_id=organization_id,
-                user_id=user_id,
-                commit=False,
-            )
-            metric_dict["metric_type_id"] = metric_type.id
-
-        # Always remove the string field to avoid conflicts with the database model
-        if "metric_type" in metric_dict:
-            del metric_dict["metric_type"]
-
         # Only set defaults for creates, not updates
         if not is_update:
             # Set class_name based on score_type if not provided
@@ -336,6 +360,7 @@ def _preprocess_metric_data(
                 )
                 metric_dict["status_id"] = status.id
 
+        _set_metric_type(db, metric_dict, stored, organization_id, user_id)
         return metric_dict
 
     except Exception as e:
@@ -380,7 +405,8 @@ def update_metric(
     user_id: str | None = None,
 ) -> Optional[models.Metric]:
     """Update a metric."""
-    metric_data = _preprocess_metric_data(db, metric, organization_id, user_id)
+    stored = get_item(db, models.Metric, metric_id, organization_id, user_id)
+    metric_data = _preprocess_metric_data(db, metric, organization_id, user_id, stored)
     db_metric = update_item(db, models.Metric, metric_id, metric_data, organization_id, user_id)
     if db_metric and db_metric.content_hash and metric.model_fields_set - _METRIC_LABELS:
         db_metric.content_hash = None  # no longer the file's version: the next sync makes it again

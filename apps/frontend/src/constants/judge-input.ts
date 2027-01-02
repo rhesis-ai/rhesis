@@ -11,10 +11,7 @@ export type JudgeInputValue = (typeof JUDGE_INPUT)[keyof typeof JUDGE_INPUT];
 export const JUDGE_INPUT_KEY = 'judge_input';
 
 /** Judge classes that can read either; the default is the input and output. */
-export const JUDGE_INPUT_CLASSES: readonly string[] = [
-  'NumericJudge',
-  'CategoricalJudge',
-];
+export const JUDGE_INPUT_CLASSES: readonly string[] = ['Judge'];
 
 /** Judge classes that always read the trace. */
 export const TRACE_ONLY_CLASSES: readonly string[] = ['TrajectoryJudge'];

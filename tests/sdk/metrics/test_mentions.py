@@ -6,12 +6,11 @@ import pytest
 
 from rhesis.sdk.metrics import Metric
 from rhesis.sdk.metrics.mentions import Mention, fill, mention_problems, mentions
-from rhesis.sdk.metrics.providers.native.categorical_judge import CategoricalJudge
 from rhesis.sdk.metrics.providers.native.categorical_scorers import (
     DecisionCategoricalScorer,
     Evidence,
 )
-from rhesis.sdk.metrics.providers.native.numeric_judge import NumericJudge
+from rhesis.sdk.metrics.providers.native.judge import Judge
 from rhesis.sdk.metrics.providers.native.trajectory_judge import TrajectoryJudge
 from rhesis.sdk.metrics.targets import supported_targets
 
@@ -34,7 +33,7 @@ def _judged(judge, **kwargs):
 
 def _prompt(judge, said):
     with patch.object(judge.model, "a_generate", new_callable=AsyncMock) as model:
-        score = "yes" if isinstance(judge, CategoricalJudge) else 1.0
+        score = "yes" if getattr(judge, "answers_by_category", False) else 1.0
         model.return_value = {
             "score": score,
             "reason": "ok",
@@ -46,7 +45,7 @@ def _prompt(judge, said):
 
 
 def _judge(prompt, **settings):
-    return CategoricalJudge(evaluation_prompt=prompt, **ANSWERS, **settings)
+    return Judge(evaluation_prompt=prompt, **ANSWERS, **settings)
 
 
 class TestReadingNames:
@@ -86,7 +85,7 @@ class TestJudging:
         assert "rhesis_expected>" not in prompt
 
     def test_a_numeric_judge(self):
-        judge = NumericJudge(
+        judge = Judge(
             evaluation_prompt="How close to {{ expected.response }}?",
             min_score=0,
             max_score=1,
@@ -141,9 +140,7 @@ class TestJudging:
 
 
 def _numeric(prompt, **settings):
-    return NumericJudge(
-        evaluation_prompt=prompt, min_score=0, max_score=1, threshold=0.5, **settings
-    )
+    return Judge(evaluation_prompt=prompt, min_score=0, max_score=1, threshold=0.5, **settings)
 
 
 class TestNothingIsRepeated:

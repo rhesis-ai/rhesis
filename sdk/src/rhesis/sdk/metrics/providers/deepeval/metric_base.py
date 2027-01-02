@@ -9,12 +9,13 @@ from rhesis.sdk.metrics.providers.deepeval.model import DeepEvalModelWrapper
 class DeepEvalMetricBase(BaseMetric):
     """Base class for DeepEval metrics with common functionality."""
 
+    METRIC_TYPE = MetricType.FRAMEWORK
+
     def __init__(
         self,
         name: Optional[str] = None,
         description: Optional[str] = None,
         score_type: Optional[Union[str, ScoreType]] = None,
-        metric_type: Optional[Union[str, MetricType]] = None,
         model: Optional[Any] = None,
         requires_context: bool = False,
         requires_ground_truth: bool = False,
@@ -23,7 +24,7 @@ class DeepEvalMetricBase(BaseMetric):
             name=name,
             description=description,
             score_type=score_type,
-            metric_type=metric_type,
+            metric_type=self.METRIC_TYPE,
             requires_context=requires_context,
             requires_ground_truth=requires_ground_truth,
         )

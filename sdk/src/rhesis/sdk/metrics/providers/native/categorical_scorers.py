@@ -1,4 +1,4 @@
-"""How a categorical judge gets a category out of its model, one scorer per model kind.
+"""How a judge gets a category out of its model, one scorer per model kind.
 
 A text LLM is prompted and asked for ``{score, reason}`` JSON. A decision model
 (Jev) is asked one ``choice`` question over the categories. Supporting another
@@ -24,7 +24,7 @@ from rhesis.sdk.metrics.providers.native.turn_references import (
 from rhesis.sdk.models.base import BaseDecisionModel, BaseLLM
 
 if TYPE_CHECKING:
-    from rhesis.sdk.metrics.providers.native.categorical_judge import CategoricalJudge
+    from rhesis.sdk.metrics.providers.native.judge import Judge
 
 
 @dataclass(frozen=True)
@@ -66,7 +66,7 @@ class Verdict:
 
 
 class CategoricalScorer(ABC):
-    def __init__(self, judge: "CategoricalJudge"):
+    def __init__(self, judge: "Judge"):
         self.judge = judge
 
     @abstractmethod
@@ -183,7 +183,7 @@ _SCORERS = (
 )
 
 
-def scorer_for(judge: "CategoricalJudge") -> CategoricalScorer:
+def scorer_for(judge: "Judge") -> CategoricalScorer:
     for model_type, scorer in _SCORERS:
         if isinstance(judge.model, model_type):
             return scorer(judge)

@@ -317,7 +317,7 @@ def _check_rule(spec: MetricSpec, arguments: Dict[str, Any]) -> Optional[str]:
     return (
         f"Metric '{spec.name}' is planned as a {spec.rule} rule but this call "
         f"{'sends class_name ' + repr(sent) if sent else 'sends no class_name'}. A rule needs "
-        f'class_name "{spec.rule}", metric_type "rule" and backend_type "rhesis", with its '
+        f'class_name "{spec.rule}" and backend_type "rhesis", with its '
         f"settings in config. Send them, or call save_plan."
     )
 

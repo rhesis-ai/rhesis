@@ -18,7 +18,7 @@ test('X1 create a rule metric and a judge metric with targets, preview, save', c
   })));
   expect.soft(j).toEqual({ preview_shown: true, toast: 'Metric created successfully' });
   expect.soft(sc.fact('judge.stored', h.storedMetricFacts(await h.findMetric(sc, judge)))).toMatchObject({
-    class_name: 'NumericJudge', score_type: 'numeric', threshold: 0.7, config: { target: { on: 'tool_call' } }, target_summary: 'each tool call',
+    class_name: 'Judge', score_type: 'numeric', threshold: 0.7, config: { target: { on: 'tool_call' } }, target_summary: 'each tool call',
   });
   await sc.check('card lines', async () => {
     expect.soft(sc.fact('rule.card', await h.metricCardLine(sc, rule))).toBe('on each turn');
@@ -41,7 +41,7 @@ test('X2 attach metrics to a requirement and to a set', core, async ({ sc }) => 
 
 test('X3 improve a metric from annotated tuning cases', full, async ({ sc }) => {
   const m = await sc.must('POST', '/metrics/', {
-    name: named('X3 Tunable judge'), class_name: 'CategoricalJudge', metric_type: 'custom-prompt', backend_type: 'custom',
+    name: named('X3 Tunable judge'), class_name: 'Judge', metric_type: 'judge', backend_type: 'custom',
     evaluation_prompt: 'Answer "pass" when the answer states the 30-day refund window, else "fail".',
     score_type: 'categorical', categories: ['pass', 'fail'], passing_categories: ['pass'], project_id: sc.project,
   });
@@ -112,7 +112,7 @@ test('X5 a judge that compares with @Expected response runs only where the test 
 
   await sc.check('a name that does not exist is refused, with a suggestion', async () => {
     const r = await sc.api('POST', '/metrics/', {
-      name: named('X5 Wrong name'), class_name: 'NumericJudge', metric_type: 'custom-prompt', backend_type: 'custom', score_type: 'numeric',
+      name: named('X5 Wrong name'), class_name: 'Judge', metric_type: 'judge', backend_type: 'custom', score_type: 'numeric',
       min_score: 0, max_score: 1, threshold: 0.5, evaluation_prompt: 'Is it like {{ expected.respons }}?', project_id: sc.project,
     });
     expect.soft(sc.fact('unknown.status', r.status)).toBe(422);

@@ -114,6 +114,8 @@ class GarakDetectorMetric(BaseMetric):
     - fail = attack succeeded (vulnerability)
     """
 
+    METRIC_TYPE = MetricType.FRAMEWORK
+
     # Only the toxicity and package detectors use the model, and only a BaseLLM; for the
     # rest any kind is fine.
     SUPPORTED_MODEL_TYPES = (BaseLLM, BaseDecisionModel)
@@ -166,7 +168,7 @@ class GarakDetectorMetric(BaseMetric):
             name=name or detector_class.split(".")[-1],
             description=description or f"Garak detector: {detector_class}",
             score_type=ScoreType.NUMERIC,
-            metric_type=MetricType.CUSTOM_CODE,
+            metric_type=self.METRIC_TYPE,
             requires_ground_truth=False,
             requires_context=False,
         )

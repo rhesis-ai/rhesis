@@ -14,7 +14,7 @@ from rhesis.sdk.models.providers.native import RhesisLLM
 def test_metric_config_defaults():
     config = MetricConfig()
     assert config.backend == Backend.CUSTOM
-    assert config.metric_type == MetricType.CUSTOM_PROMPT
+    assert config.metric_type == MetricType.JUDGE
 
 
 def test_metric_config_with_backend():
@@ -32,10 +32,10 @@ def test_metric_config_with_score_type():
 
 
 def test_metric_config_with_metric_type():
-    config = MetricConfig(metric_type=MetricType.GENERATION)
-    assert config.metric_type == "generation"
-    config = MetricConfig(metric_type="generation")
-    assert config.metric_type == "generation"
+    config = MetricConfig(metric_type=MetricType.JUDGE)
+    assert config.metric_type == "judge"
+    config = MetricConfig(metric_type="judge")
+    assert config.metric_type == "judge"
 
 
 def test_metric_config_with_explanation():
@@ -60,7 +60,7 @@ def test_metric_config_with_invalid_score_type():
 
 def test_metric_config_with_invalid_metric_type():
     with pytest.raises(ValueError):
-        MetricConfig(metric_type="invalid")
+        MetricConfig(metric_type="rag")
 
 
 def test_base_metric_init():
@@ -72,13 +72,13 @@ def test_base_metric_init():
         name="test",
         description="test description",
         score_type="numeric",
-        metric_type="generation",
+        metric_type="judge",
     )
     metric = TestMetric(config)
     assert metric.name == "test"
     assert metric.description == "test description"
     assert metric.score_type == ScoreType.NUMERIC
-    assert metric.metric_type == MetricType.GENERATION
+    assert metric.metric_type == MetricType.JUDGE
 
 
 def test_base_set_model():
@@ -90,7 +90,7 @@ def test_base_set_model():
         name="test",
         description="test description",
         score_type="numeric",
-        metric_type="generation",
+        metric_type="judge",
     )
     metric = TestMetric(config)
     # Test default model
@@ -113,7 +113,7 @@ def test_base_metric_model_in_init():
         name="test",
         description="test description",
         score_type="numeric",
-        metric_type="generation",
+        metric_type="judge",
     )
     metric = TestMetric(config, model=None)
     assert isinstance(metric.model, RhesisLLM)

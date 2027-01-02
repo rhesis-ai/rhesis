@@ -606,7 +606,7 @@ export default function RequirementLinkedMetrics({
         hasActiveFilters={hasActiveLinkedFilters(assignFilters)}
         activeFilterCount={countActiveLinkedFilters(assignFilters)}
         onCreateNew={() =>
-          router.push(`/metrics/new?type=${METRIC_TYPES.CUSTOM_PROMPT}`)
+          router.push(`/metrics/new?type=${METRIC_TYPES.JUDGE}`)
         }
         createNewLabel="Create new metric"
       />

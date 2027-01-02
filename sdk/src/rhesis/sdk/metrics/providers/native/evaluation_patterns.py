@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from rhesis.sdk.async_utils import run_sync
 from rhesis.sdk.metrics.base import MetricResult
-from rhesis.sdk.metrics.constants import JUDGE_TEMPERATURE, ThresholdOperator
+from rhesis.sdk.metrics.constants import JUDGE_TEMPERATURE, OPERATOR_MAP, ThresholdOperator
 
 
 class NumericEvaluationMixin:
@@ -25,9 +25,8 @@ class NumericEvaluationMixin:
     4. Return result or handle errors
 
     This pattern is shared by:
-    - NumericJudge (single-turn)
-    - GoalAchievementJudge (conversational)
-    - Any future numeric judges
+    - Judge, when it answers with a score
+    - GoalAchievementJudge
 
     Expected attributes on the class using this mixin:
     - model: Language model instance
@@ -36,9 +35,12 @@ class NumericEvaluationMixin:
     - threshold: Success threshold
     - threshold_operator: Comparison operator
     - _get_base_details(prompt): Method to get base details
-    - _evaluate_score(score): Method to evaluate score against threshold
     - _handle_evaluation_error(e, details, default): Method to handle errors
     """
+
+    def _evaluate_score(self, score: float) -> bool:
+        """Whether the score meets the threshold."""
+        return OPERATOR_MAP[ThresholdOperator(self.threshold_operator)](score, self.threshold)
 
     def _execute_numeric_evaluation(
         self,

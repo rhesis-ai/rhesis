@@ -178,13 +178,13 @@ def check_core_features() -> None:
     """What connecting an app needs, on the core install alone."""
     from rhesis.sdk.connector import ConnectorManager  # noqa: F401
     from rhesis.sdk.entities import Endpoints, TestRun, TestRuns, TestSets  # noqa: F401
-    from rhesis.sdk.metrics import NumericJudge
+    from rhesis.sdk.metrics import Judge
     from rhesis.sdk.models import get_model
     from rhesis.sdk.synthesizers import PromptSynthesizer
 
     # The Rhesis-hosted model is the one core ships with; it builds offline.
     model = get_model("rhesis", api_key="smoke-test-key", base_url=DEAD_URL)
-    NumericJudge(evaluation_prompt="Is the output polite?", model=model)
+    Judge(evaluation_prompt="Is the output polite?", model=model)
     PromptSynthesizer(prompt="Questions about a bakery", model=model)
     print("core: connector, entities, native judge and synthesizer work")
 

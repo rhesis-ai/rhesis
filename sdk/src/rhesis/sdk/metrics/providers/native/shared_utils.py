@@ -1,7 +1,7 @@
 """Shared utility functions for native judge metrics.
 
 This module contains utility functions that are identical across both
-single-turn (JudgeBase) and conversational (ConversationalJudge) metrics.
+JudgeBase and GoalAchievementJudge.
 """
 
 import logging

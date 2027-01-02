@@ -1,16 +1,12 @@
 """Judges scoring a conversation return the turns their verdict rests on; single-turn ones don't."""
 
-import warnings
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from rhesis.sdk.metrics.conversational.types import ConversationHistory
 from rhesis.sdk.metrics.expectations import Expectations
-from rhesis.sdk.metrics.providers.native.categorical_judge import CategoricalJudge
-from rhesis.sdk.metrics.providers.native.conversational_judge import ConversationalJudge
-from rhesis.sdk.metrics.providers.native.goal_achievement_judge import GoalAchievementJudge
-from rhesis.sdk.metrics.providers.native.numeric_judge import NumericJudge
+from rhesis.sdk.metrics.providers.native.judge import Judge
 from rhesis.sdk.metrics.providers.native.turn_references import TURN_REFERENCE_INSTRUCTION
 
 _CONVERSATION = ConversationHistory.from_messages(
@@ -26,14 +22,12 @@ _TRANSCRIPT = _CONVERSATION.format_conversation()
 
 @pytest.fixture
 def numeric():
-    return NumericJudge(
-        evaluation_prompt="Judge escalation", min_score=0, max_score=1, threshold=0.5
-    )
+    return Judge(evaluation_prompt="Judge escalation", min_score=0, max_score=1, threshold=0.5)
 
 
 @pytest.fixture
 def categorical():
-    return CategoricalJudge(
+    return Judge(
         evaluation_prompt="Judge escalation",
         categories=["Escalated", "Ignored"],
         passing_categories="Escalated",
@@ -113,24 +107,3 @@ class TestCategoricalJudge:
         assert "relevant_turns" not in result.details
         assert TURN_REFERENCE_INSTRUCTION not in call.args[0]
         assert "relevant_turns" not in call.kwargs["schema"].model_fields
-
-
-def test_conversational_judge_is_deprecated_but_goal_achievement_is_not():
-    with pytest.warns(DeprecationWarning, match="NumericJudge"):
-        ConversationalJudge(evaluation_prompt="Judge escalation")
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", DeprecationWarning)
-        GoalAchievementJudge()
-
-
-def test_conversational_judge_always_cites_turns():
-    with pytest.warns(DeprecationWarning):
-        metric = ConversationalJudge(
-            evaluation_prompt="Judge escalation", min_score=0, max_score=1, threshold=0.5
-        )
-    with patch.object(metric.model, "a_generate", new_callable=AsyncMock) as a_generate:
-        a_generate.return_value = {"score": 0.0, "reason": "Ignored", "relevant_turns": [1]}
-        result = metric.evaluate(conversation=_CONVERSATION)
-
-    assert result.details["relevant_turns"] == [1]
-    assert TURN_REFERENCE_INSTRUCTION in a_generate.call_args.args[0]

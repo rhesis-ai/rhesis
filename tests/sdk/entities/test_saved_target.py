@@ -12,7 +12,7 @@ import requests
 
 from rhesis.sdk.entities import SavedTarget, SavedTargets
 from rhesis.sdk.errors import RhesisAPIError
-from rhesis.sdk.metrics.providers.native import NumericJudge
+from rhesis.sdk.metrics.providers.native import Judge
 from rhesis.sdk.metrics.saved_targets import PASS_RULE_REFUSED, SavedTargetReference
 from rhesis.sdk.metrics.targets import Target
 
@@ -116,9 +116,9 @@ def api():
         yield fake
 
 
-def _judge(target: Any) -> NumericJudge:
+def _judge(target: Any) -> Judge:
     with patch("rhesis.sdk.models.factory.get_model", return_value=Mock()):
-        return NumericJudge(name="Refund policy", evaluation_prompt="Follows policy", target=target)
+        return Judge(name="Refund policy", evaluation_prompt="Follows policy", target=target)
 
 
 class TestSavedTarget:
@@ -244,7 +244,7 @@ class TestMetricTarget:
             "name": "Refund policy",
             "evaluation_prompt": "Follows policy",
             "score_type": "numeric",
-            "class_name": "NumericJudge",
+            "class_name": "Judge",
             "backend_type": "rhesis",
             "config": {"target": {**REFUNDS.to_config(), "aggregate": "any"}},
             "saved_target_id": "st-1",
@@ -255,7 +255,7 @@ class TestMetricTarget:
             patch("rhesis.sdk.models.factory.get_model", return_value=Mock()),
         ):
             client.return_value.send_request.return_value = [stored]
-            metric = NumericJudge.pull(name="Refund policy")
+            metric = Judge.pull(name="Refund policy")
 
         assert metric.saved_target.id == "st-1"
         assert metric.saved_target.name == "Refund tool calls"
@@ -267,7 +267,7 @@ class TestMetricTarget:
             "name": "Refund policy",
             "evaluation_prompt": "Follows policy",
             "score_type": "numeric",
-            "class_name": "NumericJudge",
+            "class_name": "Judge",
             "backend_type": "rhesis",
             "config": {"target": {"on": "turn"}},
             "saved_target": None,
@@ -277,7 +277,7 @@ class TestMetricTarget:
             patch("rhesis.sdk.models.factory.get_model", return_value=Mock()),
         ):
             client.return_value.send_request.return_value = [stored]
-            metric = NumericJudge.pull(name="Refund policy")
+            metric = Judge.pull(name="Refund policy")
 
         assert metric.saved_target is None
         assert metric.target == {"on": "turn"}
@@ -326,7 +326,7 @@ class TestSuggestedName:
 
 
 def test_a_metric_named_by_saved_target_alone_refuses_to_evaluate_locally():
-    judge = NumericJudge(
+    judge = Judge(
         name="Refund policy", evaluation_prompt="Follows policy", target="Refund tool calls"
     )
 
