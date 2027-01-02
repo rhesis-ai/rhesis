@@ -1,13 +1,31 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { testKeys, traceKeys } from '@/constants/query-keys';
 import { useIsAuthenticated } from '@/hooks/useIsAuthenticated';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
-import type { TraceToolCalls } from '@/utils/api-client/interfaces/expected-tool-calls';
+import type {
+  ExpectedToolCall,
+  TraceToolCalls,
+} from '@/utils/api-client/interfaces/expected-tool-calls';
 import type { TestDetail } from '@/utils/api-client/interfaces/tests';
 
 const TRACE_TOOL_CALLS_STALE_MS = 60_000;
+
+const toolCallsQuery = (traceId: string, projectId: string) => ({
+  queryKey: traceKeys.toolCalls(traceId, projectId),
+  queryFn: () =>
+    new ApiClientFactory()
+      .getTelemetryClient()
+      .getTraceToolCalls(traceId, projectId),
+  // A stored trace's calls don't change; the copy button and its dialog share one read.
+  staleTime: TRACE_TOOL_CALLS_STALE_MS,
+});
 
 /** A trace's tool calls as expected tool calls; fetched only while `enabled`. */
 export function useTraceToolCalls(
@@ -17,15 +35,27 @@ export function useTraceToolCalls(
 ) {
   const isAuthenticated = useIsAuthenticated();
   return useQuery<TraceToolCalls>({
-    queryKey: traceKeys.toolCalls(traceId, projectId),
-    queryFn: () =>
-      new ApiClientFactory()
-        .getTelemetryClient()
-        .getTraceToolCalls(traceId, projectId),
+    ...toolCallsQuery(traceId, projectId),
     enabled: enabled && Boolean(traceId && projectId) && isAuthenticated,
-    // A stored trace's calls don't change; the copy button and its dialog share one read.
-    staleTime: TRACE_TOOL_CALLS_STALE_MS,
   });
+}
+
+/** Each trial's tool calls, or null until all are known: one missing would make "every trial" a guess. */
+export function useTrialsToolCalls(
+  traces: Array<{ traceId: string; projectId: string } | null>,
+  enabled: boolean
+): ExpectedToolCall[][] | null {
+  const isAuthenticated = useIsAuthenticated();
+  const known = traces.filter(trace => trace !== null);
+  const complete = known.length === traces.length;
+  const results = useQueries({
+    queries: known.map(({ traceId, projectId }) => ({
+      ...toolCallsQuery(traceId, projectId),
+      enabled: enabled && complete && isAuthenticated,
+    })),
+  });
+  const calls = results.flatMap(({ data }) => (data ? [data.tool_calls] : []));
+  return complete && calls.length === traces.length ? calls : null;
 }
 
 /**

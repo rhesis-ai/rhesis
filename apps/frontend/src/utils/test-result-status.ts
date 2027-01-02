@@ -361,3 +361,23 @@ export function getTestEvaluationDetails(test: TestResultDetail): string[] {
         : `${name} — ${verdict}`;
     });
 }
+
+// One failed trial fails the test, as in the backend's outcome_of_trials.
+const MOST_TELLING: TestResultStatus[] = [
+  'Fail',
+  'Pass',
+  'Error',
+  'Inconclusive',
+];
+
+/** The first of a test's trials with the outcome that they settle on. */
+export function settlingTrial<T>(
+  trials: T[],
+  statusOf: (one: T) => TestResultStatus
+): T {
+  for (const status of MOST_TELLING) {
+    const found = trials.find(one => statusOf(one) === status);
+    if (found) return found;
+  }
+  return trials[0];
+}

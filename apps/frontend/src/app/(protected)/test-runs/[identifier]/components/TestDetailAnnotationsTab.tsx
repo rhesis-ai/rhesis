@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, Typography } from '@mui/material';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
 import { ANNOTATION_ENTITY_TYPES } from '@/utils/api-client/interfaces/annotation';
@@ -20,6 +21,7 @@ import {
 } from '@/constants/outcomes';
 import type { MentionOption } from '@/components/common/MentionTextInput';
 import AnnotationDrawer from '@/components/annotations/AnnotationDrawer';
+import { resultHasAnyHumanAnnotation } from './result-annotations';
 
 interface TestDetailAnnotationsTabProps {
   test: TestResultDetail;
@@ -30,6 +32,9 @@ interface TestDetailAnnotationsTabProps {
   onCommentUsed?: () => void;
   mentionableMetrics?: MentionOption[];
   mentionableTurns?: MentionOption[];
+  /** Every trial of the test, when it was played several times. */
+  trials?: TestResultDetail[];
+  onShowTrial?: (result: TestResultDetail) => void;
 }
 
 /**
@@ -45,6 +50,8 @@ export default function TestDetailAnnotationsTab({
   onCommentUsed,
   mentionableMetrics = [],
   mentionableTurns = [],
+  trials = [],
+  onShowTrial,
 }: TestDetailAnnotationsTabProps) {
   const canCreate = useCan(Capability.Annotation.CREATE);
   const [createOpen, setCreateOpen] = useState(false);
@@ -56,7 +63,8 @@ export default function TestDetailAnnotationsTab({
   } | null>(null);
 
   useEffect(() => {
-    if (!initialComment) return;
+    // "Override" comes with a verdict and no comment.
+    if (!initialComment && !initialStatus) return;
     pendingCommentRef.current = {
       comment: initialComment,
       status: initialStatus,
@@ -104,8 +112,37 @@ export default function TestDetailAnnotationsTab({
     onTestResultUpdate(updated);
   };
 
+  const annotatedElsewhere = trials
+    .map((result, index) => ({ result, number: index + 1 }))
+    .filter(
+      ({ result }) =>
+        result.id !== test.id && resultHasAnyHumanAnnotation(result)
+    );
+
   return (
     <>
+      {annotatedElsewhere.length > 0 && (
+        <Typography
+          variant="body2"
+          color="text.secondary"
+          sx={{ px: 3, pt: 2 }}
+        >
+          Also annotated:{' '}
+          {annotatedElsewhere.map(({ result, number }, index) => (
+            <React.Fragment key={result.id}>
+              {index > 0 && ', '}
+              <Link
+                component="button"
+                type="button"
+                variant="body2"
+                onClick={() => onShowTrial?.(result)}
+              >
+                {`Trial ${number}`}
+              </Link>
+            </React.Fragment>
+          ))}
+        </Typography>
+      )}
       <AnnotationsPanel
         entityType={ANNOTATION_ENTITY_TYPES.TEST_RESULT}
         entityId={test.id}

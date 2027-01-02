@@ -169,6 +169,8 @@ interface ConversationHistoryProps {
   reviewerName?: string;
   /** Opens the annotation flow with the opposite of the automated verdict. */
   onOverrideVerdict?: () => void;
+  /** Which trial of the test this is, when it was played several times. */
+  trialNumber?: number;
   /** Takes the review back; only given when the reviewer may delete it. */
   onUndoReview?: () => void;
   isUndoingReview?: boolean;
@@ -223,6 +225,7 @@ export default function ConversationHistory({
   metricsSource,
   reviewerName,
   onOverrideVerdict,
+  trialNumber,
   onUndoReview,
   isUndoingReview = false,
   density = 'comfortable',
@@ -931,6 +934,7 @@ export default function ConversationHistory({
         reviewerName={reviewerName}
         onConfirm={onConfirmAutomatedAnnotation}
         onOverride={onOverrideVerdict}
+        trialNumber={trialNumber}
         onUndo={onUndoReview}
         isUndoing={isUndoingReview}
         isConfirming={isConfirmingAnnotation}

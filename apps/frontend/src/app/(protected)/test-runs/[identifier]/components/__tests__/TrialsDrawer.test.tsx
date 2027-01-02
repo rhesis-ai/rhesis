@@ -5,7 +5,7 @@ import '@testing-library/jest-dom';
 import { axe } from 'jest-axe';
 import type { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
 import { buildComparisonTests } from '../comparison-tests';
-import TriesDrawer from '../TriesDrawer';
+import TrialsDrawer from '../TrialsDrawer';
 
 jest.mock('next-auth/react', () => ({
   useSession: () => ({ data: null, status: 'unauthenticated' }),
@@ -16,7 +16,7 @@ const result = (id: string, verdict: 'pass' | 'fail', more = {}) =>
     id,
     test_id: 't',
     test_run_id: id.startsWith('b') ? 'before' : 'now',
-    repeat_index: Number(id.slice(1)),
+    trial_index: Number(id.slice(1)),
     execution: 'ok',
     verdict,
     test_output: { output: `reply ${id}` },
@@ -31,7 +31,7 @@ const show = (
   const [test] = buildComparisonTests(current, baseline);
   const onClose = jest.fn();
   render(
-    <TriesDrawer
+    <TrialsDrawer
       open
       test={test}
       prompt="What did I pay?"
@@ -42,7 +42,7 @@ const show = (
   return { onClose, drawer: screen.getByRole('dialog') };
 };
 
-describe('TriesDrawer', () => {
+describe('TrialsDrawer', () => {
   const CURRENT = [
     result('c0', 'pass'),
     result('c1', 'fail'),
@@ -50,7 +50,7 @@ describe('TriesDrawer', () => {
   ];
   const BASELINE = [result('b0', 'pass'), result('b1', 'pass')];
 
-  it('opens on the first try that shows the change, and switches between tries', async () => {
+  it('opens on the first trial that shows the change, and switches between trials', async () => {
     // The server sends the newest first.
     const { drawer } = show([...CURRENT].reverse(), [...BASELINE].reverse());
     expect(drawer).toHaveAccessibleName('Test details');
@@ -61,12 +61,12 @@ describe('TriesDrawer', () => {
     expect(drawer).toHaveTextContent('Played 2 times, all passed');
     expect(drawer).toHaveTextContent('Played 3 times, 1 passed');
 
-    const tries = screen.getByRole('tablist', { name: 'Current' });
+    const trials = screen.getByRole('tablist', { name: 'Current' });
     expect(
-      within(tries).getByRole('tab', { name: 'Passed Try 1' })
+      within(trials).getByRole('tab', { name: 'Passed Trial 1' })
     ).toBeInTheDocument();
     await userEvent.click(
-      within(tries).getByRole('tab', { name: 'Failed Try 3' })
+      within(trials).getByRole('tab', { name: 'Failed Trial 3' })
     );
     expect(drawer).toHaveTextContent('reply c2');
     expect(drawer).not.toHaveTextContent('reply c1');
@@ -89,7 +89,7 @@ describe('TriesDrawer', () => {
     ).toHaveAttribute('href', '/test-runs/before?selectedresult=b0');
   });
 
-  it('offers no choice with one try, and says when a side was not played', () => {
+  it('offers no choice with one trial, and says when a side was not played', () => {
     show([result('c0', 'fail')], []);
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
     expect(screen.queryByText(/^Played/)).not.toBeInTheDocument();
@@ -113,7 +113,7 @@ describe('TriesDrawer', () => {
     expect(drawer).toHaveTextContent('No conversation data available');
   });
 
-  it("shows a reviewer's verdict on the try and in its conversation", () => {
+  it("shows a reviewer's verdict on the trial and in its conversation", () => {
     const { drawer } = show(
       [
         result('c0', 'pass', {
@@ -135,7 +135,7 @@ describe('TriesDrawer', () => {
     expect(drawer).toHaveTextContent('Hello');
   });
 
-  it('says why a try errored', () => {
+  it('says why a trial errored', () => {
     const failed = {
       execution: 'error',
       verdict: null,
@@ -203,7 +203,7 @@ describe('TriesDrawer', () => {
     expect(drawer).not.toHaveTextContent('One line');
   });
 
-  it('calls a try without an applicable metric not applicable', () => {
+  it('calls a trial without an applicable metric not applicable', () => {
     show(
       [
         result('c0', 'fail', {

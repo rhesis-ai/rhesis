@@ -85,7 +85,7 @@ import {
 } from '@/components/common/run-drawer/ScoringFields';
 import {
   ExecutionModeField,
-  RepeatsField,
+  TrialsField,
   PreflightField,
 } from '@/components/common/run-drawer/OptionFields';
 import {
@@ -103,7 +103,7 @@ import {
   type ScoringTarget,
   type SelectedMetric,
 } from '@/components/common/run-drawer/run-drawer-types';
-import { repeatsLabel } from '@/constants/test-runs';
+import { trialsLabel } from '@/constants/test-runs';
 import {
   changedFields,
   defaultScheduleForm,
@@ -149,7 +149,7 @@ export interface RerunConfig {
     };
     tests_tagged?: string[];
     tests_tagged_match?: string;
-    repeats?: number;
+    trials?: number;
     [key: string]: unknown;
   };
 }
@@ -366,7 +366,7 @@ export default function RunDrawer(props: RunDrawerProps) {
   );
 
   // ---- How often each test plays ----
-  const [repeats, setRepeats] = useState(1);
+  const [trials, setTrials] = useState(1);
 
   // ---- When: now, or a schedule ----
   const canSchedule =
@@ -511,7 +511,7 @@ export default function RunDrawer(props: RunDrawerProps) {
     setTestSetTag(editingTag ?? props.testSetTagSeed ?? null);
     setTaggedSets(null);
     setExecutionMode(EXECUTION_MODE.PARALLEL);
-    setRepeats(1);
+    setTrials(1);
     setScoringTarget(SCORING_TARGET.FRESH);
     setLastTestRun(null);
     setSelectedMetrics([]);
@@ -694,7 +694,7 @@ export default function RunDrawer(props: RunDrawerProps) {
         : TAG_MATCH.ANY
     );
     setExecutionMode(settings.execution_mode ?? EXECUTION_MODE.PARALLEL);
-    setRepeats(settings.repeats ?? 1);
+    setTrials(settings.trials ?? 1);
     setSelectedExecutionModelId(settings.execution_model_id ?? '');
     setSelectedEvaluationModelId(settings.evaluation_model_id ?? '');
     if (
@@ -736,7 +736,7 @@ export default function RunDrawer(props: RunDrawerProps) {
   // instead of the model that happened to be active on the original run.
   useEffect(() => {
     if (!open || mode !== 'rerunTestRun' || !rerunConfig) return;
-    setRepeats(rerunConfig.originalAttributes?.repeats ?? 1);
+    setTrials(rerunConfig.originalAttributes?.trials ?? 1);
     setTestsTagged(rerunConfig.originalAttributes?.tests_tagged ?? []);
     setTestsTaggedMatch(
       rerunConfig.originalAttributes?.tests_tagged_match === TAG_MATCH.ALL
@@ -1223,7 +1223,7 @@ export default function RunDrawer(props: RunDrawerProps) {
 
   // Stored replies are scored once: playing them again would read the same reply.
   const reusesOutputs = scoringTarget === SCORING_TARGET.REUSE;
-  const timesEach = reusesOutputs ? 1 : repeats;
+  const timesEach = reusesOutputs ? 1 : trials;
 
   const doExecute = async () => {
     const testSetIds = resolveTestSetIds();
@@ -1240,7 +1240,7 @@ export default function RunDrawer(props: RunDrawerProps) {
         // made. It used to be honoured here and then dropped, leaving the tab to
         // default it to "on" for every run, including ones where it was turned off.
         run_preflight_checks: preflightEnabled,
-        ...(timesEach > 1 ? { repeats: timesEach } : {}),
+        ...(timesEach > 1 ? { trials: timesEach } : {}),
       };
 
       const metrics = customMetricsPayload();
@@ -1362,7 +1362,7 @@ export default function RunDrawer(props: RunDrawerProps) {
         execution_options: {
           execution_mode: executionMode,
           run_preflight_checks: preflightEnabled,
-          ...(timesEach > 1 ? { repeats: timesEach } : {}),
+          ...(timesEach > 1 ? { trials: timesEach } : {}),
         },
         ...(metrics ? { metrics } : {}),
         // The selectors use '' for "default model"; the API wants null.
@@ -1641,7 +1641,7 @@ export default function RunDrawer(props: RunDrawerProps) {
   const whenSummary = RUN_WHEN_LABEL[when];
 
   const optionsSummary = summaryOf(
-    `Each test ${repeatsLabel(timesEach).toLowerCase()}`,
+    `Each test ${trialsLabel(timesEach).toLowerCase()}`,
     executionMode,
     preflightEnabled ? 'preflight on' : 'preflight off',
     !scheduleMode && tags.length > 0 && plural(tags.length, 'label')
@@ -1659,7 +1659,7 @@ export default function RunDrawer(props: RunDrawerProps) {
       ? summaryOf(
           plural(runningRunCount, 'run'),
           runTestCount ? plural(runTestCount.total, 'test') : false,
-          timesEach > 1 && `${repeatsLabel(timesEach)} each`
+          timesEach > 1 && `${trialsLabel(timesEach)} each`
         )
       : null;
 
@@ -1984,7 +1984,7 @@ export default function RunDrawer(props: RunDrawerProps) {
             defaultExpanded={false}
           >
             {!reusesOutputs && (
-              <RepeatsField value={repeats} onChange={setRepeats} />
+              <TrialsField value={trials} onChange={setTrials} />
             )}
             <ExecutionModeField
               value={executionMode}

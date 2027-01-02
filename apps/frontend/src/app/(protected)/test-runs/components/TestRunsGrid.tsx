@@ -1,5 +1,6 @@
 'use client';
 
+import { plannedTests } from '@/utils/test-run-utils';
 import React, { useState, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { GridColDef } from '@mui/x-data-grid';
@@ -233,7 +234,7 @@ export default function TestRunsGrid({
         align: 'right',
         headerAlign: 'right',
         valueGetter: (_, row: TestRunDetail) =>
-          row.batch?.totals.total_tests ?? (row.attributes?.total_tests || 0),
+          row.batch?.totals.total_tests ?? plannedTests(row.attributes),
       },
       {
         field: 'pass_rate',

@@ -211,6 +211,52 @@ describe('KpiRow', () => {
     expect(screen.queryByText(/likely/)).not.toBeInTheDocument();
   });
 
+  const finished = (
+    kpis: Partial<VerdictMatrix['kpis']>,
+    testStatus: string,
+    onViewMixed?: () => void
+  ) => {
+    const ids = [...testStatus].map((_, index) => `t${index}`);
+    return renderWithClock(
+      <KpiRow
+        matrix={makeMatrix(kpis, {
+          test_ids: ids,
+          test_status: testStatus,
+          rows: [makeRow({ verdicts: testStatus })],
+        })}
+        testRun={makeTestRun()}
+        isRunning={false}
+        testIds={ids}
+        timings={EMPTY_TIMINGS}
+        onViewMixed={onViewMixed}
+      />
+    );
+  };
+
+  it('counts the trials and links to the tests with mixed ones', () => {
+    const onViewMixed = jest.fn();
+    finished(
+      { mixed_tests: 1, trials_passed: 5, trials_judged: 6 },
+      'PF',
+      onViewMixed
+    );
+    expect(screen.getByText(/5 of 6 trials passed/)).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('button', { name: '1 test had mixed trials' })
+    );
+    expect(onViewMixed).toHaveBeenCalled();
+  });
+
+  it('says nothing about trials in a run without them', () => {
+    finished({ mixed_tests: 0, trials_passed: 0, trials_judged: 0 }, 'PF');
+    expect(screen.queryByText(/trials/)).not.toBeInTheDocument();
+  });
+
+  it('says a finished run judged nothing instead of 0 passed', () => {
+    finished({}, 'SS');
+    expect(screen.getByText('No judged tests')).toBeInTheDocument();
+  });
+
   it('displays tests executed as value/suffix', () => {
     renderWithClock(
       <KpiRow

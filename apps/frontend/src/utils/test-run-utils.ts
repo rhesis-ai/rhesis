@@ -116,3 +116,10 @@ export function runTestsTaggedMatch(
     asObject(testRun.test_configuration?.attributes)?.tests_tagged_match;
   return typeof match === 'string' ? match : undefined;
 }
+
+/** How many tests a run plays. Its `total_tests` counts every trial. */
+export function plannedTests(
+  attributes: TestRunDetail['attributes'] | null
+): number {
+  return Number(attributes?.tests ?? attributes?.total_tests) || 0;
+}

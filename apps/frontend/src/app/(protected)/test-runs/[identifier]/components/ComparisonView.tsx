@@ -38,7 +38,7 @@ import ComparisonTitle, { comparisonCrumbs, runName } from './ComparisonTitle';
 import ComparisonPlaceholder from './ComparisonPlaceholder';
 import { COMPARISON_TABS, TAB } from './comparison-tabs';
 import ComparisonExplanation from './ComparisonExplanation';
-import TriesDrawer from './TriesDrawer';
+import TrialsDrawer from './TrialsDrawer';
 import {
   buildComparisonTests,
   countChanges,
@@ -48,6 +48,11 @@ import {
 import { getPromptContent } from './test-run-results-grid-utils';
 import { useTestRunUsage } from '../hooks/useTestRunUsage';
 import { useRunComparison } from '../hooks/useRunComparison';
+import { groupTrials, shownTrial } from './trials';
+
+// Each test once, as on the run page.
+const testsPassRate = (results: TestResultDetail[]) =>
+  resultsPassRate(groupTrials(results).map(shownTrial));
 
 interface RunExperimentInfo {
   experiment_id?: string;
@@ -222,10 +227,10 @@ export default function ComparisonView({
 
   // Calculate baseline pass rate from test results
   const baselinePassRate = useMemo(() => {
-    return resultsPassRate(baselineTestResults ?? []);
+    return testsPassRate(baselineTestResults ?? []);
   }, [baselineTestResults]);
 
-  // One entry per test, its repeats on each side counted together.
+  // One entry per test, its trials on each side counted together.
   const allComparisonTests: ComparisonTest[] = useMemo(
     () =>
       baselineTestResults
@@ -239,7 +244,7 @@ export default function ComparisonView({
     // Kept exact. Rounding here and not on the baseline made the delta subtract
     // a rounded figure from an unrounded one, so it could disagree with the two
     // percentages printed either side of it. Rounding happens where it is shown.
-    return resultsPassRate(currentTestResults);
+    return testsPassRate(currentTestResults);
   }, [currentTestResults]);
 
   const openDetails = (test: ComparisonTest) => {
@@ -392,7 +397,7 @@ export default function ComparisonView({
         </Box>
       )}
 
-      <TriesDrawer
+      <TrialsDrawer
         open={detailsOpen}
         test={selectedTest}
         prompt={selectedTest ? promptOf(selectedTest.current) : ''}

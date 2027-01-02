@@ -44,6 +44,8 @@ interface TestDetailConversationTabProps {
   onShowEvaluation?: () => void;
   metricsSource?: string;
   onOverrideVerdict?: () => void;
+  /** Which trial of the test this is, when it was played several times. */
+  trialNumber?: number;
   onUndoReview?: () => void;
   isUndoingReview?: boolean;
 }
@@ -108,6 +110,7 @@ export default function TestDetailConversationTab({
   onShowEvaluation,
   metricsSource,
   onOverrideVerdict,
+  trialNumber,
   onUndoReview,
   isUndoingReview,
 }: TestDetailConversationTabProps) {
@@ -251,6 +254,7 @@ export default function TestDetailConversationTab({
           metricsSource={metricsSource}
           reviewerName={test.last_annotation?.user?.name}
           onOverrideVerdict={onOverrideVerdict}
+          trialNumber={trialNumber}
           onUndoReview={onUndoReview}
           isUndoingReview={isUndoingReview}
         />
@@ -322,6 +326,7 @@ export default function TestDetailConversationTab({
         metricsSource={metricsSource}
         reviewerName={test.last_annotation?.user?.name}
         onOverrideVerdict={onOverrideVerdict}
+        trialNumber={trialNumber}
         onUndoReview={onUndoReview}
         isUndoingReview={isUndoingReview}
       />

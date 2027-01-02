@@ -353,3 +353,24 @@ describe('TestDetailEvaluationTab', () => {
     });
   });
 });
+
+it('says in how many trials a metric passed, only when there are several', () => {
+  const played = (passed: boolean) =>
+    ({
+      ...multiTurnResult,
+      test_output: {},
+      test_metrics: {
+        metrics: {
+          Price: { is_successful: passed, reason: 'r', description: 'd' },
+        },
+      },
+    }) as unknown as TestResultDetail;
+  const { unmount } = renderTab({
+    test: played(true),
+    trials: [played(true), played(false), played(true)],
+  });
+  expect(screen.getAllByText('Passed in 2 of 3 trials')).not.toHaveLength(0);
+  unmount();
+  renderTab({ test: played(true) });
+  expect(screen.queryByText(/Passed in/)).not.toBeInTheDocument();
+});

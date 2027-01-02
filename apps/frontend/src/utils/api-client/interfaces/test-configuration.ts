@@ -48,7 +48,7 @@ export interface ExecutionMetric {
 export interface TestConfigurationAttributes {
   execution_mode?: 'Parallel' | 'Sequential';
   /** How often each test plays. */
-  repeats?: number;
+  trials?: number;
   metrics?: ExecutionMetric[];
   metrics_source?: MetricsSource;
   [key: string]: unknown;

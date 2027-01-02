@@ -50,6 +50,7 @@ import {
 } from '@/utils/result-checks';
 import TraceDrawer from '@/app/(protected)/traces/components/TraceDrawer';
 import { isMultiTurnTestResult } from '@/utils/conversation-from-spans';
+import { metricCounts } from './trials-facts';
 
 interface TestDetailEvaluationTabProps {
   test: TestResultDetail;
@@ -62,6 +63,8 @@ interface TestDetailEvaluationTabProps {
   projectId?: string;
   /** "Multi-turn" or "Single-turn", which the result alone may not show. */
   testSetType?: string;
+  /** Every trial of the test, when it was played several times. */
+  trials?: TestResultDetail[];
 }
 
 /** A judged span to open in the trace drawer. */
@@ -103,14 +106,22 @@ function MetricActions({
   annotation,
   overruled,
   onAnnotateMetric,
+  trials,
 }: {
   metric: string;
+  trials?: TestResultDetail[];
   annotation?: AnnotationSummaryEntry;
   overruled: boolean;
   onAnnotateMetric?: (metricName: string) => void;
 }) {
+  const { passed, judged } = metricCounts(trials ?? [], metric);
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+      {judged > 0 && (
+        <Typography variant="caption" color="text.secondary" sx={{ mr: 1 }}>
+          {`Passed in ${passed} of ${judged}${judged < (trials?.length ?? 0) ? ' judged' : ''} trials`}
+        </Typography>
+      )}
       {annotation && (
         <AnnotationIndicator
           verdict={annotationVerdict(annotation)}
@@ -190,6 +201,7 @@ interface CheckGroupCardProps {
   onAnnotateMetric?: (metricName: string) => void;
   onOpenUnit?: (unit: UnitCheck) => void;
   canOpenUnit?: (unit: UnitCheck) => boolean;
+  trials?: TestResultDetail[];
 }
 
 /** What a group's checks were read from: the test's goal and restrictions, or the requirement. */
@@ -290,6 +302,7 @@ function CheckGroupCard({
   onAnnotateMetric,
   onOpenUnit,
   canOpenUnit,
+  trials,
 }: CheckGroupCardProps) {
   const groupMetric = group.metric
     ? test.test_metrics?.metrics?.[group.metric]
@@ -311,6 +324,7 @@ function CheckGroupCard({
             annotation={annotations.get(group.metric)}
             overruled={!!groupMetric?.override}
             onAnnotateMetric={onAnnotateMetric}
+            trials={trials}
           />
         )
       }
@@ -323,6 +337,7 @@ function CheckGroupCard({
                 annotation={annotations.get(check.metric)}
                 overruled={!!check.result?.override}
                 onAnnotateMetric={onAnnotateMetric}
+                trials={trials}
               />
             )
       }
@@ -346,6 +361,7 @@ export default function TestDetailEvaluationTab({
   expectedResponse,
   projectId,
   testSetType,
+  trials,
 }: TestDetailEvaluationTabProps) {
   const [openSpan, setOpenSpan] = useState<OpenSpan | null>(null);
   // A single-turn result has one trace, so a unit or citation without its own sits in
@@ -489,6 +505,7 @@ export default function TestDetailEvaluationTab({
             turnCount={turnCount}
             annotations={metricAnnotations}
             onAnnotateMetric={onAnnotateMetric}
+            trials={trials}
             onOpenUnit={handleOpenUnit}
             canOpenUnit={canOpenUnit}
           />

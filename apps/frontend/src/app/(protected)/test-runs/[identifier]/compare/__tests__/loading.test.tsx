@@ -36,7 +36,7 @@ describe('ComparisonLoading', () => {
 
   it('greys out the tab names and the columns', () => {
     const { container } = show('active-mole');
-    for (const text of ['What changed', 'Run details', 'In failing tries'])
+    for (const text of ['What changed', 'Run details', 'In failing trials'])
       expect(
         screen.getByText(text).closest('.MuiSkeleton-root')
       ).not.toBeNull();

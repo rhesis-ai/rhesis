@@ -17,7 +17,7 @@ import {
   CallSplit as CallSplitIcon,
 } from '@mui/icons-material';
 import { drawerOutlinedFieldSx } from '@/components/common/drawerFormFieldSx';
-import { MAX_RUN_REPEATS, repeatsLabel } from '@/constants/test-runs';
+import { MAX_RUN_TRIALS, trialsLabel } from '@/constants/test-runs';
 import { EXECUTION_MODE } from './run-drawer-types';
 
 const EXECUTION_MODE_OPTIONS = [
@@ -33,7 +33,7 @@ const EXECUTION_MODE_OPTIONS = [
   },
 ];
 
-export function RepeatsField({
+export function TrialsField({
   value,
   onChange,
 }: {
@@ -48,7 +48,7 @@ export function RepeatsField({
           Play each test
         </Typography>
         <Typography variant="body1" aria-hidden>
-          {repeatsLabel(value)}
+          {trialsLabel(value)}
         </Typography>
       </Box>
       {/* Inset by the thumb's radius, so it stays inside the drawer at both ends. */}
@@ -56,11 +56,11 @@ export function RepeatsField({
         <Slider
           aria-labelledby={id}
           slotProps={{ input: { 'aria-describedby': `${id}-help` } }}
-          getAriaValueText={repeatsLabel}
+          getAriaValueText={trialsLabel}
           value={value}
           onChange={(_event, next) => onChange(next as number)}
           min={1}
-          max={MAX_RUN_REPEATS}
+          max={MAX_RUN_TRIALS}
           step={1}
           marks
         />
@@ -72,7 +72,7 @@ export function RepeatsField({
         component="p"
       >
         An agent can answer differently each time. 3 times makes runs easier to
-        compare. Each time counts as a test execution.
+        compare. Each time is a trial and counts as a test execution.
       </Typography>
     </Box>
   );

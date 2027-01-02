@@ -1,7 +1,14 @@
 'use client';
 
 import React, { useCallback, useMemo } from 'react';
-import { Box, Grid, IconButton, LinearProgress, Tooltip } from '@mui/material';
+import {
+  Box,
+  Grid,
+  IconButton,
+  LinearProgress,
+  Link,
+  Tooltip,
+} from '@mui/material';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import KpiCard from './KpiCard';
 import CostCard from './CostCard';
@@ -48,6 +55,7 @@ interface KpiRowProps {
   testIds: string[];
   timings: TestTimingMap;
   onViewFailures?: () => void;
+  onViewMixed?: () => void;
 }
 
 export default function KpiRow({
@@ -57,6 +65,7 @@ export default function KpiRow({
   testIds,
   timings,
   onViewFailures,
+  onViewMixed,
 }: KpiRowProps) {
   const { kpis } = matrix;
   const { usage, isSuccess: usageLoaded } = useTestRunUsageQueryState(
@@ -168,6 +177,27 @@ export default function KpiRow({
         : '')
     : undefined;
 
+  const mixedTests = kpis.mixed_tests ?? 0;
+  const trialsLine = !!kpis.trials_judged && (
+    <Box component="span" sx={{ display: 'block', mt: 0.5 }}>
+      {`${kpis.trials_passed ?? 0} of ${kpis.trials_judged} trials passed`}
+      {mixedTests > 0 && (
+        <>
+          <br />
+          <Link
+            component="button"
+            type="button"
+            variant="body2"
+            onClick={onViewMixed}
+            sx={{ verticalAlign: 'baseline' }}
+          >
+            {`${mixedTests} ${mixedTests === 1 ? 'test' : 'tests'} had mixed trials`}
+          </Link>
+        </>
+      )}
+    </Box>
+  );
+
   return (
     <Box sx={{ mb: 4 }}>
       <Grid container spacing={3}>
@@ -194,7 +224,12 @@ export default function KpiRow({
                         <InfoOutlinedIcon sx={{ fontSize: INLINE_ICON_SIZE }} />
                       </IconButton>
                     </Tooltip>
+                    {trialsLine}
                   </>
+                ) : !isRunning &&
+                  finalCounts.judged === 0 &&
+                  runRollup.passed === 0 ? (
+                  'No judged tests'
                 ) : (
                   <LiveText
                     render={frame =>

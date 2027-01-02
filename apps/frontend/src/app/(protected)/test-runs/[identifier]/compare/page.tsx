@@ -1,3 +1,4 @@
+import { RUN_STATUS_LABEL } from '@/constants/test-runs';
 import { askedPrompt } from '@/utils/asked-prompt';
 import { entityErrorView } from '@/utils/entity-error-view';
 import { createServerApiFactory } from '@/utils/api-client/server-factory';
@@ -78,6 +79,7 @@ export default async function TestRunComparePage({
   );
 
   const testSetId = testRun.test_configuration?.test_set?.id;
+  let runBeforeId: string | undefined;
   let availableTestRuns: Array<{
     id: string;
     name?: string;
@@ -90,14 +92,27 @@ export default async function TestRunComparePage({
 
   if (testSetId) {
     try {
-      const response = await testRunsClient.getTestRuns({
-        limit: 50,
-        skip: 0,
-        sort_by: 'created_at',
-        sort_order: 'desc',
-        filter: `test_configuration/test_set/id eq '${testSetId}'`,
-      });
+      const runsWhere = (limit: number, filter: string) =>
+        testRunsClient.getTestRuns({
+          limit,
+          skip: 0,
+          sort_by: 'created_at',
+          sort_order: 'desc',
+          filter: `test_configuration/test_set/id eq '${testSetId}'${filter}`,
+        });
+      const [response, before] = await Promise.all([
+        runsWhere(50, ''),
+        runsWhere(
+          1,
+          ` and status/name eq '${RUN_STATUS_LABEL.completed}' and created_at lt ${testRun.created_at}`
+        ).catch(() => null),
+      ]);
       const runs = response.data.filter(run => run.id !== identifier);
+      const runBefore = before?.data[0];
+      runBeforeId = runBefore?.id;
+      if (runBefore && !runs.some(run => run.id === runBefore.id)) {
+        runs.push(runBefore);
+      }
       // A link can name a baseline older than the listed runs.
       if (
         initialBaselineId &&
@@ -167,6 +182,7 @@ export default async function TestRunComparePage({
         availableTestRuns={availableTestRuns}
         prompts={promptsMap}
         initialBaselineId={initialBaselineId}
+        runBeforeId={runBeforeId}
         testSetType={
           testRun.test_configuration?.test_set?.test_set_type?.type_value
         }

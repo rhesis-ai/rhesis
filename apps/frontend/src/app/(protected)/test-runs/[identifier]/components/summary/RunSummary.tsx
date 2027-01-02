@@ -33,6 +33,7 @@ interface RunSummaryProps {
   onViewRequirement?: (id: string) => void;
   onViewMetric?: (name: string, reqId?: string) => void;
   onViewFailures?: () => void;
+  onViewMixed?: () => void;
 }
 
 const DS_PER_SECOND = 10;
@@ -44,6 +45,7 @@ export default function RunSummary({
   onViewRequirement,
   onViewMetric,
   onViewFailures,
+  onViewMixed,
 }: RunSummaryProps) {
   const { matrix, isLoading, isTerminal } = useTestRunLive(
     testRunId,
@@ -139,6 +141,7 @@ export default function RunSummary({
           testIds={testIds}
           timings={timings}
           onViewFailures={onViewFailures}
+          onViewMixed={onViewMixed}
         />
 
         <RequirementTable
