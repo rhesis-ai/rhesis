@@ -57,7 +57,7 @@ import TestRunAnnotationsTab from './TestRunAnnotationsTab';
 import TestResultDrawer, { TEST_RESULT_DRAWER_TAB } from './TestResultDrawer';
 import { PAGE_HEADERS, directoryCrumb } from '@/constants/page-headers';
 import { getPromptContent } from './test-run-results-grid-utils';
-import { runTestsTagged } from '@/utils/test-run-utils';
+import { runTestsTagged, runTestsTaggedMatch } from '@/utils/test-run-utils';
 
 interface TabPanelProps {
   children?: React.ReactNode;
@@ -705,6 +705,7 @@ export default function TestRunMainView({
             ...testRun.test_configuration?.attributes,
             // The run's own record: a schedule's configuration may have changed since.
             tests_tagged: runTestsTagged(testRun),
+            tests_tagged_match: runTestsTaggedMatch(testRun),
           },
         }}
         onSuccess={handleRerunSuccess}

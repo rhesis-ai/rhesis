@@ -413,7 +413,7 @@ def _active_set_tests(
     )
 
 
-def _tagged(tag_names: Sequence[str], match: "TagMatch | None" = None):
+def tagged_tests(tag_names: Sequence[str], match: "TagMatch | None" = None):
     from rhesis.backend.app.crud.tag import entities_with_every_tag, tagged_entity_ids
     from rhesis.backend.app.schemas.tag import EntityType
     from rhesis.backend.app.schemas.test_set import TagMatch
@@ -444,7 +444,7 @@ def count_set_tests(
     if runnable:
         query = query.filter(is_runnable_test())
     if tests_tagged:
-        query = query.filter(_tagged(tests_tagged, match))
+        query = query.filter(tagged_tests(tests_tagged, match))
     if without_output_in_run is not None:
         with_output = select(models.TestResult.test_id).where(
             models.TestResult.test_run_id == without_output_in_run,
@@ -464,7 +464,7 @@ def get_set_test_keys(
     """The keys of the set's active tests kept in a file, counted like ``count_set_tests``."""
     query = _active_set_tests(db, test_set_id, [models.Test.key], test_ids)
     if tests_tagged:
-        query = query.filter(_tagged(tests_tagged))
+        query = query.filter(tagged_tests(tests_tagged))
     return [key for (key,) in query.filter(models.Test.key.isnot(None))]
 
 
@@ -478,7 +478,7 @@ def tagged_set_test_ids(
 ) -> Set[uuid.UUID]:
     """Ids of the set's active tests carrying ``tests_tagged``, any or all per ``match``."""
     query = _active_set_tests(db, test_set_id, [models.Test.id], test_ids).filter(
-        _tagged(tests_tagged, match)
+        tagged_tests(tests_tagged, match)
     )
     return {row[0] for row in query}
 

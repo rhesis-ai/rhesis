@@ -32,6 +32,7 @@ SNAPSHOT_KEYS = (
     "execution_model_id",
     "run_preflight_checks",
     "tests_tagged",
+    "tests_tagged_match",
 )
 
 

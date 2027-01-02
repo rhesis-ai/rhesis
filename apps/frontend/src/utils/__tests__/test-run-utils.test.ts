@@ -2,6 +2,7 @@ import {
   pollForTestRun,
   getTestRunDisplayTimestamp,
   runTestsTagged,
+  runTestsTaggedMatch,
 } from '../test-run-utils';
 import type { TestRunDetail } from '@/utils/api-client/interfaces/test-run';
 
@@ -223,5 +224,16 @@ describe('runTestsTagged', () => {
 
   it('is empty when the run ran every test', () => {
     expect(runTestsTagged(run({ run_config: {} }))).toEqual([]);
+  });
+
+  it('reads how the tags matched from the run first, then the configuration', () => {
+    const live = { tests_tagged_match: 'any' };
+    expect(
+      runTestsTaggedMatch(
+        run({ run_config: { tests_tagged_match: 'all' } }, live)
+      )
+    ).toBe('all');
+    expect(runTestsTaggedMatch(run({ run_config: {} }, live))).toBe('any');
+    expect(runTestsTaggedMatch(run({}))).toBeUndefined();
   });
 });

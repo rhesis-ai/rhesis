@@ -871,6 +871,7 @@ def create_test_set_configuration(
             tests_tagged,
             repeats=run_repeats(test_configuration_attributes),
             test_ids=test_ids,
+            match=tests_tagged_match,
         )
     # Only the checked arguments set the slice and the versions, never execution_options.
     test_configuration_attributes = {
@@ -888,7 +889,13 @@ def create_test_set_configuration(
     # Validate reference test run if provided (output reuse / re-scoring)
     if reference_test_run_id:
         _validate_reference_test_run(
-            db, reference_test_run_id, db_test_set, current_user, tests_tagged, test_ids
+            db,
+            reference_test_run_id,
+            db_test_set,
+            current_user,
+            tests_tagged,
+            test_ids,
+            match=tests_tagged_match,
         )
         logger.info(f"Output reuse enabled: reference_test_run_id={reference_test_run_id}")
 
@@ -1122,6 +1129,18 @@ def run_tests_tagged(test_run: models.TestRun) -> List[str]:
     return tagged_test_filter(config.attributes if config else None)
 
 
+def run_tests_tagged_match(test_run: models.TestRun) -> "TagMatch":
+    """How a finished run matched its tags. Older snapshots lack it, so the live
+    configuration answers for those."""
+    from rhesis.backend.app.services.run_config import RUN_CONFIG_KEY
+
+    run_config = (test_run.attributes or {}).get(RUN_CONFIG_KEY)
+    if isinstance(run_config, dict) and TESTS_TAGGED_MATCH_KEY in run_config:
+        return tagged_test_match(run_config)
+    config = test_run.test_configuration
+    return tagged_test_match(config.attributes if config else None)
+
+
 def no_tagged_tests_message(test_set_name: str, tests_tagged: Sequence[str]) -> str:
     return f"No tests in {test_set_name} carry the tags: {', '.join(tests_tagged)}."
 
@@ -1195,18 +1214,15 @@ def enforce_test_run_quota(
     tests_tagged: Sequence[str] = (),
     repeats: int = 1,
     test_ids: Sequence[str] | None = None,
+    match: "TagMatch | None" = None,
 ) -> None:
     """Refuse a run whose tests don't fit in the org's remaining test executions.
 
     The job records one test execution per test and repeat once the run ends, so
     this counts the same up front. Raises ``QuotaExceededError``.
     """
-    enforce_test_execution_quota(
-        db,
-        organization_id,
-        user_id,
-        count_test_set_tests(db, test_set_id, tests_tagged, test_ids=test_ids) * repeats,
-    )
+    tests = count_test_set_tests(db, test_set_id, tests_tagged, match=match, test_ids=test_ids)
+    enforce_test_execution_quota(db, organization_id, user_id, tests * repeats)
 
 
 def enforce_test_execution_quota(
@@ -1278,6 +1294,7 @@ def _validate_reference_test_run(
     current_user: models.User,
     tests_tagged: Sequence[str] = (),
     test_ids: Sequence[str] | None = None,
+    match: "TagMatch | None" = None,
 ) -> None:
     """Validate that the reference test run exists, belongs to the same
     organization, is associated with the same test set, and ran every test
@@ -1307,6 +1324,7 @@ def _validate_reference_test_run(
         db,
         db_test_set.id,
         tests_tagged,
+        match=match,
         without_output_in_run=db_ref_run.id,
         test_ids=test_ids,
         runnable=True,

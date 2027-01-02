@@ -62,6 +62,7 @@ def execute_configuration(
         run_repeats,
         run_test_ids,
         tagged_test_filter,
+        tagged_test_match,
     )
 
     if check_quota and config.test_set_id:
@@ -73,6 +74,7 @@ def execute_configuration(
             tagged_test_filter(config.attributes),
             repeats=run_repeats(config.attributes),
             test_ids=run_test_ids(config.attributes),
+            match=tagged_test_match(config.attributes),
         )
 
     if parameters_ref:

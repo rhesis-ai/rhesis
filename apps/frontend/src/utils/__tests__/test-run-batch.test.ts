@@ -133,6 +133,7 @@ describe('executeBatchedTestRuns', () => {
         run_preflight_checks: true,
         metrics: [{ id: 'm-1', name: 'Accuracy' }],
         tests_tagged: ['smoke'],
+        tests_tagged_match: 'all',
       },
     });
 
@@ -147,6 +148,7 @@ describe('executeBatchedTestRuns', () => {
         },
         metrics: [{ id: 'm-1', name: 'Accuracy' }],
         tests_tagged: ['smoke'],
+        tests_tagged_match: 'all',
       },
     });
     expect(outcome.batch_id).toBe('b-1');

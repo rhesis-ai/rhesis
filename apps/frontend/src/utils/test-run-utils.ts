@@ -106,3 +106,13 @@ export function runTestsTagged(testRun: TestRunDetail): string[] {
     asObject(testRun.test_configuration?.attributes)?.tests_tagged
   );
 }
+
+/** Whether a run's tests carried any or all of its tags. Older snapshots lack it. */
+export function runTestsTaggedMatch(
+  testRun: TestRunDetail
+): string | undefined {
+  const match =
+    asObject(testRun.attributes?.run_config)?.tests_tagged_match ??
+    asObject(testRun.test_configuration?.attributes)?.tests_tagged_match;
+  return typeof match === 'string' ? match : undefined;
+}

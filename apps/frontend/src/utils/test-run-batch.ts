@@ -72,6 +72,7 @@ function toRunSettings(
     execution_model_id,
     evaluation_model_id,
     tests_tagged,
+    tests_tagged_match,
     ...executionOptions
   } = attributes;
   return {
@@ -91,6 +92,7 @@ function toRunSettings(
     ...(Array.isArray(tests_tagged) && tests_tagged.length > 0
       ? { tests_tagged: tests_tagged as string[] }
       : {}),
+    ...(typeof tests_tagged_match === 'string' ? { tests_tagged_match } : {}),
   };
 }
 
