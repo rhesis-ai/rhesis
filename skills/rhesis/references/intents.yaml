@@ -136,6 +136,7 @@ intents:
       - user asks to run tests or see results
       - user names an existing test set or test run
       - user asks about outcomes, failures, or a comparison between runs
+      - user asks whether the answers are consistent, reliable or flaky
     keyword_signals:
       - compare run
       - compare my

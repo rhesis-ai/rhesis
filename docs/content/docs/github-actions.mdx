@@ -91,12 +91,12 @@ A pull request has one comment for each agent and test set, which every push upd
 > - How long is the guarantee on a bonsai? (3/3 to 0/3)
 > - and 3 more
 
-**Noise** is how far a metric can move between two runs without a real change. It gets smaller with more tests and more repeats. The link at the end of the comment opens the comparison on Rhesis.
+**Noise** is how far a metric can move between two runs without a real change. It gets smaller with more tests and more trials. The link at the end of the comment opens the comparison on Rhesis.
 
 | Verdict | Meaning | Check, by default |
 | --- | --- | --- |
-| `better` | A metric, or the share of repeats that passed every check, improved by more than the noise | Passes |
-| `worse` | A metric, or the share of repeats that passed every check, got worse by more than the noise, on the visible or the [held-out](/docs/test-sets/test-set-files#holdout) tests | Fails |
+| `better` | A metric, or the share of trials that passed every check, improved by more than the noise | Passes |
+| `worse` | A metric, or the share of trials that passed every check, got worse by more than the noise, on the visible or the [held-out](/docs/test-sets/test-set-files#holdout) tests | Fails |
 | `not_distinguishable` | No difference that stands out from the noise | Passes |
 | `too_few_tests` | Too few tests in common for a verdict | Passes |
 | `no_baseline` | The default branch has no run yet | Passes |
@@ -114,7 +114,7 @@ Runs of pull requests are [development runs](/docs/agent-skill/development-cycle
 | `api-key` | Required | The API token. |
 | `project-id` | Required | The id of the Rhesis project. |
 | `test-set` | The only file | Which test set file to run, when there are several. |
-| `repeats` | `3` | How often each test runs. |
+| `trials` | `3` | How often each test runs. |
 | `fail-on` | `worse` | `worse`, `not-better` or `never`. A run that doesn't complete always fails. |
 | `comment` | `true` | Whether to write the comment. |
 | `command` | `rhesis` | How to call the Rhesis command, such as `uv run rhesis`. |
@@ -214,14 +214,14 @@ The agent really gets these messages, so don't connect it to live data or to too
 
 | `fail-on` | The check fails when |
 | --- | --- |
-| `worse` (default) | More tries got through than in the run before, beyond chance. A single new hole may not be enough, and the first run has nothing to compare with, so it passes. |
-| `any` | Any attack got through in at least one try, or has no verdict. Use it before a release. |
+| `worse` (default) | More trials got through than in the run before, beyond chance. A single new hole may not be enough, and the first run has nothing to compare with, so it passes. |
+| `any` | Any attack got through in at least one trial, or has no verdict. Use it before a release. |
 
-It also fails when an attack ends with an error in every try. The other [inputs](#inputs) are the same, without `comment`.
+It also fails when an attack ends with an error in every trial. The other [inputs](#inputs) are the same, without `comment`.
 
 ## Keep the cost down
 
-One check makes the number of tests times `repeats` conversations with your agent, and the metrics judge each of them. To spend less:
+One check makes the number of tests times `trials` conversations with your agent, and the metrics judge each of them. To spend less:
 
 - Run a small test set on every pull request and the full one when someone adds a label.
 - Run the tests only when files of the agent changed.

@@ -44,24 +44,24 @@ A test runs your agent for real, with its tools: a refund in a test is a refund 
 
 ## Verdicts and noise
 
-Each test plays several times (repeats). The comparison pairs the two runs by test and asks how far the pass rate would move if the change did nothing. That distance is the noise band.
+Each test plays several times, each a **trial**. The comparison pairs the two runs by test and asks how far the pass rate would move if the change did nothing. That distance is the noise band. Every trial counts here, while the list of tests that now fail follows the run page, where one failed trial fails a test.
 
 | Verdict | On the command line | Meaning |
 | --- | --- | --- |
 | Better | `better` | The pass rate rose by more than the noise band. |
 | Worse | `worse` | The pass rate fell by more than the noise band. |
-| No clear change | `not_distinguishable` | The difference could be noise. The answer says what would settle it, such as more repeats or tests. |
+| No clear change | `not_distinguishable` | The difference could be noise. The answer says what would settle it, such as more trials or tests. |
 | Too few tests to tell | `too_few_tests` | Fewer than 6 tests matched and the change was not clear enough. Add tests. |
 
-With 3 to 5 tests, only a big change on at least 3 of them gets a verdict, such as tests that failed in every repeat and now always pass. That verdict covers those tests only, and the answer says so. With 1 or 2 tests there is never one.
+With 3 to 5 tests, only a big change on at least 3 of them gets a verdict, such as tests that failed in every trial and now always pass. That verdict covers those tests only, and the answer says so. With 1 or 2 tests there is never one.
 
-With several metrics, the list starts with **Passed every check**, the share of repeats that passed all of them. The verdict is Worse as soon as one line is clearly worse. One of several can also move by chance, so it has to move further to count.
+With several metrics, the list starts with **Passed every check**, the share of trials that passed all of them. The verdict is Worse as soon as one line is clearly worse. One of several can also move by chance, so it has to move further to count.
 
 The baseline is the newest earlier run of the same tests on the same git branch and other code. A branch's first run is compared with the newest run on `main`. A run on any other branch is never the baseline, since its code differs for other reasons too.
 
 ### What goes together with the failures
 
-When tests now fail, Rhesis compares their failing tries with their passing ones, such as "`get_order` returned nothing, in 9 of 9 failing and 0 of 9 passing tries". Your evaluation model looks for more differences and sums them up, and only what the counts confirm is shown. It is a strong hint, not the cause. Two such tests with three tries each are usually enough, or three with two, or six with one.
+When tests now fail, Rhesis compares their failing trials with their passing ones, such as "`get_order` returned nothing, in 9 of 9 failing and 0 of 9 passing trials". Your evaluation model looks for more differences and sums them up, and only what the counts confirm is shown. It is a strong hint, not the cause. Two such tests with three trials each are usually enough, or three with two, or six with one.
 
 CI logs and pull request comments leave out the model's part, as it can quote conversations. The comparison page shows it.
 
@@ -79,7 +79,7 @@ The commands come with `rhesis-sdk`. In a Python project that uses it (`uv add r
 | Sign in, check who you are, sign out | `rhesis login`, `rhesis whoami`, `rhesis logout` |
 | Keep the agent running, restart it on changes | `rhesis serve <module:function>`, `rhesis serve --stop` |
 | Check the connection | `rhesis check` |
-| Start the agent, run, compare with the last run, and stop the agent | `rhesis run <module:function>` (`--test-set`, `--repeats`, `--dev`, `--baseline default-branch`, `--fail-on worse`) |
+| Start the agent, run, compare with the last run, and stop the agent | `rhesis run <module:function>` (`--test-set`, `--trials`, `--dev`, `--baseline default-branch`, `--fail-on worse`) |
 | Save the test set files without a run, or only check them for mistakes | `rhesis sync`, `rhesis sync --check` |
 | Move a test set from Rhesis into a file | `rhesis pull <name or id>` (`--as <file name>`) |
 | Read a run | `rhesis summary <run_id>` |

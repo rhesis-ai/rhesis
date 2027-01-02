@@ -43,6 +43,19 @@ result = test_set.execute(endpoint, mode="sequential")  # string also valid`}
 Use sequential for endpoints with strict rate limits or where request order matters. Invalid mode
 values raise `ValueError`.
 
+### Trials
+
+An agent can answer differently each time. `trials` plays each test up to 10 times in the same run,
+and [one failed trial fails the test](/docs/test-runs#tests-played-several-times). Each trial counts
+as a test execution.
+
+<CodeBlock filename="execute_trials.py" language="python">
+{`result = test_set.execute(endpoint, trials=3)`}
+</CodeBlock>
+
+`TestSets.execute_batch()` takes `trials` too. For a schedule, pass
+`run_settings={"execution_options": {"trials": 3}}`.
+
 ### Only Tagged Tests
 
 Pass `tests_tagged` to run only the tests carrying any of the given tag names:

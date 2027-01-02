@@ -56,6 +56,17 @@ Another 20 tests like these might give a different pass rate. The likely range i
 
 To judge a change between two runs, [compare them](#compare-test-runs) instead of their ranges.
 
+## Tests played several times
+
+A run can play each test up to 10 times, because an agent doesn't always answer the same. Each time is a **trial**.
+
+- **One failed trial fails the test.** The test still counts once in the pass rate, in reports and in [Insights](/docs/results-overview). A trial that ended in an error or without a pass or fail doesn't change a pass or a fail.
+- The **Pass rate** card also counts the trials, and links to the tests where some trials passed and some failed.
+- The **Tests** tab shows one row per test, with a mark for each trial. To list only the mixed ones, set **Trials** to **Mixed results** in the filter drawer.
+- A result opens on its first failed trial. Use the arrows to see the others and what is different in each.
+- An annotation belongs to one trial. Changing the only failed trial to passed makes the test pass.
+- The CSV export has one row per trial, numbered in the **trial** column.
+
 ## Cost
 
 The **Cost** card on the Summary tab shows what the run spent, the tokens behind it, and the model
@@ -179,7 +190,7 @@ Click **Compare** on a run (top right, next to Download) and pick the **Baseline
 The verdict says whether the change is bigger than chance alone would give: **Better**, **Worse**, **No clear change** or **Too few tests to tell**. When neither run is clearly better, it says what would settle it. [Verdicts and noise](/docs/agent-skill/development-cycle#verdicts-and-noise) explains each one. A test set with a [holdout](/docs/test-sets/test-set-files#holdout) gets a separate verdict for its held-out tests.
 
 - **What changed** appears when enough tests now fail to compare them. It lists [what goes together with the failures](/docs/agent-skill/development-cycle#what-goes-together-with-the-failures), with an example for each line. For runs not compared before, **Explain with a model** asks your evaluation model to look for more.
-- **Tests** lists the tests that now fail or pass, with both replies. Tests without a change are folded. **Open details** shows every try of a test in both runs, each with a link to its trace.
+- **Tests** lists the tests that now fail or pass, with both replies. Tests without a change are folded. **Open details** shows every trial of a test in both runs, each with a link to its trace.
 - **Run details** compares pass rate, cost, tokens and model, and shows the noise band. Its pass rate includes the held-out tests.
 
 ## Test Run Metrics

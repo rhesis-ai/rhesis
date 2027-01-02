@@ -96,7 +96,7 @@ as `APP_DB=/tmp/app-test.db rhesis run ...`, so that the agent's own settings st
 
 - Keep the copies outside the repository, and make them fresh for each run, so that every run starts
   from the same data.
-- Tests run side by side and repeat, so in one shared copy they get in each other's way: the order one
+- Tests run side by side and several times, so in one shared copy they get in each other's way: the order one
   test refunded is already refunded for the next. When a test changes data, give each its own copy,
   named by `current_test().tag` (`dev-instrument.md`).
 - The same goes for every other time you run the agent, such as trying a message by hand or in a
@@ -285,7 +285,7 @@ rhesis run --dev docsbot.graph:ask
 Have at least 8 tests in the file before the first run. With fewer, the comparison can't show the
 fix, and you would have to put the problem back into the code to measure it again.
 
-It saves the test set file, starts the agent, runs each test 3 times, waits, stops the agent, and
+It saves the test set file, starts the agent, plays each test 3 times (3 trials; `--trials` changes it), waits, stops the agent, and
 prints what the run cost, the checks with their pass counts, the failures grouped by cause with
 where in the code, and the verdict against this branch's previous run on other code. A branch's
 first run is compared with the newest run on `main`; when there is none, it is the baseline. Name
@@ -398,14 +398,17 @@ and the next branch has a run to compare with.
 
 ## Reading a verdict
 
+One failed trial fails the test. The counts per metric and the pass rates in a verdict are about
+trials, so they can be higher than the share of tests that passed.
+
 - `better` or `worse`: the pass rate moved by more than `noise`, the band a change that did
   nothing stays inside 95% of the time. It is worked out for each comparison and is wider when more
   tests changed. Say "from 70% to 97%, outside the noise of plus or minus
   6 points".
 - `not_distinguishable`: the difference could be noise. Say so; don't call it a win. `Runs
-  needed` says what would settle it: more repeats, or more tests. At least 6 tests must move the
+  needed` says what would settle it: more trials, or more tests. At least 6 tests must move the
   same way, and more when a file has several metrics that move on different tests.
-- `What goes together with the failures`: what failing tries did and passing tries of the same tests
+- `What goes together with the failures`: what failing trials did and passing trials of the same tests
   didn't. Start there, and open one failing trace to check it: it is a hint, not the cause.
 - `Held-out tests`: `worse` while the other tests are `better` means the change fits the tests you
   see and not the agent's job. Don't call it a win; look for a more general fix.
@@ -442,7 +445,7 @@ and the next branch has a run to compare with.
 | `no_model` | The two fixes in step 1 |
 | `not_connected`, `function_not_found` | `rhesis run <module:function>`, then read `.rhesis/serve.log` if it doesn't register |
 | `function_needed`, `test_set_needed` | Name the one it lists: `--function` or `--test-set` |
-| "Your organization is at its … limit", or has too little left | Tell the developer what ran out and when it resets. Only a smaller run, with fewer tests or repeats, can still fit |
+| "Your organization is at its … limit", or has too little left | Tell the developer what ran out and when it resets. Only a smaller run, with fewer tests or trials, can still fit |
 | "is still going" (`run_not_finished`) | Wait with `rhesis summary <run id>` until the run has ended. Never report it as "no failures" |
 | `kept_in_file` | The test, metric, requirement or test set is kept in the file it names: edit that file |
 | "is still on Rhesis, but its file … is gone" | Tell the developer; delete the test set only when they ask |

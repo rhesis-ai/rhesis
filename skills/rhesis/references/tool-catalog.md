@@ -114,7 +114,8 @@ A run in a few hundred tokens. Poll it until `run.status` is no longer `"queued"
 **Key parameters:** `test_run_id`.
 
 **Returns:** while running `run` (`id`, `status`, `done`, `of`) and `url`; when done `run`
-(`code`, `tests`, `repeats`, `minutes`, `cost_usd`), `verdict`, `metrics` (`name`, `passed`,
+(`code`, `tests`, `trials`, `minutes`, `cost_usd`), `verdict`, `mixed_tests` (with trials: `count` and up to 3 `tests` that passed in some
+trials and failed in others, the flaky ones), `metrics` (`name`, `passed`,
 `of`, and `not_applicable` when it was not applicable to some conversations), `never_applied` (`name`,
 `count`, `reason`: metrics not applicable to any conversation in this run, so tell the user), `failures` (the top 5 groups as in `list_failure_groups`, one `sample` each),
 `held_out` (`tests`, `passed`, `of`: the tests a test set file holds out, left out of everything
@@ -132,7 +133,7 @@ ended. CLI: `rhesis failures`.
 `skip` (groups to skip, or samples with `key`: when `count` is above 10, `skip=10` gives the next).
 
 **Returns:** groups with `key`, `count`, `tests`, `metric` (or `kind: execution_error`), `on`,
-`error`, `what`, `where` (`file:line function`), `samples` (`test`, `repeat`, `trace_id`,
+`error`, `what`, `where` (`file:line function`), `samples` (`test`, `trial` from 1, `trace_id`,
 `span_id`).
 
 ---
@@ -151,8 +152,8 @@ Use it instead of `get_trace` to read a failure. CLI: `rhesis trace`.
 
 ### `compare_runs`
 Whether a run is better or worse than a baseline beyond the noise: a paired sign-flip test per
-metric over per-test pass rates (on 3 to 5 tests, an exact test on their repeats). With several metrics, the first line is
-"Passed every check", the share of repeats that passed all of them, and the verdict judges all lines
+metric over per-test pass rates (on 3 to 5 tests, an exact test on their trials). With several metrics, the first line is
+"Passed every check", the share of trials that passed all of them, and the verdict judges all lines
 together. `rhesis run` prints it against the same baseline as `auto`.
 
 **Key parameters:** `test_run_id`, `baseline` (`auto`, this branch's previous run on other
@@ -254,7 +255,7 @@ Pass `trigger=schedule` for runs a schedule started, `trigger=manual` for runs a
 ---
 
 ### `list_test_results`
-List test results, one per test and repeat.
+List test results, one per test and trial.
 
 **Default fields returned:** `id`, `test` (its `prompt`, with `expected_response`, and `requirement`), `execution` (`ok` or `error`), `verdict` (`pass`, `fail` or `inconclusive`; empty when it errored)
 
@@ -269,7 +270,7 @@ List test results, one per test and repeat.
 ### `get_test_run`
 Get details of a specific test run including status, timing, and the `attributes` field.
 
-**Use this for accurate test counts** — `attributes` contains `total_tests`, pass counts, and `started_at`. Never count items from `list_test_results` for totals.
+`attributes` contains `started_at` and `total_tests`, how many results the run expects. When the run plays each test several times, `attributes.trials` says how often, `attributes.tests` is the number of tests and `total_tests` counts every trial. Take passed and failed from `get_insights`; never count items from `list_test_results`.
 
 **Key parameters:** `test_run_id` (path parameter, required)
 
@@ -625,14 +626,14 @@ Use when the user mentions "based on our docs", "use the product spec", "I have 
 ### `execute_test_set`
 Run a test set against an endpoint. The backend creates the internal test configuration and queues the run automatically — you do not need to manage this.
 
-The response includes `test_run_id` and `task_id`. Poll `get_job_status` with `task_id` until `SUCCESS`, then use `test_run_id` to fetch results via `get_test_run` and `list_test_results`.
+The response includes `test_run_id` and `task_id`. Wait for `task_id` as `phases/execution.md` describes, then use `test_run_id` to fetch results via `get_insights` and `list_test_results`.
 
 **Key parameters:**
 - `test_set_identifier` (required, path parameter) — test set UUID, nano_id, or slug
 - `endpoint_id` (required, path parameter) — UUID of the target endpoint
 - `tests_tagged` — tag names; only the set's tests carrying any of them run. Omit to run every
   test. `list_test_set_test_tags` shows which tags the set's tests carry.
-- `execution_options` — `{execution_mode, repeats}`. `repeats` plays each test 1 to 10 times
+- `execution_options` — `{execution_mode, trials}`. `trials` is how often each test plays, 1 to 10 times
   (default 1); use 3 for runs to compare. Each time counts as a test execution.
   Not with `reference_test_run_id`.
 
@@ -735,7 +736,7 @@ Always pass `entity` and `measures`. `group_by` is optional; omit it for a singl
 
 | `entity` | One row per | `group_by` | `measures` |
 |---|---|---|---|
-| `test_result` | test execution | `requirement`, `category`, `topic`, `test_run`, `test_set`, `endpoint`, `executor`, `status`, `priority`, `period` | `count`, `passed`, `failed`, `error_count`, `pending_count`, `pass_rate` |
+| `test_result` | test and run; a test played several times counts once, and one failed trial fails it | `requirement`, `category`, `topic`, `test_run`, `test_set`, `endpoint`, `executor`, `status`, `priority`, `period` | `count`, `passed`, `failed`, `error_count`, `pending_count`, `pass_rate` |
 | `metric` | metric result, from a test result or a production turn or conversation | `metric`, `requirement`, `category`, `topic`, `test_run`, `test_set`, `endpoint`, `source`, `target`, `period` | `count`, `not_applicable`, `passed`, `failed`, `error_count`, `pass_rate`, `avg_score`, `min_score`, `max_score`, `automated_passed`, `automated_failed`, `human_annotation_count` |
 | `metric_unit` | span or turn a per-span or per-turn metric judged | `metric`, `target`, `span_kind`, `span_name`, `agent`, `source`, `test_run`, `test_set`, `endpoint`, `environment`, `period` | `count`, `passed`, `failed`, `not_applicable`, `pass_rate`, `avg_score`, `min_score`, `max_score` |
 | `test_run` | run | `test_set`, `endpoint`, `executor`, `status`, `period` | `count`, `completed`, `failed`, `completion_rate` |
@@ -767,7 +768,7 @@ Grouping by an entity-backed dimension (`requirement`, `topic`, `test_run`, `end
 ### `describe_insights`
 List what `get_insights` accepts: each entity's dimensions (and whether each returns an id), measures (and whether each is a count, a rate or a score), and filters, with a line on what each means. No parameters.
 
-**Careful:** counting rows from `list_test_results` is not a substitute. That list pages and can truncate; these measures are computed server-side over everything in scope. For a run's authoritative test count use `get_test_run` → `attributes.total_tests`.
+**Careful:** counting rows from `list_test_results` is not a substitute. That list pages and can truncate; these measures are computed server-side over everything in scope. `count` is a run's number of tests.
 
 ---
 
