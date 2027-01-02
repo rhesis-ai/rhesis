@@ -405,6 +405,8 @@ and the next branch has a run to compare with.
 - `not_distinguishable`: the difference could be noise. Say so; don't call it a win. `Runs
   needed` says what would settle it: more repeats, or more tests. At least 6 tests must move the
   same way, and more when a file has several metrics that move on different tests.
+- `What goes together with the failures`: what failing tries did and passing tries of the same tests
+  didn't. Start there, and open one failing trace to check it: it is a hint, not the cause.
 - `Held-out tests`: `worse` while the other tests are `better` means the change fits the tests you
   see and not the agent's job. Don't call it a win; look for a more general fix.
   `not_distinguishable` there is common, as they are few: compare the last run with the first one,

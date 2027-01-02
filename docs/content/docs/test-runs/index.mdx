@@ -160,31 +160,19 @@ In a comment, typing `@` mentions a metric or a turn, and the first mention sets
 
 Compare test runs to identify regressions and improvements between executions.
 
-**How to Compare:**
-1. Click the **Compare** button (top right, next to Download)
-2. Select a baseline test run to compare against
-3. View the test-by-test comparison of the test set
+Click **Compare** on a run (top right, next to Download) and pick the **Baseline**. Both must be finished runs of the same test set.
 
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-test-run-compare.webp"
   darkSrc="/screenshots/rhesis-ai-test-run-compare-dark.webp"
-  alt="Test run comparison — the verdict with the pass rate before and after, the baseline and current run side by side, and a test-by-test comparison below"
+  alt="Test run comparison with the verdict, one sentence on what happened, and the evidence for it"
 />
 
-The verdict at the top says whether the change is bigger than what chance alone would give: **Better**, **Worse**, **No clear change** or **Too few tests to tell**. Below it are the pass rate before and after and the noise band, for the metric behind the verdict. When neither run is clearly better, it also says what would settle it. A verdict from 3 to 5 tests says that it covers only those tests. [Verdicts and noise](/docs/agent-skill/development-cycle#verdicts-and-noise) explains each one. A test set with a [holdout](/docs/test-sets/test-set-files#holdout) gets a separate verdict for its held-out tests. The pass rates on the run cards include the held-out tests; the verdict's first line doesn't. The verdict needs two finished runs of the same test set.
+The verdict says whether the change is bigger than chance alone would give: **Better**, **Worse**, **No clear change** or **Too few tests to tell**. When neither run is clearly better, it says what would settle it. [Verdicts and noise](/docs/agent-skill/development-cycle#verdicts-and-noise) explains each one. A test set with a [holdout](/docs/test-sets/test-set-files#holdout) gets a separate verdict for its held-out tests.
 
-Above the test-by-test comparison, each run shows its **Cost**, **Tokens** and **Model**. The
-current run shows its difference from the baseline beside cost and tokens, green when it used less.
-The cost difference appears only when both runs have a cost.
-
-**Comparison Filters:**
-
-Use filters to focus on specific changes:
-
-- **All Tests**: Show all tests from both runs
-- **Improved**: Tests that now pass but failed in baseline
-- **Regressed**: Tests that now fail but passed in baseline
-- **Unchanged**: Tests with the same pass/fail status
+- **What changed** appears when enough tests now fail to compare them. It lists [what goes together with the failures](/docs/agent-skill/development-cycle#what-goes-together-with-the-failures), with an example for each line. For runs not compared before, **Explain with a model** asks your evaluation model to look for more.
+- **Tests** lists the tests that now fail or pass, with both replies. Tests without a change are folded.
+- **Run details** compares pass rate, cost, tokens and model, and shows the noise band. Its pass rate includes the held-out tests.
 
 ## Test Run Metrics
 
