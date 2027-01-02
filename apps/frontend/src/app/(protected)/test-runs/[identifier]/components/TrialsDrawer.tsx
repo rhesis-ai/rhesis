@@ -7,6 +7,7 @@ import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 import HighlightOffIcon from '@mui/icons-material/HighlightOff';
 import RemoveCircleOutlineIcon from '@mui/icons-material/RemoveCircleOutline';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
+import { alpha } from '@mui/material/styles';
 import { visuallyHidden } from '@mui/utils';
 import BaseDrawer from '@/components/common/BaseDrawer';
 import ConversationHistory from '@/components/common/ConversationHistory';
@@ -19,6 +20,7 @@ import type {
   MetricResult,
   TestResultDetail,
 } from '@/utils/api-client/interfaces/test-results';
+import { BORDER_RADIUS } from '@/styles/theme';
 import { getEndpointFailure } from '@/utils/endpoint-failure';
 import {
   getEffectiveTestResultStatus,
@@ -184,9 +186,12 @@ function Side({
   name,
   trials,
   shown,
+  highlighted = false,
   ...rest
 }: {
   name: string;
+  /** The run that the page is about. */
+  highlighted?: boolean;
   trials: TestResultDetail[];
   /** The trial to open with. */
   shown?: TestResultDetail;
@@ -198,7 +203,18 @@ function Side({
   const hasTabs = trials.length > 1;
   const result = trials.find(({ id }) => id === chosenId) ?? shown;
   return (
-    <Box sx={{ minWidth: 0 }}>
+    <Box
+      sx={theme => ({
+        minWidth: 0,
+        p: 2.5,
+        border: 1,
+        borderColor: highlighted ? 'transparent' : 'divider',
+        borderRadius: BORDER_RADIUS.sm,
+        bgcolor: highlighted
+          ? alpha(theme.palette.primary.main, 0.08)
+          : undefined,
+      })}
+    >
       <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.5 }}>
         <Typography id={headingId} variant="subtitle1" component="h3">
           {name}
@@ -282,7 +298,7 @@ function Side({
   );
 }
 
-/** Every trial of one compared test, the baseline run beside the current one. */
+/** Every trial of one compared test, the current run beside the baseline. */
 export default function TrialsDrawer({
   open,
   test,
@@ -322,22 +338,23 @@ export default function TrialsDrawer({
                 xs: 'minmax(0, 1fr)',
                 md: 'repeat(2, minmax(0, 1fr))',
               },
-              gap: 4,
+              gap: 2,
               pt: 3,
               borderTop: 1,
               borderColor: 'divider',
             }}
           >
             <Side
-              name="Baseline"
-              trials={test.baselineResults}
-              shown={test.baseline}
+              name="Current"
+              highlighted
+              trials={test.currentResults}
+              shown={test.current}
               {...rest}
             />
             <Side
-              name="Current"
-              trials={test.currentResults}
-              shown={test.current}
+              name="Baseline"
+              trials={test.baselineResults}
+              shown={test.baseline}
               {...rest}
             />
           </Box>

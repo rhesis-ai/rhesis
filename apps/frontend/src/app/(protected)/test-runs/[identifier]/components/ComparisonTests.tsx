@@ -321,15 +321,15 @@ export default function ComparisonTests({
               {promptOf(chosen.current)}
             </Typography>
             <Side
-              name="Baseline"
-              result={chosen.baseline}
-              runs={chosen.baselineRuns}
-              replyOf={replyOf}
-            />
-            <Side
               name="Current"
               result={chosen.current}
               runs={chosen.currentRuns}
+              replyOf={replyOf}
+            />
+            <Side
+              name="Baseline"
+              result={chosen.baseline}
+              runs={chosen.baselineRuns}
               replyOf={replyOf}
             />
             <Button
