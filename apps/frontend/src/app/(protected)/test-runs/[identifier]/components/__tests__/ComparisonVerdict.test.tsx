@@ -49,6 +49,30 @@ describe('ComparisonVerdict', () => {
     expect(screen.getByText('Factual Accuracy: 90% → 40%')).toBeInTheDocument();
   });
 
+  it('shows the number behind the verdict, not the first one listed', () => {
+    render(
+      <ComparisonVerdict
+        comparison={comparison({
+          verdict: 'worse',
+          metrics: [
+            metric({
+              name: 'Passed every check',
+              verdict: 'not_distinguishable',
+            }),
+            metric({
+              name: 'Tone',
+              before: 0.9,
+              after: 0.4,
+              verdict: 'worse',
+            }),
+          ],
+        })}
+      />
+    );
+    expect(screen.getByText('Tone: 90% → 40%')).toBeInTheDocument();
+    expect(screen.queryByText(/Passed every check/)).not.toBeInTheDocument();
+  });
+
   it('says no clear change, within the noise band, with what would settle it', () => {
     const settle =
       'Run the new code again with repeats=6 to settle Factual Accuracy.';
