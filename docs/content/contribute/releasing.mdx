@@ -41,11 +41,9 @@ Before releasing, run the release scenarios on the release branch. In Claude Cod
 
 Switch to the release branch and run `[Release] 3. Deploy and publish` from it. It first checks that the release notes cover every change on the branch, match the docs changelog, and are approved if there was something to read. In an emergency, `skip_notes_check` releases without that check. The jobs then run in this order, and each one waits for the previous one:
 
-1. Pins prd's ArgoCD Applications under `kubernetes/clusters/prd/` to this release's commit and syncs them. See [`kubernetes/README.md`](https://github.com/rhesis-ai/rhesis/blob/main/kubernetes/README.md#production-promotion-gate) for why prd config is pinned to a commit instead of the release branch name.
-2. Copies the images staging ran into the production registry, unchanged, so production runs exactly what was tested.
-3. Pins the `rhesis` chart to the release commit and sets the image tags in a single write, then waits for production to be healthy. Production never runs new images on the old chart or the other way round.
-4. Creates and pushes the tags and creates a GitHub release for each component.
-5. Squash-merges the release pull request from step 2 into `main` if every check on it passed, so the version bumps, changelogs and the new version in `docker-compose.ghcr.yml` and the chart land on `main`. It merges only after publishing: the tags are cut from the release branch, and merging deletes it.
+1. Sets the cluster config, the chart and the image tags of production to what staging tested, in a single change, then waits for production to be healthy. Production runs the same images as staging, and never new images on the old chart or the other way round.
+2. Creates and pushes the tags and creates a GitHub release for each component.
+3. Squash-merges the release pull request from step 2 into `main` if every check on it passed, so the version bumps, changelogs and the new version in `docker-compose.ghcr.yml` and the chart land on `main`. It merges only after publishing: the tags are cut from the release branch, and merging deletes it.
 
 If the deploy fails, nothing is tagged or published: fix it on the release branch and run the workflow again. If a check on the pull request failed, or it conflicts with `main`, the workflow leaves it open and fails its last job. The release is already live then: review the failure and merge the pull request by hand.
 
