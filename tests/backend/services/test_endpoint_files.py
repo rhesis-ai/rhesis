@@ -103,7 +103,6 @@ class TestInjectFileContentIntoInput:
 
 
 _FILES_PATH = "rhesis.backend.app.services.endpoint.files"
-_PROVIDERS_PATH = "rhesis.backend.jobs.execution.executors.output_providers"
 # files.py imports resolve_model inside the function, so patch it at its source.
 _RESOLVE_MODEL = "rhesis.backend.app.utils.user_model_utils.resolve_model"
 _SDK_EXTRACTOR_PATH = "rhesis.sdk.services.extractor"

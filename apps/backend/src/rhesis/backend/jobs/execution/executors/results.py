@@ -71,36 +71,6 @@ def serialize_for_json(obj: Any) -> Any:
         return obj
 
 
-def check_existing_result(
-    db: Session,
-    test_config_id: str,
-    test_run_id: str,
-    test_id: str,
-    organization_id: str | None = None,
-    user_id: str | None = None,
-    trial_index: int = 0,
-) -> Optional[Dict[str, Any]]:
-    """Check if a result already exists for this test and trial of the run."""
-    filter_str = (
-        f"test_configuration_id eq {test_config_id} and "
-        f"test_run_id eq {test_run_id} and test_id eq {test_id} and "
-        f"trial_index eq {int(trial_index)}"
-    )
-    existing_results = test_result_crud.get_test_results(
-        db, limit=1, filter=filter_str, organization_id=organization_id, user_id=user_id
-    )
-
-    if not existing_results:
-        return None
-
-    existing_result = existing_results[0]
-    return {
-        "test_id": test_id,
-        "execution_time": existing_result.test_metrics.get("execution_time"),
-        "metrics": existing_result.test_metrics.get("metrics", {}),
-    }
-
-
 def _dedupe_target_interaction(processed_result: Dict) -> int:
     """Collapse ``target_interaction`` into a marker when it equals
     ``executions[-1]``.

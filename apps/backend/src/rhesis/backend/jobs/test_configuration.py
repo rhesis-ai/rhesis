@@ -36,8 +36,7 @@ logger = logging.getLogger(__name__)
 def _make_on_test_phase(self, test_run, org_id, user_id, project_id, total_tests):
     """Build the in-flight phase callback for the verdict grid's live columns.
 
-    Tracks generating/evaluating test ids locally (there is no shared
-    ExecutionContext between the batch and sequential paths) and emits a
+    Tracks generating/evaluating test ids and emits a
     TestRunProgressed tick on every transition -- cheap to call at this
     frequency because TestRunSink coalesces publishes per test run at 500ms;
     this call site is not where the volume reduction happens.

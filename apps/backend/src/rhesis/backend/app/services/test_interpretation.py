@@ -13,7 +13,7 @@ fix, and would do it silently.
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Mapping, Optional, Tuple, Union
+from typing import Any, Dict, Mapping, NamedTuple, Optional, Tuple, Union
 
 import jinja2
 from sqlalchemy.orm import Session
@@ -255,3 +255,39 @@ def ensure_contract(
         contract.confidence,
     )
     return contract
+
+
+class ContractResolution(NamedTuple):
+    contract: Optional[Dict[str, Any]]
+    usable: bool
+    # Why the contract can't be used, worded for the user; empty when it can.
+    reason: str = ""
+
+
+def unusable_contract_error(reason: str) -> str:
+    """The error an unscoreable multi-turn test reports instead of running."""
+    return f"The test was not run because it could not be scored. {reason}".strip()
+
+
+def resolve_multi_turn_contract(
+    db: Session, test: Any, user_id: Optional[str], model: Any = None
+) -> ContractResolution:
+    """The evaluation contract a multi-turn test is judged by, interpreted if it has to be.
+
+    ``model`` is the run's evaluation model; without one the user's default is resolved.
+    Like ``ensure_contract`` this changes the test but doesn't commit: the session's owner
+    does, and a test that isn't stored (an inline one) has nothing to commit.
+
+    A config with no ``goal`` was never a candidate for interpretation, so it is usable with
+    no contract and scored on the raw goal. Only an interpretation that came back unusable
+    is not: the test must then report an Error, never a verdict nobody should trust.
+    """
+    if not is_multi_turn_config(getattr(test, "test_configuration", None) or {}):
+        return ContractResolution(None, True)
+
+    evaluation_contract = ensure_contract(db, test, user_id=user_id, model=model)
+    usable, reason = contract_usability(evaluation_contract)
+    if not usable:
+        logger.warning("Test %s has no usable evaluation contract: %s", test.id, reason)
+        return ContractResolution(None, False, reason)
+    return ContractResolution(evaluation_contract.model_dump(mode="json", exclude_none=True), True)

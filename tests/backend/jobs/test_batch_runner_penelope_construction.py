@@ -68,7 +68,7 @@ async def test_string_execution_model_is_stamped_before_penelope_receives_it():
 @pytest.mark.asyncio
 async def test_no_execution_model_starts_no_penelope():
     """Penelope would build its own default: not the model the run chose. Each
-    multi-turn test reports an Error instead (see ``_run_multi_turn``)."""
+    multi-turn test reports an Error instead (see ``invocation._simulate``)."""
     ctx = _make_execution_context(
         execution_model=None,
         test_data={"t1": {"test": MagicMock()}},
@@ -93,21 +93,17 @@ async def test_no_execution_model_starts_no_penelope():
 
 @pytest.mark.asyncio
 async def test_a_multi_turn_test_without_penelope_reports_an_error():
-    from rhesis.backend.jobs.execution.batch.invocation import _run_multi_turn
+    from rhesis.backend.jobs.execution.batch.invocation import get_output
     from rhesis.backend.jobs.execution.constants import NO_EXECUTION_MODEL_ERROR
 
-    test = MagicMock()
-    test.test_configuration = {"goal": "Book a flight"}
-
     with patch(
-        "rhesis.backend.jobs.execution.batch.invocation.resolve_contract_lazy"
-    ) as resolve_contract:
-        result = await _run_multi_turn(_make_execution_context(), test, "t1", {}, [], None)
+        "rhesis.backend.jobs.execution.batch.invocation.is_multi_turn_test", return_value=True
+    ):
+        output = await get_output(_make_execution_context(), MagicMock(), "t1")
 
-    resolve_contract.assert_not_called()
-    assert result["output"] == {"status": "error", "error": NO_EXECUTION_MODEL_ERROR}
-    assert result["contract_usable"] is False
-    assert result["penelope_metrics"] == {}
+    assert output.response == {"status": "error", "error": NO_EXECUTION_MODEL_ERROR}
+    assert output.scoreable is False
+    assert output.metrics == {}
 
 
 @pytest.mark.asyncio

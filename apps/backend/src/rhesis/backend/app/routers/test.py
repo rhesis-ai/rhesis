@@ -17,6 +17,8 @@ from rhesis.backend.app.crud import file as file_crud
 from rhesis.backend.app.crud import test as test_crud
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.dependencies import (
+    OffLoopSession,
+    get_off_loop_tenant_session,
     get_tenant_context,
     get_tenant_db_session,
     per_user_rate_limit,
@@ -537,7 +539,7 @@ def _check_execution_prerequisites(
 )
 async def execute_test_endpoint(
     request: schemas.TestExecuteRequest,
-    db: Session = Depends(get_tenant_db_session),
+    db: OffLoopSession = Depends(get_off_loop_tenant_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
     _quota_gate: Organization = Depends(require_quota(QuotaResource.TEST_EXECUTIONS)),
@@ -568,7 +570,7 @@ async def execute_test_endpoint(
     **Returns:**
     - `test_id`: Test identifier
     - `prompt_id`: Prompt identifier (single-turn only)
-    - `execution_time`: Execution time in milliseconds
+    - `execution_time`: Milliseconds it took to get the output, without the scoring
     - `test_output`: Raw endpoint output (always returned)
     - `test_metrics`: Evaluated metrics (only if evaluate_metrics=True)
     - `status`: Pass/Fail/Error/Pending status

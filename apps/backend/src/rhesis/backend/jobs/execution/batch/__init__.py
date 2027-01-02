@@ -1,13 +1,7 @@
-"""
-Batch async execution engine for test sets.
+"""Runs a test run's tests in one job, whatever their type and the run's mode.
 
-Replaces the Celery chord fan-out with a single Celery task that runs all
-tests concurrently using asyncio.gather() with a configurable semaphore.
-One Celery task = one worker slot per test set.
-
-Public API:
-    execute_tests_as_batch  — called from orchestration.py
-    ExecutionContext         — re-exported for type hints
+Everything is loaded first, then the tests run on one event loop (``runner.py``), then the
+results are collected.
 """
 
 import logging
@@ -94,7 +88,7 @@ def _persist_error_record(ctx: "ExecutionContext", db, result: dict) -> None:
         return
 
     message = result.get("error", "Execution failed")
-    # Mirrors the ErrorResponse shape the primary path stores (``_run_single_turn``
+    # Mirrors the ErrorResponse shape the primary path stores (``_call_endpoint``
     # persists the invoker dict verbatim), so ``test_output.error`` means the same
     # thing however the row was written: a boolean flag, with the human text in
     # ``output``/``message``. It previously held the message here and a bool there,
@@ -198,11 +192,11 @@ def _run_trials(
     """Run every test once per trial, trial by trial, so a stopped run has whole trials."""
     results: List[Dict[str, Any]] = []
     # A finished test's data is dropped from ctx, so each trial starts from a copy.
-    test_data, input_files = dict(ctx.test_data), dict(ctx.input_files)
+    test_data = dict(ctx.test_data)
     for trial_index in range(trials):
         if trial_index and (ctx.deadline_exceeded or is_task_revoked(ctx.celery_task_id)):
             break
-        ctx.test_data, ctx.input_files = dict(test_data), dict(input_files)
+        ctx.test_data = dict(test_data)
         ctx.trial_index = trial_index
         ctx.existing_result_ids = ctx.existing_by_trial.get(trial_index, set())
         batch = run_on_thread_loop(
@@ -221,12 +215,15 @@ def execute_tests_as_batch(
     test_run: TestRun,
     tests: List[Test],
     reference_test_run_id: Optional[str] = None,
-    trace_id: Optional[str] = None,
     on_progress=None,
     on_emit=None,
     on_test_phase=None,
+    execution_mode: ExecutionMode = ExecutionMode.PARALLEL,
 ) -> Dict[str, Any]:
-    """Three-phase batch execution: pre-fetch, asyncio.gather, trigger results."""
+    """Load what the run needs, run its tests, and have the results collected.
+
+    A sequential run calls the endpoint for one test at a time, whatever concurrency is set.
+    """
     from rhesis.backend.app.services.test_set import run_trials
     from rhesis.backend.jobs.execution.shared import (
         create_execution_result,
@@ -242,10 +239,9 @@ def execute_tests_as_batch(
     update_test_run_start(
         session,
         test_run,
-        ExecutionMode.PARALLEL,
+        execution_mode,
         total_tests,
         start_time,
-        batch_mode=True,
     )
 
     # Phase 1: Pre-fetch all shared data while we still have a DB session.
@@ -255,11 +251,12 @@ def execute_tests_as_batch(
         test_run,
         tests,
         reference_test_run_id=reference_test_run_id,
-        trace_id=trace_id,
     )
     # Capture the Celery task ID for cooperative cancellation in the async loop.
     ctx.celery_task_id = (test_run.attributes or {}).get("task_id")
     ctx.deadline = deadline
+    if execution_mode == ExecutionMode.SEQUENTIAL:
+        ctx.batch_concurrency = 1
 
     # Flush any pending writes (e.g. auth token refresh) and release the DB
     # connection back to the pool.  All needed data lives in ctx (models are
@@ -298,7 +295,7 @@ def execute_tests_as_batch(
         # rejected the call, so folding it into "succeeded" hides the only fact that
         # matters when an entire run comes back empty.
         if endpoint_errors:
-            parts.append(f"{endpoint_errors} rejected by endpoint")
+            parts.append(f"{endpoint_errors} endpoint errors")
         if cancelled:
             parts.append(f"{cancelled} cancelled")
         on_emit(f"Batch complete: {', '.join(parts)}")
@@ -334,8 +331,7 @@ def execute_tests_as_batch(
         test_run,
         test_config,
         total_tests,
-        ExecutionMode.PARALLEL,
+        execution_mode,
         execution_time_total=wall_time_ms,
-        batch_mode=True,
         **({"status": "cancelled"} if was_cancelled else {}),
     )

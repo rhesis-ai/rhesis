@@ -29,7 +29,8 @@ from rhesis.backend.app.services.endpoint_report import unreported_targets
 from rhesis.backend.app.services.evaluation_settings import (
     resolve_project_evaluation_timeout,
 )
-from rhesis.backend.app.services.run_models import resolve_run_models
+from rhesis.backend.app.services.run_models import RunModels, resolve_run_models
+from rhesis.backend.app.services.test_interpretation import ContractResolution
 from rhesis.backend.jobs.execution.shared import PER_TEST_TIMEOUT_ERROR
 from rhesis.backend.metrics.applicability import needs_model
 from rhesis.backend.metrics.metric_config import metric_model_to_config
@@ -38,6 +39,9 @@ from rhesis.sdk.metrics import MetricConfig
 logger = logging.getLogger(__name__)
 
 DEFAULT_BATCH_CONCURRENCY = 10
+# Tests scored at once when the run calls its endpoint for fewer: a sequential run scores
+# in the background while the next test runs.
+MIN_SCORING_CONCURRENCY = 5
 # The floor for the per-test limit: multi-turn tests make several endpoint calls, so a
 # fast endpoint still gets this much. The margin covers retry backoff around one call;
 # metric evaluation runs after the per-test limit, so it needs no room here.
@@ -199,19 +203,22 @@ def timeout_warnings(ctx: "ExecutionContext", test_count: int) -> List[str]:
             f"{test_count} tests at {ctx.batch_concurrency} at a time, up to "
             f"{ctx.per_test_timeout}s each, can take {worst_case}s, longer than the "
             f"run time limit of {limits.execution_time_limit}s (EXECUTION_TIME_LIMIT). "
-            "Tests still running then are stopped. Split the test set or raise "
-            "batch_concurrency."
+            "Tests still running then are stopped. Split the test set or run more "
+            "tests at a time."
         )
     return warnings
 
 
 @dataclass
 class ExecutionContext:
-    """Pre-fetched shared data for all tests in a batch."""
+    """Pre-fetched shared data for all tests in a batch.
 
-    test_config: TestConfiguration
-    test_run: TestRun
-    test_set: TestSet
+    A test tried outside a run (``prefetch_single_test``) has no configuration, run or set.
+    """
+
+    test_config: Optional[TestConfiguration]
+    test_run: Optional[TestRun]
+    test_set: Optional[TestSet]
     endpoint: Endpoint
     organization_id: str
     user_id: Optional[str]
@@ -234,6 +241,8 @@ class ExecutionContext:
     metric_models: Dict[str, Any] = field(default_factory=dict)
     test_data: Dict[str, Any] = field(default_factory=dict)
     input_files: Dict[str, List] = field(default_factory=dict)
+    # Each multi-turn test's evaluation contract, resolved once per run.
+    contracts: Dict[str, ContractResolution] = field(default_factory=dict)
     # Tests with attached input files; None (unknown) means look up every test.
     tests_with_files: Optional[Set[str]] = None
     # Set while run_batch runs (batch/writer.py); saves each test on one shared session.
@@ -253,7 +262,6 @@ class ExecutionContext:
     reference_test_run_id: Optional[str] = None
     # A re-score's stored test_output per test, replayed instead of calling the endpoint.
     stored_outputs: Optional[Dict[str, Dict[str, Any]]] = None
-    trace_id: Optional[str] = None
     invoke_max_attempts: int = DEFAULT_INVOKE_MAX_ATTEMPTS
     invoke_retry_min_wait: float = DEFAULT_INVOKE_RETRY_MIN_WAIT
     invoke_retry_max_wait: float = DEFAULT_INVOKE_RETRY_MAX_WAIT
@@ -261,6 +269,9 @@ class ExecutionContext:
     celery_task_id: Optional[str] = None
     # How many recovery passes to run after the main batch (0 = no retries).
     recovery_rounds: int = DEFAULT_RECOVERY_ROUNDS
+    # Passes still to come after the current one. With none, a temporary failure is the
+    # test's result.
+    rounds_left: int = 0
     # Snapshot of test_data taken before the main pass, used to persist error
     # records after the batch for tests that failed without a DB row.
     test_data_snapshot: Dict[str, Any] = field(default_factory=dict)
@@ -280,6 +291,11 @@ class ExecutionContext:
         return self.metric_configs
 
     @property
+    def scoring_concurrency(self) -> int:
+        """How many tests are scored at once."""
+        return max(self.batch_concurrency, MIN_SCORING_CONCURRENCY)
+
+    @property
     def has_metrics(self) -> bool:
         """True if any test has metric configs to evaluate."""
         return bool(self.metric_configs) or bool(self.per_test_metric_configs)
@@ -290,6 +306,34 @@ def _all_configs(
 ) -> List[MetricConfig]:
     """Every metric config in the batch, shared and per-test."""
     return [*metric_configs, *(c for configs in per_test_metric_configs.values() for c in configs)]
+
+
+def _convert_metrics(metrics: List[Any], label: str) -> List[MetricConfig]:
+    """The metrics as configs, which stay readable once the session is closed."""
+    configs = []
+    for metric in metrics:
+        try:
+            configs.append(metric_model_to_config(metric))
+        except Exception as e:
+            logger.warning(
+                f"Failed to convert metric {getattr(metric, 'id', '?')} "
+                f"to MetricConfig for {label}: {e}"
+            )
+    return configs
+
+
+def _connector_metric_sender(endpoint: Endpoint, organization_id: str) -> Any:
+    from rhesis.backend.app.services.connector.metric_sender import build_connector_metric_sender
+
+    try:
+        return build_connector_metric_sender(
+            str(endpoint.project_id) if endpoint.project_id else None,
+            endpoint.environment,
+            organization_id,
+        )
+    except Exception as e:
+        logger.warning(f"Failed to build connector metric sender: {e}")
+        return None
 
 
 def _resolve_metric_judge_models(
@@ -367,7 +411,7 @@ def _prefetch_tests(
         .with_related(
             include(Test.prompt),
             include(Test.requirement, Requirement.metrics),
-            # test_type decides which executor each test gets; loaded before the
+            # test_type decides how each test runs; loaded before the
             # tests are expunged.
             include(Test.test_type),
             include(Test.category),
@@ -401,7 +445,6 @@ def prefetch_execution_context(
     test_run: TestRun,
     tests: List[Test],
     reference_test_run_id: Optional[str] = None,
-    trace_id: Optional[str] = None,
 ) -> ExecutionContext:
     """Pre-fetch all shared data in a single session before async execution."""
     from rhesis.backend.app.crud import endpoint as endpoint_crud
@@ -473,18 +516,6 @@ def prefetch_execution_context(
         from rhesis.backend.jobs.execution.executors.metrics import (
             prepare_metric_configs,
         )
-
-        def _convert_metrics(metric_models, label):
-            configs = []
-            for m in metric_models:
-                try:
-                    configs.append(metric_model_to_config(m))
-                except Exception as conv_err:
-                    logger.warning(
-                        f"Failed to convert metric {getattr(m, 'id', '?')} "
-                        f"to MetricConfig for {label}: {conv_err}"
-                    )
-            return configs
 
         sample_test = tests[0] if tests else None
         if sample_test:
@@ -583,20 +614,8 @@ def prefetch_execution_context(
 
         stored_outputs = get_stored_outputs_for_run(session, reference_test_run_id, organization_id)
 
-    # Build connector metric sender
-    connector_metric_sender = None
-    try:
-        from rhesis.backend.jobs.execution.executors.runners import (
-            _build_connector_metric_sender,
-        )
-
-        project_id = str(endpoint.project_id) if endpoint.project_id else None
-        environment = endpoint.environment
-        connector_metric_sender = _build_connector_metric_sender(
-            project_id, environment, organization_id
-        )
-    except Exception as e:
-        logger.warning(f"Failed to build connector metric sender: {e}")
+    connector_metric_sender = _connector_metric_sender(endpoint, organization_id)
+    project_id = str(endpoint.project_id) if endpoint.project_id else None
 
     execution_options = resolve_execution_options(
         attrs, str(test_config.id), effective_endpoint_timeout(endpoint)
@@ -638,6 +657,65 @@ def prefetch_execution_context(
         unreported_targets=unreported,
         reference_test_run_id=reference_test_run_id,
         stored_outputs=stored_outputs,
-        trace_id=trace_id,
         **execution_options,
     )
+
+
+def prefetch_single_test(
+    session: Session,
+    test: Any,
+    endpoint: Endpoint,
+    organization_id: str,
+    user_id: str,
+    run_models: RunModels,
+    metrics: List[Any],
+) -> ExecutionContext:
+    """The context to run one test outside a run, with nothing left to read.
+
+    The endpoint is called once and there is no recovery round: a client is waiting. *test*
+    may be an inline one without a row, so its contract is resolved from the object itself.
+    """
+    from rhesis.backend.app.services.endpoint.files import load_test_files
+    from rhesis.backend.app.services.invokers.auth.manager import AuthenticationManager
+    from rhesis.backend.app.services.test_interpretation import resolve_multi_turn_contract
+    from rhesis.backend.jobs.execution.executors.metrics import prepare_metric_configs
+    from rhesis.backend.jobs.execution.modes import is_multi_turn_test
+
+    test_id = str(test.id)
+    project_id = str(endpoint.project_id) if endpoint.project_id else None
+    AuthenticationManager.prefetch_token(session, endpoint)
+
+    text_model = _resolve_text_model(session, user_id, run_models.evaluation)
+    contracts = {}
+    if is_multi_turn_test(test) and run_models.execution:
+        contracts[test_id] = resolve_multi_turn_contract(
+            session, test, user_id, text_model or run_models.evaluation
+        )
+
+    configs: List[MetricConfig] = []
+    if metrics:
+        configs = _convert_metrics(prepare_metric_configs(metrics, test_id), f"test {test_id}")
+
+    context = ExecutionContext(
+        test_config=None,
+        test_run=None,
+        test_set=None,
+        endpoint=endpoint,
+        organization_id=organization_id,
+        user_id=user_id,
+        project_id=project_id,
+        execution_model=run_models.execution,
+        evaluation_model=run_models.evaluation,
+        evaluation_text_model=text_model,
+        evaluation_timeout=resolve_project_evaluation_timeout(session, project_id),
+        metric_configs=configs,
+        metric_models=_resolve_metric_judge_models(session, organization_id, configs, {}),
+        input_files={test_id: load_test_files(session, test.id, organization_id)},
+        contracts=contracts,
+        connector_metric_sender=_connector_metric_sender(endpoint, organization_id),
+        unreported_targets=unreported_targets(endpoint),
+        invoke_max_attempts=1,
+        recovery_rounds=0,
+    )
+    session.expunge(endpoint)
+    return context

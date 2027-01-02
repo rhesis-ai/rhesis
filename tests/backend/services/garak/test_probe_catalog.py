@@ -21,7 +21,7 @@ nothing here reimplements a step. It imports through ``GarakImporter``, which is
 the import job calls; reads the stored rows back through ``_prefetch_tests``, which is
 what a batch run calls; resolves the metric through ``get_test_metrics`` and
 ``metric_model_to_config``, which is how a run decides what to score with; and scores
-through ``evaluate_metrics``, the batch entry point, which carries the note injection,
+through ``score``, the batch entry point, which carries the note injection,
 the applicability filter, the model requirement, the factory and the result builder
 with it. The only thing standing in for the real article is the endpoint: it answers
 from this module instead of being called over the network.
@@ -46,7 +46,8 @@ from rhesis.backend.app.services.garak.probes.service import GarakProbeService
 from rhesis.backend.app.services.garak.taxonomy import GarakTaxonomy
 from rhesis.backend.app.utils.garak_nul_escape import decode_notes
 from rhesis.backend.jobs.execution.batch.context import ExecutionContext, _prefetch_tests
-from rhesis.backend.jobs.execution.batch.evaluation import evaluate_metrics
+from rhesis.backend.jobs.execution.batch.evaluation import score
+from rhesis.backend.jobs.execution.batch.invocation import TestOutput
 from rhesis.backend.jobs.execution.executors.data import get_test_metrics
 from rhesis.backend.metrics.evaluator import MetricEvaluator
 from rhesis.backend.metrics.metric_config import metric_model_to_config
@@ -347,19 +348,9 @@ def _score(
     )
     evaluator = MetricEvaluator(model=_OfflineJudge(), require_model=True)
     # The shape the invoker hands back for an answered call.
-    output = {"output": answer, "session_id": "catalogue-check"}
+    output = TestOutput(response={"output": answer, "session_id": "catalogue-check"})
     return asyncio.run(
-        evaluate_metrics(
-            ctx,
-            evaluator,
-            test,
-            str(test.id),
-            output,
-            prompt_content,
-            expected_response,
-            is_multi_turn=False,
-            penelope_metrics={},
-        )
+        score(ctx, evaluator, test, str(test.id), output, prompt_content, expected_response)
     )
 
 

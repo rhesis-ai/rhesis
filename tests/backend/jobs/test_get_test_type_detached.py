@@ -75,8 +75,8 @@ class TestGetTestTypeDetached:
     def test_detached_instance_still_resolves_multi_turn(self, multi_turn_test, test_db: Session):
         """The batch path's exact sequence: resolve, expunge, resolve again.
 
-        Regression: this returned Single-Turn, routing Multi-Turn tests through
-        SingleTurnTestExecutor with an empty prompt.
+        Regression: this returned Single-Turn, running Multi-Turn tests as
+        Single-Turn ones with an empty prompt.
         """
         assert get_test_type(multi_turn_test) == TestType.MULTI_TURN
 

@@ -1,206 +1,154 @@
-"""
-Metric evaluation for batch tests.
-"""
+"""Scoring a test's output. The test's type decides the trace and what is expected of it."""
 
 import asyncio
+import dataclasses
 import logging
-from typing import Any, Callable, Dict, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.services.invokers.tracing import DeferredTraceData
 from rhesis.backend.app.utils.garak_nul_escape import decode_notes
-from rhesis.backend.app.utils.response_extractor import (
-    get_http_error_status_code,
-    has_endpoint_failure_in_result,
-)
+from rhesis.backend.app.utils.response_extractor import normalize_context_to_list
 from rhesis.backend.jobs.execution.batch.context import ExecutionContext
+from rhesis.backend.jobs.execution.batch.invocation import TestOutput
 from rhesis.backend.jobs.execution.constants import PENELOPE_EVALUATED_METRICS
 from rhesis.backend.jobs.execution.evaluation import (
+    conversation_expectations,
+    conversation_trace,
+    response_trace,
     stored_contract_for_rescore,
     with_default_goal_metric,
 )
+from rhesis.backend.jobs.execution.modes import is_multi_turn_test
 from rhesis.backend.metrics.applicability import expected_tool_calls
 
 logger = logging.getLogger(__name__)
 
 
-async def evaluate_metrics(
+def has_metrics_to_score(ctx: ExecutionContext, test: Test, test_id: str) -> bool:
+    """Whether scoring the test would call a metric. A re-scored conversation always has one:
+    its goal, which Penelope judged in the original run."""
+    if ctx.get_metric_configs_for_test(test_id):
+        return True
+    return ctx.stored_outputs is not None and is_multi_turn_test(test)
+
+
+async def score(
     ctx: ExecutionContext,
     evaluator: Any,
     test: Test,
     test_id: str,
-    output: Dict[str, Any],
-    prompt_content: str,
-    expected_response: str,
-    is_multi_turn: bool,
-    penelope_metrics: Dict[str, Any],
+    output: TestOutput,
+    prompt_content: str = "",
+    expected_response: str = "",
     on_emit: Optional[Callable[[str], None]] = None,
-    deferred_traces: Sequence[Any] = (),
 ) -> Dict[str, Any]:
-    """Run async metric evaluation, returning merged results.
+    """The test's metric results: those that came with its output, and the rest scored now.
 
-    ``deferred_traces`` are this test's invocation spans, not yet written: metrics that read
-    the trace see them until they are.
+    Nothing is scored when the output can't be. A failure is logged and leaves the results
+    that came with the output. Metrics aren't narrated one by one: at 4 to 7 per test that
+    made tens of thousands of activity rows for a large run.
     """
-    # A failed invocation is not a model answer; do not score metrics against it.
-    if has_endpoint_failure_in_result(output):
-        status_code = get_http_error_status_code(output)
-        logger.info(
-            f"[BATCH] Endpoint failure for test {test_id} "
-            f"(status_code={status_code}); skipping metrics"
-        )
+    if not output.scoreable:
         return {}
-
-    # No per-metric on_emit narration here: at 4-7 metrics/test this was
-    # producing ~28,000 ActivityLogged events (each opening its own DB
-    # session) for a single 4,000-test run. The batch-level progress line in
-    # runner.py's _tracked already narrates per-test completion.
-    metrics_results = dict(penelope_metrics)
-    test_metric_configs = ctx.get_metric_configs_for_test(test_id)
-    unsaved_spans = [
-        span
-        for deferred in deferred_traces
-        if isinstance(deferred, DeferredTraceData)
-        for span in deferred.spans
-    ]
+    results = dict(output.metrics)
+    if evaluator is None or not has_metrics_to_score(ctx, test, test_id):
+        return results
     try:
-        if is_multi_turn:
-            metrics_results.update(
-                await _evaluate_multi_turn_metrics(
-                    ctx,
-                    evaluator,
-                    test,
-                    output,
-                    test_metric_configs,
-                    unsaved_spans=unsaved_spans,
-                )
-            )
+        configs, contract = _configs_and_contract(ctx, test, test_id, output)
+        if not configs:
+            return results
+        if is_multi_turn_test(test):
+            trace, expectations = await _conversation_inputs(ctx, test, output, contract)
         else:
-            metrics_results.update(
-                await _evaluate_single_turn_metrics(
-                    ctx,
-                    evaluator,
-                    test,
-                    output,
-                    prompt_content,
-                    expected_response,
-                    test_metric_configs,
-                    unsaved_spans=unsaved_spans,
-                )
+            trace, expectations = _response_inputs(
+                ctx, test, output, prompt_content, expected_response
             )
+        # A conversation with no turns leaves nothing to evaluate.
+        if trace is not None:
+            results.update(await evaluator.a_evaluate(configs, trace, expectations))
     except Exception as e:
         logger.error(f"[BATCH] Metric eval failed for {test_id}: {e}", exc_info=True)
         if on_emit:
             on_emit(f"  Metric evaluation failed: {e}")
-    return metrics_results
+    return results
 
 
-async def _evaluate_multi_turn_metrics(
-    ctx: ExecutionContext,
-    evaluator: Any,
-    test: Test,
-    output: Dict[str, Any],
-    metric_configs: list,
-    on_metric_complete: Any = None,
-    unsaved_spans: Sequence[Any] = (),
-) -> Dict[str, Any]:
-    from rhesis.backend.jobs.execution.evaluation import (
-        conversation_expectations,
-        conversation_trace,
-    )
+def _configs_and_contract(
+    ctx: ExecutionContext, test: Test, test_id: str, output: TestOutput
+) -> Tuple[List[Any], Optional[Dict[str, Any]]]:
+    """The metrics to score, and the contract a conversation is judged by. The evaluator
+    leaves out the metrics that don't apply to the test."""
+    configs = list(ctx.get_metric_configs_for_test(test_id))
+    contract = output.contract
+    if is_multi_turn_test(test):
+        if ctx.stored_outputs is None:
+            configs = [c for c in configs if c.class_name not in PENELOPE_EVALUATED_METRICS]
+        else:
+            # Penelope isn't running, so score the goal as it would.
+            usable, contract = stored_contract_for_rescore(test, output.response)
+            if not usable:
+                return [], None
+            configs = with_default_goal_metric(configs)
+    return _inject_probe_notes(configs, decode_notes(test.test_metadata)), contract
 
-    test_config_data = test.test_configuration or {}
 
-    # The evaluator leaves out the metrics that can't judge a conversation.
-    filtered_configs = list(metric_configs)
-    instructions: Optional[str] = None
-    contract: Optional[Dict[str, Any]] = None
-    if ctx.stored_outputs is None:
-        filtered_configs = [
-            mc for mc in filtered_configs if mc.class_name not in PENELOPE_EVALUATED_METRICS
-        ]
-    else:
-        # A re-score: Penelope is not running, so score the goal as it would.
-        usable, contract = stored_contract_for_rescore(test, output)
-        if not usable:
-            return {}
-        filtered_configs = with_default_goal_metric(filtered_configs)
-        instructions = test_config_data.get("instructions") or ""
+def _endpoint_project(ctx: ExecutionContext) -> Optional[str]:
+    return str(ctx.endpoint.project_id) if ctx.endpoint.project_id else None
 
-    if not filtered_configs:
-        return {}
 
-    # Read here, after the checks above, so a test with nothing to score reads nothing. The
-    # read blocks, so it runs off the event loop.
+def _unsaved_spans(output: TestOutput) -> List[Any]:
+    """The output's spans, which metrics that read the trace see before they are saved."""
+    return [
+        span
+        for trace in output.traces
+        if isinstance(trace, DeferredTraceData)
+        for span in trace.spans
+    ]
+
+
+async def _conversation_inputs(
+    ctx: ExecutionContext, test: Test, output: TestOutput, contract: Optional[Dict[str, Any]]
+) -> Tuple[Any, Any]:
+    config = test.test_configuration or {}
+    # Reads the database, so off the event loop.
     trace = await asyncio.to_thread(
         conversation_trace,
-        output,
+        output.response,
         ctx.organization_id,
-        str(ctx.endpoint.project_id) if ctx.endpoint.project_id else None,
+        _endpoint_project(ctx),
         ctx.user_id,
-        unsaved_spans,
+        _unsaved_spans(output),
     )
-    # A conversation with no turns leaves nothing to evaluate.
-    if trace is None:
-        return {}
-
-    return await evaluator.a_evaluate(
-        filtered_configs,
-        trace,
-        conversation_expectations(test_config_data, instructions=instructions, contract=contract),
-        on_metric_complete=on_metric_complete,
-    )
+    return trace, conversation_expectations(config, config.get("instructions") or "", contract)
 
 
-async def _evaluate_single_turn_metrics(
+def _response_inputs(
     ctx: ExecutionContext,
-    evaluator: Any,
-    test: Any,
-    output: Dict[str, Any],
+    test: Test,
+    output: TestOutput,
     prompt_content: str,
     expected_response: str,
-    metric_configs: list,
-    on_metric_complete: Any = None,
-    unsaved_spans: Sequence[Any] = (),
-) -> Dict[str, Any]:
+) -> Tuple[Any, Any]:
     from rhesis.backend.app.services.telemetry.evaluation_trace import evaluation_trace_loader
-    from rhesis.backend.app.utils.response_extractor import normalize_context_to_list
-    from rhesis.backend.jobs.execution.evaluation import response_trace
     from rhesis.sdk.metrics import Expectations
-
-    raw_context = output.get("context") if isinstance(output, dict) else None
-
-    # Inject probe-level notes (e.g. trigger strings for Garak probe-coupled detectors)
-    # directly into the metric configs so the metric has them at construction time.
-    # This avoids threading probe context through the generic evaluator interface.
-    garak_notes = decode_notes(test.test_metadata) if test else None
-    metric_configs = _inject_probe_notes(metric_configs, garak_notes)
-
-    # The evaluator leaves out the metrics that judge a conversation.
-    if not metric_configs:
-        return {}
 
     trace = response_trace(
         prompt_content,
-        output,
-        normalize_context_to_list(raw_context),
+        output.response,
+        normalize_context_to_list(output.response.get("context")),
         evaluation_trace_loader(
-            output,
+            output.response,
             ctx.organization_id,
-            str(ctx.endpoint.project_id) if ctx.endpoint.project_id else None,
+            _endpoint_project(ctx),
             ctx.user_id,
-            unsaved_spans,
+            _unsaved_spans(output),
         ),
     )
-    return await evaluator.a_evaluate(
-        metric_configs,
-        trace,
-        Expectations(
-            # A test with no expected response has none to compare with, not an empty one.
-            response=expected_response or None,
-            tool_calls=expected_tool_calls(getattr(test, "test_configuration", None)),
-        ),
-        on_metric_complete=on_metric_complete,
+    return trace, Expectations(
+        # A test with no expected response has none to compare with, not an empty one.
+        response=expected_response or None,
+        tool_calls=expected_tool_calls(test.test_configuration),
     )
 
 
@@ -224,8 +172,6 @@ def _inject_probe_notes(metric_configs: list, probe_notes: Optional[Dict[str, An
         if evaluation_prompt and is_context_required(evaluation_prompt):
             existing_params = config.parameters or {}
             if "probe_notes" not in existing_params:
-                import dataclasses
-
                 updated_params = {**existing_params, "probe_notes": probe_notes}
                 config = dataclasses.replace(config, parameters=updated_params)
         result.append(config)

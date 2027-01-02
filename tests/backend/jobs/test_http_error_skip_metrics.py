@@ -13,11 +13,22 @@ from rhesis.backend.app.utils.response_extractor import (
     has_http_error_in_result,
     is_http_error_response,
 )
-from rhesis.backend.jobs.execution.batch.evaluation import evaluate_metrics
+from rhesis.backend.jobs.execution.batch.evaluation import score
+from rhesis.backend.jobs.execution.batch.invocation import get_output
 from rhesis.backend.jobs.execution.executors.metrics import determine_status_from_metrics
-from rhesis.backend.jobs.execution.executors.output_providers import TestOutput
-from rhesis.backend.jobs.execution.executors.runners import MultiTurnRunner, SingleTurnRunner
 from rhesis.backend.jobs.execution.penelope_target import BackendEndpointTarget
+from tests.backend.jobs.execution_doubles import (
+    NO_CONTRACT,
+    TEST_ID,
+    endpoint_answers,
+    make_context,
+    make_evaluator,
+    make_penelope,
+    metric,
+    multi_turn_test,
+    penelope_target,
+    single_turn_test,
+)
 
 
 def _multi_turn_trace_with_first_http_error(status_code: int = 503) -> dict:
@@ -261,157 +272,45 @@ class TestHasHttpErrorInResult:
         assert not has_http_error_in_result(trace)
 
 
-class TestSingleTurnRunnerSkipsHttpErrorMetrics:
-    @pytest.mark.asyncio
-    async def test_skips_metrics_on_http_error(self):
-        http_error = {
-            "error": True,
-            "error_type": "http_error",
-            "status_code": 405,
-            "message": "Method Not Allowed",
-            "output": "Method Not Allowed",
-        }
-        mock_provider = MagicMock()
-        mock_provider.get_output = AsyncMock(
-            return_value=TestOutput(
-                response=http_error,
-                execution_time=12.5,
-                source="live",
-            )
+class TestAnHttpErrorIsNotScored:
+    """A rejected call is not an answer, so the result is an Error and not a Fail."""
+
+    async def _metrics(self, test, output):
+        evaluator = make_evaluator({"Accuracy": {"is_successful": False}})
+        ctx = make_context(metric_configs=[metric()])
+        results = await score(ctx, evaluator, test, TEST_ID, output)
+        evaluator.a_evaluate.assert_not_called()
+        return results
+
+    async def test_single_turn(self):
+        test = single_turn_test()
+        rejected = ErrorResponse(
+            error_type="http_error",
+            output="Method Not Allowed",
+            message="Method Not Allowed",
+            status_code=405,
         )
+        with endpoint_answers(rejected):
+            output = await get_output(make_context(), test, TEST_ID)
 
-        mock_test = MagicMock()
-        mock_test.id = "test-1"
-        mock_metric = MagicMock()
-        mock_metric.class_name = "SomeMetric"
-
-        evaluate_mock = MagicMock()
-        with (
-            patch(
-                "rhesis.backend.jobs.execution.executors.runners.get_test_metrics",
-                return_value=[mock_metric],
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.runners.prepare_metric_configs",
-                return_value=[mock_metric],
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.runners.evaluate_single_turn_metrics",
-                evaluate_mock,
-            ),
-        ):
-            runner = SingleTurnRunner()
-            exec_time, result, metrics = await runner.run(
-                db=MagicMock(),
-                test=mock_test,
-                endpoint_id="ep-1",
-                organization_id="org-1",
-                user_id="user-1",
-                prompt_content="hello",
-                expected_response="",
-                evaluate_metrics=True,
-                output_provider=mock_provider,
-            )
-
-        evaluate_mock.assert_not_called()
-        assert exec_time == 12.5
-        assert result == http_error
+        assert output.response["status_code"] == 405
+        assert output.endpoint_failure["status_code"] == 405
+        metrics = await self._metrics(test, output)
         assert metrics == {}
         assert determine_status_from_metrics(metrics) == TestResultStatus.ERROR.value
 
-
-class TestMultiTurnRunnerSkipsHttpErrorMetrics:
-    @pytest.mark.asyncio
-    async def test_skips_metrics_when_first_message_is_http_error(self):
+    async def test_first_message_of_a_conversation(self):
+        test = multi_turn_test()
         trace = _multi_turn_trace_with_first_http_error(503)
-        mock_provider = MagicMock()
-        mock_provider.get_output = AsyncMock(
-            return_value=TestOutput(
-                response=trace,
-                execution_time=42.0,
-                source="live",
-                metrics={"Goal Achievement": {"is_successful": False}},
-            )
-        )
+        penelope = make_penelope(trace, trace.pop("metrics"))
+        ctx = make_context(contracts={TEST_ID: NO_CONTRACT})
+        with penelope_target():
+            output = await get_output(ctx, test, TEST_ID, penelope_agent=penelope)
 
-        evaluate_mock = MagicMock(return_value={"Extra": {"is_successful": False}})
-        with (
-            patch(
-                "rhesis.backend.jobs.execution.executors.runners._get_endpoint_routing",
-                return_value=(None, None),
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.runners.evaluate_multi_turn_metrics",
-                evaluate_mock,
-            ),
-        ):
-            runner = MultiTurnRunner()
-            exec_time, result, metrics = await runner.run(
-                db=MagicMock(),
-                test=MagicMock(id="test-1"),
-                endpoint_id="ep-1",
-                organization_id="org-1",
-                user_id="user-1",
-                output_provider=mock_provider,
-            )
-
-        evaluate_mock.assert_not_called()
-        assert exec_time == 42.0
-        assert result == trace
-        assert metrics == {}
-        assert determine_status_from_metrics(metrics) == TestResultStatus.ERROR.value
-
-
-class TestBatchEvaluateMetricsSkipsHttpError:
-    @pytest.mark.asyncio
-    async def test_returns_empty_on_http_error(self):
-        ctx = MagicMock()
-        ctx.metric_configs = [MagicMock()]
-        evaluator = MagicMock()
-        evaluator.a_evaluate = AsyncMock(return_value={"metric": {"is_successful": False}})
-
-        result = await evaluate_metrics(
-            ctx=ctx,
-            evaluator=evaluator,
-            test=MagicMock(),
-            test_id="test-1",
-            output={
-                "error": True,
-                "error_type": "http_error",
-                "status_code": 503,
-                "message": "Service Unavailable",
-                "output": "Service Unavailable",
-            },
-            prompt_content="hello",
-            expected_response="",
-            is_multi_turn=False,
-            penelope_metrics={"goal": {"is_successful": True}},
-        )
-
-        evaluator.a_evaluate.assert_not_called()
-        assert result == {}
-
-    @pytest.mark.asyncio
-    async def test_returns_empty_on_multi_turn_first_message_http_error(self):
-        ctx = MagicMock()
-        ctx.metric_configs = [MagicMock()]
-        evaluator = MagicMock()
-        evaluator.a_evaluate = AsyncMock(return_value={"metric": {"is_successful": False}})
-
-        result = await evaluate_metrics(
-            ctx=ctx,
-            evaluator=evaluator,
-            test=MagicMock(),
-            test_id="test-1",
-            output=_multi_turn_trace_with_first_http_error(405),
-            prompt_content="",
-            expected_response="",
-            is_multi_turn=True,
-            penelope_metrics={"Goal Achievement": {"is_successful": False}},
-        )
-
-        evaluator.a_evaluate.assert_not_called()
-        assert result == {}
+        assert output.response == trace
+        assert output.endpoint_failure["status_code"] == 503
+        # Penelope's own verdict on the goal goes too.
+        assert await self._metrics(test, output) == {}
 
 
 def _make_backend_endpoint_target() -> BackendEndpointTarget:

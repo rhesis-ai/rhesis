@@ -1,13 +1,11 @@
-"""
-In-place test execution service.
+"""Runs one test and returns its result, without a test run or a stored result.
 
-Provides synchronous test execution without worker infrastructure or database persistence.
-Reuses existing executor logic but skips all database operations.
+The same flow as a run's tests (``jobs/execution/batch``), for one test a client waits on.
+The endpoint's trace is still saved, as for any call to it.
 """
 
 import logging
-from datetime import datetime, timezone
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from uuid import uuid4
 
 import anyio
@@ -15,8 +13,12 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import TestResultStatus
+from rhesis.backend.app.crud import endpoint as endpoint_crud
 from rhesis.backend.app.crud import test as test_crud
+from rhesis.backend.app.database import bind_scope_to_session
+from rhesis.backend.app.error_handlers import UserFacingValueError
 from rhesis.backend.app.quota import QuotaResource
+from rhesis.backend.app.services.invokers.tracing import persist_deferred_traces
 from rhesis.backend.app.services.run_models import (
     RunModelNeeds,
     build_models,
@@ -24,10 +26,14 @@ from rhesis.backend.app.services.run_models import (
     model_needs,
 )
 from rhesis.backend.app.services.usage import dispatch_accrual
+from rhesis.backend.jobs.execution.batch.context import ExecutionContext, prefetch_single_test
+from rhesis.backend.jobs.execution.batch.evaluation import score
+from rhesis.backend.jobs.execution.batch.invocation import TestOutput, get_output
+from rhesis.backend.jobs.execution.batch.persist import signal_conversation_complete_for
+from rhesis.backend.jobs.execution.batch.runner import build_evaluator, build_penelope
 from rhesis.backend.jobs.execution.executors.data import get_test_and_prompt, get_test_metrics
 from rhesis.backend.jobs.execution.executors.metrics import determine_status_from_metrics
-from rhesis.backend.jobs.execution.executors.output_providers import SingleTurnOutput
-from rhesis.backend.jobs.execution.executors.runners import MultiTurnRunner, SingleTurnRunner
+from rhesis.backend.jobs.execution.modes import is_multi_turn_test
 
 logger = logging.getLogger(__name__)
 
@@ -41,8 +47,10 @@ async def execute_test_in_place(
     evaluate_metrics: bool = True,
     current_user: Optional[models.User] = None,
 ) -> Dict[str, Any]:
-    """
-    Execute a test in-place without worker infrastructure or database persistence.
+    """Run an existing test (``test_id``) or one defined in the request.
+
+    ``db`` is only used in worker threads, one step at a time: this runs on the server's
+    event loop.
 
     Args:
         db: Database session
@@ -55,92 +63,68 @@ async def execute_test_in_place(
             be built is refused instead of falling back to the default.
 
     Returns:
-        Dictionary matching TestExecuteResponse structure:
-        {
-            "test_id": str,
-            "prompt_id": Optional[str],
-            "execution_time": float,
-            "test_output": Dict[str, Any],
-            "test_metrics": Optional[Dict[str, Any]],
-            "status": str,
-            "test_configuration": Optional[Dict[str, Any]]
-        }
+        Dictionary matching TestExecuteResponse
 
     Raises:
         ValueError: If test or endpoint not found, or invalid configuration
         ModelNotConfiguredError: If a model the test uses cannot be built
-        Exception: If execution fails
-
-    Note:
-        The prefetch below runs off the event loop, but the runners this hands
-        ``db`` to (``jobs/execution/executors/runners.py``) still query inside
-        their own awaits -- metric lookup, endpoint routing, metric evaluation.
-        Until those move off the loop too, ``POST /tests/execute`` stays in
-        ``tests/backend/test_no_sync_db_on_loop.py``'s allowlist.
     """
-    start_time = datetime.now(timezone.utc)
-
-    # The test lookup and model resolution are the only database work that
-    # happens before the first await, so they go to a worker thread in one hop.
-    (
-        evaluation_model,
-        execution_model,
-        test,
-        test_id,
-        prompt_content,
-        expected_response,
-    ) = await anyio.to_thread.run_sync(
+    ctx, test, prompt_content, expected_response = await anyio.to_thread.run_sync(
         _prepare_execution,
         db,
         request_data,
+        endpoint_id,
         organization_id,
         user_id,
         evaluate_metrics,
         current_user,
     )
-
-    # Determine test type
-    from rhesis.backend.app.constants import TestType
-    from rhesis.backend.jobs.execution.modes import get_test_type
-
-    test_type = get_test_type(test)
-    is_multi_turn = test_type == TestType.MULTI_TURN
-
+    test_id, multi_turn = str(test.id), is_multi_turn_test(test)
     logger.info(
-        f"[InPlaceExecution] Executing {'multi-turn' if is_multi_turn else 'single-turn'} "
+        f"[InPlaceExecution] Executing {'multi-turn' if multi_turn else 'single-turn'} "
         f"test {test_id}"
     )
 
-    # Execute based on test type
-    if is_multi_turn:
-        result = await _execute_multi_turn_in_place(
-            db=db,
-            test=test,
-            endpoint_id=endpoint_id,
-            organization_id=organization_id,
-            user_id=user_id,
-            execution_model=execution_model,
-            evaluation_model=evaluation_model,
-            evaluate_metrics=evaluate_metrics,
-            start_time=start_time,
+    penelope = await build_penelope(ctx) if multi_turn and ctx.execution_model else None
+    output = await get_output(ctx, test, test_id, prompt_content, penelope_agent=penelope)
+    metrics: Dict[str, Any] = {}
+    if evaluate_metrics:
+        metrics = await score(
+            ctx, build_evaluator(ctx), test, test_id, output, prompt_content, expected_response
         )
-    else:
-        result = await _execute_single_turn_in_place(
-            db=db,
-            test=test,
-            prompt_content=prompt_content,
-            expected_response=expected_response,
-            endpoint_id=endpoint_id,
-            organization_id=organization_id,
-            user_id=user_id,
-            evaluation_model=evaluation_model,
-            evaluate_metrics=evaluate_metrics,
-            start_time=start_time,
-        )
+    if output.traces:
+        await anyio.to_thread.run_sync(_save_traces, db, ctx, output, multi_turn)
 
     # Same unit and timing as a batch run: one test executed, counted once it finishes.
     dispatch_accrual(organization_id, QuotaResource.TEST_EXECUTIONS, 1)
-    return result
+    return _response(test, output, metrics if evaluate_metrics else None, multi_turn)
+
+
+def _save_traces(db: Session, ctx: ExecutionContext, output: TestOutput, multi_turn: bool) -> None:
+    persist_deferred_traces(db, output.traces)
+    if multi_turn:
+        signal_conversation_complete_for(ctx, output.traces)
+
+
+def _response(
+    test: Any, output: TestOutput, metrics: Optional[Dict[str, Any]], multi_turn: bool
+) -> Dict[str, Any]:
+    """``metrics`` is None when none were asked for. A single-turn test nothing judged
+    returns no ``test_metrics`` either; a conversation returns them empty."""
+    test_metrics = None
+    status = TestResultStatus.ERROR.value
+    if metrics or (metrics is not None and multi_turn):
+        test_metrics = {"execution_time": output.execution_time, "metrics": metrics}
+        status = determine_status_from_metrics(metrics)
+    return {
+        "test_id": str(test.id),
+        "prompt_id": str(test.prompt_id) if test.prompt_id and not multi_turn else None,
+        "execution_time": output.execution_time,
+        "test_output": output.response,
+        "test_metrics": test_metrics,
+        "status": status,
+        "test_configuration": test.test_configuration if multi_turn else None,
+    }
 
 
 def _log_resolved_models(user_id: str, evaluation_model: Any, execution_model: Any) -> None:
@@ -185,56 +169,63 @@ def _load_test_for_execution(
     return test, str(test.id), prompt_content, expected_response
 
 
-def _model_needs(
-    db: Session, test: Any, organization_id: str, user_id: str, evaluate_metrics: bool
-) -> RunModelNeeds:
+def _model_needs(db: Session, test: Any, metrics: List[models.Metric]) -> RunModelNeeds:
     """Which models this one test uses. Same rule as a full run."""
-    from rhesis.backend.app.constants import TestType
-    from rhesis.backend.jobs.execution.modes import get_test_type
-
-    if get_test_type(test) == TestType.MULTI_TURN:
+    if is_multi_turn_test(test):
         return model_needs([], has_multi_turn=True)
-    if not evaluate_metrics:
-        return model_needs([], has_multi_turn=False)
-    metrics = get_test_metrics(test, db, organization_id, user_id)
     return model_needs(metric_backends(db, metrics), has_multi_turn=False)
 
 
 def _prepare_execution(
     db: Session,
     request_data: Dict[str, Any],
+    endpoint_id: str,
     organization_id: str,
     user_id: str,
     evaluate_metrics: bool = True,
     current_user: Optional[models.User] = None,
-) -> Tuple[Any, Any, Any, str, str, str]:
-    """Load the test and build the models it uses. Runs in a worker thread.
-
-    Returns (evaluation_model, execution_model, test, test_id, prompt, expected).
-    A model the test does not use comes back as ``None``.
-
-    Everything here is psycopg work reached from an ``async def`` handler, so
-    it must not run on the event loop. The runner called afterwards still takes
-    the same session -- see the note in ``execute_test_in_place``.
-    """
+) -> Tuple[ExecutionContext, Any, str, str]:
+    """Everything the test reads: the test, its models and its context. Runs in a worker
+    thread. Returns (context, test, prompt, expected)."""
     test, test_id, prompt_content, expected_response = _load_test_for_execution(
         db, request_data, organization_id, user_id
     )
 
-    needs = _model_needs(db, test, organization_id, user_id, evaluate_metrics)
+    endpoint = _load_endpoint(db, endpoint_id, organization_id, user_id)
+    metrics = get_test_metrics(test, db, organization_id, user_id) if evaluate_metrics else []
+    needs = _model_needs(db, test, metrics)
     # With the User, the org's own broken model is an error. With only an id it
     # falls back to the deployment default (see resolve_model).
     run_models = build_models(db, current_user or user_id, needs)
     _log_resolved_models(user_id, run_models.evaluation, run_models.execution)
 
-    return (
-        run_models.evaluation,
-        run_models.execution,
+    ctx = prefetch_single_test(
+        db,
         test,
-        test_id,
-        prompt_content,
-        expected_response,
+        endpoint,
+        organization_id,
+        user_id,
+        run_models,
+        metrics,
     )
+    # Keeps a new contract, and gives the connection back while the endpoint and the judges
+    # are called.
+    db.commit()
+    return ctx, test, prompt_content, expected_response
+
+
+def _load_endpoint(
+    db: Session, endpoint_id: str, organization_id: str, user_id: str
+) -> models.Endpoint:
+    """The endpoint, whose project the test runs in when the request names none. Loaded before
+    the metrics: reading them moves the session to the test's own project."""
+    endpoint = endpoint_crud.get_endpoint(db, endpoint_id, organization_id, user_id)
+    if not endpoint:
+        raise UserFacingValueError(f"Endpoint {endpoint_id} not found")
+    scope = db.info.get("_scope")
+    if endpoint.project_id and not (scope and scope.project_id):
+        bind_scope_to_session(db, organization_id, user_id, str(endpoint.project_id))
+    return endpoint
 
 
 def _create_inplace_test(
@@ -272,6 +263,7 @@ def _create_inplace_test(
             self.id = uuid4()
             self.organization_id = organization_id
             self.user_id = user_id
+            self.test_metadata: Dict[str, Any] = {}
             self.prompt = request_data.get("prompt")
             self.prompt_id = uuid4() if self.prompt else None
             self.test_configuration = request_data.get("test_configuration")
@@ -312,102 +304,3 @@ def _create_inplace_test(
                 self.test_type = None
 
     return InlineTest()
-
-
-async def _execute_single_turn_in_place(
-    db: Session,
-    test: models.Test,
-    prompt_content: str,
-    expected_response: str,
-    endpoint_id: str,
-    organization_id: str,
-    user_id: str,
-    evaluation_model: Any,
-    evaluate_metrics: bool,
-    start_time: datetime,
-) -> Dict[str, Any]:
-    """Execute single-turn test in-place without persistence."""
-    test_id = str(test.id)
-
-    runner = SingleTurnRunner()
-    execution_time, processed_result, metrics_results = await runner.run(
-        # One attempt: the caller holds an HTTP request open, and retry waits would outlast it.
-        output_provider=SingleTurnOutput(model=evaluation_model, invoke_attempts=1),
-        db=db,
-        test=test,
-        endpoint_id=endpoint_id,
-        organization_id=organization_id,
-        user_id=user_id,
-        model=evaluation_model,
-        prompt_content=prompt_content,
-        expected_response=expected_response,
-        evaluate_metrics=evaluate_metrics,
-    )
-
-    # Build API response (no DB persistence)
-    test_metrics = None
-    status = TestResultStatus.ERROR.value
-
-    if evaluate_metrics and metrics_results:
-        test_metrics = {
-            "execution_time": execution_time,
-            "metrics": metrics_results,
-        }
-        status = determine_status_from_metrics(metrics_results)
-
-    return {
-        "test_id": test_id,
-        "prompt_id": str(test.prompt_id) if test.prompt_id else None,
-        "execution_time": execution_time,
-        "test_output": processed_result,
-        "test_metrics": test_metrics,
-        "status": status,
-        "test_configuration": None,
-    }
-
-
-async def _execute_multi_turn_in_place(
-    db: Session,
-    test: models.Test,
-    endpoint_id: str,
-    organization_id: str,
-    user_id: str,
-    execution_model: Any,
-    evaluation_model: Any,
-    evaluate_metrics: bool,
-    start_time: datetime,
-) -> Dict[str, Any]:
-    """Execute multi-turn test in-place without persistence."""
-    test_id = str(test.id)
-
-    runner = MultiTurnRunner()
-    execution_time, penelope_trace, metrics_results = await runner.run(
-        db=db,
-        test=test,
-        endpoint_id=endpoint_id,
-        organization_id=organization_id,
-        user_id=user_id,
-        execution_model=execution_model,
-        evaluation_model=evaluation_model,
-    )
-
-    # Build API response (no DB persistence)
-    test_metrics = None
-    status = TestResultStatus.ERROR.value
-
-    if evaluate_metrics:
-        test_metrics = {
-            "execution_time": execution_time,
-            "metrics": metrics_results,
-        }
-        status = determine_status_from_metrics(metrics_results)
-
-    return {
-        "test_id": test_id,
-        "prompt_id": None,
-        "execution_time": execution_time,
-        "test_output": penelope_trace,
-        "test_metrics": test_metrics,
-        "status": status,
-        "test_configuration": test.test_configuration,
-    }

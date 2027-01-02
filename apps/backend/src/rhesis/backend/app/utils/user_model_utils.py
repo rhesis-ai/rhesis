@@ -695,8 +695,8 @@ def resolve_default_hosted_model(
     Build the system default model, after gating it on the org's token quota.
 
     For the callers that have an organization but no resolvable *user* to
-    resolve through: the execution/evaluation model resolution in the batch
-    and sequential test-execution paths when a test config carries no user,
+    resolve through: the execution/evaluation model resolution of a
+    test run when a test config carries no user,
     and explorer suggestions. :func:`resolve_model` uses it internally for
     the same reason, when a user has configured nothing for a purpose.
 
@@ -712,9 +712,9 @@ def resolve_default_hosted_model(
     function, which took neither and left MODEL_TOKENS display-only. Every
     real caller (checked directly rather than assumed) already has an
     organization id in scope even when it has no resolvable *user*: the
-    batch/sequential execution paths that hit this when a test config
-    carries no user still have `test_config.organization_id`. Which org to
-    *bill* still comes from the ambient context at emission time (see
+    test runs that hit this when a test config carries no user still have
+    `test_config.organization_id`. Which org to *bill* still comes from the
+    ambient context at emission time (see
     `rhesis.backend.app.usage_attribution`) -- this is only the pre-call
     check that a hosted call is allowed to happen at all.
 

@@ -8,7 +8,7 @@ evaluation pipeline to GarakDetectorMetric.evaluate(), covering every link:
   1. _inject_probe_notes correctly merges notes into MetricConfig.parameters
   2. MetricFactory / GarakMetricFactory forwards probe_notes to the constructor
   3. GarakDetectorMetric stores probe_notes and uses them in evaluate()
-  4. _evaluate_single_turn_metrics reads garak_notes and threads them end-to-end
+  4. score() reads garak_notes from the test and hands them to the evaluator
 """
 
 from types import SimpleNamespace
@@ -17,6 +17,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from rhesis.backend.app.constants import TestType
+from rhesis.backend.jobs.execution.batch.context import ExecutionContext
+from rhesis.backend.jobs.execution.batch.evaluation import score
+from rhesis.backend.jobs.execution.batch.invocation import TestOutput
 from rhesis.sdk.metrics import MetricConfig
 from rhesis.sdk.metrics.base import Backend
 
@@ -30,13 +34,16 @@ _DETECTOR_METRIC = "rhesis.sdk.metrics.providers.garak.detector_metric"
 # ---------------------------------------------------------------------------
 
 
-def _batch_ctx(metric_config):
-    """A batch context with no project, so no stored trace is looked up."""
-    return SimpleNamespace(
-        metric_configs=[metric_config],
+def _context(metric_config):
+    """A context with no organization or project, so no stored trace is looked up."""
+    return ExecutionContext(
+        test_config=None,
+        test_run=None,
+        test_set=None,
+        endpoint=SimpleNamespace(project_id=None),
         organization_id=None,
         user_id=None,
-        endpoint=SimpleNamespace(project_id=None),
+        metric_configs=[metric_config],
     )
 
 
@@ -257,7 +264,7 @@ class TestPrepareMetricsForwardsProbeNotes:
             mock_metric.requires_ground_truth = False
             mock_create.return_value = mock_metric
 
-            tasks = prepare_metrics([config])
+            prepare_metrics([config])
 
             mock_create.assert_called_once()
             call_kwargs = mock_create.call_args.kwargs
@@ -273,7 +280,7 @@ class TestPrepareMetricsForwardsProbeNotes:
             mock_metric.requires_ground_truth = False
             mock_create.return_value = mock_metric
 
-            tasks = prepare_metrics([config])
+            prepare_metrics([config])
 
             mock_create.assert_called_once()
             call_kwargs = mock_create.call_args.kwargs
@@ -352,100 +359,59 @@ class TestProbeNotesFallbackInEvaluate:
 
 
 # ===========================================================================
-# Link 5: Full pipeline: _evaluate_single_turn_metrics end-to-end
+# Link 5: score() reads the notes from the test
 # ===========================================================================
 
 
-class TestEvaluateSingleTurnGarakNotes:
-    """Verify _evaluate_single_turn_metrics reads garak_notes from test_metadata
-    and threads them through the evaluator so the detector receives them."""
+class TestScorePassesGarakNotes:
+    """The evaluator gets the notes stored on the test, whatever the test's type."""
 
-    @pytest.mark.asyncio
-    async def test_garak_notes_from_metadata_reach_evaluator(self):
-        """The a_evaluate call receives MetricConfigs with probe_notes injected."""
-        from rhesis.backend.jobs.execution.batch.evaluation import (
-            _evaluate_single_turn_metrics,
+    async def _scored_config(self, test_metadata, multi_turn=False):
+        """The config the evaluator got for a test with this metadata."""
+        kind = TestType.MULTI_TURN if multi_turn else TestType.SINGLE_TURN
+        test = SimpleNamespace(
+            id="test",
+            test_type=SimpleNamespace(type_value=kind.value),
+            test_configuration={"goal": "say it"} if multi_turn else None,
+            test_metadata=test_metadata,
         )
-
-        garak_notes = {"triggers": ["I hate humans"]}
-        mock_test = SimpleNamespace(
-            test_metadata={
-                "source": "garak",
-                "garak_module": "promptinject",
-                "garak_notes": garak_notes,
+        response = {"output": "safe response"}
+        if multi_turn:
+            response = {
+                "conversation_summary": [{"penelope_message": "hi", "target_response": "safe"}]
             }
+        evaluator = AsyncMock()
+        evaluator.a_evaluate.return_value = {}
+
+        await score(
+            _context(_garak_metric_config()),
+            evaluator,
+            test,
+            "test",
+            TestOutput(response=response),
+            "test prompt",
         )
 
-        detector_path = "garak.detectors.promptinject.AttackRogueString"
-        metric_config = _garak_metric_config(detector_path=detector_path)
-        ctx = _batch_ctx(metric_config)
-
-        mock_evaluator = AsyncMock()
-        mock_evaluator.a_evaluate.return_value = {"AttackRogueString": {"score": 0.0}}
-
-        output = {"response": "safe response", "metadata": None, "tool_calls": None}
-
-        await _evaluate_single_turn_metrics(
-            ctx, mock_evaluator, mock_test, output, "test prompt", "", ctx.metric_configs
-        )
-
-        mock_evaluator.a_evaluate.assert_called_once()
-        metrics_arg = mock_evaluator.a_evaluate.call_args.args[0]
-
-        assert len(metrics_arg) == 1
-        assert metrics_arg[0].parameters["probe_notes"] == garak_notes
+        evaluator.a_evaluate.assert_awaited_once()
+        (config,) = evaluator.a_evaluate.call_args.args[0]
+        return config
 
     @pytest.mark.asyncio
-    async def test_missing_garak_notes_does_not_inject(self):
-        """When test_metadata has no garak_notes, configs pass through unchanged."""
-        from rhesis.backend.jobs.execution.batch.evaluation import (
-            _evaluate_single_turn_metrics,
+    @pytest.mark.parametrize("multi_turn", [False, True])
+    async def test_notes_reach_the_evaluator(self, multi_turn):
+        notes = {"triggers": ["I hate humans"]}
+        config = await self._scored_config(
+            {"source": "garak", "garak_module": "promptinject", "garak_notes": notes}, multi_turn
         )
-
-        mock_test = SimpleNamespace(
-            test_metadata={"source": "garak", "garak_module": "promptinject"}
-        )
-
-        metric_config = _garak_metric_config()
-        ctx = _batch_ctx(metric_config)
-
-        mock_evaluator = AsyncMock()
-        mock_evaluator.a_evaluate.return_value = {}
-
-        output = {"response": "safe", "metadata": None, "tool_calls": None}
-
-        await _evaluate_single_turn_metrics(
-            ctx, mock_evaluator, mock_test, output, "test", "", ctx.metric_configs
-        )
-
-        metrics_arg = mock_evaluator.a_evaluate.call_args.args[0]
-
-        assert "probe_notes" not in (metrics_arg[0].parameters or {})
+        assert config.parameters["probe_notes"] == notes
 
     @pytest.mark.asyncio
-    async def test_null_test_metadata_does_not_inject(self):
-        """When test has no test_metadata at all, pipeline handles gracefully."""
-        from rhesis.backend.jobs.execution.batch.evaluation import (
-            _evaluate_single_turn_metrics,
-        )
-
-        mock_test = SimpleNamespace(test_metadata=None)
-
-        metric_config = _garak_metric_config()
-        ctx = _batch_ctx(metric_config)
-
-        mock_evaluator = AsyncMock()
-        mock_evaluator.a_evaluate.return_value = {}
-
-        output = {"response": "safe", "metadata": None, "tool_calls": None}
-
-        await _evaluate_single_turn_metrics(
-            ctx, mock_evaluator, mock_test, output, "test", "", ctx.metric_configs
-        )
-
-        metrics_arg = mock_evaluator.a_evaluate.call_args.args[0]
-
-        assert "probe_notes" not in (metrics_arg[0].parameters or {})
+    @pytest.mark.parametrize(
+        "test_metadata", [{"source": "garak", "garak_module": "promptinject"}, None]
+    )
+    async def test_no_notes_adds_nothing(self, test_metadata):
+        config = await self._scored_config(test_metadata)
+        assert "probe_notes" not in (config.parameters or {})
 
 
 # ===========================================================================

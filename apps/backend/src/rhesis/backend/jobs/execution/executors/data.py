@@ -175,15 +175,19 @@ def get_test_metrics(
 
     # CRITICAL: Set RLS session variables before accessing relationships
     # Without this, the requirement.metrics query will fail or return empty due to RLS policies.
-    # Carry the project (from the test, falling back to the test configuration) so the
-    # project-scoped metric queries stay visible under fail-closed RLS.
+    # Carry the project (from the test, falling back to the test configuration, then to the
+    # one the session is in) so the project-scoped metric queries stay visible under
+    # fail-closed RLS, and so does what the caller reads next.
     from rhesis.backend.app.database import bind_scope_to_session
 
     project_id = ""
+    session_scope = db.info.get("_scope")
     if getattr(test, "project_id", None):
         project_id = str(test.project_id)
     elif test_configuration is not None and getattr(test_configuration, "project_id", None):
         project_id = str(test_configuration.project_id)
+    elif session_scope and session_scope.project_id:
+        project_id = str(session_scope.project_id)
 
     if organization_id or user_id or project_id:
         try:
@@ -269,36 +273,3 @@ def get_test_metrics(
         return ([], "none") if return_source else []
 
     return (metrics, "requirement") if return_source else metrics
-
-
-def get_live_metric_backends(
-    db: Session,
-    tests: List[Test],
-    test_configuration: Optional["TestConfiguration"],
-    organization_id: Optional[str] = None,
-    user_id: Optional[str] = None,
-) -> List[str]:
-    """Backends of the metrics *tests* resolve to right now, one lookup per requirement."""
-    from rhesis.backend.app.services.run_models import metric_backends
-
-    test_set = getattr(test_configuration, "test_set", None)
-    metrics: List = []
-    seen: set = set()
-    for test in tests:
-        if test.requirement_id in seen:
-            continue
-        seen.add(test.requirement_id)
-        found, source = get_test_metrics(
-            test,
-            db,
-            organization_id,
-            user_id,
-            test_set=test_set,
-            test_configuration=test_configuration,
-            return_source=True,
-        )
-        metrics.extend(found)
-        # Execution-time and test-set metrics are the same for every test.
-        if source in ("execution_time", "test_set"):
-            break
-    return metric_backends(db, metrics)

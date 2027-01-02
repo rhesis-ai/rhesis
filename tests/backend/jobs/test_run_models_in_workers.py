@@ -1,9 +1,4 @@
-"""Both worker paths build only the models the run uses (issue #2853).
-
-Batch and sequential used to carry their own copy of the same block, which built
-the execution and the evaluation model for every run. They now share
-``app/services/run_models.py``.
-"""
+"""A run builds only the models it uses (issue #2853, app/services/run_models.py)."""
 
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
@@ -15,7 +10,6 @@ from rhesis.backend.jobs.execution.batch.context import (
     prefetch_execution_context,
 )
 from rhesis.backend.jobs.execution.batch.runner import run_batch
-from rhesis.backend.jobs.execution.sequential import execute_tests_sequentially
 
 
 def _prefetched(session, tests, organization_id):
@@ -77,7 +71,7 @@ def _run(plan):
 
 
 @pytest.mark.unit
-class TestBatchPrefetchBuildsOnlyNeededModels:
+class TestPrefetchBuildsOnlyNeededModels:
     @pytest.mark.parametrize("plan, replay, purposes", CASES)
     def test_prefetch(self, plan, replay, purposes):
         test = MagicMock()
@@ -122,50 +116,11 @@ class TestBatchPrefetchBuildsOnlyNeededModels:
 
 
 @pytest.mark.unit
-class TestSequentialBuildsOnlyNeededModels:
-    @pytest.mark.parametrize("plan, replay, purposes", CASES)
-    def test_sequential(self, plan, replay, purposes):
-        passed = {}
-
-        async def _fake_execute(**kwargs):
-            passed.update(kwargs)
-            return {"test_id": kwargs["test_id"], "status": "succeeded"}
-
-        with (
-            patch(
-                "rhesis.backend.jobs.execution.sequential.execute_test",
-                side_effect=_fake_execute,
-            ),
-            patch("rhesis.backend.jobs.execution.sequential.update_test_run_start"),
-            patch(
-                "rhesis.backend.jobs.execution.sequential.trigger_results_collection",
-                return_value=MagicMock(id="collect-1"),
-            ),
-            patch("rhesis.backend.jobs.execution.sequential.is_task_revoked", return_value=False),
-            patch(_RESOLVE, side_effect=_resolve_by_purpose) as resolve,
-            patch(_GET_USER, return_value=MagicMock()),
-            patch(_RECORD),
-        ):
-            execute_tests_sequentially(
-                MagicMock(),
-                _config(replay),
-                _run(plan),
-                [MagicMock(id="t1")],
-                reference_test_run_id="run-0" if replay else None,
-            )
-
-        assert sorted(c.args[2] for c in resolve.call_args_list) == purposes
-        expected = _expected(purposes)
-        assert passed["evaluation_model"] == expected["evaluation"]
-        assert passed["execution_model"] == expected["execution"]
-
-
-@pytest.mark.unit
 class TestMetricEditedAfterDispatch:
     """The plan is frozen at dispatch. A metric that became LLM-backed before the
     worker picked the run up must still get the evaluation model, not an SDK default."""
 
-    def test_batch(self):
+    def test_metric_that_became_llm_backed(self):
         test = MagicMock()
         test.id = uuid4()
         test.requirement_id = None
@@ -204,41 +159,7 @@ class TestMetricEditedAfterDispatch:
         assert ctx.evaluation_model == "evaluation-model"
         assert ctx.execution_model is None
 
-    def test_sequential(self):
-        passed = {}
-
-        async def _fake_execute(**kwargs):
-            passed.update(kwargs)
-            return {"test_id": kwargs["test_id"], "status": "succeeded"}
-
-        with (
-            patch(
-                "rhesis.backend.jobs.execution.sequential.execute_test",
-                side_effect=_fake_execute,
-            ),
-            patch("rhesis.backend.jobs.execution.sequential.update_test_run_start"),
-            patch(
-                "rhesis.backend.jobs.execution.sequential.trigger_results_collection",
-                return_value=MagicMock(id="collect-1"),
-            ),
-            patch("rhesis.backend.jobs.execution.sequential.is_task_revoked", return_value=False),
-            patch(
-                "rhesis.backend.jobs.execution.sequential.get_live_metric_backends",
-                return_value=["rhesis"],
-            ),
-            patch(_RESOLVE, side_effect=_resolve_by_purpose) as resolve,
-            patch(_GET_USER, return_value=MagicMock()),
-            patch(_RECORD),
-        ):
-            execute_tests_sequentially(
-                MagicMock(), _config(False), _run(SDK_ONLY), [MagicMock(id="t1")]
-            )
-
-        assert [c.args[2] for c in resolve.call_args_list] == ["evaluation"]
-        assert passed["evaluation_model"] == "evaluation-model"
-        assert passed["execution_model"] is None
-
-    def test_batch_test_that_became_multi_turn(self):
+    def test_test_that_became_multi_turn(self):
         test = MagicMock()
         test.id = uuid4()
         test.requirement_id = None
@@ -269,79 +190,9 @@ class TestMetricEditedAfterDispatch:
         assert ctx.evaluation_model == "evaluation-model"
         assert ctx.execution_model == "execution-model"
 
-    def test_sequential_test_that_became_multi_turn(self):
-        passed = {}
-
-        async def _fake_execute(**kwargs):
-            passed.update(kwargs)
-            return {"test_id": kwargs["test_id"], "status": "succeeded"}
-
-        with (
-            patch(
-                "rhesis.backend.jobs.execution.sequential.execute_test",
-                side_effect=_fake_execute,
-            ),
-            patch("rhesis.backend.jobs.execution.sequential.update_test_run_start"),
-            patch(
-                "rhesis.backend.jobs.execution.sequential.trigger_results_collection",
-                return_value=MagicMock(id="collect-1"),
-            ),
-            patch("rhesis.backend.jobs.execution.sequential.is_task_revoked", return_value=False),
-            patch("rhesis.backend.jobs.execution.sequential.is_multi_turn_test", return_value=True),
-            patch(_RESOLVE, side_effect=_resolve_by_purpose) as resolve,
-            patch(_GET_USER, return_value=MagicMock()),
-            patch(_RECORD),
-        ):
-            execute_tests_sequentially(
-                MagicMock(), _config(False), _run(SDK_ONLY), [MagicMock(id="t1")]
-            )
-
-        assert sorted(c.args[2] for c in resolve.call_args_list) == ["evaluation", "execution"]
-        assert passed["evaluation_model"] == "evaluation-model"
-        assert passed["execution_model"] == "execution-model"
-
-    def test_live_backends_are_read_once_per_requirement(self):
-        from rhesis.backend.jobs.execution.executors.data import get_live_metric_backends
-
-        tests = [
-            MagicMock(requirement_id="req-a"),
-            MagicMock(requirement_id="req-a"),
-            MagicMock(requirement_id="req-b"),
-        ]
-        with (
-            patch(
-                "rhesis.backend.jobs.execution.executors.data.get_test_metrics",
-                side_effect=[(["metric-a"], "requirement"), (["metric-b"], "requirement")],
-            ) as get_metrics,
-            patch(
-                "rhesis.backend.app.services.run_models.metric_backends",
-                return_value=["rhesis", "sdk"],
-            ) as backends,
-        ):
-            result = get_live_metric_backends(MagicMock(), tests, MagicMock(), "org-1", "user-1")
-
-        assert get_metrics.call_count == 2
-        assert backends.call_args.args[1] == ["metric-a", "metric-b"]
-        assert result == ["rhesis", "sdk"]
-
-    def test_shared_metrics_are_read_once_for_the_whole_run(self):
-        from rhesis.backend.jobs.execution.executors.data import get_live_metric_backends
-
-        tests = [MagicMock(requirement_id="req-a"), MagicMock(requirement_id="req-b")]
-        with (
-            patch(
-                "rhesis.backend.jobs.execution.executors.data.get_test_metrics",
-                return_value=(["metric-a"], "test_set"),
-            ) as get_metrics,
-            patch("rhesis.backend.app.services.run_models.metric_backends", return_value=["sdk"]),
-        ):
-            get_live_metric_backends(MagicMock(), tests, MagicMock())
-
-        assert get_metrics.call_count == 1
-
 
 @pytest.mark.asyncio
-async def test_a_batch_rescore_of_multi_turn_tests_starts_no_penelope():
+async def test_a_rescore_of_multi_turn_tests_starts_no_penelope():
     """A re-score has no execution model, and Penelope would build its own default."""
     ctx = ExecutionContext(
         test_config=MagicMock(),

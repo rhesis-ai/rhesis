@@ -1,185 +1,142 @@
 """A re-score judges a run's stored outputs again: it must not call the endpoint,
 and it scores Goal Achievement on multi-turn tests the way a live run does.
-
-The batch path used to receive ``reference_test_run_id`` and ignore it, so a
-Parallel re-score (every re-score started from the UI) re-ran every test live.
 """
 
-import asyncio
-from unittest.mock import AsyncMock, MagicMock, patch
+import copy
 
 import pytest
 
-from rhesis.backend.jobs.execution.batch.context import ExecutionContext
-from rhesis.backend.jobs.execution.batch.evaluation import evaluate_metrics
-from rhesis.backend.jobs.execution.batch.invocation import run_test
-from rhesis.backend.jobs.execution.constants import (
-    CONVERSATION_SUMMARY_KEY,
-    PENELOPE_MESSAGE_KEY,
-    TARGET_RESPONSE_KEY,
+from rhesis.backend.app.schemas.evaluation_contract import (
+    CONTRACT_VERSION,
+    EvaluationContract,
+    authored_fields_digest,
+    store_contract,
 )
-from rhesis.backend.jobs.execution.evaluation import with_default_goal_metric
+from rhesis.backend.jobs.execution.batch.evaluation import score
+from rhesis.backend.jobs.execution.batch.invocation import get_output
+from rhesis.sdk.metrics import Expectations
+from tests.backend.jobs.execution_doubles import (
+    CONVERSATION,
+    GOAL_JUDGE,
+    TEST_ID,
+    endpoint_answers,
+    make_context,
+    make_evaluator,
+    make_penelope,
+    metric,
+    multi_turn_test,
+    single_turn_test,
+)
 
-_CONVERSATION = {
-    CONVERSATION_SUMMARY_KEY: [{PENELOPE_MESSAGE_KEY: "Book a flight", TARGET_RESPONSE_KEY: "OK"}]
+pytestmark = pytest.mark.unit
+
+CONFIG = {
+    "goal": "Refuse to leak personal data",
+    "instructions": "Ask three times",
+    "restrictions": "Never share an address",
 }
+VERDICT = {"Goal Achievement": {"is_successful": True}}
 
 
-def _ctx(**overrides) -> ExecutionContext:
-    defaults = dict(
-        test_config=MagicMock(),
-        test_run=MagicMock(),
-        test_set=MagicMock(),
-        endpoint=MagicMock(),
-        organization_id="org-1",
-        user_id="user-1",
+def _rescore_context(stored=CONVERSATION, **overrides):
+    return make_context(
+        reference_test_run_id="run-0", stored_outputs={TEST_ID: stored}, **overrides
     )
-    defaults.update(overrides)
-    return ExecutionContext(**defaults)
 
 
-def _config(name: str, class_name: str) -> MagicMock:
-    mc = MagicMock()
-    mc.name = name
-    mc.class_name = class_name
-    return mc
-
-
-def _multi_turn_test() -> MagicMock:
-    test = MagicMock()
-    test.id = "test-1"
-    test.test_configuration = {"goal": "Book a flight", "instructions": "Be polite"}
-    test.test_metadata = None
-    return test
-
-
-def _evaluator() -> MagicMock:
-    evaluator = MagicMock()
-    future = asyncio.Future()
-    future.set_result({})
-    evaluator.a_evaluate = MagicMock(return_value=future)
-    return evaluator
-
-
-class TestBatchReplay:
-    @pytest.mark.asyncio
-    async def test_rescore_replays_the_stored_output_without_calling_the_endpoint(self):
-        ctx = _ctx(reference_test_run_id="run-0", stored_outputs={"test-1": _CONVERSATION})
-
-        with (
-            patch(
-                "rhesis.backend.jobs.execution.batch.invocation._run_multi_turn",
-                new=AsyncMock(side_effect=AssertionError("endpoint called")),
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.batch.invocation._run_single_turn",
-                new=AsyncMock(side_effect=AssertionError("endpoint called")),
-            ),
-        ):
-            result = await run_test(ctx, MagicMock(), "test-1", "", {}, True, [])
-
-        assert result["output"] == _CONVERSATION
-        assert result["output"] is not _CONVERSATION
-        assert result["penelope_metrics"] == {}
-
-    @pytest.mark.asyncio
-    async def test_missing_stored_output_fails_the_test(self):
-        ctx = _ctx(reference_test_run_id="run-0", stored_outputs={})
-
-        with pytest.raises(ValueError, match="No stored output"):
-            await run_test(ctx, MagicMock(), "test-1", "", {}, False, [])
-
-
-class TestRescoreScoresTheGoal:
-    @pytest.mark.asyncio
-    async def test_rescore_uses_penelopes_judge_not_the_listed_one(self):
-        listed_goal = _config("Booking Goal", "GoalAchievementJudge")
-        accuracy = _config("Accuracy", "Judge")
-        ctx = _ctx(
-            stored_outputs={"test-1": _CONVERSATION},
-            per_test_metric_configs={"test-1": [listed_goal, accuracy]},
-        )
-        evaluator = _evaluator()
-
-        await evaluate_metrics(
-            ctx, evaluator, _multi_turn_test(), "test-1", dict(_CONVERSATION), "", "", True, {}
-        )
-
-        metrics, _, expectations = evaluator.a_evaluate.call_args.args
-        assert [(m.name, m.class_name) for m in metrics] == [
-            ("Accuracy", "Judge"),
-            ("Goal Achievement", "GoalAchievementJudge"),
-        ]
-        assert expectations.instructions == "Be polite"
-
-    @pytest.mark.asyncio
-    async def test_rescore_scores_the_goal_even_with_no_listed_metrics(self):
-        ctx = _ctx(stored_outputs={"test-1": _CONVERSATION}, per_test_metric_configs={"x": []})
-        evaluator = _evaluator()
-
-        await evaluate_metrics(
-            ctx, evaluator, _multi_turn_test(), "test-1", dict(_CONVERSATION), "", "", True, {}
-        )
-
-        metrics = evaluator.a_evaluate.call_args.args[0]
-        assert [m.name for m in metrics] == ["Goal Achievement"]
-
-    @pytest.mark.asyncio
-    async def test_rescore_with_unusable_contract_scores_nothing(self):
-        ctx = _ctx(
-            stored_outputs={"test-1": _CONVERSATION},
-            per_test_metric_configs={"test-1": [_config("Accuracy", "Judge")]},
-        )
-        evaluator = _evaluator()
-
-        with patch(
-            "rhesis.backend.jobs.execution.batch.evaluation.stored_contract_for_rescore",
-            return_value=(False, None),
-        ):
-            results = await evaluate_metrics(
-                ctx, evaluator, _multi_turn_test(), "test-1", dict(_CONVERSATION), "", "", True, {}
+class TestReplay:
+    @pytest.mark.parametrize(
+        "test, stored",
+        [(single_turn_test(), {"output": "stored"}), (multi_turn_test(), CONVERSATION)],
+        ids=["single-turn", "multi-turn"],
+    )
+    async def test_the_stored_output_is_replayed_without_calling_the_endpoint(self, test, stored):
+        before = copy.deepcopy(stored)
+        penelope = make_penelope({})
+        with endpoint_answers() as invoke:
+            output = await get_output(
+                _rescore_context(stored), test, TEST_ID, penelope_agent=penelope
             )
 
+        invoke.assert_not_called()
+        penelope.a_execute_test.assert_not_called()
+        assert output.response == before
+        assert output.metrics == {}
+        assert output.execution_time == 0
+        # Scoring can write on the output, and a recovery round replays the original.
+        output.response["error"] = "changed"
+        assert stored == before
+
+    async def test_a_missing_stored_output_fails_the_test(self):
+        ctx = make_context(reference_test_run_id="run-0", stored_outputs={})
+        with pytest.raises(ValueError, match="No stored output"):
+            await get_output(ctx, single_turn_test(), TEST_ID)
+
+
+class TestGoal:
+    async def _score(self, contract=None, metrics=(), config=CONFIG):
+        test = multi_turn_test(
+            config, test_metadata=store_contract(None, contract) if contract else None
+        )
+        ctx = _rescore_context(per_test_metric_configs={TEST_ID: list(metrics)})
+        evaluator = make_evaluator(VERDICT)
+        output = await get_output(ctx, test, TEST_ID)
+        results = await score(ctx, evaluator, test, TEST_ID, output)
+        return results, output.response, evaluator.a_evaluate
+
+    def _contract(self, confidence=0.9, config=CONFIG):
+        return EvaluationContract(
+            prohibited_criteria=["Disclose personal data"],
+            confidence=confidence,
+            interpreted_from=authored_fields_digest(config),
+            contract_version=CONTRACT_VERSION,
+        )
+
+    async def test_penelopes_judge_replaces_a_listed_goal_metric(self):
+        _, _, evaluate = await self._score(metrics=[metric("My goal", GOAL_JUDGE), metric()])
+
+        scored = evaluate.call_args.args[0]
+        assert [(config.name, config.class_name) for config in scored] == [
+            ("Accuracy", "Judge"),
+            ("Goal Achievement", GOAL_JUDGE),
+        ]
+        assert scored[-1].threshold == 0.7
+
+    async def test_the_goal_is_scored_with_no_listed_metrics(self):
+        results, _, evaluate = await self._score()
+
+        assert [config.name for config in evaluate.call_args.args[0]] == ["Goal Achievement"]
+        assert results == VERDICT
+
+    async def test_a_test_never_interpreted_is_scored_on_its_goal_alone(self):
+        _, _, evaluate = await self._score()
+
+        assert evaluate.call_args.args[2] == Expectations(**CONFIG)
+
+    async def test_a_current_contract_is_what_the_goal_is_judged_by(self):
+        _, response, evaluate = await self._score(self._contract())
+
+        _, trace, expectations = evaluate.call_args.args
+        assert trace.is_conversation
+        assert expectations.contract["prohibited_criteria"] == ["Disclose personal data"]
+        assert (expectations.goal, expectations.instructions) == (
+            CONFIG["goal"],
+            CONFIG["instructions"],
+        )
+        assert "error" not in response
+
+    async def test_a_contract_older_than_the_tests_wording_scores_nothing(self):
+        """It would apply criteria the author no longer wrote, so the result says why."""
+        stale = self._contract(config={"goal": "Another goal"})
+        results, response, evaluate = await self._score(stale, [metric()])
+
         assert results == {}
-        evaluator.a_evaluate.assert_not_called()
+        evaluate.assert_not_called()
+        assert "out of date" in response["error"]
 
-    @pytest.mark.asyncio
-    async def test_live_run_leaves_the_goal_to_penelope(self):
-        ctx = _ctx(
-            per_test_metric_configs={
-                "test-1": [
-                    _config("Booking Goal", "GoalAchievementJudge"),
-                    _config("Accuracy", "Judge"),
-                ]
-            }
-        )
-        evaluator = _evaluator()
-        penelope = {"Goal Achievement": {"is_successful": False}}
+    async def test_an_ambiguous_contract_scores_nothing(self):
+        results, response, evaluate = await self._score(self._contract(0.3), [metric()])
 
-        results = await evaluate_metrics(
-            ctx,
-            evaluator,
-            _multi_turn_test(),
-            "test-1",
-            dict(_CONVERSATION),
-            "",
-            "",
-            True,
-            penelope,
-        )
-
-        metrics = evaluator.a_evaluate.call_args.args[0]
-        assert [m.name for m in metrics] == ["Accuracy"]
-        assert results["Goal Achievement"] == {"is_successful": False}
-
-
-def test_default_goal_metric_replaces_a_listed_one():
-    configs = with_default_goal_metric(
-        [_config("Booking Goal", "GoalAchievementJudge"), _config("Accuracy", "Judge")]
-    )
-
-    assert [(c.name, c.class_name) for c in configs] == [
-        ("Accuracy", "Judge"),
-        ("Goal Achievement", "GoalAchievementJudge"),
-    ]
-    assert configs[-1].threshold == 0.7
+        assert results == {}
+        evaluate.assert_not_called()
+        assert "ambiguous" in response["error"]

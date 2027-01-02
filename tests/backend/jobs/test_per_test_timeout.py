@@ -129,6 +129,7 @@ def _ctx_for(endpoint, attrs=None, test_ids=("test-1",)):
         endpoint=endpoint,
         organization_id="org-1",
         user_id="user-1",
+        tests_with_files=set(),
         **options,
     )
     ctx.test_data = {
@@ -161,20 +162,24 @@ def _run_on_fast_clock(coro):
         loop.close()
 
 
-async def _run_single_test(ctx, invocation_seconds):
-    from rhesis.backend.jobs.execution.batch.runner import _execute_single_test
-
-    async def _slow_invocation(*args, **kwargs):
-        await asyncio.sleep(invocation_seconds)
-        return {"output": {"output": "done"}, "penelope_metrics": {}}
+async def _run_single_test(ctx, get_output):
+    from rhesis.backend.jobs.execution.batch.runner import _execute_single_test, _Limits
 
     with (
-        patch(f"{RUNNER}.is_multi_turn_test", return_value=False),
-        patch(f"{RUNNER}.run_test", new=_slow_invocation),
-        patch(f"{RUNNER}.evaluate_metrics", new=AsyncMock(return_value={})),
+        patch(f"{RUNNER}.get_output", new=get_output),
         patch("rhesis.backend.jobs.execution.batch.persist.persist_result"),
     ):
-        return await _execute_single_test(ctx, "test-1", asyncio.Semaphore(1))
+        return await _execute_single_test(ctx, "test-1", _Limits.of(ctx))
+
+
+def _answers_after(seconds):
+    from rhesis.backend.jobs.execution.batch.invocation import TestOutput
+
+    async def _get_output(*args, **kwargs):
+        await asyncio.sleep(seconds)
+        return TestOutput(response={"output": "done"})
+
+    return _get_output
 
 
 class TestASlowConnectorInvocationIsNotCutShort:
@@ -183,14 +188,14 @@ class TestASlowConnectorInvocationIsNotCutShort:
     def test_a_35_minute_answer_from_a_3600s_sdk_endpoint_completes(self):
         ctx = _ctx_for(_endpoint(3600, "SDK"))
 
-        result = _run_on_fast_clock(_run_single_test(ctx, self.THIRTY_FIVE_MINUTES))
+        result = _run_on_fast_clock(_run_single_test(ctx, _answers_after(self.THIRTY_FIVE_MINUTES)))
 
         assert result["status"] == "succeeded"
 
     def test_without_the_endpoint_timeout_it_hits_the_per_test_limit(self):
         ctx = _ctx_for(_endpoint(None, "REST"))
 
-        result = _run_on_fast_clock(_run_single_test(ctx, self.THIRTY_FIVE_MINUTES))
+        result = _run_on_fast_clock(_run_single_test(ctx, _answers_after(self.THIRTY_FIVE_MINUTES)))
 
         assert result["status"] == "failed"
         assert result["error"].startswith(PER_TEST_TIMEOUT_ERROR)
@@ -199,18 +204,12 @@ class TestASlowConnectorInvocationIsNotCutShort:
 
     @pytest.mark.parametrize("exc", [TimeoutError("read timeout"), TimeoutError()])
     def test_a_timeout_raised_inside_the_test_is_not_blamed_on_the_limit(self, exc):
-        from rhesis.backend.jobs.execution.batch.runner import (
-            _execute_single_test,
-            _is_retriable_failure,
-        )
+        from rhesis.backend.jobs.execution.batch.runner import _is_retriable_failure
         from rhesis.backend.jobs.execution.shared import CALL_TIMEOUT_ERROR
 
         ctx = _ctx_for(_endpoint(None, "REST"))
-        with (
-            patch(f"{RUNNER}.is_multi_turn_test", return_value=False),
-            patch(f"{RUNNER}.run_test", new=AsyncMock(side_effect=exc)),
-        ):
-            result = asyncio.run(_execute_single_test(ctx, "test-1", asyncio.Semaphore(1)))
+
+        result = asyncio.run(_run_single_test(ctx, AsyncMock(side_effect=exc)))
 
         assert result["status"] == "failed"
         assert result["error"].startswith(CALL_TIMEOUT_ERROR)

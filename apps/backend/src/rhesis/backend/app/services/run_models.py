@@ -1,7 +1,7 @@
 """Which models a test run needs, and building only those.
 
 One rule, shared by the execute and re-score routes (to refuse a run before it is
-queued) and by the batch and sequential workers (to build the models).
+queued) and by the workers (to build the models).
 """
 
 import logging

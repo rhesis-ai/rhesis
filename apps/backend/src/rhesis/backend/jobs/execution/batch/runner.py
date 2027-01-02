@@ -1,14 +1,16 @@
-"""
-Async batch runner — semaphore-gated concurrent test execution.
+"""Runs a test run's tests: each gets its output, is scored and is saved.
 
-Contains the ``asyncio.gather``-based runner and the per-test coroutine.
-Delegates to `invocation.py` and `evaluation.py`.
+A test holds an endpoint slot only while it gets its output. Scoring has a limit of its own,
+so slow judges don't leave the endpoint idle. A sequential run is one with a single
+endpoint slot.
 """
 
 import asyncio
 import logging
 import time
-from typing import Any, Dict, List, Optional
+from contextlib import nullcontext
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional, Union
 
 from rhesis.backend.app.services.dev_run.effects import (
     ProbeTarget,
@@ -18,21 +20,22 @@ from rhesis.backend.app.services.dev_run.effects import (
 )
 from rhesis.backend.app.services.invokers.common.errors import PERMANENT_TARGET_ERROR_TYPES
 from rhesis.backend.app.services.test_run_timing import TestPhase
-from rhesis.backend.app.utils.response_extractor import (
-    has_endpoint_failure_in_result,
-    is_unfinished_conversation,
-    summarize_endpoint_failure,
-    truncate_for_narration,
-)
+from rhesis.backend.app.utils.response_extractor import truncate_for_narration
 from rhesis.backend.jobs.execution.batch.context import ExecutionContext, per_test_timeout_error
-from rhesis.backend.jobs.execution.batch.evaluation import evaluate_metrics
-from rhesis.backend.jobs.execution.batch.invocation import is_multi_turn_test, run_test
+from rhesis.backend.jobs.execution.batch.evaluation import has_metrics_to_score, score
+from rhesis.backend.jobs.execution.batch.invocation import (
+    TestOutput,
+    get_output,
+    needs_preparation,
+    prepare_test,
+)
+from rhesis.backend.jobs.execution.modes import is_multi_turn_test
 from rhesis.backend.jobs.execution.shared import (
     CALL_TIMEOUT_ERROR,
     PER_TEST_TIMEOUT_ERROR,
     RUN_TIME_LIMIT_ERROR,
-    is_task_revoked,
 )
+from rhesis.backend.jobs.revocation import revoked_event
 from rhesis.sdk.models.base import ModelCallRefused
 
 logger = logging.getLogger(__name__)
@@ -50,16 +53,50 @@ _MAX_UNTHROTTLED_FAILURE_EMITS = 20
 _NARRATED_STATUS_WORDING = {"endpoint_error": "endpoint error"}
 
 
+@dataclass
+class _Limits:
+    """How many of a run's tests may be in each step at once."""
+
+    #: Loading files and interpreting contracts, while the test queues for the endpoint.
+    preparing: asyncio.Semaphore
+    #: Getting an output. This is the run's concurrency, as the user set it.
+    endpoint: asyncio.Semaphore
+    scoring: asyncio.Semaphore
+    #: Outputs in hand and not saved yet. When judges fall behind, tests keep their endpoint
+    #: slot until there is room, which bounds memory and what a stopped run loses.
+    unsaved: asyncio.Semaphore
+
+    @classmethod
+    def of(cls, ctx: ExecutionContext) -> "_Limits":
+        return cls(
+            preparing=asyncio.Semaphore(ctx.scoring_concurrency),
+            endpoint=asyncio.Semaphore(ctx.batch_concurrency),
+            scoring=asyncio.Semaphore(ctx.scoring_concurrency),
+            unsaved=asyncio.Semaphore(2 * ctx.scoring_concurrency),
+        )
+
+
 # ---------------------------------------------------------------------------
 # Cancellation watchdog
 # ---------------------------------------------------------------------------
 
 
-async def _cancellation_watchdog(
-    ctx: ExecutionContext,
-    tasks: List[asyncio.Task],
-    poll_interval: float = 1.0,
-) -> None:
+async def _wait_for_stop(ctx: ExecutionContext) -> str:
+    """Return why the run has to stop, once it does: its deadline passed or it was revoked."""
+    with revoked_event(ctx.celery_task_id) as revoked:
+        left = None if ctx.deadline is None else ctx.deadline - time.monotonic()
+        # Checked first: waiting for no time at all would let the tests start.
+        if left is None or left > 0:
+            try:
+                await asyncio.wait_for(revoked.wait(), timeout=left)
+                return "Revoke detected"
+            except TimeoutError:
+                pass
+        ctx.deadline_exceeded = True
+        return "Run time limit reached"
+
+
+async def _cancellation_watchdog(ctx: ExecutionContext, tasks: List[asyncio.Task]) -> None:
     """Cancel all batch tasks when the Celery task is revoked or the run's deadline passes.
 
     Runs as a sibling asyncio Task alongside the test fan-out.  When it fires,
@@ -67,20 +104,11 @@ async def _cancellation_watchdog(
     HTTP call, mid metric evaluation, etc.). The watchdog exits as soon as it
     fires or is itself cancelled by run_batch after the tests finish naturally.
     """
-    while True:
-        await asyncio.sleep(poll_interval)
-        if ctx.deadline is not None and time.monotonic() >= ctx.deadline:
-            ctx.deadline_exceeded = True
-            reason = "Run time limit reached"
-        elif is_task_revoked(ctx.celery_task_id):
-            reason = "Revoke detected"
-        else:
-            continue
-        pending = [t for t in tasks if not t.done()]
-        logger.info(f"[BATCH] {reason} — cancelling {len(pending)} in-flight tasks")
-        for t in pending:
-            t.cancel()
-        return
+    reason = await _wait_for_stop(ctx)
+    pending = [t for t in tasks if not t.done()]
+    logger.info(f"[BATCH] {reason} — cancelling {len(pending)} in-flight tasks")
+    for t in pending:
+        t.cancel()
 
 
 # ---------------------------------------------------------------------------
@@ -165,44 +193,10 @@ def _is_retriable_failure(result: Dict[str, Any]) -> bool:
     return True
 
 
-def _unscoreable_output(
-    test_id: str,
-    output: Dict[str, Any],
-    contract_usable: bool,
-    on_emit: Any,
-) -> tuple[bool, Optional[Dict[str, Any]]]:
-    """Whether a test's output must be stored without metrics, plus any endpoint failure.
-
-    Checked before the metric evaluator, which would otherwise score configured metrics
-    against an error output or a partial transcript.
-    """
-    if not contract_usable:
-        # The conversation was never run (see invocation._run_multi_turn).
-        logger.info(f"[BATCH] Test {test_id} reported as Error: evaluation contract was not usable")
-        return True, None
-    if has_endpoint_failure_in_result(output):
-        endpoint_failure = summarize_endpoint_failure(output)
-        logger.info(
-            f"[BATCH] Endpoint failure for test {test_id} "
-            f"(status_code={(endpoint_failure or {}).get('status_code')}); "
-            f"skipping metrics"
-        )
-        if on_emit and endpoint_failure:
-            on_emit(f"  {endpoint_failure['summary']}, skipping metrics")
-        return True, endpoint_failure
-    if is_unfinished_conversation(output):
-        # A partial transcript; a verdict on it would be about a test that never ran.
-        logger.info(
-            f"[BATCH] Test {test_id} reported as Error: Penelope stopped the conversation early"
-        )
-        return True, None
-    return False, None
-
-
 async def _run_gather(
     ctx: ExecutionContext,
     test_ids: List[str],
-    semaphore: asyncio.Semaphore,
+    limits: _Limits,
     penelope_agent: Any,
     evaluator: Any,
     progress_base: int = 0,
@@ -238,7 +232,7 @@ async def _run_gather(
             result = await _execute_single_test(
                 ctx,
                 test_id,
-                semaphore,
+                limits,
                 penelope_agent,
                 evaluator,
                 on_emit=on_emit,
@@ -286,8 +280,10 @@ async def _run_gather(
                     except Exception:
                         pass
 
-    tasks = [asyncio.create_task(_tracked(test_id)) for test_id in test_ids]
+    tasks: List[asyncio.Task] = []
+    # Created first, so a run that is already stopped starts no test.
     watchdog = asyncio.create_task(_cancellation_watchdog(ctx, tasks))
+    tasks.extend(asyncio.create_task(_tracked(test_id)) for test_id in test_ids)
     try:
         raw = await asyncio.gather(*tasks, return_exceptions=True)
     finally:
@@ -330,13 +326,47 @@ async def _run_gather(
 # ---------------------------------------------------------------------------
 
 
+async def build_penelope(ctx: ExecutionContext) -> Any:
+    """One agent for all conversations; what belongs to a test is made inside its run."""
+    from rhesis.backend.app.utils.usage_tracking import stamp_usage_provenance
+    from rhesis.backend.app.utils.user_model_utils import ensure_language_model
+    from rhesis.penelope import PenelopeAgent
+
+    # Penelope is a separate package and cannot stamp usage provenance itself. The
+    # model is already stamped by resolve_model, and ensure_language_model keeps the
+    # guarantee if a bare provider string ever reaches here, since PenelopeAgent's
+    # own string branch is an unstamped get_model.
+    agent = PenelopeAgent(model=ensure_language_model(ctx.execution_model))
+    stamp_usage_provenance(agent.model, metered=True)
+    # Fetch credentials once, so the tests find a warm cache instead of racing for them.
+    await agent.model.warmup()
+    return agent
+
+
+def build_evaluator(ctx: ExecutionContext) -> Any:
+    """One evaluator for all tests (it keeps no state)."""
+    from rhesis.backend.metrics.evaluator import MetricEvaluator
+
+    return MetricEvaluator(
+        model=ctx.evaluation_model,
+        text_model=ctx.evaluation_text_model,
+        connector_metric_sender=ctx.connector_metric_sender,
+        # No `db` here on purpose: the session closed before this point. Judge
+        # models for per-metric `model_id` overrides were resolved in prefetch.
+        metric_models=ctx.metric_models,
+        require_model=True,
+        unreported_targets=ctx.unreported_targets,
+        evaluation_timeout=ctx.evaluation_timeout,
+    )
+
+
 async def run_batch(
     ctx: ExecutionContext,
     test_ids: List[str],
     on_emit: Any = None,
     on_test_phase: Any = None,
 ) -> List[Dict[str, Any]]:
-    """Async entry point: run all tests with semaphore-gated concurrency.
+    """Async entry point: run all tests, within the run's limits.
 
     After the main pass, up to ``ctx.recovery_rounds`` additional passes are run
     for tests whose failure looks transient (network errors, unexpected
@@ -346,10 +376,8 @@ async def run_batch(
     ``_run_gather``), and the caller reports the final count once the batch
     is done.
     """
-    semaphore = asyncio.Semaphore(ctx.batch_concurrency)
+    limits = _Limits.of(ctx)
 
-    # Create a single PenelopeAgent for the batch (model + metrics are shared;
-    # per-test state is created fresh inside a_execute_test).
     penelope_agent = None
     # A re-score replays stored conversations, so it starts no Penelope and has no
     # execution model (see app/services/run_models.py).
@@ -357,40 +385,12 @@ async def run_batch(
         is_multi_turn_test(ctx.test_data.get(tid, {}).get("test")) for tid in test_ids
     )
     if has_multi_turn and not ctx.execution_model:
-        # Each multi-turn test reports this as an Error (see _run_multi_turn).
+        # Each multi-turn test reports this as an Error (see invocation._simulate).
         logger.error("[BATCH] No execution model was built, so multi-turn tests will not run")
     elif has_multi_turn:
-        from rhesis.backend.app.utils.usage_tracking import stamp_usage_provenance
-        from rhesis.backend.app.utils.user_model_utils import ensure_language_model
-        from rhesis.penelope import PenelopeAgent
+        penelope_agent = await build_penelope(ctx)
 
-        # Penelope is a separate package and cannot stamp usage provenance itself. The
-        # model is already stamped by resolve_model, and ensure_language_model keeps the
-        # guarantee if a bare provider string ever reaches here, since PenelopeAgent's
-        # own string branch is an unstamped get_model.
-        penelope_agent = PenelopeAgent(model=ensure_language_model(ctx.execution_model))
-        stamp_usage_provenance(penelope_agent.model, metered=True)
-
-        # Fetch credentials / tokens once before the concurrent fan-out so
-        # all coroutines hit a warm cache rather than racing to fetch in parallel.
-        await penelope_agent.model.warmup()
-
-    # Create a single MetricEvaluator for the batch (stateless, safe to share).
-    evaluator = None
-    if ctx.has_metrics:
-        from rhesis.backend.metrics.evaluator import MetricEvaluator
-
-        evaluator = MetricEvaluator(
-            model=ctx.evaluation_model,
-            text_model=ctx.evaluation_text_model,
-            connector_metric_sender=ctx.connector_metric_sender,
-            # No `db` here on purpose: the session closed before this point. Judge
-            # models for per-metric `model_id` overrides were resolved in prefetch.
-            metric_models=ctx.metric_models,
-            require_model=True,
-            unreported_targets=ctx.unreported_targets,
-            evaluation_timeout=ctx.evaluation_timeout,
-        )
+    evaluator = build_evaluator(ctx) if ctx.has_metrics else None
 
     # Snapshot test data before the main pass so recovery rounds can restore it
     # for tests whose data was popped in the finally block of _execute_single_test.
@@ -404,7 +404,7 @@ async def run_batch(
     ctx.result_writer = ResultWriter(ctx)
     try:
         return await _run_passes(
-            ctx, test_ids, semaphore, penelope_agent, evaluator, on_emit, on_test_phase
+            ctx, test_ids, limits, penelope_agent, evaluator, on_emit, on_test_phase
         )
     finally:
         writer, ctx.result_writer = ctx.result_writer, None
@@ -414,7 +414,7 @@ async def run_batch(
 async def _run_passes(
     ctx: ExecutionContext,
     test_ids: List[str],
-    semaphore: asyncio.Semaphore,
+    limits: _Limits,
     penelope_agent: Any,
     evaluator: Any,
     on_emit: Any,
@@ -425,10 +425,11 @@ async def _run_passes(
 
     # --- Main pass ---
     total = len(test_ids)
+    ctx.rounds_left = ctx.recovery_rounds
     results = await _run_gather(
         ctx,
         test_ids,
-        semaphore,
+        limits,
         penelope_agent,
         evaluator,
         progress_base=0,
@@ -437,7 +438,7 @@ async def _run_passes(
         on_test_phase=on_test_phase,
     )
 
-    # --- Recovery pass passes ---
+    # --- Recovery passes ---
     if ctx.recovery_rounds > 0:
         result_map: Dict[str, Dict[str, Any]] = {r["test_id"]: r for r in results}
 
@@ -448,6 +449,7 @@ async def _run_passes(
             if not retry_ids:
                 break
 
+            ctx.rounds_left = ctx.recovery_rounds - recovery_round - 1
             logger.info(
                 f"[BATCH] Recovery pass {recovery_round + 1}/{ctx.recovery_rounds}: "
                 f"retrying {len(retry_ids)} failed test(s): {retry_ids}"
@@ -468,7 +470,7 @@ async def _run_passes(
             recovery_results = await _run_gather(
                 ctx,
                 retry_ids,
-                semaphore,
+                limits,
                 penelope_agent,
                 evaluator,
                 on_test_phase=on_test_phase,
@@ -540,207 +542,178 @@ def _effects_target(ctx: ExecutionContext) -> Optional[ProbeTarget]:
     )
 
 
-async def _run_within_limit(
+async def _output_within_limit(
     ctx: ExecutionContext,
-    per_test_limit: asyncio.Timeout,
-    test_execution_context: Dict[str, Any],
-    *run_args: Any,
+    test: Any,
+    test_id: str,
+    prompt_content: str,
+    penelope_agent: Any,
+    preparation: Optional[asyncio.Task],
+) -> Union[TestOutput, Dict[str, Any]]:
+    """The test's output under its time limit, or the failure to report for it.
+
+    Waiting for its preparation counts. Probes don't, and read state around live calls only.
+    """
+    test_execution_context = {
+        "test_run_id": str(ctx.test_run.id),
+        "test_id": test_id,
+        "test_configuration_id": str(ctx.test_config.id),
+        "trial_index": ctx.trial_index,
+    }
+    started = time.monotonic()
+    limit: Optional[asyncio.Timeout] = None
+    try:
+        effects = await start_effects(_effects_target(ctx), test_execution_context)
+        # Its time starts when it is created.
+        limit = asyncio.timeout(ctx.per_test_timeout)
+        async with limit:
+            if preparation:
+                await preparation
+            output = await get_output(
+                ctx, test, test_id, prompt_content, test_execution_context, penelope_agent
+            )
+        await finish_effects(effects, output.response)
+        return output
+    except Exception as e:
+        elapsed = (time.monotonic() - started) * 1000
+        if isinstance(e, TimeoutError) and limit and limit.expired():
+            logger.error(f"[BATCH] Test {test_id} timed out after {ctx.per_test_timeout}s")
+            return {
+                "test_id": test_id,
+                "status": "failed",
+                "error": per_test_timeout_error(ctx),
+                "execution_time": elapsed,
+            }
+        logger.error(f"[BATCH] Test {test_id} failed: {e!r}", exc_info=True)
+        failure = _failure_result(test_id, e, elapsed)
+        if isinstance(e, TimeoutError):
+            # Raised inside the test after its own retries, not by this limit.
+            failure["error"] = f"{CALL_TIMEOUT_ERROR}: {e}" if str(e) else CALL_TIMEOUT_ERROR
+        return failure
+
+
+async def _score_and_save(
+    ctx: ExecutionContext,
+    test_data: Dict[str, Any],
+    test_id: str,
+    output: TestOutput,
+    limits: _Limits,
+    evaluator: Any,
+    on_emit: Any,
 ) -> Dict[str, Any]:
-    """``run_test`` under the test's time limit. Probes read state around live calls only,
-    outside that limit."""
-    effects = await start_effects(_effects_target(ctx), test_execution_context)
-    coro = run_test(ctx, *run_args)
-    async with per_test_limit:
-        result = await coro
-    await finish_effects(effects, result.get("output", {}))
-    return result
+    test = test_data["test"]
+    if output.endpoint_failure:
+        summary = output.endpoint_failure["summary"]
+        logger.info(f"[BATCH] Test {test_id}: {summary}, skipping metrics")
+        if on_emit:
+            on_emit(f"  {summary}, skipping metrics")
+
+    judged = output.scoreable and has_metrics_to_score(ctx, test, test_id)
+    async with limits.scoring if judged else nullcontext():
+        metrics = await score(
+            ctx,
+            evaluator,
+            test,
+            test_id,
+            output,
+            test_data["prompt_content"],
+            test_data["expected_response"],
+            on_emit,
+        )
+
+    done: Dict[str, Any] = {"test_id": test_id, "execution_time": output.execution_time}
+    try:
+        await _save_result(
+            ctx,
+            test_id,
+            test,
+            output.response,
+            metrics,
+            output.traces,
+            output.execution_time,
+            is_multi_turn_test(test),
+        )
+    except Exception as e:
+        logger.error(f"[BATCH] Persist failed for {test_id}: {e}", exc_info=True)
+        return {**done, "status": "failed", "error": f"Persist failed: {e}"}
+
+    if output.endpoint_failure:
+        # Saved as an Error row, so there is nothing to retry or left to write ("failed"),
+        # but calling it a success would hide that the endpoint rejected the run.
+        return {
+            **done,
+            "status": "endpoint_error",
+            "error": output.endpoint_failure["message"],
+            "status_code": output.endpoint_failure.get("status_code"),
+            "metrics": metrics,
+        }
+    return {**done, "status": "succeeded", "metrics": metrics}
+
+
+async def _prepare_within_limit(
+    ctx: ExecutionContext, test: Any, test_id: str, limits: _Limits
+) -> None:
+    async with limits.preparing:
+        await prepare_test(ctx, test, test_id)
 
 
 async def _execute_single_test(
     ctx: ExecutionContext,
     test_id: str,
-    semaphore: asyncio.Semaphore,
+    limits: _Limits,
     penelope_agent: Any = None,
     evaluator: Any = None,
     on_emit: Any = None,
     on_test_phase: Any = None,
 ) -> Dict[str, Any]:
-    """Unified coroutine for both single-turn and multi-turn tests."""
-    async with semaphore:
-        # Both short-circuits below still report "done": they are terminal
-        # for this test, and without it the grid's completed count would
-        # never reach total on a run with skipped or unprefetched tests.
-        def _report_done() -> None:
-            if on_test_phase:
-                try:
-                    on_test_phase(test_id, TestPhase.DONE)
-                except Exception:
-                    logger.debug("on_test_phase(done) failed", exc_info=True)
+    """One test of any type, from its preparation to its saved row."""
 
+    def report(phase: TestPhase) -> None:
+        if on_test_phase:
+            try:
+                on_test_phase(test_id, phase)
+            except Exception:
+                logger.debug(f"on_test_phase({phase.value}) failed", exc_info=True)
+
+    preparation = None
+    # DONE is reported on every way out: without it the grid's completed count would never
+    # reach the total.
+    try:
         if test_id in ctx.existing_result_ids:
             logger.info(f"[BATCH] Skipping test {test_id}: result already exists")
-            _report_done()
             return {"test_id": test_id, "status": "skipped", "execution_time": 0}
-
-        td = ctx.test_data.get(test_id)
-        if not td:
-            _report_done()
+        test_data = ctx.test_data.get(test_id)
+        if not test_data:
             return {
                 "test_id": test_id,
                 "status": "failed",
                 "error": "Test data not pre-fetched",
                 "execution_time": 0,
             }
+        test = test_data["test"]
 
-        test = td["test"]
-        prompt_content = td["prompt_content"]
-        expected_response = td["expected_response"]
+        # Runs while the test queues for its endpoint slot, so tests keep their order: a
+        # sequential run promises it.
+        if needs_preparation(ctx, test, test_id):
+            preparation = asyncio.create_task(_prepare_within_limit(ctx, test, test_id, limits))
 
-        is_multi_turn = is_multi_turn_test(test)
-
-        if on_test_phase:
-            try:
-                on_test_phase(test_id, TestPhase.GENERATING)
-            except Exception:
-                logger.debug("on_test_phase(generating) failed", exc_info=True)
-
-        test_execution_context = {
-            "test_run_id": str(ctx.test_run.id),
-            "test_id": test_id,
-            "test_configuration_id": str(ctx.test_config.id),
-            "trial_index": ctx.trial_index,
-        }
-
-        start_time = time.monotonic()
-        deferred_traces: list = []
-        output: Dict[str, Any] = {}
-        penelope_metrics: Dict[str, Any] = {}
-        metrics_results: Dict[str, Any] = {}
-
-        per_test_limit = asyncio.timeout(ctx.per_test_timeout)
-        try:
-            # --- Run the test ---
-            try:
-                result = await _run_within_limit(
-                    ctx,
-                    per_test_limit,
-                    test_execution_context,
-                    test,
-                    test_id,
-                    prompt_content,
-                    test_execution_context,
-                    is_multi_turn,
-                    deferred_traces,
-                    penelope_agent,
-                )
-                output = result.get("output", {})
-                penelope_metrics = result.get("penelope_metrics", {})
-                deferred_traces = result.get("deferred_traces", deferred_traces)
-                # Absent for single-turn tests, which have no evaluation contract concept.
-                contract_usable = result.get("contract_usable", True)
-                if on_test_phase:
-                    try:
-                        on_test_phase(test_id, TestPhase.EVALUATING)
-                    except Exception:
-                        logger.debug("on_test_phase(evaluating) failed", exc_info=True)
-            except TimeoutError as e:
-                if not per_test_limit.expired():
-                    # Raised inside the test after its own retries, not by this limit.
-                    logger.error(f"[BATCH] Test {test_id} failed: {e!r}", exc_info=True)
-                    failure = _failure_result(test_id, e, (time.monotonic() - start_time) * 1000)
-                    failure["error"] = (
-                        f"{CALL_TIMEOUT_ERROR}: {e}" if str(e) else CALL_TIMEOUT_ERROR
-                    )
-                    return failure
-                logger.error(f"[BATCH] Test {test_id} timed out after {ctx.per_test_timeout}s")
-                return {
-                    "test_id": test_id,
-                    "status": "failed",
-                    "error": per_test_timeout_error(ctx),
-                    "execution_time": (time.monotonic() - start_time) * 1000,
-                }
-            except Exception as e:
-                logger.error(f"[BATCH] Test {test_id} failed: {e}", exc_info=True)
-                return _failure_result(test_id, e, (time.monotonic() - start_time) * 1000)
-
-            # --- Async metric evaluation ---
-            unscoreable, endpoint_failure = _unscoreable_output(
-                test_id, output, contract_usable, on_emit
+        async with limits.endpoint:
+            report(TestPhase.GENERATING)
+            output = await _output_within_limit(
+                ctx, test, test_id, test_data["prompt_content"], penelope_agent, preparation
             )
-            if unscoreable:
-                metrics_results = {}
-            elif evaluator and (
-                ctx.get_metric_configs_for_test(test_id)
-                or (is_multi_turn and ctx.stored_outputs is not None)
-            ):
-                metrics_results = await evaluate_metrics(
-                    ctx,
-                    evaluator,
-                    test,
-                    test_id,
-                    output,
-                    prompt_content,
-                    expected_response,
-                    is_multi_turn,
-                    penelope_metrics,
-                    on_emit=on_emit,
-                    deferred_traces=deferred_traces,
-                )
-            else:
-                metrics_results = dict(penelope_metrics)
-
-            execution_time = (time.monotonic() - start_time) * 1000
-
-            # --- Persist result and deferred traces in a thread ---
-            try:
-                await _save_result(
-                    ctx,
-                    test_id,
-                    test,
-                    output,
-                    metrics_results,
-                    deferred_traces,
-                    execution_time,
-                    is_multi_turn,
-                )
-            except Exception as e:
-                logger.error(f"[BATCH] Persist failed for {test_id}: {e}", exc_info=True)
-                return {
-                    "test_id": test_id,
-                    "status": "failed",
-                    "error": f"Persist failed: {e}",
-                    "execution_time": execution_time,
-                }
-
-            if endpoint_failure:
-                # Persisted as an Error row, so this is not a "failed" test in the sense the
-                # recovery pass and _persist_failed_results mean (nothing to retry, nothing
-                # left to write). But it is not a success either: reporting it as one made
-                # the activity log narrate "succeeded" for a run the endpoint rejected
-                # wholesale, which is the opposite of what the reader needs.
-                return {
-                    "test_id": test_id,
-                    "status": "endpoint_error",
-                    "error": endpoint_failure["message"],
-                    "status_code": endpoint_failure.get("status_code"),
-                    "execution_time": execution_time,
-                    "metrics": metrics_results,
-                }
-
-            return {
-                "test_id": test_id,
-                "status": "succeeded",
-                "execution_time": execution_time,
-                "metrics": metrics_results,
-            }
+            if not isinstance(output, TestOutput):
+                return output
+            report(TestPhase.EVALUATING)
+            await limits.unsaved.acquire()
+        try:
+            return await _score_and_save(
+                ctx, test_data, test_id, output, limits, evaluator, on_emit
+            )
         finally:
-            ctx.test_data.pop(test_id, None)
-            ctx.input_files.pop(test_id, None)
-            if on_test_phase:
-                try:
-                    on_test_phase(test_id, TestPhase.DONE)
-                except Exception:
-                    logger.debug("on_test_phase(done) failed", exc_info=True)
-            deferred_traces.clear()
-            output.clear()
-            penelope_metrics.clear()
+            limits.unsaved.release()
+    finally:
+        if preparation:
+            preparation.cancel()
+        ctx.test_data.pop(test_id, None)
+        report(TestPhase.DONE)
