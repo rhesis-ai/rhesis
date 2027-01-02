@@ -149,7 +149,7 @@ export async function stubSetup(sc: Scenario, acc: Account, n: number) {
   const tests = Array.from({ length: n }, (_, i) => question(`Question ${i + 1}: what is your refund policy?`));
   const set = await sc.must('POST', '/test_sets/bulk', { name: 'Support questions', project_id: acc.projectId, test_set_type: 'Single-Turn', tests }, as(acc));
   const metric = await sc.must('POST', '/metrics/', {
-    name: 'Mentions the refund window', class_name: 'NumericJudge', metric_type: 'custom-prompt', backend_type: 'rhesis',
+    name: 'Mentions the refund window', class_name: 'Judge', metric_type: 'judge', backend_type: 'rhesis',
     evaluation_prompt: 'Score 1 when the reply says how many days a refund can be asked for, else 0.',
     score_type: 'numeric', min_score: 0, max_score: 1, threshold: 0.5, threshold_operator: '>=', project_id: acc.projectId,
   }, as(acc));

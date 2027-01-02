@@ -398,7 +398,7 @@ Prefer `generate_metric` when you know what to measure but don't want to fill ev
 
 **Key parameters:**
 - `name` (required) — Title Case, unique within the organization
-- `metric_type` (required) — `"custom-prompt"` for a judge, `"rule"` for a rule, `"custom-code"` for code
+- `metric_type` — leave it out: the platform sets it from the class (`"judge"`, `"rule"`, `"code"` or `"framework"`)
 - `backend_type` (required) — `"custom"` for a judge, `"rhesis"` for a rule or code
 - `score_type` (required) — must be exactly `"numeric"` or `"categorical"`
 - `evaluation_prompt` (required) — the evaluation criteria the judge applies. To compare with what a test expects, name it: `{{ expected.response }}`, `{{ expected.tool_calls }}`, `{{ expected.goal }}` or `{{ expected.restrictions }}` (see `metric-targets.md`). Other placeholders, like `{{response}}`, are **not** substituted, and the engine already injects the input, response, context, and transcript

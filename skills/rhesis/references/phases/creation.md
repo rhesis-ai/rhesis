@@ -42,7 +42,7 @@ a threadbare metric, not a shortcut. `evaluation_steps` uses the `Step N:` / `--
 
 ## Field constraints
 
-- `metric_type`: `"custom-prompt"`; `backend_type`: `"custom"`
+- `backend_type`: `"custom"`. The platform sets `metric_type` itself
 - `score_type`: `"numeric"` or `"categorical"` only
 - `config.target.on`: the plan's target, such as `"turn"` or `"conversation"`. Left out, a custom judge gets `"turn"`. In Architect, a call whose target differs from the saved plan is refused
 - `saved_target_name`: the saved target the plan has the metric follow. Its conditions replace the metric's; send only the pass rule (`aggregate`, `min_share`) in `config.target`, with the saved target's `target`, when it isn't "all"

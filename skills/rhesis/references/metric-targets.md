@@ -70,7 +70,7 @@ A per-span target only matches what the endpoint reports, so pick it from the en
 | Kind | Targets | Reads | Expectations | Model calls per unit |
 |---|---|---|---|---|
 | Judge (numeric, categorical, OWASP) | Every target. One that needs the expected response takes no per-span target and no `conversation`, and one that names the expected tool calls takes no per-span target | Input and output, or the unit's trace with `judge_input: trace` | The expected response when the test has one, and what its prompt names | 1 |
-| Conversational judge (Conversational Judge, Goal Achievement) | `conversation`, `run` | The conversation's turns | The test's goal, for Goal Achievement | 1 |
+| Goal Achievement | `conversation`, `run` | The conversation's turns | The test's goal | 1 |
 | Trajectory Judge | `run`, `conversation`, `turn`, `agent` | The unit's trace, always | Expected tool calls when the unit has them, else its criteria | 1 |
 | Code metric (`CodeMetric`) | Every target | The arguments its function declares | What it reads from `expectations` | 0 |
 | SDK function (`@metric`) | What its parameters allow: `input`/`output` give `turn` and per-span, `trace` gives every target | The arguments its function declares | What it reads from `expectations` | Not known ahead |
@@ -215,7 +215,7 @@ Reuse the seeded rules first: "Response Time", "No Failed Tool Calls", "Token Bu
 | Equals the expected answer | `ResponseRule` `{"match": "exact"}` | `turn` |
 | Calls the expected tools in order | `ToolCallTrajectory` `{"match": "in_order"}` | `run` |
 
-Send `class_name` (the rule), `metric_type: "rule"`, `backend_type: "rhesis"`, `score_type:
+Send `class_name` (the rule), `backend_type: "rhesis"`, `score_type:
 "numeric"` with `min_score` 0, `max_score` 1, `threshold` 1, and the settings in `config` next to
 the target. `create_metric`'s description lists every field and operator. When the data a rule
 reads is missing (a span with no timing, no token counts, no expected response), its result is not
@@ -226,7 +226,7 @@ Keep judges for questions of meaning, such as whether an answer is grounded or h
 
 A check with one right answer that no rule covers is code: the SQL parses and only reads data, every
 number appears in the retrieved context, no sentence repeats. It runs in a sandbox with no model, and
-gives the same verdict every time. Send `class_name: "CodeMetric"`, `metric_type: "custom-code"`,
+gives the same verdict every time. Send `class_name: "CodeMetric"`,
 `backend_type: "rhesis"` and the Python in `config.code`. `create_metric`'s description, under CODE,
 says what the function receives, returns and may import. An install without a code runner refuses it:
 say so, and offer a rule or a judge.

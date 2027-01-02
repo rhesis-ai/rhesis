@@ -111,7 +111,7 @@ test('R7 preflight warns about a metric that cannot be judged on an endpoint', c
 
   await sc.check('a judge that names the expected response: preflight counts the tests without one', async () => {
     const judge = await sc.must('POST', '/metrics/', {
-      name: named('R7 Matches the expected response'), class_name: 'NumericJudge', metric_type: 'custom-prompt', backend_type: 'custom',
+      name: named('R7 Matches the expected response'), class_name: 'Judge', metric_type: 'judge', backend_type: 'custom',
       evaluation_prompt: 'Score 1 when the reply says the same as {{ expected.response }}. Score 0 otherwise.',
       score_type: 'numeric', min_score: 0, max_score: 1, threshold: 0.7, threshold_operator: '>=', project_id: sc.project,
     });
@@ -127,7 +127,7 @@ test('R7 preflight warns about a metric that cannot be judged on an endpoint', c
 
   await sc.check('a conversation metric on a Single-Turn set is left out, and preflight says so', async () => {
     const retention = await sc.must('POST', '/metrics/', {
-      name: named('R7 Remembers what the user said'), class_name: 'CategoricalJudge', metric_type: 'custom-prompt', backend_type: 'custom',
+      name: named('R7 Remembers what the user said'), class_name: 'Judge', metric_type: 'judge', backend_type: 'custom',
       evaluation_prompt: 'Answer "pass" when the assistant keeps to what the user told it earlier in the conversation, else "fail".',
       score_type: 'categorical', categories: ['pass', 'fail'], passing_categories: ['pass'], project_id: sc.project,
       config: { target: { on: 'conversation' } },
