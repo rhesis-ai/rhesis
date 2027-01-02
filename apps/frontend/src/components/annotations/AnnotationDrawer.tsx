@@ -24,6 +24,7 @@ import MentionTextInput, {
   MentionOption,
   inferAnnotationTarget,
   InferredTarget,
+  textWithoutMentions,
 } from '@/components/common/MentionTextInput';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import { useAnnotationMutations } from '@/hooks/useAnnotations';
@@ -51,18 +52,17 @@ const MIN_COMMENT_LENGTH = 10;
 /**
  * Whether the comment is good enough to save.
  *
- * A new annotation must carry a real reason. An existing one only has to not
- * get worse: metric tuning and explorer labels record a verdict with no
- * comment at all, and holding those to the minimum would make them
- * permanently un-editable, verdict included.
+ * A new annotation must carry a real reason, and a mention alone is none. An
+ * existing one only has to not get worse: metric tuning and explorer labels
+ * record a verdict with no comment at all, and holding those to the minimum
+ * would make them permanently un-editable, verdict included.
  */
 function commentIsAcceptable(
   comment: string,
   original: string | null | undefined
 ): boolean {
-  const trimmed = comment.trim();
-  if (trimmed.length >= MIN_COMMENT_LENGTH) return true;
-  return original !== undefined && trimmed === (original ?? '').trim();
+  if (textWithoutMentions(comment).length >= MIN_COMMENT_LENGTH) return true;
+  return original !== undefined && comment.trim() === (original ?? '').trim();
 }
 
 export interface AnnotationDrawerProps {
@@ -472,7 +472,7 @@ export default function AnnotationDrawer({
           commentOk
             ? ANNOTATION_COPY.commentHelp
             : ANNOTATION_COPY.commentCounter(
-                comment.trim().length,
+                textWithoutMentions(comment).length,
                 MIN_COMMENT_LENGTH
               )
         }

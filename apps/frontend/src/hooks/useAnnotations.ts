@@ -52,6 +52,18 @@ export function useEntityAnnotations(
   };
 }
 
+/**
+ * Refetch what an annotation changes. `annotationKeys.all()` is the prefix of every
+ * annotation key, so it covers a parent's list and the hub's; run-level counts move too.
+ */
+export function useInvalidateAnnotations() {
+  const queryClient = useQueryClient();
+  return useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: annotationKeys.all() });
+    queryClient.invalidateQueries({ queryKey: testRunKeys.all() });
+  }, [queryClient]);
+}
+
 interface UseAnnotationMutationsOptions {
   /**
    * Refresh the parent after a write. An annotation changes the parent's
@@ -72,16 +84,13 @@ export function useAnnotationMutations(
   entityId: string | undefined,
   { parentInvalidate }: UseAnnotationMutationsOptions = {}
 ) {
-  const queryClient = useQueryClient();
   const notifications = useNotifications();
+  const invalidateAnnotations = useInvalidateAnnotations();
 
-  // `annotationKeys.all()` is the prefix of every annotation key, so this
-  // covers the entity list this panel reads and the hub's own lists.
   const invalidate = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: annotationKeys.all() });
-    queryClient.invalidateQueries({ queryKey: testRunKeys.all() });
+    invalidateAnnotations();
     parentInvalidate?.();
-  }, [queryClient, parentInvalidate]);
+  }, [invalidateAnnotations, parentInvalidate]);
 
   const create = useCallback(
     async (input: {

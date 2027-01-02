@@ -31,6 +31,8 @@ import {
   TraceMetricsStatus,
   SpanNode,
 } from '@/utils/api-client/interfaces/telemetry';
+import { useCan } from '@/components/common/Can';
+import { Capability } from '@/constants/capabilities';
 import { toMentionId } from '@/components/common/MentionTextInput';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import type { TurnTraceTarget } from '@/utils/conversation-from-spans';
@@ -356,6 +358,8 @@ export default function TraceExplorer({
     return idx >= 0 ? idx + 1 : null;
   }, [selectedSpan, trace, turns, turnIndex]);
 
+  const canAnnotate = useCan(Capability.Annotation.CREATE);
+
   // A reviewer may open it to confirm the verdict as often as to dispute it, so nothing
   // is pre-selected.
   const handleAnnotateMetric = useCallback((metricName: string) => {
@@ -651,7 +655,9 @@ export default function TraceExplorer({
                     onTurnClick={
                       turns ? turnNumber => goToTurn(turnNumber - 1) : undefined
                     }
-                    onAnnotateTurn={handleAnnotateTurn}
+                    onAnnotateTurn={
+                      canAnnotate ? handleAnnotateTurn : undefined
+                    }
                     selectedTurn={selectedTurnNumber}
                     actionsContainer={viewActions}
                   />
@@ -735,9 +741,9 @@ export default function TraceExplorer({
               currentUserName={currentUserName}
               currentUserPicture={currentUserPicture}
               onTraceUpdated={refreshTrace}
-              onAnnotateMetric={handleAnnotateMetric}
+              onAnnotateMetric={canAnnotate ? handleAnnotateMetric : undefined}
               onAnnotateTrace={handleAnnotateTrace}
-              onAnnotateTurn={handleAnnotateTurn}
+              onAnnotateTurn={canAnnotate ? handleAnnotateTurn : undefined}
               mentionableMetrics={mentionableMetrics}
               mentionableTurns={mentionableTurns}
               traceMetricsStatus={traceMetricsStatus}

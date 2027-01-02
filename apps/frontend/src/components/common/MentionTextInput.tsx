@@ -20,6 +20,11 @@ import {
   mentionInputStyle,
 } from '@/components/common/mention-input-style';
 import { BORDER_RADIUS } from '@/styles/theme';
+
+/** `@[Display](type:id)` */
+const MENTION_REGEX =
+  /@\[([^\]]+)\]\(((?:user|metric|turn):[^)]*(?:\([^)]*\))*[^)]*)\)/g;
+
 export interface MentionOption {
   id: string;
   display: string;
@@ -208,10 +213,7 @@ export default function MentionTextInput({
 
   const mentionTypeMap = useMemo(() => {
     const map = new Map<string, 'user' | 'metric' | 'turn'>();
-    const regex =
-      /@\[([^\]]+)\]\(((?:user|metric|turn):[^)]*(?:\([^)]*\))*[^)]*)\)/g;
-    let match;
-    while ((match = regex.exec(value)) !== null) {
+    for (const match of value.matchAll(MENTION_REGEX)) {
       map.set(
         `@${match[1]}`,
         match[2].split(':')[0] as 'user' | 'metric' | 'turn'
@@ -413,6 +415,10 @@ export function MentionText({ text }: { text: string }) {
   );
   return <>{renderMentionText(text, colors, backgrounds)}</>;
 }
+
+/** What a person wrote themselves: the text without its mentions. */
+export const textWithoutMentions = (text: string) =>
+  text.replace(MENTION_REGEX, '').trim();
 
 export interface InferredTarget {
   type: AnnotationTargetType;
