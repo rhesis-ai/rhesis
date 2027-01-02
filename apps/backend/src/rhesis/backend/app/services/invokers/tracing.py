@@ -113,6 +113,16 @@ def persist_deferred_traces(
                 endpoint_id=trace.endpoint_id,
             )
             continue
+        # Also for a span that is already stored: a failed save may have undone its link.
+        if trace.first_turn_link:
+            EndpointService._link_first_turn_trace(
+                db=db,
+                trace_id=trace.first_turn_link["trace_id"],
+                conversation_id=trace.first_turn_link["conversation_id"],
+                organization_id=trace.organization_id,
+                project_id=trace.project_id,
+                endpoint_id=trace.first_turn_link.get("endpoint_id"),
+            )
         row = rows.get((trace.otel_span.trace_id, trace.otel_span.span_id))
         if row is None:
             continue
@@ -122,15 +132,6 @@ def persist_deferred_traces(
                 trace_id=row.id,
                 files=trace.file_data,
                 organization_id=trace.organization_id,
-            )
-        if trace.first_turn_link:
-            EndpointService._link_first_turn_trace(
-                db=db,
-                trace_id=trace.first_turn_link["trace_id"],
-                conversation_id=trace.first_turn_link["conversation_id"],
-                organization_id=trace.organization_id,
-                project_id=trace.project_id,
-                endpoint_id=trace.first_turn_link.get("endpoint_id"),
             )
 
 

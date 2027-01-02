@@ -87,10 +87,11 @@ def test_traces_that_cannot_be_saved_cost_no_result(lab: Lab, judged: str):
     assert lab.traced_results(run) == {fine: [rows[fine][0]["id"]]}
 
 
-def test_a_result_that_cannot_be_saved(lab: Lab, judged: str):
+def test_a_result_that_cannot_be_saved(lab: Lab, judged: str, monkeypatch):
     """Its error result still has the trace."""
+    monkeypatch.setattr("rhesis.backend.jobs.execution.batch.runner._SAVE_RETRY_WAIT", 0)
     answered = lab.add_test("hello", judged)
-    run = lab.add_run([answered], recovery_rounds=0)
+    run = lab.add_run([answered])
     with patch(
         "rhesis.backend.jobs.execution.batch.writer.ResultWriter.save",
         side_effect=RuntimeError("database unavailable"),

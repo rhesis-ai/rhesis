@@ -70,7 +70,8 @@ def test_the_runs_session_is_closed_before_the_first_call():
 
 
 @pytest.mark.unit
-def test_later_tests_still_run_after_a_failed_save():
+def test_later_tests_still_run_after_a_failed_save(monkeypatch):
+    monkeypatch.setattr(f"{BATCH}.runner._SAVE_RETRY_WAIT", 0)
     called = []
 
     def _get_output(ctx, test, test_id, *args):
