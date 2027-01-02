@@ -52,7 +52,7 @@ import {
 } from '@/components/icons';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import {
-  likelyRange,
+  percentRange,
   toWholePercent,
   wilsonInterval,
 } from '@/utils/wilson-interval';
@@ -110,7 +110,7 @@ const NO_AGREEMENT_HINT =
   'Agreement is the share of judged cases you accepted. Nothing has been judged yet, so there is no share to report — a set nobody has looked at is not a set the metric got right.';
 
 const AGREEMENT_HINT =
-  'The likely range (a 95% interval) is where the true share could plausibly sit, given how few or many cases were judged. The tile turns green once the low end is above 66%, so a handful of accepted cases is not enough.';
+  'The confidence range (a 95% interval) is where the true share could plausibly sit, given how few or many cases were judged. The tile turns green once the low end is above 66%, so a handful of accepted cases is not enough.';
 
 /** Two-line clamp for free text in a grid cell, as the test run grids use. */
 const CELL_TEXT_SX = {
@@ -379,7 +379,7 @@ function AgreementSummary({ agreement }: { agreement: MetricTuningAgreement }) {
             subtitle={
               percent === null
                 ? 'Nothing judged yet'
-                : `${accepted} of ${judged} ${judged === 1 ? 'case' : 'cases'} accepted${interval ? `, ${likelyRange(interval)}` : ''}`
+                : `${accepted} of ${judged} ${judged === 1 ? 'case' : 'cases'} accepted${interval ? `, confidence ${percentRange(interval)}` : ''}`
             }
             icon={
               percent === null ? (

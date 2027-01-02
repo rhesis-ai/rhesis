@@ -365,7 +365,7 @@ export default function RunDrawer(props: RunDrawerProps) {
     EXECUTION_MODE.PARALLEL
   );
 
-  // ---- How often each test plays ----
+  // ---- Trials per test ----
   const [trials, setTrials] = useState(1);
 
   // ---- When: now, or a schedule ----
@@ -1641,7 +1641,7 @@ export default function RunDrawer(props: RunDrawerProps) {
   const whenSummary = RUN_WHEN_LABEL[when];
 
   const optionsSummary = summaryOf(
-    `Each test ${trialsLabel(timesEach).toLowerCase()}`,
+    `${trialsLabel(timesEach)} per test`,
     executionMode,
     preflightEnabled ? 'preflight on' : 'preflight off',
     !scheduleMode && tags.length > 0 && plural(tags.length, 'label')

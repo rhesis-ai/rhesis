@@ -872,16 +872,16 @@ describe('MetricTuningTab — agreement', () => {
 
   // The icon is the colour's twin: green check, amber warning or red cross.
   it.each([
-    [1, 1, '100%', '21% to 100%', 'WarningAmber'],
-    [3, 3, '100%', '44% to 100%', 'WarningAmber'],
-    [7, 7, '100%', '65% to 100%', 'WarningAmber'],
-    [8, 8, '100%', '68% to 100%', 'CheckCircle'],
-    [2, 3, '67%', '21% to 94%', 'WarningAmber'],
-    [30, 40, '75%', '60% to 86%', 'WarningAmber'],
-    [89, 120, '74%', '66% to 81%', 'WarningAmber'],
-    [90, 120, '75%', '67% to 82%', 'CheckCircle'],
-    [399, 400, '99%', '99% to 99%', 'CheckCircle'],
-    [0, 5, '0%', '0% to 43%', 'Cancel'],
+    [1, 1, '100%', '21–\u2060100%', 'WarningAmber'],
+    [3, 3, '100%', '44–\u2060100%', 'WarningAmber'],
+    [7, 7, '100%', '65–\u2060100%', 'WarningAmber'],
+    [8, 8, '100%', '68–\u2060100%', 'CheckCircle'],
+    [2, 3, '67%', '21–\u206094%', 'WarningAmber'],
+    [30, 40, '75%', '60–\u206086%', 'WarningAmber'],
+    [89, 120, '74%', '66–\u206081%', 'WarningAmber'],
+    [90, 120, '75%', '67–\u206082%', 'CheckCircle'],
+    [399, 400, '99%', '99–\u206099%', 'CheckCircle'],
+    [0, 5, '0%', '0–\u206043%', 'Cancel'],
   ])(
     'judges %i of %i accepted by the low end of its interval',
     async (accepted, judged, percent, range, icon) => {
@@ -896,11 +896,13 @@ describe('MetricTuningTab — agreement', () => {
 
       render(<MetricTuningTab metricId={METRIC_ID} />);
 
-      const tile = await screen.findByTitle(/likely range \(a 95% interval\)/i);
+      const tile = await screen.findByTitle(
+        /confidence range \(a 95% interval\)/i
+      );
       expect(within(tile).getByText(percent)).toBeInTheDocument();
       expect(
         within(tile).getByText(
-          `${accepted} of ${judged} ${judged === 1 ? 'case' : 'cases'} accepted, likely ${range}`
+          `${accepted} of ${judged} ${judged === 1 ? 'case' : 'cases'} accepted, confidence ${range}`
         )
       ).toBeInTheDocument();
       expect(

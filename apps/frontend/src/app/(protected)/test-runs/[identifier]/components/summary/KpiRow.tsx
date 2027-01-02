@@ -31,7 +31,7 @@ import { describeStrip } from './verdict-strip-render';
 import { INLINE_ICON_SIZE, STRIP_HEIGHTS } from './summary-tokens';
 import { useTestRunUsageQueryState } from '../../hooks/useTestRunUsage';
 import { hasTracedUsage } from '@/utils/trace-utils';
-import { likelyRange, wilsonInterval } from '@/utils/wilson-interval';
+import { percentRange, wilsonInterval } from '@/utils/wilson-interval';
 import type {
   VerdictMatrix,
   TestRunDetail,
@@ -45,8 +45,8 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 }
 
 const PASS_RATE_DOC_URL = 'https://docs.rhesis.ai/docs/test-runs#pass-rate';
-const LIKELY_RANGE_HINT =
-  'With this many judged tests, the true pass rate on tests like these is likely in this range (a 95% interval). More tests make it narrower; repeating the same tests does not. Click to read more.';
+const CONFIDENCE_HINT =
+  'The true pass rate on tests like these is probably in this range (a 95% confidence interval). More tests make it narrower; more trials of the same tests do not. Click to read more.';
 
 interface KpiRowProps {
   matrix: VerdictMatrix;
@@ -89,9 +89,7 @@ export default function KpiRow({
   const durationDisplay = useMemo(() => {
     if (isRunning) return undefined;
     const { duration } = deriveRunStatus(testRun);
-    return duration !== null
-      ? `Ran for ${formatDuration(duration)}`
-      : undefined;
+    return duration !== null ? formatDuration(duration) : undefined;
   }, [testRun, isRunning]);
 
   // Run-wide per-test roll-up (same aggregation as a requirement group's,
@@ -178,25 +176,30 @@ export default function KpiRow({
     : undefined;
 
   const mixedTests = kpis.mixed_tests ?? 0;
-  const trialsLine = !!kpis.trials_judged && (
-    <Box component="span" sx={{ display: 'block', mt: 0.5 }}>
-      {`${kpis.trials_passed ?? 0} of ${kpis.trials_judged} trials passed`}
-      {mixedTests > 0 && (
-        <>
-          <br />
-          <Link
-            component="button"
-            type="button"
-            variant="body2"
-            onClick={onViewMixed}
-            sx={{ verticalAlign: 'baseline' }}
-          >
-            {`${mixedTests} ${mixedTests === 1 ? 'test' : 'tests'} had mixed trials`}
-          </Link>
-        </>
-      )}
-    </Box>
-  );
+  const trials = testRun.attributes?.trials ?? 1;
+  // Short enough to stay on one line in the narrowest card.
+  const executedLine =
+    trials > 1
+      ? [`${trials} trials each`, durationDisplay].filter(Boolean).join(' · ')
+      : durationDisplay && `Ran for ${durationDisplay}`;
+  const executedSubtitle =
+    !isRunning && mixedTests > 0 ? (
+      <>
+        {executedLine}
+        <br />
+        <Link
+          component="button"
+          type="button"
+          variant="body2"
+          onClick={onViewMixed}
+          sx={{ verticalAlign: 'baseline' }}
+        >
+          {`${mixedTests} ${mixedTests === 1 ? 'test' : 'tests'} had mixed trials`}
+        </Link>
+      </>
+    ) : (
+      executedLine
+    );
 
   return (
     <Box sx={{ mb: 4 }}>
@@ -210,21 +213,22 @@ export default function KpiRow({
               runRollup.total > 0 ? (
                 passRateInterval ? (
                   <>
-                    {`${finalCounts.passed} of ${finalCounts.judged} ${judgedTests}, ${likelyRange(passRateInterval)}`}
-                    <Tooltip title={LIKELY_RANGE_HINT} describeChild arrow>
+                    {`${finalCounts.passed} of ${finalCounts.judged} ${judgedTests}`}
+                    <br />
+                    {`Confidence ${percentRange(passRateInterval)}`}
+                    <Tooltip title={CONFIDENCE_HINT} describeChild arrow>
                       <IconButton
                         component="a"
                         href={PASS_RATE_DOC_URL}
                         target="_blank"
                         rel="noopener noreferrer"
-                        aria-label="About the likely range"
+                        aria-label="About the confidence range"
                         // Room to tap without making the line taller.
                         sx={{ p: 1, my: -1, ml: -0.5, verticalAlign: 'middle' }}
                       >
                         <InfoOutlinedIcon sx={{ fontSize: INLINE_ICON_SIZE }} />
                       </IconButton>
                     </Tooltip>
-                    {trialsLine}
                   </>
                 ) : !isRunning &&
                   finalCounts.judged === 0 &&
@@ -259,7 +263,7 @@ export default function KpiRow({
             title="Tests executed"
             value={kpis.tests_executed}
             valueSuffix={`/ ${kpis.tests_total}`}
-            subtitle={durationDisplay}
+            subtitle={executedSubtitle}
             visual={
               kpis.tests_total > 0 ? (
                 <LinearProgress

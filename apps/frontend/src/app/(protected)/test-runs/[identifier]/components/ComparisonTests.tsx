@@ -18,6 +18,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { SearchPill } from '@/components/common/SearchPill';
 import StatusChip from '@/components/common/StatusChip';
 import { applicableMetrics } from '@/constants/outcomes';
+import { trialsLabel } from '@/constants/test-runs';
 import { BORDER_RADIUS } from '@/styles/theme';
 import type { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
 import {
@@ -30,7 +31,6 @@ import {
   type RunsOfTest,
   type TestChange,
 } from './comparison-tests';
-import { times } from './trials-facts';
 
 const count = (n: number, rest: string) =>
   `${n} ${n === 1 ? 'test' : 'tests'} ${rest}`;
@@ -199,7 +199,7 @@ export default function ComparisonTests({
       />
       {trials && (
         <Typography variant="body2" color="text.secondary">
-          {`The baseline played each test ${times(trials.baseline)}, this run ${times(trials.current)}. More trials find more failures.`}
+          {`The baseline had ${trialsLabel(trials.baseline)} per test, this run ${trials.current}. More trials find more failures.`}
         </Typography>
       )}
       {groups.length === 0 && (

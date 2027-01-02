@@ -45,10 +45,10 @@ export function TrialsField({
     <Box>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}>
         <Typography id={id} variant="body1">
-          Play each test
+          Trials per test
         </Typography>
         <Typography variant="body1" aria-hidden>
-          {trialsLabel(value)}
+          {value}
         </Typography>
       </Box>
       {/* Inset by the thumb's radius, so it stays inside the drawer at both ends. */}
@@ -71,8 +71,8 @@ export function TrialsField({
         color="text.secondary"
         component="p"
       >
-        An agent can answer differently each time. 3 times makes runs easier to
-        compare. Each time is a trial and counts as a test execution.
+        An agent can answer differently each time. 3 trials make runs easier to
+        compare. Each trial counts as a test execution.
       </Typography>
     </Box>
   );
