@@ -50,9 +50,9 @@ By clicking on a test run, you'll see the overview of how the test run went. Fro
 
 ## Pass rate
 
-The **Pass rate** card shows the share of judged tests that passed. An error counts as failed, and a test without a pass or fail is left out. A finished run also shows a likely range, for example **17 of 20 tests, likely 64% to 95%**.
+The **Pass rate** card shows the share of judged tests that passed. An error counts as failed, and a test without a pass or fail is left out. A finished run also shows a confidence range, for example **17 of 20 tests, Confidence 64–95%**.
 
-Another 20 tests like these might give a different pass rate. The likely range is a 95% interval for the true pass rate, the one you would get with very many tests like these. It says nothing about questions your tests don't cover. More tests make it narrower; repeating the same tests does not.
+Another 20 tests like these might give a different pass rate. The range is a 95% confidence interval for the true pass rate, the one you would get with very many tests like these. It says nothing about questions your tests don't cover. More tests make it narrower; more trials of the same tests do not.
 
 To judge a change between two runs, [compare them](#compare-test-runs) instead of their ranges.
 
@@ -61,7 +61,7 @@ To judge a change between two runs, [compare them](#compare-test-runs) instead o
 A run can play each test up to 10 times, because an agent doesn't always answer the same. Each time is a **trial**.
 
 - **One failed trial fails the test.** The test still counts once in the pass rate, in reports and in [Insights](/docs/results-overview). A trial that ended in an error or without a pass or fail doesn't change a pass or a fail.
-- The **Pass rate** card also counts the trials, and links to the tests where some trials passed and some failed.
+- The **Tests executed** card shows the trials per test, and links to the tests where some trials passed and some failed.
 - The **Tests** tab shows one row per test, with a mark for each trial. To list only the mixed ones, set **Trials** to **Mixed results** in the filter drawer.
 - A result opens on its first failed trial. Use the arrows to see the others and what is different in each.
 - An annotation belongs to one trial. Changing the only failed trial to passed makes the test pass.
@@ -70,7 +70,7 @@ A run can play each test up to 10 times, because an agent doesn't always answer 
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-test-run-trials.webp"
   darkSrc="/screenshots/rhesis-ai-test-run-trials-dark.webp"
-  alt="Run summary with 18 of 20 tests passed, 56 of 60 trials passed, and one test with mixed trials"
+  alt="Run summary with 18 of 20 tests passed, 3 trials each, and one test with mixed trials"
 />
 
 <ThemeAwareImage
