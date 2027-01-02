@@ -1,0 +1,17 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: stg-gitops-runner
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:rhesis-ai/rhesis-gitops.git
+    targetRevision: main
+    path: clusters/gcp/stg/gitops-runner
+  destination:
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
