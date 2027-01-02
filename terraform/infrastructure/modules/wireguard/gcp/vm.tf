@@ -32,7 +32,7 @@ resource "google_compute_instance" "wireguard" {
     }
   }
 
-  # Extra NICs: one per env VPC (eth1=dev, eth2=stg, eth3=prd) for kubectl -> GKE master forwarding
+  # Extra NICs: one per env VPC (eth1 onwards) for kubectl -> GKE master forwarding
   dynamic "network_interface" {
     for_each = var.env_nics
     content {
