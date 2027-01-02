@@ -9,6 +9,9 @@ judges all metrics together, and with several also the share of repeats that pas
 
 from __future__ import annotations
 
+import hashlib
+import json
+import logging
 from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple, Union
@@ -26,17 +29,22 @@ from rhesis.backend.app.constants import (
 )
 from rhesis.backend.app.crud.run_comparison import add_comparison, latest_comparison
 from rhesis.backend.app.models.code_version import AgentSurface, CodeVersion
+from rhesis.backend.app.models.run_comparison import RunComparison
 from rhesis.backend.app.models.test_run import TestRun
+from rhesis.backend.app.models.user import User
 from rhesis.backend.app.outcomes import Execution, Verdict
-from rhesis.backend.app.services.dev_run import noise
+from rhesis.backend.app.services.dev_run import explain, explain_model, noise
 from rhesis.backend.app.services.dev_run.baseline import baseline_branch, choose_baseline
 from rhesis.backend.app.services.dev_run.code_version import code_summary
 from rhesis.backend.app.services.dev_run.failures import clip, prune, test_labels
 from rhesis.backend.app.services.dev_run.holdout import held_out_tests
 from rhesis.backend.app.services.dev_run.summary import MAX_METRICS, run_url
 from rhesis.backend.app.services.dev_work.errors import DevWorkProblem
+from rhesis.backend.app.utils.user_model_utils import resolve_model, text_model_for
 from rhesis.backend.jobs.enums import RunStatus
 from rhesis.sdk.metrics.targets import TargetKind
+
+logger = logging.getLogger(__name__)
 
 MAX_FLIPPED = 3
 MAX_EFFECTS = 3
@@ -48,6 +56,14 @@ _P_DECIMALS = 4
 _NOT_APPLICABLE = "not_applicable"
 #: Listed beside the metrics when there are several: failures spread over them add up here.
 EVERY_CHECK = "Passed every check"
+EXPLANATION = "explanation"
+#: Inside the explanation: what a model wrote. It can hold words from the conversations.
+BY_MODEL = "model"
+#: Stored beside an explanation and never shown: which results it is about.
+_BASIS = "explanation_basis"
+NO_MODEL_NOTE = (
+    "No model could look at the differences. Check your evaluation model and quota, or try again."
+)
 
 
 @dataclass
@@ -64,6 +80,8 @@ class Side:
     effect_failing: Dict[str, int] = field(default_factory=lambda: defaultdict(int))
     # test id -> [passed, judged], over the metrics both runs share
     tests: Dict[str, List[int]] = field(default_factory=lambda: defaultdict(lambda: [0, 0]))
+    # The same one by one: test id -> result id -> passed
+    results: Dict[str, Dict[str, bool]] = field(default_factory=lambda: defaultdict(dict))
     seconds: Dict[str, List[float]] = field(default_factory=lambda: defaultdict(list))
     cost: Dict[str, List[float]] = field(default_factory=lambda: defaultdict(list))
     # test id -> metric key -> a failing span
@@ -141,6 +159,8 @@ def _read_results(db: Session, side: Side) -> Dict[str, str]:
             counts = (side.held_out if hidden else side.tests)[test]
             counts[0] += 1 if verdict == Verdict.PASS.value else 0
             counts[1] += 1
+            if not hidden:
+                side.results[test][str(result_id)] = verdict == Verdict.PASS.value
         if hidden:
             continue
         test_of[str(result_id)] = test
@@ -155,16 +175,15 @@ def _metrics_of(side: Side, test: str) -> Set[str]:
     return {key for metrics in side.checks.get(test, {}).values() for key in metrics}
 
 
-def _passed_shared(side: Side, test: str, shared: Set[str]) -> List[int]:
-    """[passed, judged] of a test's repeats over the ``shared`` metrics, by the rule a result's
-    own verdict follows (``outcomes.classify_metrics``)."""
-    counts = [0, 0]
-    for metrics in side.checks[test].values():
+def _passed_shared(side: Side, test: str, shared: Set[str]) -> Dict[str, bool]:
+    """Whether each judged repeat of a test passed the ``shared`` metrics, by the rule a
+    result's own verdict follows (``outcomes.classify_metrics``)."""
+    passed = {}
+    for result_id, metrics in side.checks[test].items():
         verdicts = [ok for key, ok in metrics.items() if key in shared and ok != _NOT_APPLICABLE]
         if False in verdicts or (verdicts and None not in verdicts):
-            counts[0] += 0 if False in verdicts else 1
-            counts[1] += 1
-    return counts
+            passed[result_id] = False not in verdicts
+    return passed
 
 
 def _keep_shared_metrics(before: Side, after: Side) -> None:
@@ -176,11 +195,13 @@ def _keep_shared_metrics(before: Side, after: Side) -> None:
             continue  # the results' own verdicts, which a reviewer may have changed
         for side in (before, after):
             judged = side.held_out if test in side.hidden else side.tests
-            counts = _passed_shared(side, test, old & new)
-            if counts[1]:
-                judged[test] = counts
+            passed = _passed_shared(side, test, old & new)
+            if passed:
+                judged[test] = [sum(passed.values()), len(passed)]
             else:
                 judged.pop(test, None)
+            if test not in side.hidden:
+                side.results[test] = passed
 
 
 def _read_costs(db: Session, side: Side, test_of: Dict[str, str]) -> None:
@@ -342,7 +363,8 @@ def _share(counts: Sequence[int]) -> str:
     return f"{counts[0]}/{counts[1]}"
 
 
-def _flipped(db: Session, before: Side, after: Side) -> Dict[str, Any]:
+def _changed(before: Side, after: Side) -> Tuple[List[str], List[str]]:
+    """The tests that now fail, and those that now pass."""
     to_fail, to_pass = [], []
     for test in sorted(set(before.tests) & set(after.tests)):
         failing_before = _rate(before.tests[test]) < FAILING_SHARE
@@ -351,6 +373,11 @@ def _flipped(db: Session, before: Side, after: Side) -> Dict[str, Any]:
             to_fail.append(test)
         elif failing_before and not failing_after:
             to_pass.append(test)
+    return to_fail, to_pass
+
+
+def _flipped(db: Session, before: Side, after: Side) -> Dict[str, Any]:
+    to_fail, to_pass = _changed(before, after)
     labels = test_labels(db, to_fail[:MAX_FLIPPED] + to_pass[:MAX_FLIPPED])
 
     def entry(test: str, sample_side: Side) -> Dict[str, Any]:
@@ -624,14 +651,96 @@ def _read_sides(db: Session, baseline: TestRun, run: TestRun) -> Tuple[Side, Sid
     return before, after
 
 
+@dataclass
+class _Explained:
+    """What goes together with the tests that now fail, and what it was counted from."""
+
+    view: Dict[str, Any]
+    tries: List[explain.Try]
+    counted: List[explain.Difference]
+    basis: str
+
+
+def _explanation(db: Session, before: Side, after: Side) -> Optional[_Explained]:
+    """None when too few tests now fail to tell."""
+    to_fail, _ = _changed(before, after)
+    if len(to_fail) < explain.MIN_TESTS:
+        return None
+    sides = (before.results, after.results)
+    tries = explain.read_tries(db, str(after.run.project_id), to_fail, sides)
+    counted = explain.counted_differences(tries)
+    pairs, _ = explain_model.pick_pairs(tries)
+    if not (counted or pairs):
+        return None
+    view = {"differences": [d.view() for d in counted]}
+    results = [[side.get(test) for side in sides] for test in to_fail]
+    basis = hashlib.sha256(json.dumps([results, view], sort_keys=True).encode()).hexdigest()
+    return _Explained(view, tries, counted, basis)
+
+
+def _model_part(db: Session, user: User, explained: _Explained) -> Dict[str, Any]:
+    """What the user's evaluation model adds. The comparison stands without it, so whatever goes
+    wrong with the model only leaves a note."""
+    try:
+        model = text_model_for(db, user, resolve_model(db, user, "evaluation"))
+        # Gives the connection back: the calls can take a while.
+        db.commit()
+        return {
+            BY_MODEL: explain_model.explain_with_model(model, explained.tries, explained.counted)
+        }
+    except Exception as error:
+        logger.warning("No model explanation for a comparison: %s", type(error).__name__)
+        return {"note": NO_MODEL_NOTE}
+
+
+def _same_as_before(
+    db: Session, run: TestRun, baseline: TestRun, explained: _Explained
+) -> Optional[Dict[str, Any]]:
+    """What a model already wrote for this pair, if it was from the same results."""
+    stored = latest_comparison(db, run.id, baseline.id)
+    if stored is None or stored.result.get(_BASIS) != explained.basis:
+        return None
+    earlier = stored.result.get(EXPLANATION) or {}
+    return earlier if BY_MODEL in earlier else None
+
+
 def compare(
-    db: Session, run: TestRun, baseline_choice: str, default_branch: Optional[str] = None
+    db: Session,
+    run: TestRun,
+    user: User,
+    baseline_choice: str,
+    default_branch: Optional[str] = None,
 ) -> Dict[str, Any]:
     _require_finished(run)
     baseline, kind = choose_baseline(db, run, baseline_choice, default_branch)
     _require_finished(baseline)
-    verdict, result = comparison_result(db, *_read_sides(db, baseline, run), kind)
-    return _store(db, run, baseline, kind.value, verdict, result)
+    before, after = _read_sides(db, baseline, run)
+    verdict, result = comparison_result(db, before, after, kind)
+    explained = _explanation(db, before, after)
+    if explained is not None:
+        result[EXPLANATION] = _same_as_before(db, run, baseline, explained) or {
+            **explained.view,
+            **_model_part(db, user, explained),
+        }
+        result[_BASIS] = explained.basis
+    return _shown(_store(db, run, baseline, kind.value, verdict, result))
+
+
+def _shown(result: Dict[str, Any]) -> Dict[str, Any]:
+    return {key: value for key, value in result.items() if key != _BASIS}
+
+
+def _read_stored(db: Session, run: TestRun, stored: RunComparison) -> Dict[str, Any]:
+    """A stored comparison. One from before explanations gets what was counted."""
+    result = _shown(stored.result)
+    to_fail = (result.get("flipped") or {}).get("to_fail") or []
+    if EXPLANATION in result or len(to_fail) < explain.MIN_TESTS:
+        return result
+    baseline = db.get(TestRun, stored.baseline_run_id)
+    if baseline is None or baseline.deleted_at is not None:
+        return result
+    explained = _explanation(db, *_read_sides(db, baseline, run))
+    return {**result, EXPLANATION: explained.view} if explained else result
 
 
 def read_comparison(db: Session, run: TestRun, baseline_id: str) -> Dict[str, Any]:
@@ -639,12 +748,14 @@ def read_comparison(db: Session, run: TestRun, baseline_id: str) -> Dict[str, An
     stored, so viewing a page writes nothing."""
     stored = latest_comparison(db, run.id, baseline_id)
     if stored is not None:
-        return stored.result
+        return _read_stored(db, run, stored)
     _require_finished(run)
     baseline, kind = choose_baseline(db, run, baseline_id)
     _require_finished(baseline)
-    _, result = comparison_result(db, *_read_sides(db, baseline, run), kind)
-    return result
+    before, after = _read_sides(db, baseline, run)
+    _, result = comparison_result(db, before, after, kind)
+    explained = _explanation(db, before, after)
+    return {**result, EXPLANATION: explained.view} if explained else result
 
 
 def _store(

@@ -153,3 +153,24 @@ def test_an_undecided_comparison_says_it_is_no_evidence():
     )
     decided = "\n".join(comparison_lines({**COMPARISON, "verdict": "better"}))
     assert "no evidence" not in decided and "only one of the two" not in decided
+
+
+def test_a_comparison_says_what_goes_together_with_the_failures():
+    explanation = {
+        "differences": [{"what": "`find` was empty", "failing": "9 of 9", "passing": "0 of 9"}],
+        "model": {
+            "summary": "The agent cuts off the prefix.",
+            "differences": [{"what": "No prefix", "failing": "8 of 9", "passing": "1 of 9"}],
+        },
+    }
+    lines = comparison_lines({**COMPARISON, "explanation": explanation})
+    start = lines.index("  What goes together with the failures:")
+    assert lines[start + 1 : start + 4] == [
+        "    The agent cuts off the prefix.",
+        "    - `find` was empty: 9 of 9 failing tries, 0 of 9 passing tries of the same tests",
+        "    - No prefix: 8 of 9 failing tries, 1 of 9 passing tries of the same tests",
+    ]
+
+
+def test_a_comparison_without_an_explanation_says_nothing_of_it():
+    assert "goes together" not in "\n".join(comparison_lines(COMPARISON))

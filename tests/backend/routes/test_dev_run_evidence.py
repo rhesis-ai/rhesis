@@ -4,6 +4,7 @@ Seven tests run twice each. Before the fix, six of them refund an order twice, w
 effect rule fails; after it, none does. The seventh refunds once in both runs.
 """
 
+import re
 from datetime import datetime, timedelta, timezone
 from unittest.mock import ANY
 from uuid import uuid4
@@ -15,6 +16,7 @@ from rhesis.backend.app import models
 from rhesis.backend.app.constants import EntityType, RunOrigin
 from rhesis.backend.app.crud.metric_result import SubjectKey
 from rhesis.backend.app.scope import RequestScope
+from rhesis.backend.app.services.dev_run import compare as compare_module
 from rhesis.backend.app.services.dev_run.holdout import is_held_out
 from rhesis.backend.app.services.metric_results import Subject, store_metric_results
 from rhesis.backend.app.services.telemetry.span_types import classify_span_type
@@ -669,6 +671,141 @@ class TestHoldout:
         world.run(BROKEN, created=WHEN)
         after = world.run(set(), created=WHEN + timedelta(minutes=5))
         assert "held_out" not in _compare(authenticated_client, after).json()
+
+
+class _Explainer:
+    """Names one difference that is true of every failing reply."""
+
+    calls = 0
+
+    def generate(self, prompt, schema=None):
+        type(self).calls += 1
+        fields = schema.model_fields
+        if "differences" in fields:
+            return {"differences": ["Refunds twice"]}
+        if "sentence" in fields:
+            return {"sentence": "The agent refunds twice."}
+        texts = re.split(r"<conversation-\w+ number=", prompt)[1:]
+        return {
+            "conversations": [
+                {"conversation": n, "true_statements": [1] if "output: 2" in text else []}
+                for n, text in enumerate(texts, 1)
+            ]
+        }
+
+
+class TestExplanation:
+    """What goes together with the tests that now fail."""
+
+    SHOWN = {
+        "what": "Refunds twice",
+        "failing": "12 of 12",
+        "passing": "0 of 12",
+        "example": ANY,
+    }
+
+    @pytest.fixture
+    def model(self, monkeypatch):
+        monkeypatch.setattr(_Explainer, "calls", 0)
+        monkeypatch.setattr(compare_module, "resolve_model", lambda *a, **k: _Explainer())
+        return _Explainer
+
+    def _runs(self, world):
+        before = world.run(set(), created=WHEN)
+        return before, world.run(BROKEN, created=WHEN + timedelta(minutes=5))
+
+    def test_a_model_explains_and_it_is_kept(self, authenticated_client, world, model):
+        before, after = self._runs(world)
+        made = _compare(authenticated_client, after).json()
+        assert made["verdict"] == "worse"
+        assert made["explanation"] == {
+            "differences": [],
+            "model": {"summary": "The agent refunds twice.", "differences": [self.SHOWN]},
+        }
+        [line] = made["explanation"]["model"]["differences"]
+        shown = world.db.get(models.TestResult, line["example"])
+        assert (shown.test_run_id, shown.verdict) == (after.id, "fail")
+        calls = model.calls
+        again = _compare(authenticated_client, after).json()
+        read = authenticated_client.get(
+            f"/test_runs/{after.id}/comparisons", params={"baseline": str(before.id)}
+        ).json()
+        assert made["explanation"] == again["explanation"] == read["explanation"]
+        assert model.calls == calls
+
+    def test_reading_asks_no_model(self, authenticated_client, world, model):
+        before, after = self._runs(world)
+        read = authenticated_client.get(
+            f"/test_runs/{after.id}/comparisons", params={"baseline": str(before.id)}
+        ).json()
+        assert read["explanation"] == {"differences": []}
+        assert model.calls == 0
+
+    def test_without_a_model_the_comparison_stands(self, authenticated_client, world, monkeypatch):
+        def refuse(*args, **kwargs):
+            raise RuntimeError("secret detail")
+
+        monkeypatch.setattr(compare_module, "resolve_model", refuse)
+        _, after = self._runs(world)
+        made = _compare(authenticated_client, after).json()
+        assert made["verdict"] == "worse"
+        assert made["explanation"]["note"].startswith("No model could look")
+        assert "secret detail" not in str(made)
+
+    def test_changed_results_are_explained_anew(self, authenticated_client, world, model):
+        _, after = self._runs(world)
+        first = _compare(authenticated_client, after).json()
+        calls = model.calls
+        failed = world.db.query(models.TestResult).filter_by(test_run_id=after.id, verdict="fail")
+        failed.filter_by(test_id=failed.first().test_id).update({"verdict": "pass"})
+        world.db.commit()
+        again = _compare(authenticated_client, after).json()
+        [before_line], [line] = (
+            made["explanation"]["model"]["differences"] for made in (first, again)
+        )
+        assert (before_line["failing"], line["failing"]) == ("12 of 12", "10 of 10")
+        assert model.calls > calls
+        assert "explanation_basis" not in again
+
+    def test_an_older_comparison_gets_what_was_counted(self, authenticated_client, world, model):
+        before, after = self._runs(world)
+        _compare(authenticated_client, after)
+        stored = world.db.query(models.RunComparison).filter_by(test_run_id=after.id).one()
+        stored.result = {k: v for k, v in stored.result.items() if not k.startswith("explanation")}
+        world.db.commit()
+        calls = model.calls
+        read = authenticated_client.get(
+            f"/test_runs/{after.id}/comparisons", params={"baseline": str(before.id)}
+        ).json()
+        assert read["explanation"] == {"differences": []}
+        assert read["comparison_id"] == str(stored.id)
+        assert model.calls == calls
+
+    @pytest.mark.parametrize("failing", [{0}, {0, 1}], ids=["one test", "too few tries"])
+    def test_too_few_failing_tests_explain_nothing(
+        self, authenticated_client, world, model, failing
+    ):
+        world.run(set(), created=WHEN)
+        after = world.run(failing, created=WHEN + timedelta(minutes=5))
+        assert "explanation" not in _compare(authenticated_client, after).json()
+        assert model.calls == 0
+
+    def test_held_out_tests_are_not_counted_with_the_others(
+        self, authenticated_client, world, model
+    ):
+        _hold_out(world, {0, 1})
+        _, after = self._runs(world)
+        made = _compare(authenticated_client, after).json()
+        [line] = made["explanation"]["model"]["differences"]
+        assert (line["failing"], line["passing"]) == ("8 of 8", "0 of 8")
+        shown = world.db.get(models.TestResult, line["example"])
+        assert shown.test_id not in {test.id for test in world.tests[:2]}
+
+    def test_held_out_tests_never_reach_the_model(self, authenticated_client, world, model):
+        _hold_out(world, BROKEN)
+        _, after = self._runs(world)
+        assert "explanation" not in _compare(authenticated_client, after).json()
+        assert model.calls == 0
 
 
 class TestReadComparison:

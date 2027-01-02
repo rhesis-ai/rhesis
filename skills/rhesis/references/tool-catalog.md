@@ -161,7 +161,8 @@ code, else the default branch's newest; or a run id).
 **Returns:** `comparison_id`, `run`, `baseline` (with `kind`, and `branch` when it is another
 branch's), `verdict` (`better`, `worse`,
 `not_distinguishable`, `too_few_tests`), `method`, `runs_needed`, `tests_matched`, `metrics`
-(`before`, `after`, `delta`, `noise`, `p`, `verdict`), `effects`, `flipped`,
+(`before`, `after`, `delta`, `noise`, `p`, `verdict`), `effects`, `flipped`, `explanation`
+(what goes together with the tests that now fail),
 `held_out` (one verdict on the held-out tests), `cost_usd_per_conversation` (with a `verdict`), `seconds_per_conversation` (before and after,
 no verdict), `settle`, `url`.
 

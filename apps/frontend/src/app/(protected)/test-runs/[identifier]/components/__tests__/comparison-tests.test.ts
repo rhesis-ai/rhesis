@@ -2,16 +2,16 @@ import type { TestResultDetail } from '@/utils/api-client/interfaces/test-result
 import {
   buildComparisonTests,
   countChanges,
-  runsLabel,
+  exampleOf,
 } from '../comparison-tests';
 
 jest.mock('@/utils/test-result-status', () => ({
-  getEffectiveTestResultStatus: (result: { passed: boolean }) =>
-    result.passed ? 'Pass' : 'Fail',
+  getEffectiveTestResultStatus: (result: { passed: boolean | null }) =>
+    result.passed === null ? 'Error' : result.passed ? 'Pass' : 'Fail',
 }));
 
 let next = 0;
-const result = (testId: string, passed: boolean) =>
+const result = (testId: string, passed: boolean | null) =>
   ({
     id: `r-${(next += 1)}`,
     test_id: testId,
@@ -19,7 +19,7 @@ const result = (testId: string, passed: boolean) =>
     passed,
   }) as unknown as TestResultDetail;
 
-const repeat = (testId: string, ...passes: boolean[]) =>
+const repeat = (testId: string, ...passes: (boolean | null)[]) =>
   passes.map(p => result(testId, p));
 
 describe('buildComparisonTests', () => {
@@ -39,12 +39,12 @@ describe('buildComparisonTests', () => {
     const tests = buildComparisonTests(current, baseline);
 
     expect(tests).toHaveLength(3);
-    expect(countChanges(tests)).toEqual({
+    expect(countChanges(tests)).toMatchObject({
       improved: 2,
       regressed: 0,
       unchanged: 1,
     });
-    expect(tests[1].currentRuns).toEqual({ passed: 2, total: 3 });
+    expect(tests[1].currentRuns).toEqual({ passed: 2, total: 3, other: 0 });
     expect(tests[1].current.id).toBe(current[3].id);
   });
 
@@ -74,7 +74,7 @@ describe('buildComparisonTests', () => {
 
     expect(tests[1].baseline).toBeUndefined();
     expect(tests[1].change).toBeUndefined();
-    expect(countChanges(tests)).toEqual({
+    expect(countChanges(tests)).toMatchObject({
       improved: 1,
       regressed: 0,
       unchanged: 0,
@@ -82,10 +82,66 @@ describe('buildComparisonTests', () => {
   });
 });
 
-describe('runsLabel', () => {
-  it('names the runs only for a repeated test', () => {
-    expect(runsLabel({ passed: 2, total: 3 })).toBe('2 of 3 runs passed');
-    expect(runsLabel({ passed: 1, total: 1 })).toBeNull();
-    expect(runsLabel(undefined)).toBeNull();
+describe('results without a pass or fail', () => {
+  it('leaves errors out of the counts, as the verdict does', () => {
+    const [test] = buildComparisonTests(
+      repeat('a', null, true, null),
+      repeat('a', true, true, true)
+    );
+    expect(test.currentRuns).toEqual({ passed: 1, total: 1, other: 2 });
+    expect(test.change).toBe('unchanged');
+  });
+
+  it('calls a test that only errored unclear, not failing', () => {
+    const [test] = buildComparisonTests(repeat('a', null), repeat('a', true));
+    expect(test.change).toBe('unclear');
+  });
+});
+
+it('shows a failing result of a test that fails', () => {
+  const current = repeat('a', true, false, false);
+  const [test] = buildComparisonTests(current, repeat('a', true, true, true));
+  expect(test.current.id).toBe(current[1].id);
+});
+
+describe('the order of the tests', () => {
+  it('puts what got worse first, then what improved', () => {
+    const tests = buildComparisonTests(
+      [
+        ...repeat('same', true),
+        ...repeat('better', true),
+        ...repeat('new', true),
+        ...repeat('worse', false),
+      ],
+      [
+        ...repeat('same', true),
+        ...repeat('better', false),
+        ...repeat('worse', true),
+      ]
+    );
+    expect(tests.map(t => t.current.test_id)).toEqual([
+      'worse',
+      'better',
+      'same',
+      'new',
+    ]);
+  });
+});
+
+describe('exampleOf', () => {
+  it('shows the named try beside one the baseline passed', () => {
+    const baseline = repeat('a', false, true, true);
+    const current = repeat('a', true, false, false);
+    const tests = buildComparisonTests(current, baseline);
+
+    const example = exampleOf(current[1].id, tests, current, baseline);
+
+    expect(example?.current.id).toBe(current[1].id);
+    expect(example?.baseline?.id).toBe(baseline[1].id);
+    expect(example?.id).toBe(tests[0].id);
+  });
+
+  it('is nothing for a result that is not in the run', () => {
+    expect(exampleOf('gone', [], [], [])).toBeUndefined();
   });
 });

@@ -96,17 +96,23 @@ export async function paginationRun(sc: Scenario): Promise<string> {
 export async function compareRuns(sc: Scenario, currentRunId: string, baselineRunId: string) {
   const page = sc.page;
   await page.goto(`/test-runs/${currentRunId}/compare?baseline=${baselineRunId}`);
-  await expect(page.getByRole('combobox', { name: 'Select baseline run' })).toBeVisible({ timeout: 60_000 });
-  await page.waitForTimeout(2000);
-  const body = clean(await page.locator('body').innerText());
-  const count = (label: string) => Number(body.match(new RegExp(`${label} \\((\\d+)\\)`))?.[1] ?? -1);
+  await expect(page.getByRole('combobox', { name: 'Baseline' })).toBeVisible({ timeout: 60_000 });
+  await page.getByRole('tab', { name: /^Tests/ }).click();
+  const chosen = page.getByRole('region', { name: 'Chosen test' });
+  await expect(chosen).toBeVisible({ timeout: 60_000 });
+  const groups = (await page.getByRole('button', { name: /^\d+ tests? / }).allInnerTexts()).map(clean);
+  const count = (label: RegExp) => Number(groups.find(g => label.test(g))?.match(/^\d+/)?.[0] ?? 0);
+  const sides = clean(await chosen.innerText());
   await sc.checkpoint('comparison');
+  await page.getByRole('tab', { name: 'Run details' }).click();
+  const rates = clean(await page.getByRole('row', { name: /^Pass rate/ }).innerText());
   return {
-    improved: count('Improved'),
-    regressed: count('Regressed'),
-    unchanged: count('Unchanged'),
-    pass_rates: body.match(/Pass rate: \d+%/g) ?? [],
-    verdict_pairs: (body.match(/(Passed|Failed|Error|Pending) \(\d+\/\d+\)/g) ?? []).length,
+    improved: count(/now pass/),
+    regressed: count(/now fail/),
+    unchanged: count(/without a change/),
+    unclear: count(/without a result to compare/),
+    pass_rates: (rates.match(/\d+%/g) ?? []).slice(0, 2),
+    sides_with_status: (sides.match(/(Passed|Failed|Error|Inconclusive) \d+ of \d+ passed/g) ?? []).length,
   };
 }
 

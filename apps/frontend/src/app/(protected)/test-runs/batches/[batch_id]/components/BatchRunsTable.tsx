@@ -1,5 +1,7 @@
 'use client';
 
+import { useQueryClient } from '@tanstack/react-query';
+import { testRunNameKeys } from '@/constants/query-keys';
 import {
   Box,
   Link as MuiLink,
@@ -77,6 +79,7 @@ export default function BatchRunsTable({
   totals,
   baseline,
 }: Props) {
+  const queryClient = useQueryClient();
   const { rows, baselineOnly } = comparison;
   const showVersion =
     rows.some(row => row.run.version) ||
@@ -140,6 +143,12 @@ export default function BatchRunsTable({
                       component={Link}
                       href={`${runHref(run.id)}/compare?baseline=${baselineRun.id}`}
                       aria-label={`Compare ${setName(run)} runs`}
+                      onClick={() =>
+                        queryClient.setQueryData(
+                          testRunNameKeys.detail(run.id),
+                          run.name
+                        )
+                      }
                     >
                       Compare runs
                     </MuiLink>

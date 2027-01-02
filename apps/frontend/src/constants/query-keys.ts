@@ -15,6 +15,10 @@ export const testKeys = {
 };
 export const testSetKeys = createEntityKeys('test-sets');
 export const testRunKeys = createEntityKeys('test-runs');
+/** Names of runs already on screen, so the page a click opens can show them while it loads. */
+export const testRunNameKeys = {
+  detail: (testRunId: string) => ['test-run-name', testRunId] as const,
+};
 // Groups of runs started together, keyed by the runs' shared batch id.
 export const testRunBatchKeys = {
   all: () => ['test-run-batches'] as const,
@@ -219,6 +223,8 @@ export const oauthGrantKeys = {
 export const testRunComparisonKeys = {
   detail: (projectId: string, testRunId: string, baselineId: string) =>
     ['test-run-comparison', projectId, testRunId, baselineId] as const,
+  baselineResults: (baselineId: string) =>
+    ['test-run-comparison-results', baselineId] as const,
 };
 
 export const testRunUsageKeys = {

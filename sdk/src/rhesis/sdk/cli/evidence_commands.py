@@ -112,6 +112,22 @@ def cmd_trace(args: argparse.Namespace) -> None:
     output(args, result, result.get("text"))
 
 
+def _explanation_lines(explanation: dict[str, Any]) -> list[str]:
+    by_model = explanation.get("model") or {}
+    found = [*explanation.get("differences", []), *by_model.get("differences", [])]
+    lines = ["  What goes together with the failures:"] if found else []
+    if by_model.get("summary"):
+        lines.append(f"    {by_model['summary']}")
+    lines += [
+        f"    - {one['what']}: {one['failing']} failing tries, {one['passing']} passing tries of "
+        "the same tests"
+        for one in found
+    ]
+    if explanation.get("note"):
+        lines.append(f"  {explanation['note']}")
+    return lines
+
+
 def comparison_lines(result: dict[str, Any]) -> list[str]:
     baseline = result.get("baseline") or {}
     if result.get("tests_matched") == 0:
@@ -150,6 +166,7 @@ def comparison_lines(result: dict[str, Any]) -> list[str]:
     flipped = result.get("flipped") or {}
     for test in flipped.get("to_fail", []):
         lines.append(f"  Now failing: {test['test']} ({test['before']} to {test['after']})")
+    lines += _explanation_lines(result.get("explanation") or {})
     if flipped.get("to_pass"):
         lines.append(f"  Now passing: {counted(flipped['to_pass'], 'test')}")
     cost = result.get("cost_usd_per_conversation")
