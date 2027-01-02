@@ -158,15 +158,13 @@ jobs:
 
       # Same packages as the releases (publish-ghcr-images.yml). The sha- prefix keeps
       # these tags apart from versions, a short SHA can be all digits.
-      # prd does not pull from here, so a problem must not stop a prd deploy.
       - name: Push to GHCR
-        continue-on-error: ${{ inputs.environment == 'prd' }}
         env:
           GHCR_TOKEN: ${{ github.token }}
         run: |
           GHCR_IMAGE="ghcr.io/$GITHUB_REPOSITORY_OWNER/${IMAGE#rhesis-}:sha-$TAG"
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          # dev and stg can build the same commit. The first image keeps the tag.
+          # Environments can build the same commit. The first image keeps the tag.
           if docker manifest inspect "$GHCR_IMAGE" > /dev/null 2>&1; then
             echo "$GHCR_IMAGE exists already"
             exit 0

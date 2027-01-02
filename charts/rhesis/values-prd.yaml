@@ -1,3 +1,4 @@
+# Not used any more: prd reads its values from rhesis-gitops. Change them there.
 # Production environment overrides — merged on top of values.yaml by ArgoCD.
 # GCP project: rhesis-prd (Artifact Registry and Vertex AI below).
 #

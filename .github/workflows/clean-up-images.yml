@@ -9,7 +9,7 @@ on:
     inputs:
       older_than:
         description: List images older than this, for example "1 day"
-        default: 90 days
+        default: 365 days
         type: string
 
 permissions: {}
@@ -26,7 +26,7 @@ jobs:
           packages: backend,chatbot,code-runner,docs,frontend,otel-collector,polyphemus,telemetry-processor,worker
           delete-tags: 'sha-*'
           exclude-tags: 'latest,dev,*.*.*'
-          older-than: ${{ inputs.older_than || '90 days' }}
+          older-than: ${{ inputs.older_than || '365 days' }}
           # Of the old ones, for services that are rarely built
           keep-n-tagged: 10
           dry-run: ${{ github.event_name != 'schedule' }}
