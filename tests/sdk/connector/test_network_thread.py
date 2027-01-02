@@ -46,7 +46,9 @@ class Platform:
             await socket.send(json.dumps(self.greeting or {"n": self.connections}))
             async for message in socket:
                 self.received.append(json.loads(message))
-                await socket.send(json.dumps({"ack": True}))
+                # The client may have closed already, with messages still to read here.
+                with contextlib.suppress(ConnectionClosed):
+                    await socket.send(json.dumps({"ack": True}))
         except ConnectionClosed:
             pass
         self.closed.append(socket.close_code)
