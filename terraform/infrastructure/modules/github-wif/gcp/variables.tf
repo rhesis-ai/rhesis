@@ -3,10 +3,10 @@ variable "project_id" {
   type        = string
 }
 
-variable "repository" {
-  description = "The GitHub repository whose tokens the provider accepts from any branch, as owner/name."
-  type        = string
-  default     = "rhesis-ai/rhesis"
+variable "repositories" {
+  description = "GitHub repositories whose tokens the provider accepts from any branch, as owner/name."
+  type        = list(string)
+  default     = ["rhesis-ai/rhesis", "rhesis-ai/rhesis-gitops"]
 }
 
 variable "main_only_repositories" {
