@@ -36,6 +36,9 @@ jobs:
             --results=verified,unknown --exclude-detectors=Lob
             --exclude-paths=.trufflehog-exclude-paths
 
+      - name: Check for config of our environments
+        run: scripts/check-our-config.sh
+
   changes:
     if: github.event_name != 'push'
     runs-on: ubuntu-latest

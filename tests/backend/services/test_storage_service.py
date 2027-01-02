@@ -71,7 +71,7 @@ class TestStorageServiceInitialization(StorageServiceTestMixin, BaseStorageServi
             os.environ,
             {
                 "BACKEND_ENV": "development",
-                "STORAGE_SERVICE_URI": "gs://sources-rhesis-dev",
+                "STORAGE_SERVICE_URI": "gs://sources-example-dev",
                 "LOCAL_STORAGE_PATH": "/tmp/test-storage",
             },
             clear=True,
@@ -89,7 +89,7 @@ class TestStorageServiceInitialization(StorageServiceTestMixin, BaseStorageServi
             os.environ,
             {
                 "BACKEND_ENV": "production",
-                "STORAGE_SERVICE_URI": "gs://sources-rhesis-prd",
+                "STORAGE_SERVICE_URI": "gs://sources-example-prd",
                 "STORAGE_SERVICE_ACCOUNT_KEY": "eyJ0eXBlIjoidGVzdCIsInByb2plY3RfaWQiOiJ0ZXN0LXByb2plY3QifQ==",
             },
             clear=True,
@@ -99,7 +99,7 @@ class TestStorageServiceInitialization(StorageServiceTestMixin, BaseStorageServi
                 storage_service = StorageService()
 
             # The service should successfully initialize with cloud storage when credentials are provided
-            assert storage_service.storage_uri == "gs://sources-rhesis-prd"
+            assert storage_service.storage_uri == "gs://sources-example-prd"
             assert (
                 storage_service.use_cloud_storage is True
             )  # Successfully initialized with mocked credentials

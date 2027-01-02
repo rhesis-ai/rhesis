@@ -168,7 +168,7 @@ export default function AuthForm({ isRegistration = false }: AuthFormProps) {
         const org = searchParams.get('org');
         // Use the Next.js proxy route (/api/auth-config) so the browser makes a
         // same-origin request — avoids CORS when the frontend runs on localhost
-        // against a remote backend (e.g. dev-api.rhesis.ai).
+        // against a remote backend.
         let url = '/api/auth-config';
         if (org) {
           url += `?org=${encodeURIComponent(org)}`;
