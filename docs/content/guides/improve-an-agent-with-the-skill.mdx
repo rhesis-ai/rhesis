@@ -4,8 +4,6 @@ description: A worked example of a coding agent using the Rhesis skill to find w
 keywords: [rhesis skill, coding agent, Claude Code, debug agent, improve agent, evidence, held-out tests]
 ---
 
-import { ThemeAwareImage } from '@/components/ThemeAwareImage'
-
 # Debug and Improve an Agent with the Rhesis Skill
 
 With the Rhesis skill, a coding agent measures your agent before and after a change, so you can see whether a fix worked. This guide follows one real session, from a customer complaint to a fix on a branch, and shows what to ask for and what to check yourself.
@@ -67,12 +65,6 @@ The report has the numbers and a link to the comparison in Rhesis:
 | --- | --- | --- | --- |
 | Visible (27) | 42 of 81 (52%) | 81 of 81 (100%) | Better, noise is ±26 points |
 | Held out (9) | 9 of 27 (33%) | 27 of 27 (100%) | Better, noise is ±44 points |
-
-<ThemeAwareImage
-  lightSrc="/screenshots/rhesis-ai-test-run-compare.webp"
-  darkSrc="/screenshots/rhesis-ai-test-run-compare-dark.webp"
-  alt="Comparison of the runs before and after the fix — the verdict Better, the pass rates, the held-out result and the replies side by side"
-/>
 
 The run cards show 47% before the fix because they count the held-out tests too.
 

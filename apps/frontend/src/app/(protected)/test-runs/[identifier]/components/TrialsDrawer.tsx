@@ -48,12 +48,12 @@ const resultHref = (result: TestResultDetail) =>
   `/test-runs/${result.test_run_id}?selectedresult=${result.id}` +
   (traceOfResult(result) ? '&detailTab=traces' : '');
 
-/** "Played 3 times, 1 passed" */
+/** "3 trials, 1 passed" */
 function playedLine(trials: TestResultDetail[]): string {
   const passed = countPassed(trials);
   const share =
     passed === trials.length ? 'all' : passed === 0 ? 'none' : passed;
-  return `Played ${trials.length} times, ${share} passed`;
+  return `${trials.length} trials, ${share} passed`;
 }
 
 const statusOfMetric = (metric: MetricResult): TestResultStatus => {

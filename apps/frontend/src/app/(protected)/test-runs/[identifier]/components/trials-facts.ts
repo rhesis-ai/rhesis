@@ -64,7 +64,7 @@ export function metricFacts(
   return facts.slice(0, MAX_FACTS);
 }
 
-export const times = (count: number) =>
+const times = (count: number) =>
   count === 1 ? 'once' : count === 2 ? 'twice' : `${count} times`;
 
 /** How the trials' tool calls differ or, when they don't, what every trial called. */

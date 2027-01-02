@@ -55,12 +55,12 @@ export const EXECUTION_MODE = {
 export type ExecutionMode =
   (typeof EXECUTION_MODE)[keyof typeof EXECUTION_MODE];
 
-/** Most times one run may play each test; the backend's MAX_RUN_TRIALS. */
+/** Most trials per test in one run; the backend's MAX_RUN_TRIALS. */
 export const MAX_RUN_TRIALS = 10;
 
-/** "Once" or "3 times", for how often a run plays each test. */
+/** "1 trial" or "3 trials". A run without the setting plays each test once. */
 export function trialsLabel(trials: number | null | undefined): string {
-  return trials && trials > 1 ? `${trials} times` : 'Once';
+  return trials && trials > 1 ? `${trials} trials` : '1 trial';
 }
 
 /** What the worker runs when a run names no mode of its own. */

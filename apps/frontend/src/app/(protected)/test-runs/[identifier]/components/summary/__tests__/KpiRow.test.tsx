@@ -200,21 +200,24 @@ describe('KpiRow', () => {
     const { unmount } = renderWithClock(row(false));
     // 3 of the 4 judged tests: the inconclusive one doesn't count.
     expect(
-      screen.getByText(/^3 of 4 judged tests, likely\s30%\sto\s95%/)
+      screen.getByText(/^3 of 4 judged tests\s*Confidence 30–\u206095%/)
     ).toBeInTheDocument();
-    const help = screen.getByRole('link', { name: 'About the likely range' });
+    const help = screen.getByRole('link', {
+      name: 'About the confidence range',
+    });
     expect(help).toHaveAttribute('href', expect.stringMatching(/#pass-rate$/));
-    expect(help).toHaveAccessibleDescription(/95% interval/);
+    expect(help).toHaveAccessibleDescription(/95% confidence interval/);
     unmount();
 
     renderWithClock(row(true));
-    expect(screen.queryByText(/likely/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Confidence/)).not.toBeInTheDocument();
   });
 
   const finished = (
     kpis: Partial<VerdictMatrix['kpis']>,
     testStatus: string,
-    onViewMixed?: () => void
+    onViewMixed?: () => void,
+    trials = 1
   ) => {
     const ids = [...testStatus].map((_, index) => `t${index}`);
     return renderWithClock(
@@ -224,7 +227,9 @@ describe('KpiRow', () => {
           test_status: testStatus,
           rows: [makeRow({ verdicts: testStatus })],
         })}
-        testRun={makeTestRun()}
+        testRun={makeTestRun({
+          attributes: { ...makeTestRun().attributes, trials },
+        })}
         isRunning={false}
         testIds={ids}
         timings={EMPTY_TIMINGS}
@@ -233,14 +238,10 @@ describe('KpiRow', () => {
     );
   };
 
-  it('counts the trials and links to the tests with mixed ones', () => {
+  it('names the trials and links to the tests with mixed ones', () => {
     const onViewMixed = jest.fn();
-    finished(
-      { mixed_tests: 1, trials_passed: 5, trials_judged: 6 },
-      'PF',
-      onViewMixed
-    );
-    expect(screen.getByText(/5 of 6 trials passed/)).toBeInTheDocument();
+    finished({ mixed_tests: 1 }, 'PF', onViewMixed, 3);
+    expect(screen.getByText(/^3 trials each · 0m 24s/)).toBeInTheDocument();
     fireEvent.click(
       screen.getByRole('button', { name: '1 test had mixed trials' })
     );
@@ -248,7 +249,8 @@ describe('KpiRow', () => {
   });
 
   it('says nothing about trials in a run without them', () => {
-    finished({ mixed_tests: 0, trials_passed: 0, trials_judged: 0 }, 'PF');
+    finished({ mixed_tests: 0 }, 'PF');
+    expect(screen.getByText('Ran for 0m 24s')).toBeInTheDocument();
     expect(screen.queryByText(/trials/)).not.toBeInTheDocument();
   });
 

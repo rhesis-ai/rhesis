@@ -148,12 +148,12 @@ describe('ComparisonTests', () => {
     const played = [result('cost', 'a'), result('cost', 'b')];
     show([{ ...one, currentResults: played, baselineResults: [played[0]] }]);
     expect(
-      screen.getByText(/baseline played each test once, this run twice/)
+      screen.getByText(/baseline had 1 trial per test, this run 2/)
     ).toBeInTheDocument();
   });
 
   it('says nothing of it when they played alike', () => {
     show([test_('cost', 'regressed')]);
-    expect(screen.queryByText(/played each test/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/per test, this run/)).not.toBeInTheDocument();
   });
 });

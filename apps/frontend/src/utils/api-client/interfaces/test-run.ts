@@ -114,9 +114,6 @@ export interface VerdictKpis {
   annotations_count: number;
   /** Tests played several times of which some trials passed and others failed. */
   mixed_tests?: number;
-  /** Over those tests' trials; 0 in a run that played each test once. */
-  trials_passed?: number;
-  trials_judged?: number;
 }
 
 export interface VerdictRequirement {

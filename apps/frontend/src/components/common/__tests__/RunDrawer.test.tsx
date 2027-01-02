@@ -309,7 +309,7 @@ describe('RunDrawer quota gate', () => {
       await screen.findByText(/This needs 60 .+ has 50 left/)
     ).toBeInTheDocument();
     expect(screen.getByTestId('footer-summary')).toHaveTextContent(
-      '1 run · 20 tests · 3 times each'
+      '1 run · 20 tests · 3 trials each'
     );
   });
 });
@@ -436,7 +436,9 @@ describe('RunDrawer sections', () => {
     const moreOptions = screen.getByRole('button', { name: /more options/i });
     expect(moreOptions).toHaveAttribute('aria-expanded', 'false');
     expect(
-      within(moreOptions).getByText('Each test once · Parallel · preflight on')
+      within(moreOptions).getByText(
+        '1 trial per test · Parallel · preflight on'
+      )
     ).toBeInTheDocument();
 
     fireEvent.click(moreOptions);
@@ -885,11 +887,11 @@ describe('RunDrawer preflight', () => {
   it('plays each test as often as chosen', async () => {
     renderRunDrawer({ trials: 2 });
     fireEvent.click(screen.getByRole('button', { name: /more options/i }));
-    const slider = screen.getByRole('slider', { name: 'Play each test' });
-    expect(slider).toHaveAttribute('aria-valuetext', '2 times');
+    const slider = screen.getByRole('slider', { name: 'Trials per test' });
+    expect(slider).toHaveAttribute('aria-valuetext', '2 trials');
     expect(slider).toHaveAccessibleDescription(/counts as a test execution/);
     fireEvent.change(slider, { target: { value: 3 } });
-    expect(slider).toHaveAttribute('aria-valuetext', '3 times');
+    expect(slider).toHaveAttribute('aria-valuetext', '3 trials');
     fireEvent.click(screen.getByRole('button', { name: /re-run tests/i }));
     await waitFor(() => expect(mockRunPreflightChecks).toHaveBeenCalled());
     complete({ summary: 'passed' });

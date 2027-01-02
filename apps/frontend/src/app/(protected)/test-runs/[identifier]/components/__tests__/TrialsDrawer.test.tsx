@@ -58,8 +58,8 @@ describe('TrialsDrawer', () => {
     expect(drawer).toHaveTextContent('reply b0');
     expect(drawer).toHaveTextContent('reply c1');
 
-    expect(drawer).toHaveTextContent('Played 2 times, all passed');
-    expect(drawer).toHaveTextContent('Played 3 times, 1 passed');
+    expect(drawer).toHaveTextContent('2 trials, all passed');
+    expect(drawer).toHaveTextContent('3 trials, 1 passed');
 
     const trials = screen.getByRole('tablist', { name: 'Current' });
     expect(
@@ -92,7 +92,7 @@ describe('TrialsDrawer', () => {
   it('offers no choice with one trial, and says when a side was not played', () => {
     show([result('c0', 'fail')], []);
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
-    expect(screen.queryByText(/^Played/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^\d+ trials?, /)).not.toBeInTheDocument();
     expect(screen.getByText('Not played')).toBeInTheDocument();
   });
 
