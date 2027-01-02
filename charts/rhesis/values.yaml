@@ -5,9 +5,8 @@
 # Global
 # ---------------------------------------------------------------------------
 global:
-  # Full GCP Artifact Registry prefix, e.g.:
-  #   europe-west4-docker.pkg.dev/<project-id>/rhesis
-  registry: ""
+  # Prefix of every Rhesis image. Set your own registry here if you build the images.
+  registry: ghcr.io/rhesis-ai
   imagePullPolicy: IfNotPresent
   # Default for local/chart-only use. Empty uses the chart's appVersion, the
   # release it shipped with.
@@ -232,7 +231,7 @@ config:
 backend:
   enabled: true
   image:
-    repository: rhesis-backend
+    repository: backend
     tag: ""
   replicas: 1
   # `environment: production` runs two gunicorn workers (the WORKERS env var) at
@@ -329,7 +328,7 @@ backend:
 frontend:
   enabled: true
   image:
-    repository: rhesis-frontend
+    repository: frontend
     tag: ""
   replicas: 1
   resources:
@@ -370,7 +369,7 @@ workers:
   - name: default
     enabled: true
     image:
-      repository: rhesis-worker
+      repository: worker
       tag: ""
     replicas: 1
     # Every Celery process loads the whole backend app. The default `combined`
@@ -429,7 +428,7 @@ beat:
 chatbot:
   enabled: true
   image:
-    repository: rhesis-chatbot
+    repository: chatbot
     tag: ""
   replicas: 1
   resources:
@@ -464,9 +463,9 @@ chatbot:
 # Polyphemus
 # ---------------------------------------------------------------------------
 polyphemus:
-  enabled: true
+  enabled: false  # releases publish no image for it
   image:
-    repository: rhesis-polyphemus
+    repository: polyphemus
     tag: ""
   replicas: 1
   resources:
@@ -517,9 +516,9 @@ polyphemus:
 # OTel Collector (custom image apps/otel-collector — OTLP in, export to processor)
 # ---------------------------------------------------------------------------
 otelCollector:
-  enabled: true
+  enabled: false  # releases publish no image for it
   image:
-    repository: rhesis-otel-collector
+    repository: otel-collector
     tag: ""
   replicas: 1
   resources:
@@ -556,9 +555,9 @@ otelCollector:
 # Telemetry Processor (gRPC ingest → analytics DB)
 # ---------------------------------------------------------------------------
 telemetryProcessor:
-  enabled: true
+  enabled: false  # releases publish no image for it
   image:
-    repository: rhesis-telemetry-processor
+    repository: telemetry-processor
     tag: ""
   replicas: 1
   resources:
@@ -582,7 +581,7 @@ telemetryProcessor:
 codeRunner:
   enabled: false
   image:
-    repository: rhesis-code-runner
+    repository: code-runner
     tag: ""
   replicas: 1
   # Runs one request per CPU of limits.cpu. Each can take 450Mi, on top of 100Mi for the server.
@@ -610,9 +609,9 @@ codeRunner:
 # Docs
 # ---------------------------------------------------------------------------
 docs:
-  enabled: true
+  enabled: false  # releases publish no image for it
   image:
-    repository: rhesis-docs
+    repository: docs
     tag: ""
   replicas: 1
   resources:

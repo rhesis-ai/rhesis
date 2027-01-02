@@ -94,7 +94,7 @@ def test_can_use_its_own_nodes(tmp_path):
 
     assert pod["nodeSelector"] == label
     assert pod["tolerations"] == [toleration]
-    assert pod["containers"][0]["image"] == "registry.example.com/rhesis-code-runner:abc"
+    assert pod["containers"][0]["image"] == "registry.example.com/code-runner:abc"
 
 
 def test_the_app_is_told_where_the_runner_is_only_when_it_is_on(tmp_path):
