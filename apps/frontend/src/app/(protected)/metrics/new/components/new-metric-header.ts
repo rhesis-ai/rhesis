@@ -18,6 +18,6 @@ export const NEW_METRIC_TITLE = 'Create Metric';
 export function newMetricTypeLabel(type: string | null): string {
   return (
     METRIC_TYPE_LABELS[type as MetricTypeValue] ??
-    METRIC_TYPE_LABELS[METRIC_TYPES.CUSTOM_PROMPT]
+    METRIC_TYPE_LABELS[METRIC_TYPES.JUDGE]
   );
 }

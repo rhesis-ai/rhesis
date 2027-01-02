@@ -99,18 +99,6 @@ interface MetricsDirectoryTabProps {
   fromCache?: boolean;
 }
 
-// Add type guard function
-function isValidMetricType(
-  type: string | undefined
-): type is 'custom-prompt' | 'api-call' | 'custom-code' | 'grading' {
-  return (
-    type === 'custom-prompt' ||
-    type === 'api-call' ||
-    type === 'custom-code' ||
-    type === 'grading'
-  );
-}
-
 // Read off the metric rather than a separately-fetched requirements list: while
 // such a fetch is in flight every metric looks unassigned, which blanks the
 // badges and offers delete on metrics that are in use.
@@ -354,10 +342,10 @@ export default function MetricsDirectoryTab({
             <MenuItem
               onClick={() => {
                 setCreateAnchorEl(null);
-                router.push(`/metrics/new?type=${METRIC_TYPES.CUSTOM_PROMPT}`);
+                router.push(`/metrics/new?type=${METRIC_TYPES.JUDGE}`);
               }}
             >
-              {METRIC_TYPE_LABELS[METRIC_TYPES.CUSTOM_PROMPT]}
+              {METRIC_TYPE_LABELS[METRIC_TYPES.JUDGE]}
             </MenuItem>
             <MenuItem
               onClick={() => {
@@ -371,14 +359,14 @@ export default function MetricsDirectoryTab({
               onClick={() => {
                 setCreateAnchorEl(null);
                 if (codeRunnerEnabled) {
-                  router.push(`/metrics/new?type=${METRIC_TYPES.CUSTOM_CODE}`);
+                  router.push(`/metrics/new?type=${METRIC_TYPES.CODE}`);
                   return;
                 }
                 // Without a runner, code still runs from the user's own process.
                 window.open(CODE_METRICS_DOCS, '_blank', 'noopener,noreferrer');
               }}
             >
-              {METRIC_TYPE_LABELS[METRIC_TYPES.CUSTOM_CODE]}
+              {METRIC_TYPE_LABELS[METRIC_TYPES.CODE]}
             </MenuItem>
           </Menu>
         </FabGroup>
@@ -517,11 +505,6 @@ export default function MetricsDirectoryTab({
                   return (
                     <MetricCard
                       key={metric.id}
-                      type={
-                        isValidMetricType(metric.metric_type?.type_value)
-                          ? metric.metric_type.type_value
-                          : undefined
-                      }
                       title={metric.name}
                       description={metric.description}
                       backend={metric.backend_type?.type_value}

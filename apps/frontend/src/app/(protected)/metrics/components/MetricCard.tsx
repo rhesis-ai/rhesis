@@ -15,7 +15,6 @@ import type { SavedTargetReference } from '@/utils/api-client/interfaces/saved-t
 import { backendLabel } from './list';
 
 interface MetricCardProps {
-  type?: 'custom-prompt' | 'api-call' | 'custom-code' | 'grading';
   title: string;
   description: string;
   backend?: string;
@@ -87,10 +86,7 @@ export default function MetricCard({
 }: MetricCardProps) {
   const facts: EntityCardFact[] = [];
   // What a rule or code is says more than its score type.
-  if (
-    metricType === METRIC_TYPES.RULE ||
-    metricType === METRIC_TYPES.CUSTOM_CODE
-  ) {
+  if (metricType === METRIC_TYPES.RULE || metricType === METRIC_TYPES.CODE) {
     facts.push({
       key: 'metric-type',
       kind: 'type',

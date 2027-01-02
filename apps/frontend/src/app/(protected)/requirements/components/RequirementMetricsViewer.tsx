@@ -27,18 +27,6 @@ interface RequirementMetricsViewerProps {
   onRefresh: (removedMetricId?: string) => void;
 }
 
-// Add type guard function
-function isValidMetricType(
-  type: string | undefined
-): type is 'custom-prompt' | 'api-call' | 'custom-code' | 'grading' {
-  return (
-    type === 'custom-prompt' ||
-    type === 'api-call' ||
-    type === 'custom-code' ||
-    type === 'grading'
-  );
-}
-
 export default function RequirementMetricsViewer({
   open,
   onClose,
@@ -238,11 +226,6 @@ export default function RequirementMetricsViewer({
                       )}
                     </Box>
                     <MetricCard
-                      type={
-                        isValidMetricType(metric.metric_type?.type_value)
-                          ? metric.metric_type.type_value
-                          : undefined
-                      }
                       title={metric.name}
                       description={metric.description ?? ''}
                       backend={metric.backend_type?.type_value}

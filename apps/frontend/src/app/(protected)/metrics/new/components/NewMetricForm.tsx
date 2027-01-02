@@ -204,7 +204,7 @@ export default function NewMetricForm({
   const { data: session, status } = useSession();
   const theme = useTheme();
   const isRule = type === METRIC_TYPES.RULE;
-  const isCode = type === METRIC_TYPES.CUSTOM_CODE;
+  const isCode = type === METRIC_TYPES.CODE;
   // Rules and code run in Rhesis itself; judges written here are the organization's own.
   const backendTypeValue = isRule || isCode ? 'rhesis' : 'custom';
   const { data: allTypeLookups } = useTypeLookups(

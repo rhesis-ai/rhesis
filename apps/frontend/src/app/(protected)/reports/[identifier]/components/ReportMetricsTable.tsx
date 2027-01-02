@@ -7,16 +7,17 @@ import type { GridColDef, GridRenderCellParams } from '@mui/x-data-grid';
 import LinkedEntitiesGrid from '@/components/common/LinkedEntitiesGrid';
 import { formatPassRate } from '@/components/reports/ReportSection';
 import { gridEdgeInsetSx, withEdgeInset } from '@/components/reports/gridInset';
+import { METRIC_TYPE_LABELS } from '@/constants/metric-types';
 import type {
   ReportDetail,
   ReportMetricKind,
   ReportMetricResult,
 } from '@/utils/api-client/interfaces/report';
 
-const KIND_LABELS: Record<ReportMetricKind, { label: string; hint: string }> = {
-  llm: { label: 'LLM', hint: 'An LLM judge' },
-  jev: { label: 'JEV', hint: 'A classifier with a Jev decision model' },
-  code: { label: 'Code', hint: 'A code check' },
+const KIND_LABELS: Record<ReportMetricKind, string> = {
+  ...METRIC_TYPE_LABELS,
+  llm: 'LLM',
+  jev: 'JEV',
 };
 
 interface Row extends Partial<ReportMetricResult> {
@@ -48,15 +49,14 @@ const COLUMNS: GridColDef[] = withEdgeInset([
   {
     field: 'kind',
     headerName: 'Kind',
-    width: 110,
+    width: 190,
     sortable: false,
     renderCell: (params: Params) =>
       params.row.kind ? (
         <Chip
           size="small"
           variant="outlined"
-          label={KIND_LABELS[params.row.kind].label}
-          title={KIND_LABELS[params.row.kind].hint}
+          label={`${KIND_LABELS[params.row.kind]}${params.row.jev ? ' (JEV)' : ''}`}
         />
       ) : (
         ''
@@ -146,9 +146,9 @@ export default function ReportMetricsTable({
         color="text.secondary"
         sx={{ display: 'block', mt: 1, px: 1 }}
       >
-        How each metric judged the requirement&apos;s counted results. LLM: an
-        LLM judge. JEV: a classifier with a Jev model. Code: a code check. Not
-        applicable: the metric had nothing to judge.
+        How each metric judged the requirement&apos;s counted results. JEV marks
+        a judge that uses a Jev decision model. Not applicable: the metric had
+        nothing to judge.
       </Typography>
     </Box>
   );

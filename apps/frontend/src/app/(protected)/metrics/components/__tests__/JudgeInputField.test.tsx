@@ -30,7 +30,7 @@ function metric(overrides: Partial<MetricDetail>): MetricDetail {
   return {
     id: 'metric-1',
     name: 'Refund policy',
-    class_name: 'NumericJudge',
+    class_name: 'Judge',
     config: { target: { on: 'run' } },
     ...overrides,
   } as MetricDetail;

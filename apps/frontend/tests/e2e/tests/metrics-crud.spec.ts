@@ -43,7 +43,7 @@ test.describe('Metrics — CRUD @crud', () => {
     await page.getByRole('button', { name: /^create metric$/i }).click();
     await page.getByRole('menuitem', { name: /^llm-as-a-judge$/i }).click();
 
-    await page.waitForURL(/\/metrics\/new\?type=custom-prompt/, {
+    await page.waitForURL(/\/metrics\/new\?type=judge/, {
       timeout: 15_000,
     });
     await expect(
@@ -56,7 +56,7 @@ test.describe('Metrics — CRUD @crud', () => {
 
   test('can fill and submit the metric creation form', async ({ page }) => {
     test.slow();
-    await page.goto('/metrics/new?type=custom-prompt');
+    await page.goto('/metrics/new?type=judge');
     await page.waitForLoadState('networkidle');
 
     const UNIQUE_NAME = `e2e-metric-${Date.now()}`;
@@ -110,7 +110,7 @@ test.describe('Metrics — CRUD @crud', () => {
     await page.goto('/metrics');
     await page.getByRole('button', { name: /^create metric$/i }).click();
     await page.getByRole('menuitem', { name: /^custom code$/i }).click();
-    await page.waitForURL(/type=custom-code/, { timeout: 15_000 });
+    await page.waitForURL(/type=code/, { timeout: 15_000 });
     const editor = page.getByTestId('code-fields').locator('.monaco-editor');
     await expect(editor.first()).toBeVisible({ timeout: 30_000 });
     await expect(editor.first()).toContainText('evaluate');

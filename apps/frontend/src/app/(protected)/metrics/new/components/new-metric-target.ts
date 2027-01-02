@@ -21,7 +21,7 @@ export function newMetricHref(start: {
   target?: MetricTarget;
   savedTargetId?: string;
 }): string {
-  const params = new URLSearchParams({ type: METRIC_TYPES.CUSTOM_PROMPT });
+  const params = new URLSearchParams({ type: METRIC_TYPES.JUDGE });
   if (start.savedTargetId) {
     params.set(NEW_METRIC_PARAM.SAVED_TARGET, start.savedTargetId);
   } else if (start.target) {
