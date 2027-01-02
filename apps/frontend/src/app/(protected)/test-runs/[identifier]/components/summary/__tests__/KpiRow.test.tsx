@@ -179,6 +179,38 @@ describe('KpiRow', () => {
     expect(screen.getByText('%')).toBeInTheDocument();
   });
 
+  it('shows the interval of a finished run, counting each test once', () => {
+    const row = (isRunning: boolean) => (
+      <KpiRow
+        matrix={makeMatrix(
+          { pass_rate: 0.75, failures: 1, tests_total: 5 },
+          {
+            test_ids: ['t1', 't2', 't3', 't4', 't5'],
+            test_status: 'PPPFS',
+            // A reviewer passed the third test; its metric still says failed.
+            rows: [makeRow({ verdicts: 'PPFFS', passed: 2, failed: 2 })],
+          }
+        )}
+        testRun={makeTestRun()}
+        isRunning={isRunning}
+        testIds={['t1', 't2', 't3', 't4', 't5']}
+        timings={EMPTY_TIMINGS}
+      />
+    );
+    const { unmount } = renderWithClock(row(false));
+    // 3 of the 4 judged tests: the inconclusive one doesn't count.
+    expect(screen.getByText(/^3 of 4 judged tests,/)).toBeInTheDocument();
+    const range = screen.getByRole('link', { name: /likely\s30%\sto\s95%/ });
+    expect(range).toHaveAttribute('href', expect.stringMatching(/#pass-rate$/));
+    expect(range).toHaveAccessibleDescription(/95% interval/);
+    unmount();
+
+    renderWithClock(row(true));
+    expect(
+      screen.queryByRole('link', { name: /likely/ })
+    ).not.toBeInTheDocument();
+  });
+
   it('displays tests executed as value/suffix', () => {
     renderWithClock(
       <KpiRow

@@ -1,14 +1,19 @@
 'use client';
 
 import React, { useCallback, useMemo } from 'react';
-import { Box, Grid, LinearProgress } from '@mui/material';
+import { Box, Grid, LinearProgress, Link, Tooltip } from '@mui/material';
 import KpiCard from './KpiCard';
 import CostCard from './CostCard';
 import VerdictStrip from './VerdictStrip';
 import LiveText from './LiveText';
 import { deriveRunStatus } from './run-status';
 import { formatDuration } from './run-meta';
-import { ERROR_CHAR, withMetriclessRows } from './verdict-model';
+import {
+  ERROR_CHAR,
+  FAILED_CHAR,
+  PASSED_CHAR,
+  withMetriclessRows,
+} from './verdict-model';
 import {
   aggregateGroupByTest,
   computeGroupRollup,
@@ -18,6 +23,7 @@ import { describeStrip } from './verdict-strip-render';
 import { STRIP_HEIGHTS } from './summary-tokens';
 import { useTestRunUsageQueryState } from '../../hooks/useTestRunUsage';
 import { hasTracedUsage } from '@/utils/trace-utils';
+import { likelyRange, wilsonInterval } from '@/utils/wilson-interval';
 import type {
   VerdictMatrix,
   TestRunDetail,
@@ -29,6 +35,10 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
     ? (value as Record<string, unknown>)
     : undefined;
 }
+
+const PASS_RATE_DOC_URL = 'https://docs.rhesis.ai/docs/test-runs#pass-rate';
+const LIKELY_RANGE_HINT =
+  'With this many judged tests, the true pass rate on tests like these is likely in this range (a 95% interval). More tests make it narrower; repeating the same tests does not. Click to read more.';
 
 interface KpiRowProps {
   matrix: VerdictMatrix;
@@ -76,8 +86,7 @@ export default function KpiRow({
 
   // Run-wide per-test roll-up (same aggregation as a requirement group's,
   // just scoped to every row instead of one requirement's) -- this is what
-  // the Pass Rate card's sparkline and "N of M tests" subtitle are built
-  // from, distinct from kpis.pass_rate, which is a per-verdict rate.
+  // the Pass Rate card's sparkline and its live count are built from.
   const rollupRows = useMemo(
     () => withMetriclessRows(matrix.requirements, matrix.rows),
     [matrix.requirements, matrix.rows]
@@ -105,6 +114,21 @@ export default function KpiRow({
     () => describeStrip('Pass rate', runRollup.rollup),
     [runRollup.rollup]
   );
+
+  // Counted from each test's own outcome, as the server's pass rate is: a
+  // reviewer can change that without changing any metric's verdict.
+  const finalCounts = useMemo(() => {
+    const count = (chars: string) =>
+      [...matrix.test_status].filter(c => chars.includes(c)).length;
+    const passed = count(PASSED_CHAR);
+    const judged = passed + count(FAILED_CHAR + ERROR_CHAR);
+    return { passed, judged, total: matrix.test_status.length };
+  }, [matrix.test_status]);
+  const passRateInterval = isRunning
+    ? null
+    : wilsonInterval(finalCounts.passed, finalCounts.judged);
+  const judgedTests =
+    finalCounts.judged < finalCounts.total ? 'judged tests' : 'tests';
 
   const passRateDisplay =
     kpis.pass_rate !== null ? (kpis.pass_rate * 100).toFixed(1) : '--';
@@ -153,11 +177,27 @@ export default function KpiRow({
             valueSuffix={kpis.pass_rate !== null ? '%' : undefined}
             subtitle={
               runRollup.total > 0 ? (
-                <LiveText
-                  render={frame =>
-                    `${passedAt(frame.t)} of ${runRollup.total} tests`
-                  }
-                />
+                passRateInterval ? (
+                  <>
+                    {`${finalCounts.passed} of ${finalCounts.judged} ${judgedTests}, `}
+                    <Tooltip title={LIKELY_RANGE_HINT} describeChild arrow>
+                      <Link
+                        href={PASS_RATE_DOC_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        color="inherit"
+                      >
+                        {likelyRange(passRateInterval)}
+                      </Link>
+                    </Tooltip>
+                  </>
+                ) : (
+                  <LiveText
+                    render={frame =>
+                      `${passedAt(frame.t)} of ${runRollup.total} tests`
+                    }
+                  />
+                )
               ) : undefined
             }
             visual={

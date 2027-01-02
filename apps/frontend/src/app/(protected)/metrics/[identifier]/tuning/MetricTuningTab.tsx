@@ -51,7 +51,11 @@ import {
   WarningAmberIcon,
 } from '@/components/icons';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
-import { toWholePercent, wilsonInterval } from '@/utils/wilson-interval';
+import {
+  likelyRange,
+  toWholePercent,
+  wilsonInterval,
+} from '@/utils/wilson-interval';
 import type { UUID } from 'crypto';
 import type {
   MetricDetail,
@@ -106,7 +110,7 @@ const NO_AGREEMENT_HINT =
   'Agreement is the share of judged cases you accepted. Nothing has been judged yet, so there is no share to report — a set nobody has looked at is not a set the metric got right.';
 
 const AGREEMENT_HINT =
-  'The 95% interval is where the true share could plausibly sit, given how few or many cases were judged. The tile turns green once the low end is above 66%, so a handful of accepted cases is not enough.';
+  'The likely range (a 95% interval) is where the true share could plausibly sit, given how few or many cases were judged. The tile turns green once the low end is above 66%, so a handful of accepted cases is not enough.';
 
 /** Two-line clamp for free text in a grid cell, as the test run grids use. */
 const CELL_TEXT_SX = {
@@ -354,12 +358,6 @@ function AgreementSummary({ agreement }: { agreement: MetricTuningAgreement }) {
   const percent = ratio === null ? null : toWholePercent(ratio);
   const interval = wilsonInterval(accepted, judged);
   const low = interval && toWholePercent(interval.low);
-  const high = interval && toWholePercent(interval.high);
-  // Non-breaking, so a narrow tile wraps before the interval, not inside it.
-  const interval95 = `95% interval ${low}% to ${high}%`.replaceAll(
-    ' ',
-    '\u00a0'
-  );
   const isGood = low !== null && low > 66;
 
   const outstanding = [
@@ -381,7 +379,7 @@ function AgreementSummary({ agreement }: { agreement: MetricTuningAgreement }) {
             subtitle={
               percent === null
                 ? 'Nothing judged yet'
-                : `${accepted} of ${judged} ${judged === 1 ? 'case' : 'cases'} accepted, ${interval95}`
+                : `${accepted} of ${judged} ${judged === 1 ? 'case' : 'cases'} accepted${interval ? `, ${likelyRange(interval)}` : ''}`
             }
             icon={
               percent === null ? (

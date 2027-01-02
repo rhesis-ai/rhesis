@@ -896,11 +896,11 @@ describe('MetricTuningTab — agreement', () => {
 
       render(<MetricTuningTab metricId={METRIC_ID} />);
 
-      const tile = await screen.findByTitle(/95% interval is where/i);
+      const tile = await screen.findByTitle(/likely range \(a 95% interval\)/i);
       expect(within(tile).getByText(percent)).toBeInTheDocument();
       expect(
         within(tile).getByText(
-          `${accepted} of ${judged} ${judged === 1 ? 'case' : 'cases'} accepted, 95% interval ${range}`
+          `${accepted} of ${judged} ${judged === 1 ? 'case' : 'cases'} accepted, likely ${range}`
         )
       ).toBeInTheDocument();
       expect(
@@ -916,7 +916,7 @@ describe('MetricTuningTab — agreement', () => {
 
     expect(await screen.findByText(/nothing judged yet/i)).toBeInTheDocument();
     expect(screen.queryByText('100%')).not.toBeInTheDocument();
-    expect(screen.queryByText(/95% interval/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/likely/i)).not.toBeInTheDocument();
     expect(
       screen.getByTitle(/nothing has been judged yet/i)
     ).toBeInTheDocument();
