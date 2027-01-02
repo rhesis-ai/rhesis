@@ -354,6 +354,21 @@ def test_run_json_says_why_there_is_no_comparison(
     assert answer["not_compared"]["code"] == code and answer["not_compared"]["message"]
 
 
+@pytest.mark.parametrize("ci", [True, False])
+def test_ci_output_leaves_out_what_a_model_wrote(api, api_key, capsys, monkeypatch, ci):
+    """CI logs can be public, and a model's words can quote the conversations."""
+    monkeypatch.setenv("CI", "true") if ci else monkeypatch.delenv("CI", raising=False)
+    counted = {"what": "`find` was not called", "failing": "6 of 6", "passing": "0 of 6"}
+    model = {"summary": "It quotes Ada.", "differences": []}
+    explained = {**COMPARED, "explanation": {"differences": [counted], "model": model}}
+    for options in ([], ["--json"]):
+        _finished(api, monkeypatch, compare=Reply(body=explained))
+        assert main(["run", *options]) == 0
+        out = capsys.readouterr().out
+        assert "`find` was not called" in out
+        assert ("It quotes Ada." in out) is not ci
+
+
 @pytest.mark.parametrize("known", ["develop", None])
 def test_a_run_can_ask_for_the_default_branch_as_its_baseline(api, api_key, monkeypatch, known):
     _finished(api, monkeypatch)

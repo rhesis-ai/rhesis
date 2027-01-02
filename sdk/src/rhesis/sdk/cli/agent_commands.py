@@ -6,6 +6,7 @@ branch's test set, and the function when none is named."""
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 import time
@@ -254,6 +255,9 @@ def _compare(api: Api, run_id: str, baseline: str) -> tuple[list[str], dict[str,
         if against_default and (error.code == RUN_NOT_FOUND or error.status == 422):
             return ["No comparison: this Rhesis is too old for --baseline default-branch."], None
         return [f"No comparison: {error.message}"], None
+    if os.environ.get("CI"):
+        # CI logs can be public, and a model's words can quote the conversations.
+        (result.get("explanation") or {}).pop("model", None)
     return comparison_lines(result), result
 
 
