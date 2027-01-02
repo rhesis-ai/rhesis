@@ -10,14 +10,14 @@ export const METRIC_TYPES = {
 
 export type MetricTypeValue = (typeof METRIC_TYPES)[keyof typeof METRIC_TYPES];
 
-/** How the metrics list and its filters name each metric type. */
+/** How the app names each metric type: create menu, new metric page, list and filters. */
 export const METRIC_TYPE_LABELS: Record<MetricTypeValue, string> = {
-  [METRIC_TYPES.CUSTOM_PROMPT]: 'Judge',
+  [METRIC_TYPES.CUSTOM_PROMPT]: 'LLM-as-a-Judge',
   [METRIC_TYPES.API_CALL]: 'External API',
-  [METRIC_TYPES.CUSTOM_CODE]: 'Code',
+  [METRIC_TYPES.CUSTOM_CODE]: 'Custom code',
   [METRIC_TYPES.GRADING]: 'Grades',
   [METRIC_TYPES.FRAMEWORK]: 'Framework',
-  [METRIC_TYPES.RULE]: 'Rule',
+  [METRIC_TYPES.RULE]: 'Rule-based check',
 };
 
 export function isRuleMetric(metric: {

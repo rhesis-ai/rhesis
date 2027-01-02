@@ -29,12 +29,12 @@ async function previewShown(sc: Scenario) {
   return previewText(sc.page, 45_000).then(t => t.length > 0, () => false);
 }
 
-/** New rule metric on the metrics page: Create metric > Rule > Field rule, a target, Create. */
+/** New rule metric on the metrics page: Create metric > Rule-based check > Field rule, a target, Create. */
 export async function createRuleMetricInUI(sc: Scenario, spec: RuleMetricSpec) {
   const page = sc.page;
   await page.goto('/metrics');
   await page.getByRole('button', { name: 'Create metric', exact: true }).first().click();
-  await page.getByRole('menuitem', { name: 'Rule' }).click();
+  await page.getByRole('menuitem', { name: 'Rule-based check' }).click();
   await expect(page.getByRole('radiogroup', { name: 'Rule' })).toBeVisible();
   await nameBox(page).fill(spec.name);
   await page.getByRole('radio', { name: 'Field rule' }).click();

@@ -136,7 +136,7 @@ test('X6 a metric written in Python: try it, save it, and it judges a run', core
   await sc.step('Write the code and try it on recent traces', async () => {
     await page.goto('/metrics');
     await page.getByRole('button', { name: 'Create metric', exact: true }).first().click();
-    await page.getByRole('menuitem', { name: 'Code', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Custom code', exact: true }).click();
     const code = page.getByTestId('code-fields');
     await expect(code.locator('.monaco-editor').first()).toContainText('evaluate', { timeout: 60_000 });
     await code.locator('.monaco-editor').first().click();

@@ -1,7 +1,7 @@
 export interface EmptyStateAction {
   label: string;
   href?: string;
-  onAction?: () => void;
+  onAction?: (event: React.MouseEvent<HTMLElement>) => void;
   disabled?: boolean;
 }
 

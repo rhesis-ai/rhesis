@@ -181,6 +181,22 @@ async function submit() {
   return mockCreateMetric.mock.calls[0][0];
 }
 
+describe('NewMetricForm header', () => {
+  it.each([
+    ['unknown', 'LLM-as-a-Judge'],
+    ['custom-prompt', 'LLM-as-a-Judge'],
+    ['rule', 'Rule-based check'],
+    ['custom-code', 'Custom code'],
+  ])('names the type under the title for ?type=%s', (type, label) => {
+    render(<NewMetricForm type={type} initialModels={[]} />);
+
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Create Metric' })
+    ).toBeInTheDocument();
+    expect(screen.getByText(label)).toBeInTheDocument();
+  });
+});
+
 describe('NewMetricForm target', () => {
   beforeEach(() => {
     jest.clearAllMocks();
