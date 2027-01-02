@@ -91,7 +91,9 @@ Scoring              Test 1 → Test 2 → Test 3
 **Best for:** rate-limited or stateful endpoints, tests with dependencies on each other, and
 debugging (one test at a time is easier to trace).
 
-**Considerations:** slower overall, with longer waits for results.
+**Considerations:** slower overall, with longer waits for results. A test that failed for a
+temporary reason runs again after all the others. If your tests depend on their order, set
+`recovery_rounds` to `0` in the attributes.
 
 ### Configuration
 
