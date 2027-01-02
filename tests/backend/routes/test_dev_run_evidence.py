@@ -28,7 +28,7 @@ from tests.backend.fixtures.test_setup import create_test_organization_and_user
 WHEN = datetime(2026, 12, 7, 12, tzinfo=timezone.utc)
 METRIC = "At most one refund per order"
 TESTS = 7
-REPEATS = 2
+TRIALS = 2
 
 
 def _span(project, org, trace_id, span_id, parent, name, attributes):
@@ -126,18 +126,18 @@ class _World:
             origin=origin.value,
             code_version_id=code_version.id if code_version else None,
             dev_work_id=(group or self.main).id,
-            attributes={"repeats": REPEATS, "tests": TESTS},
+            attributes={"trials": TRIALS, "tests": TESTS},
             created_at=created,
         )
         db.add(run)
         db.flush()
         for index, test in enumerate(self.tests):
-            for repeat in range(REPEATS):
-                self._result(run, test, repeat, index in failing)
+            for trial in range(TRIALS):
+                self._result(run, test, trial, index in failing)
         db.commit()
         return run
 
-    def _result(self, run, test, repeat, fails):
+    def _result(self, run, test, trial, fails):
         db, org = self.db, self.org
         result = models.TestResult(
             test_id=test.id,
@@ -146,7 +146,7 @@ class _World:
             organization_id=org,
             project_id=self.project.id,
             user_id=self.user,
-            repeat_index=repeat,
+            trial_index=trial,
             execution="ok",
             verdict="fail" if fails else "pass",
             test_metrics={"execution_time": 400},
@@ -214,6 +214,7 @@ class _World:
             },
             {},
         )
+        return result
 
 
 @pytest.fixture
@@ -248,7 +249,7 @@ class TestFailureGroups:
             assert response.status_code == status.HTTP_409_CONFLICT, response.text
             detail = response.json()["detail"]
             assert detail["code"] == "run_not_finished"
-            assert f"progress, {TESTS * REPEATS} of 24 done" in detail["message"]
+            assert f"progress, {TESTS * TRIALS} of 24 done" in detail["message"]
 
     def test_one_group_per_cause_with_samples_and_code(self, authenticated_client, world):
         run = world.run(BROKEN)
@@ -324,7 +325,7 @@ class TestFailureGroups:
     def test_the_summary_carries_the_top_groups(self, authenticated_client, world):
         run = world.run(BROKEN)
         world.db.query(models.TestRun).filter_by(id=run.id).update(
-            {"attributes": {"repeats": REPEATS, "tests": TESTS, "status": "Completed"}}
+            {"attributes": {"trials": TRIALS, "tests": TESTS, "status": "Completed"}}
         )
         world.db.commit()
         summary = authenticated_client.get(f"/test_runs/{run.id}/summary").json()
@@ -344,7 +345,7 @@ class TestFailureGroups:
         world.db.commit()
         summary = authenticated_client.get(f"/test_runs/{run.id}/summary").json()
         [warning] = [w for w in summary["warnings"] if w["code"] == "agent_steps_missing"]
-        assert "dev-instrument.md" in warning["fix"] and warning["count"] == TESTS * REPEATS
+        assert "dev-instrument.md" in warning["fix"] and warning["count"] == TESTS * TRIALS
 
 
 class TestCompactTrace:
@@ -383,7 +384,7 @@ class TestCompareRuns:
         response = _compare(authenticated_client, after)
         assert response.status_code == status.HTTP_200_OK, response.text
         body = response.json()
-        assert body["baseline"] == {"id": str(before.id), "kind": "previous", "repeats": 2}
+        assert body["baseline"] == {"id": str(before.id), "kind": "previous", "trials": 2}
         assert body["verdict"] == "better"
         [metric] = body["metrics"]
         assert (metric["before"], metric["after"], metric["p"]) == (0.143, 1.0, 0.0312)
@@ -487,6 +488,39 @@ class TestCompareRuns:
         assert (failing["before"], failing["after"]) == ("2/2", "0/2")
         assert failing["span_id"]
 
+    def test_one_failed_trial_makes_a_test_newly_failing(self, authenticated_client, world):
+        def fail_one_trial(run, *indices):
+            for index in indices:
+                world.db.query(models.TestResult).filter_by(
+                    test_run_id=run.id, test_id=world.tests[index].id, trial_index=1
+                ).update({"verdict": "fail"})
+            world.db.commit()
+
+        fail_one_trial(world.run({1}, created=WHEN), 2)
+        after = world.run({1, 2}, created=WHEN + timedelta(minutes=5))
+        fail_one_trial(after, 0)
+
+        flipped = _compare(authenticated_client, after).json()["flipped"]
+
+        # Test 2 already failed in one of its trials, so it did not newly fail.
+        assert [(t["before"], t["after"]) for t in flipped["to_fail"]] == [("2/2", "1/2")]
+
+    def test_a_result_that_was_written_again_counts_once(self, authenticated_client, world):
+        world.run(set(), created=WHEN)
+        after = world.run({0}, created=WHEN + timedelta(minutes=5))
+        for result in world.db.query(models.TestResult).filter_by(
+            test_run_id=after.id, test_id=world.tests[0].id
+        ):
+            world._result(after, world.tests[0], result.trial_index, False).created_at = (
+                result.created_at + timedelta(minutes=1)
+            )
+        world.db.commit()
+
+        body = _compare(authenticated_client, after).json()
+
+        assert body["flipped"] == {"to_fail": [], "to_pass": 0}
+        assert body["metrics"][0]["after"] == 1.0
+
     def test_another_branchs_run_is_never_the_baseline(self, authenticated_client, world):
         world.run(BROKEN, created=WHEN, group=world.group("other", "ab12cd34"))
         after = world.run(set(), created=WHEN + timedelta(minutes=2))
@@ -498,7 +532,7 @@ class TestCompareRuns:
         before = world.run(BROKEN, created=WHEN, group=world.group("main", "feed5678"))
         after = world.run(set(), created=WHEN + timedelta(minutes=2))
         body = _compare(authenticated_client, after).json()
-        assert body["baseline"] == {"id": str(before.id), "kind": "previous", "repeats": 2}
+        assert body["baseline"] == {"id": str(before.id), "kind": "previous", "trials": 2}
 
     @pytest.mark.parametrize(
         "earlier, later", [(RunOrigin.CLI, RunOrigin.LOCAL), (RunOrigin.LOCAL, RunOrigin.CLI)]
@@ -585,10 +619,24 @@ class TestHoldout:
         self._finish(world, run)
         summary = authenticated_client.get(f"/test_runs/{run.id}/summary").json()
         assert summary["held_out"] == {"tests": 2, "passed": 0, "of": 4}
-        assert summary["verdict"] == "8 of 10 conversations passed every check"
+        assert summary["verdict"] == "4 of 5 tests passed every check (8 of 10 trials)"
         assert summary["effects"][0]["tests_changed"] == 10
         [group] = summary["failures"]
         assert (group["count"], group["tests"]) == (2, 1)
+
+    def test_a_flaky_one_is_not_named(self, authenticated_client, world):
+        _hold_out(world, {0})
+        run = world.run({0, 2})
+        flaky = [world.tests[0].id, world.tests[2].id]
+        world.db.query(models.TestResult).filter(
+            models.TestResult.test_run_id == run.id,
+            models.TestResult.test_id.in_(flaky),
+            models.TestResult.trial_index == 1,
+        ).update({"verdict": "pass"}, synchronize_session=False)
+        self._finish(world, run)
+        mixed = authenticated_client.get(f"/test_runs/{run.id}/summary").json()["mixed_tests"]
+        assert mixed["count"] == 1
+        assert [(t["failed"], t["of"]) for t in mixed["tests"]] == [(1, 2)]
 
     def test_failures_leave_them_out(self, authenticated_client, world):
         _hold_out(world, {0, 1})
@@ -610,7 +658,7 @@ class TestHoldout:
 
         replies = authenticated_client.get(path).json()
 
-        assert len(replies) == (TESTS - 2) * REPEATS
+        assert len(replies) == (TESTS - 2) * TRIALS
         assert not {"Refund order X0, charged twice", "Refund order X1, charged twice"} & {
             r["test"] for r in replies
         }
@@ -781,7 +829,7 @@ class TestExplanation:
         assert read["comparison_id"] == str(stored.id)
         assert model.calls == calls
 
-    @pytest.mark.parametrize("failing", [{0}, {0, 1}], ids=["one test", "too few tries"])
+    @pytest.mark.parametrize("failing", [{0}, {0, 1}], ids=["one test", "too few trials"])
     def test_too_few_failing_tests_explain_nothing(
         self, authenticated_client, world, model, failing
     ):

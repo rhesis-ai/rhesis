@@ -1,9 +1,9 @@
 """``rhesis run``: run a test set on the developer's local agent (contract 7.1).
 
 The run is tagged cli, or local when it is a development run, carries the code the agent
-reported, and repeats each test inside one run. With no test set or function named, it takes this
-branch's own: the test set its work created after its last run, else the one that run used,
-and the only function this checkout serves.
+reported, and plays each test several times. With no test set or function named, it takes this
+branch's own: the test set its work created after its last run, else the one that run used, and the
+only function this checkout serves.
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ from rhesis.backend.app.services.dev_work.errors import DevWorkProblem, work_end
 from rhesis.backend.app.services.dev_work.repo import work_environment
 from rhesis.backend.app.services.run_metrics import run_metric_entries
 from rhesis.backend.app.services.test_set import (
-    REPEATS_KEY,
+    TRIALS_KEY,
     count_test_set_tests,
     execute_test_set_on_endpoint,
 )
@@ -219,21 +219,21 @@ def _count_held_out(db: Session, test_set: TestSet, request: RunAgentRequest) ->
     return sum(is_held_out(key, share) for key in keys)
 
 
-def too_few_tests_note(tests: int, held_out: int = 0, repeats: int = 1) -> Optional[str]:
+def too_few_tests_note(tests: int, held_out: int = 0, trials: int = 1) -> Optional[str]:
     """Said before the run, since a comparison of two such runs can show little or nothing."""
     seen = tests - held_out
     if seen < noise.MIN_TESTS:
         besides = f" besides the {held_out} held out" if held_out else ""
         shows = (
             "only show a big change, and only for these tests"
-            if noise.can_show_a_change(seen, repeats)
+            if noise.can_show_a_change(seen, trials)
             else "never show a change"
         )
         return (
             f"With {seen} tests{besides}, comparing this run with another can {shows}. Add tests "
             f"until there are at least {noise.MIN_TESTS} before the baseline run."
         )
-    if 0 < held_out < noise.MIN_TESTS and not noise.can_show_a_change(held_out, repeats):
+    if 0 < held_out < noise.MIN_TESTS and not noise.can_show_a_change(held_out, trials):
         return (
             f"Only {held_out} of the {tests} tests are held out, too few for a verdict on them: "
             f"it takes {noise.MIN_TESTS}. Add tests or raise the holdout."
@@ -298,7 +298,7 @@ def run_agent(db: Session, user: User, work: DevWork, request: RunAgentRequest) 
 
     code_version = upsert_code_version(db, agent.get("code"), str(work.organization_id), project_id)
     attributes = {
-        REPEATS_KEY: request.repeats,
+        TRIALS_KEY: request.trials,
         DEV_RUN_KEY: dev_run_attributes(
             work.id, code_version, RunOrigin.LOCAL if request.dev else RunOrigin.CLI
         ),
@@ -334,6 +334,6 @@ def run_agent(db: Session, user: User, work: DevWork, request: RunAgentRequest) 
         held_out=held_out,
         probes=probes,
         execution=execution,
-        note=too_few_tests_note(tests, held_out, request.repeats),
+        note=too_few_tests_note(tests, held_out, request.trials),
         url=test_run_url(run_id),
     ).model_dump()

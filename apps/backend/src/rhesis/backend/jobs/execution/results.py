@@ -142,8 +142,10 @@ def collect_results(self, *args, **kwargs) -> Dict[str, Any]:
             # figure for good. This is the one place that knows the true
             # total, so restate it rather than leave a run reading 14/20 next
             # to 20 persisted results.
-            if total > 0:
-                self.set_progress(total, total)
+            # Progress counts every trial, unlike the totals above.
+            played = summary_data.get("total_results", total)
+            if played > 0:
+                self.set_progress(played, played)
             self.log_with_context("info", f"Test run update completed for: {test_run_id}")
 
             # A scheduled run updates its schedule, and its notify setting decides

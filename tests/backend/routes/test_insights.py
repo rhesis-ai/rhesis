@@ -1,9 +1,14 @@
 """Route tests for the generic Insights aggregation endpoints."""
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from fastapi import status
 
 from rhesis.backend.app import models
+from rhesis.backend.app.models.stats_views import TestStatsView
+from rhesis.backend.app.utils.crud_utils import get_or_create_status
+from tests.backend.fixtures.metric_results import write_pending_metric_rows
 
 
 @pytest.fixture
@@ -272,3 +277,96 @@ class TestInsightsRoute:
         )
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+
+class TestSeveralTrials:
+    """A test a run played several times counts once, and one failed trial fails it."""
+
+    @pytest.fixture
+    def play(self, test_db, test_organization, db_user, db_test_configuration, db_test_run):
+        def _play(*trials):
+            """One test with a result per ``(trial_index, {metric: passed})``, oldest first."""
+            test = models.Test(user_id=db_user.id, organization_id=test_organization.id)
+            test_db.add(test)
+            test_db.flush()
+            for minute, (trial, metrics) in enumerate(trials):
+                passed = all(metrics.values())
+                status_row = get_or_create_status(
+                    test_db,
+                    "Pass" if passed else "Fail",
+                    "TestResult",
+                    organization_id=str(test_organization.id),
+                )
+                test_db.add(
+                    models.TestResult(
+                        test_id=test.id,
+                        test_run_id=db_test_run.id,
+                        test_configuration_id=db_test_configuration.id,
+                        user_id=db_user.id,
+                        organization_id=test_organization.id,
+                        status_id=status_row.id,
+                        trial_index=trial,
+                        execution="ok",
+                        verdict="pass" if passed else "fail",
+                        created_at=datetime(2027, 1, 1, tzinfo=timezone.utc)
+                        + timedelta(minutes=minute),
+                        test_metrics={
+                            "metrics": {k: {"is_successful": v} for k, v in metrics.items()}
+                        },
+                    )
+                )
+            write_pending_metric_rows(test_db)
+            test_db.commit()
+            return test
+
+        return _play
+
+    def _rows(self, client, entity, **params):
+        measures = ["passed", "failed"] if entity != "test" else ["run_count", "failed_count"]
+        response = client.get(
+            "/insights/", params={"entity": entity, "measures": measures, **params}
+        )
+        assert response.status_code == status.HTTP_200_OK, response.json()
+        return response.json()["rows"]
+
+    def test_each_test_and_each_metric_count_once(self, authenticated_client, db_test_run, play):
+        run = {"test_run_ids": str(db_test_run.id)}
+        # Each metric fails in another trial, so both count as failed.
+        play(
+            (0, {"a": True, "b": False}), (1, {"a": False, "b": True}), (2, {"a": True, "b": True})
+        )
+        play((0, {"a": True, "b": True}), (1, {"a": True, "b": True}))
+        play((0, {"a": True, "b": True}))
+
+        assert self._rows(authenticated_client, "test_result", **run) == [
+            {"passed": 2, "failed": 1}
+        ]
+        assert self._rows(authenticated_client, "metric", group_by="metric", **run) == [
+            {"metric": "a", "passed": 2, "failed": 1},
+            {"metric": "b", "passed": 2, "failed": 1},
+        ]
+
+    def test_the_newest_result_of_a_trial_counts(self, authenticated_client, db_test_run, play):
+        play((0, {"a": False}), (0, {"a": True}), (1, {"a": True}))
+
+        run = {"test_run_ids": str(db_test_run.id)}
+        for entity in ("test_result", "metric"):
+            assert self._rows(authenticated_client, entity, **run) == [{"passed": 1, "failed": 0}]
+
+    def test_two_results_of_one_trial_stay_two(self, authenticated_client, db_test_run, play):
+        play((0, {"a": False}), (0, {"a": True}))
+
+        run = {"test_run_ids": str(db_test_run.id)}
+        for entity in ("test_result", "metric"):
+            assert self._rows(authenticated_client, entity, **run) == [{"passed": 1, "failed": 1}]
+
+    def test_the_test_statistics_count_one_run(self, test_db, play):
+        repeated = play((0, {"a": True}), (1, {"a": False}), (2, {"a": True}))
+        rescored = play((0, {"a": False}), (0, {"a": True}))
+
+        def counts(test):
+            row = test_db.query(TestStatsView).filter(TestStatsView.test_id == test.id).one()
+            return row.run_count, row.passed_count, row.failed_count
+
+        assert counts(repeated) == (1, 0, 1)
+        assert counts(rescored) == (2, 1, 1)

@@ -38,7 +38,7 @@ CONTEXT = {
     "test_run_id": str(uuid.uuid4()),
     "test_id": str(uuid.uuid4()),
     "test_configuration_id": str(uuid.uuid4()),
-    "repeat_index": 1,
+    "trial_index": 1,
 }
 PLACE = SpanPlace("a" * 32, "b" * 16, str(uuid.uuid4()), "local")
 
@@ -96,6 +96,10 @@ class TestReads:
         )
         assert read.state is None and "key limit" in read.error
 
+    def test_the_context_names_the_trial_for_agents_on_0_24_too(self):
+        context = EffectReads(target=None, context=CONTEXT).probe_context
+        assert context["trial_index"] == context["repeat_index"] == 1
+
     def test_a_run_without_probes_reads_nothing(self):
         class Config:
             attributes = {}
@@ -116,7 +120,7 @@ class TestSpans:
         assert effect.attributes["ai.effect.changes"] == 2
         assert effect.attributes["ai.effect.changed"] == 2
         assert effect.attributes["ai.effect.truncated"] is False
-        assert effect.attributes["rhesis.test.repeat"] == 1
+        assert effect.attributes["rhesis.test.trial"] == 1
         assert effect.attributes["rhesis.test.configuration_id"] == CONTEXT["test_configuration_id"]
         assert [c.span_name for c in children] == ["ai.effect.change"] * 2
         assert {c.parent_span_id for c in children} == {effect.span_id}
@@ -183,7 +187,7 @@ class TestStoring:
 
         rows = test_db.query(ProbeReadRow).filter_by(test_run_id=context["test_run_id"]).all()
         assert sorted(r.phase for r in rows) == ["after", "before"]
-        assert all(r.state_hash and r.repeat_index == 1 for r in rows)
+        assert all(r.state_hash and r.trial_index == 1 for r in rows)
         assert [s.span_name for s in captured] == ["ai.effect", "ai.effect.change"]
         assert captured[0].trace_id == "d" * 32 and captured[0].parent_span_id == "c" * 16
 
@@ -212,7 +216,7 @@ class TestStoring:
         result = TestResult(
             test_run_id=db_test_run.id,
             test_id=db_test.id,
-            repeat_index=1,
+            trial_index=1,
             organization_id=db_test_run.organization_id,
         )
         test_db.add(result)

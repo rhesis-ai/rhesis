@@ -1,8 +1,8 @@
 """What a model notices about the tests that now fail (see ``explain`` for the counting).
 
 A model explains convincingly whether it is right or not, so it only suggests. It reads failing
-and passing tries of the same tests and names differences, then marks every try for them
-without being told which failed, and the count decides on the tries it had not read before. From
+and passing trials of the same tests and names differences, then marks every trial for them
+without being told which failed, and the count decides on the trials it had not read before. From
 what holds, it writes one sentence.
 """
 
@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 
 from rhesis.backend.app.services.dev_run.explain import (
     Difference,
-    Try,
+    Trial,
     can_confirm,
     differences,
 )
@@ -36,7 +36,7 @@ MAX_PAIRS = 8
 MAX_SUGGESTIONS = 4
 #: Most of them to show, after the counted ones.
 MAX_NOTICED = 2
-TRY_CHARS = 2_500
+TRIAL_CHARS = 2_500
 BATCH = 8
 #: For all the model's calls together. `rhesis run` waits for them, and gives up after 60.
 SECONDS = 20.0
@@ -70,23 +70,23 @@ class _Summary(BaseModel):
 Ask = Callable[[str, Type[BaseModel]], Any]
 
 
-def try_text(one: Try) -> str:
-    share = TRY_CHARS // max(len(one.traces), 1)
+def trial_text(one: Trial) -> str:
+    share = TRIAL_CHARS // max(len(one.traces), 1)
     return "\n".join(render_trace(trace, max_chars=share).text for trace in one.traces)
 
 
-def pick_pairs(tries: Sequence[Try]) -> Tuple[List[Tuple[int, int]], Set[int]]:
-    """A failing and a passing try of up to half the tests to read, and the tries left to confirm
-    on. What a model reads off a try can't be confirmed by that try."""
+def pick_pairs(trials: Sequence[Trial]) -> Tuple[List[Tuple[int, int]], Set[int]]:
+    """A failing and a passing trial of up to half the tests to read, and the trials left to confirm
+    on. What a model reads off a trial can't be confirmed by that trial."""
     first: Dict[str, Dict[bool, int]] = {}
-    for i, one in enumerate(tries):
+    for i, one in enumerate(trials):
         first.setdefault(one.test, {}).setdefault(one.passed, i)
     pairs: List[Tuple[int, int]] = []
-    unseen = set(range(len(tries)))
+    unseen = set(range(len(trials)))
     most = min(MAX_PAIRS, math.ceil(len(first) / 2))
     for sides in first.values():
         left = unseen - set(sides.values())
-        if len(sides) == 2 and len(pairs) < most and can_confirm(tries, left):
+        if len(sides) == 2 and len(pairs) < most and can_confirm(trials, left):
             pairs.append((sides[False], sides[True]))
             unseen = left
     return pairs, unseen
@@ -165,13 +165,13 @@ def _asker(model: BaseLLM, deadline: float) -> Ask:
 def _confirm(
     ask: Ask,
     statements: Sequence[str],
-    tries: Sequence[Try],
+    trials: Sequence[Trial],
     texts: Sequence[str],
     unseen: Set[int],
 ) -> List[Difference]:
-    """Has every try marked, and keeps the statements that hold on the unseen ones."""
-    # Shuffled, so that the order doesn't tell which side a try is from.
-    order = list(range(len(tries)))
+    """Has every trial marked, and keeps the statements that hold on the unseen ones."""
+    # Shuffled, so that the order doesn't tell which side a trial is from.
+    order = list(range(len(trials)))
     random.Random(0).shuffle(order)
     batches = [order[n : n + BATCH] for n in range(0, len(order), BATCH)]
     with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
@@ -188,7 +188,7 @@ def _confirm(
     kept = sorted(true)
     having = {n: {at for at, i in enumerate(kept) if n in true[i]} for n in range(len(statements))}
     return differences(
-        [tries[i] for i in kept],
+        [trials[i] for i in kept],
         having,
         dict(enumerate(statements)),
         unseen={at for at, i in enumerate(kept) if i in unseen},
@@ -196,16 +196,16 @@ def _confirm(
 
 
 def explain_with_model(
-    model: BaseLLM, tries: Sequence[Try], counted: Sequence[Difference]
+    model: BaseLLM, trials: Sequence[Trial], counted: Sequence[Difference]
 ) -> Dict[str, Any]:
     """The differences a model noticed and the count confirmed, and a sentence on them all.
     Empty when nothing holds. Raises what the model raises."""
     ask = _asker(model, time.monotonic() + SECONDS)
-    readable = [(one, text) for one in tries if (text := try_text(one))]
-    tries, texts = [one for one, _ in readable], [text for _, text in readable]
-    pairs, unseen = pick_pairs(tries)
+    readable = [(one, text) for one in trials if (text := trial_text(one))]
+    trials, texts = [one for one, _ in readable], [text for _, text in readable]
+    pairs, unseen = pick_pairs(trials)
     statements = _suggest(ask, [(texts[a], texts[b]) for a, b in pairs], counted) if pairs else []
-    found = _confirm(ask, statements, tries, texts, unseen) if statements else []
+    found = _confirm(ask, statements, trials, texts, unseen) if statements else []
     if not (found or counted):
         return {}
     answer: Dict[str, Any] = {"differences": [d.view() for d in found]}

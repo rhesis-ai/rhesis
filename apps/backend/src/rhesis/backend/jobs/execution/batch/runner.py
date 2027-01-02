@@ -608,7 +608,7 @@ async def _execute_single_test(
             "test_run_id": str(ctx.test_run.id),
             "test_id": test_id,
             "test_configuration_id": str(ctx.test_config.id),
-            "repeat_index": ctx.repeat_index,
+            "trial_index": ctx.trial_index,
         }
 
         start_time = time.monotonic()

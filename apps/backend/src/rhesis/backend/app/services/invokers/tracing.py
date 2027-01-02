@@ -283,8 +283,8 @@ def create_endpoint_attributes(
         attrs[EndpointAttributes.TEST_CONFIGURATION_ID] = str(context.test_configuration_id)
         if context.test_result_id:
             attrs[EndpointAttributes.TEST_RESULT_ID] = str(context.test_result_id)
-        if context.repeat_index:
-            attrs[TestContextConstants.SpanAttributes.REPEAT_INDEX] = context.repeat_index
+        if context.trial_index:
+            attrs[TestContextConstants.SpanAttributes.TRIAL_INDEX] = context.trial_index
 
     # Add method for REST endpoints
     if hasattr(endpoint, "method") and endpoint.method:

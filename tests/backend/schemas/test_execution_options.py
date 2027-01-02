@@ -10,6 +10,11 @@ import pytest
 from pydantic import ValidationError
 
 from rhesis.backend.app.constants import ExecutionMode
+from rhesis.backend.app.schemas.dev_run import RunAgentRequest
+from rhesis.backend.app.schemas.test_configuration import (
+    TestConfigurationCreate,
+    TestConfigurationUpdate,
+)
 from rhesis.backend.app.schemas.test_run_batch import TestRunBatchCreate
 from rhesis.backend.app.schemas.test_set import TestSetExecutionRequest
 
@@ -48,22 +53,22 @@ def test_an_unknown_mode_is_refused():
         TestSetExecutionRequest(execution_options={"execution_mode": "Whenever"})
 
 
-@pytest.mark.parametrize("repeats", [0, 11, "3", True, 2.5, None])
-def test_repeats_out_of_range_are_refused(repeats):
-    with pytest.raises(ValidationError, match="repeats must be a whole number from 1 to 10"):
-        TestSetExecutionRequest(execution_options={"repeats": repeats})
+@pytest.mark.parametrize("trials", [0, 11, "3", True, 2.5, None])
+def test_trials_out_of_range_are_refused(trials):
+    with pytest.raises(ValidationError, match="trials must be a whole number from 1 to 10"):
+        TestSetExecutionRequest(execution_options={"trials": trials})
 
 
-def test_repeats_are_kept():
-    request = TestSetExecutionRequest(execution_options={"repeats": 3})
+def test_trials_are_kept():
+    request = TestSetExecutionRequest(execution_options={"trials": 3})
 
-    assert request.execution_options["repeats"] == 3
+    assert request.execution_options["trials"] == 3
 
 
 def test_stored_outputs_are_not_scored_more_than_once():
     with pytest.raises(ValidationError, match="can't be combined with reference_test_run_id"):
-        TestSetExecutionRequest(execution_options={"repeats": 3}, reference_test_run_id=uuid4())
-    TestSetExecutionRequest(execution_options={"repeats": 1}, reference_test_run_id=uuid4())
+        TestSetExecutionRequest(execution_options={"trials": 3}, reference_test_run_id=uuid4())
+    TestSetExecutionRequest(execution_options={"trials": 1}, reference_test_run_id=uuid4())
 
 
 def test_a_batch_started_with_no_settings_records_the_mode():
@@ -72,3 +77,19 @@ def test_a_batch_started_with_no_settings_records_the_mode():
     batch = TestRunBatchCreate(test_set_ids=[uuid4()], endpoint_id=uuid4())
 
     assert batch.run_settings.execution_options == {"execution_mode": ExecutionMode.PARALLEL.value}
+
+
+@pytest.mark.parametrize(
+    "request_with",
+    [lambda o: TestSetExecutionRequest(execution_options=o), lambda o: RunAgentRequest(**o)],
+)
+def test_the_old_name_of_trials_is_refused_by_name(request_with):
+    with pytest.raises(ValidationError, match="repeats is now trials"):
+        request_with({"repeats": 3})
+
+
+@pytest.mark.parametrize("schema", [TestConfigurationCreate, TestConfigurationUpdate])
+def test_a_configuration_refuses_the_old_name_too(schema):
+    with pytest.raises(ValidationError, match="repeats is now trials"):
+        schema(endpoint_id=uuid4(), attributes={"repeats": 3})
+    assert schema(endpoint_id=uuid4(), attributes={"trials": 3}).attributes == {"trials": 3}

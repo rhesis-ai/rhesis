@@ -353,6 +353,14 @@ tools:
         description: "REQUIRED. Test set UUID, nano_id, or slug (path parameter)."
       endpoint_id:
         description: "REQUIRED. The UUID of the target endpoint (path parameter)."
+      execution_options:
+        description: >
+          Optional. {"trials": 3} plays each test 3 times in this run (1 to
+          10, default 1); use it for runs to compare, or to see whether the
+          answers are reliable. One failed trial fails the test, and each
+          trial counts as a test execution. Can't be combined with
+          reference_test_run_id. {"execution_mode": "Sequential"} runs one
+          test at a time.
       tests_tagged:
         description: >
           Optional. Test tag names; only the tests carrying them run.
@@ -361,12 +369,6 @@ tools:
         description: >
           Optional. "any" (default) runs a test carrying any of
           tests_tagged; "all" runs only the tests carrying every one.
-      execution_options:
-        description: >
-          Optional. {execution_mode: Parallel|Sequential, repeats: 1 to 10}.
-          repeats plays each test that often (default 1); use 3 for runs the
-          user wants to compare. Each time counts as a test execution.
-          repeats can't be combined with reference_test_run_id.
 
   - name: execute_test_set_batch
     label: Running test sets
@@ -482,7 +484,7 @@ tools:
       run_settings:
         description: >
           Optional. Same options as execute_test_set: execution_options
-          ({execution_mode: Parallel|Sequential, repeats: 1 to 10}), metrics,
+          ({execution_mode: Parallel|Sequential, trials: 1 to 10}), metrics,
           execution_model_id, evaluation_model_id, tests_tagged,
           tests_tagged_match. Omit for defaults.
 
@@ -892,8 +894,10 @@ tools:
       The name is the run's own memorable label — use it, not the id,
       when naming the run to the user.
       The attributes field contains summary stats (total_tests,
-      execution_mode, started_at). Always use this for accurate
-      test counts rather than counting items from list_test_results.
+      execution_mode, started_at). In a run that plays each test several
+      times, attributes.tests is the number of tests and total_tests
+      counts every trial. Take passed and failed from get_insights, never
+      by counting items from list_test_results.
 
   # ── Test Results ──────────────────────────────────────────
   - name: list_test_results
@@ -904,7 +908,9 @@ tools:
       $select: "id,test,execution,verdict"
     page_size: 20
     description: >
-      List test results, one per test and repeat. Filter by test run:
+      List test results, one per test and trial. When each test played
+      several times, also select test_id and trial_index (from 0) and
+      group by test. Filter by test run:
       $filter=test_run_id eq '<uuid>', and by outcome: verdict eq 'fail'
       or execution eq 'error'. By default only light fields are returned:
       test (its prompt, expected_response and requirement), execution (ok
@@ -2143,13 +2149,15 @@ tools:
       overall total). Call describe_insights for the full list of each
       entity's dimensions, measures and filters.
 
-      entity="test_result" -- one row per test execution. Pass rates and
-      breakdowns of what was run.
+      entity="test_result" -- one row per test and run. Pass rates and
+      breakdowns of what was run. A test that a run played several times
+      counts once, and one failed trial fails it.
       entity="metric" -- one row per metric result, from a test result
       (source=test) or a production turn or conversation (source=trace).
       Per-metric pass rates and numeric scores (avg_score, min_score,
       max_score). Group by source for production versus tests, and by target
-      for what the metric judged. count leaves out not applicable results
+      for what the metric judged. A test that a run played several times
+      counts once, and one failed trial fails the metric. count leaves out not applicable results
       (nothing to judge); the not_applicable measure counts them. Report them
       apart from failures, never as failures. Errored results (such as a judge
       that timed out) are in count but in neither passed nor failed; the
@@ -3812,8 +3820,12 @@ tools:
     description: >
       A run in a few hundred tokens. While it goes: status, done and of.
       When it ends: the code it ran on, how many conversations passed every
-      check, passed and of per metric (worst first), never_applied (metrics
-      not applicable to any conversation, with the reason; tell the user), the top 5 failure
+      check (with trials, how many tests; one failed trial fails a test),
+      mixed_tests (only with trials: the flaky tests, which passed in some
+      trials and failed in others; count says how many, 0 means none, and
+      tests names up to 3), passed and of per
+      metric (worst first), never_applied (metrics not applicable to any
+      conversation, with the reason; tell the user), the top 5 failure
       groups (each with a key, what failed, where in the code, and one
       sample trace_id and span_id), effects, errors, warnings with fixes,
       and url, the run's page in Rhesis. Read failing traces with
@@ -3835,7 +3847,7 @@ tools:
       Its key is stable across runs, so after a change you can say "group
       7c1e2a90 is gone". Each group has count, tests, what (a rule's measured
       and expected value, an effect's change, or the judge's reason), where
-      (file:line function) and 3 samples with trace_id and span_id. With
+      (file:line function) and 3 samples with trial (from 1), trace_id and span_id. With
       key: that one group with 10 samples, each with the reason and the agent's reply; when count
       is higher, skip=10 gives the next 10. Tests
       that errored form groups of kind execution_error. Refused with
@@ -3880,17 +3892,18 @@ tools:
     requires_confirmation: false
     description: >
       Is a run better or worse than its baseline, beyond the noise? Pairs
-      the runs by test, takes each test's pass rate over its repeats, and
+      the runs by test, takes each test's pass rate over its trials, and
       runs a paired sign-flip test per metric. verdict is better, worse,
       not_distinguishable or too_few_tests. With 3 to 5 matched tests it
-      uses an exact test on their repeats, which shows only a big change on
+      uses an exact test on their trials, which shows only a big change on
       at least 3 of them. Report that verdict as covering only those tests.
       With fewer than 3 there is never a verdict. Per metric: before, after, delta, noise (a
       change that did nothing stays within plus or minus noise 95% of the
       time) and p. With several metrics, the first line is
-      "Passed every check", the share of repeats that passed all of them, and
+      "Passed every check", the share of trials that passed all of them, and
       the overall verdict judges all lines together: one metric can be
-      outside its own noise by chance. Also flipped tests, effect rule failures before and after,
+      outside its own noise by chance. Also flipped tests (one failed trial
+      fails a test), effect rule failures before and after,
       the agent's cost per conversation (with a verdict), seconds per
       conversation (before and after only, no verdict: time moves with a
       busy machine), and runs_needed: what would settle a close call. It
@@ -3901,7 +3914,7 @@ tools:
       has none, and says which in baseline (branch names it when it is
       another branch's). Tests count as passing on the metrics both runs
       share. When enough tests now fail, explanation says what their
-      failing tries did and their passing tries didn't, with counts, and in
+      failing trials did and their passing trials didn't, with counts, and in
       model what a model noticed and the counts confirmed. It goes together
       with the failures; check it in a trace before calling it the cause.
       Tell the developer the verdict in the method's terms and give them url.

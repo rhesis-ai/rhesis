@@ -7,6 +7,8 @@ When a test ran in several picked runs, the report's rule decides what counts:
 - ``worst``: one result per test, its worst verdict (fail, then inconclusive, then
   pass); an errored result counts only when no run judged the test.
 
+A test that one run played several times counts once for that run (``settle_trials``).
+
 Under ``all`` and ``worst`` a test whose verdict differed between runs is
 inconsistent. Pass rate is pass / (pass + fail + errored), as on the run page:
 an errored result counts as failed, while inconclusive, cancelled and unfinished
@@ -15,9 +17,10 @@ results don't move it.
 
 import uuid
 from dataclasses import dataclass, field
-from typing import AbstractSet, Any, Dict, Iterable, List, Optional, Set
+from typing import AbstractSet, Any, Dict, Iterable, List, Optional, Set, Tuple
 
-from rhesis.backend.app.outcomes import Execution, Verdict
+from rhesis.backend.app.crud.test_trials import result_outcome
+from rhesis.backend.app.outcomes import Execution, Verdict, outcome_of_trials
 
 
 @dataclass(frozen=True)
@@ -84,6 +87,10 @@ def pass_rate(passed: int, failed: int) -> Optional[float]:
     return round(passed * 100 / judged, 2) if judged else None
 
 
+def _overridden(row: Any) -> bool:
+    return row.original_status_id is not None and row.original_status_id != row.status_id
+
+
 def _counted(row: Any) -> CountedResult:
     return CountedResult(
         test_result_id=row.id,
@@ -92,7 +99,7 @@ def _counted(row: Any) -> CountedResult:
         requirement_id=row.requirement_id,
         execution=row.execution,
         verdict=row.verdict,
-        overridden=row.original_status_id is not None and row.original_status_id != row.status_id,
+        overridden=_overridden(row),
     )
 
 
@@ -104,6 +111,33 @@ def _severity(row: Any) -> int:
     if row.execution != Execution.OK.value:
         return 0
     return _SEVERITY.get(row.verdict, 2)
+
+
+def settle_trials(rows: Iterable[Any]) -> Tuple[List[Any], Dict[uuid.UUID, List[Any]]]:
+    """One row for each test a run played several times, and by its id the rows of all trials.
+
+    The row is the newest trial with the outcome the trials settle on, one that a reviewer
+    changed first. Every other row stays as it is, in the same order.
+    """
+    rows = list(rows)
+    newest: Dict[tuple, Dict[int, Any]] = {}
+    for row in rows:
+        newest.setdefault((row.test_run_id, row.test_id), {})[row.trial_index] = row
+    kept: Dict[tuple, uuid.UUID] = {}
+    all_trials: Dict[uuid.UUID, List[Any]] = {}
+    for key, by_trial in newest.items():
+        if len(by_trial) < 2:
+            continue
+        trials = [by_trial[trial] for trial in sorted(by_trial)]
+        outcomes = [result_outcome(row.execution, row.verdict) for row in trials]
+        settled = outcome_of_trials(outcomes)
+        alike = [row for row, outcome in zip(trials, outcomes, strict=True) if outcome == settled]
+        kept[key] = max(alike, key=lambda row: (_overridden(row), row.trial_index)).id
+        all_trials[kept[key]] = trials
+    settled_rows = [
+        row for row in rows if kept.get((row.test_run_id, row.test_id), row.id) == row.id
+    ]
+    return settled_rows, all_trials
 
 
 def pick_counted(rows: Iterable[Any], rule: str = "latest") -> List[CountedResult]:

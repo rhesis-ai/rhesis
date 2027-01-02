@@ -2,8 +2,9 @@ import csv
 import logging
 import time
 import uuid
+from collections import defaultdict
 from io import StringIO
-from typing import Any, Dict, List, Optional, Tuple
+from typing import AbstractSet, Any, Dict, List, Optional, Tuple
 
 from sqlalchemy.orm import Session
 
@@ -15,12 +16,15 @@ from rhesis.backend.app.crud import test_result as test_result_crud
 from rhesis.backend.app.crud import test_run as test_run_crud
 from rhesis.backend.app.crud.metric import get_requirement_metrics
 from rhesis.backend.app.crud.test_run import get_test_run, get_test_run_requirements
+from rhesis.backend.app.crud.test_trials import get_trial_numbers, get_trials, is_mixed
 from rhesis.backend.app.outcomes import (
     GRID_RESULT,
     INCONCLUSIVE_RESULT,
     NOT_APPLICABLE_CHAR,
     VERDICT_CHAR,
     Outcome,
+    outcome_of_trials,
+    outcome_to_run_result,
 )
 from rhesis.backend.app.services.test_set import (
     TESTS_TAGGED_KEY,
@@ -36,6 +40,9 @@ from rhesis.backend.app.services.verdict_matrix_cache import get_verdict_matrix_
 from rhesis.backend.app.utils.csv_safety import neutralize_formula
 
 logger = logging.getLogger(__name__)
+
+# CSV column with which trial of the test a row is, only in runs that played a test again.
+TRIAL_COLUMN = "trial"
 
 # Statuses a test run never leaves -- the grid stops refetching once here.
 TERMINAL_RUN_STATUSES = frozenset({"Completed", "Partial", "Failed", "Cancelled"})
@@ -127,6 +134,7 @@ def get_test_results_for_test_run(
 
     # Process test results into CSV format
     csv_data = []
+    has_trials = any(result.trial_index for result in all_test_results)
 
     for result in all_test_results:
         # Get related data with organization filtering
@@ -143,6 +151,8 @@ def get_test_results_for_test_run(
             "response": result.test_output.get("output", "N/A") if result.test_output else "N/A",
             "created_at": result.created_at.isoformat() if result.created_at else "N/A",
         }
+        if has_trials:
+            row[TRIAL_COLUMN] = result.trial_index + 1
 
         # Add requirement metrics columns
         test_metrics = result.test_metrics.get("metrics", {}) if result.test_metrics else {}
@@ -209,6 +219,8 @@ def test_run_results_to_csv(test_results_data: List[Dict[str, Any]]) -> str:
 
     # Order columns: base columns first, then requirement metrics
     base_columns = ["test_id", "prompt_content", "response", "created_at"]
+    if TRIAL_COLUMN in all_columns:
+        base_columns.insert(1, TRIAL_COLUMN)
     metric_columns = sorted([col for col in all_columns if col not in base_columns])
     ordered_columns = base_columns + metric_columns
 
@@ -519,8 +531,15 @@ def _encode_test_status(
     )
 
 
+_Cell = Tuple[Optional[bool], bool, Optional[MetricEntryKey]]
+_CELL_OUTCOME = {True: Outcome.PASS, False: Outcome.FAIL, None: Outcome.INCONCLUSIVE}
+
+
 def _verdict_index(
-    db: Session, test_run_id: Any, org_id: Optional[str]
+    db: Session,
+    test_run_id: Any,
+    org_id: Optional[str],
+    repeated_tests: AbstractSet[str] = frozenset(),
 ) -> Dict[Tuple[str, str], Tuple[Optional[bool], bool, Optional[MetricEntryKey]]]:
     """``(effective_success, has_override, unjudged)`` per (test id, metric name), where
     ``unjudged`` says why a metric reached no verdict: not applicable, or an error.
@@ -530,15 +549,20 @@ def _verdict_index(
     get_test_outcomes_for_run already resolves to the latest -- letting an
     arbitrary row win here would show a stale verdict beside a current
     status for the same test.
+
+    For ``repeated_tests`` the newest row per trial counts, and the trials settle the cell.
     """
     verdict_rows = test_run_crud.get_metric_verdicts_for_run(
         db, test_run_id, organization_id=org_id
     )
     unjudged = test_run_crud.get_unjudged_metrics_for_run(db, test_run_id, organization_id=org_id)
-    verdict_index: Dict[Tuple[str, str], Tuple[Optional[bool], bool, Optional[MetricEntryKey]]] = {}
-    verdict_seen_at: Dict[Tuple[str, str], Any] = {}
+    trial_of = get_trial_numbers(db, test_run_id, org_id) if repeated_tests else {}
+    by_trial: Dict[Tuple[str, str, int], _Cell] = {}
+    verdict_seen_at: Dict[Tuple[str, str, int], Any] = {}
     for row in verdict_rows:
-        cell = (str(row.test_id), row.metric_name)
+        test_id = str(row.test_id)
+        trial = trial_of.get(str(row.test_result_id), 0) if test_id in repeated_tests else 0
+        cell = (test_id, row.metric_name, trial)
         if cell in verdict_seen_at and not _is_newer(row.created_at, verdict_seen_at[cell]):
             continue
         verdict_seen_at[cell] = row.created_at
@@ -546,8 +570,37 @@ def _verdict_index(
         if why is None and row.errored:
             # Older results keep a judge's own error only in their reason, not in the JSON.
             why = MetricEntryKey.ERROR
-        verdict_index[cell] = (row.effective_success, bool(row.has_override), why)
-    return verdict_index
+        by_trial[cell] = (row.effective_success, bool(row.has_override), why)
+
+    trials: Dict[Tuple[str, str], List[_Cell]] = defaultdict(list)
+    for (test_id, name, _), entry in by_trial.items():
+        trials[(test_id, name)].append(entry)
+    return {key: _settled_cell(entries) for key, entries in trials.items()}
+
+
+def _settled_cell(trials: List[_Cell]) -> _Cell:
+    """One metric's verdict on a test from its trials, by the rule the test itself follows."""
+    if len(trials) == 1:
+        return trials[0]
+    overridden = any(has_override for _, has_override, _ in trials)
+    settled = outcome_of_trials([_CELL_OUTCOME[success] for success, _, _ in trials])
+    if settled in (Outcome.PASS, Outcome.FAIL):
+        return settled == Outcome.PASS, overridden, None
+    reasons = [why for _, _, why in trials]
+    if MetricEntryKey.ERROR in reasons:
+        return None, overridden, MetricEntryKey.ERROR
+    # Not applicable only when no trial had anything to judge.
+    return None, overridden, None if None in reasons else MetricEntryKey.NOT_APPLICABLE
+
+
+def _trials_kpis(trials: List[List[Outcome]]) -> Dict[str, int]:
+    """The run page's counts over the trials of tests played several times."""
+    played = [outcome for of_test in trials for outcome in of_test]
+    return {
+        "mixed_tests": sum(map(is_mixed, trials)),
+        "trials_passed": played.count(Outcome.PASS),
+        "trials_judged": sum(map(played.count, (Outcome.PASS, Outcome.FAIL, Outcome.ERROR))),
+    }
 
 
 def get_verdict_matrix(
@@ -584,8 +637,14 @@ def get_verdict_matrix(
     test_order: List[str] = plan.get("test_order", [])
     cell_keys: Dict[str, Dict[str, str]] = plan.get("cell_keys", {})
 
-    verdict_index = _verdict_index(db, test_run.id, org_id)
+    trials = {
+        str(test_id): outcomes_of_test
+        for (_, test_id), outcomes_of_test in get_trials(db, [test_run.id], org_id).items()
+    }
+    verdict_index = _verdict_index(db, test_run.id, org_id, trials.keys())
     outcomes = test_run_crud.get_test_outcomes_for_run(db, test_run.id, organization_id=org_id)
+    for test_id, outcomes_of_test in trials.items():
+        outcomes[test_id] = outcome_to_run_result(outcome_of_trials(outcomes_of_test))
     annotations_count = test_run_crud.get_annotation_count_for_run(
         db, test_run.id, organization_id=org_id
     )
@@ -730,6 +789,7 @@ def get_verdict_matrix(
             verdicts_planned=verdicts_planned,
             failures=failing_tests,
             annotations_count=annotations_count,
+            **_trials_kpis(list(trials.values())),
         ),
     )
 

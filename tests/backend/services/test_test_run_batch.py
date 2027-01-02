@@ -299,7 +299,7 @@ def test_the_quota_is_checked_once_for_every_test(test_db, org_sets, user, submi
     assert enforce.call_args.args[-1] == 10
 
 
-def test_the_quota_counts_every_repeat(test_db, org_sets, user, submit, db_endpoint):
+def test_the_quota_counts_every_trial(test_db, org_sets, user, submit, db_endpoint):
     with patch(
         "rhesis.backend.app.services.test_run_batch.enforce_test_execution_quota"
     ) as enforce:
@@ -309,12 +309,12 @@ def test_the_quota_counts_every_repeat(test_db, org_sets, user, submit, db_endpo
             TestRunBatchCreate(
                 test_set_tag="nightly",
                 endpoint_id=db_endpoint.id,
-                run_settings={"execution_options": {"repeats": 3}},
+                run_settings={"execution_options": {"trials": 3}},
             ),
         )
     # (alpha 2 + beta 3) tests, three times.
     assert enforce.call_args.args[-1] == 15
-    assert {c.attributes["repeats"] for c in _configs(test_db, result)} == {3}
+    assert {c.attributes["trials"] for c in _configs(test_db, result)} == {3}
 
 
 def test_chosen_metrics_keep_their_run_target(test_db, org_sets, user, submit, db_endpoint):
@@ -407,6 +407,7 @@ def _batch_of(
     set_tag=None,
     total_tests=0,
     config_attributes=None,
+    trials=None,
 ):
     """Real test run rows for one batch over the named sets.
 
@@ -419,6 +420,8 @@ def _batch_of(
     extra = {"batch_name": batch_name} if batch_name else {}
     if set_tag:
         extra["batch_set_tag"] = set_tag
+    if trials:
+        extra |= {"trials": trials, "tests": total_tests // trials}
     for index, name in enumerate(names):
         config = m.TestConfiguration(
             organization_id=db_user.organization_id,
@@ -466,7 +469,7 @@ def test_a_batch_runs_again_with_the_settings_it_ran_with(
         "beta",
         config_attributes={
             "execution_mode": "Sequential",
-            "repeats": 3,
+            "trials": 3,
             "metrics": [metric],
             # Where the old batch came from, which the new one is no part of.
             "batch_id": "old",
@@ -480,7 +483,7 @@ def test_a_batch_runs_again_with_the_settings_it_ran_with(
     assert sorted(m["test_set_name"] for m in result["members"]) == ["alpha", "beta"]
     for config in _configs(test_db, result):
         assert config.attributes["execution_mode"] == "Sequential"
-        assert config.attributes["repeats"] == 3
+        assert config.attributes["trials"] == 3
         assert config.attributes["metrics"] == [metric]
         assert config.attributes["batch_id"] == result["batch_id"]
         assert "schedule_id" not in config.attributes
@@ -1070,3 +1073,26 @@ def test_more_batches_on_a_page_cost_no_more_queries(
     assert sum(few.values()) > 0
     extra = many - few
     assert not extra, "\n\n".join(f"{n}x {sql[:400]}" for sql, n in extra.items())
+
+
+def test_a_batch_counts_tests_not_trials(
+    authenticated_client, test_db, org_sets, db_user, db_status, db_endpoint
+):
+    batch_id = _batch_of(
+        test_db,
+        org_sets,
+        db_user,
+        db_status,
+        db_endpoint,
+        "alpha",
+        batch_name="batch",
+        total_tests=9,
+        trials=3,
+    )
+    _single_run(test_db, org_sets, db_user, db_status, db_endpoint, "single", total_tests=5)
+    test_db.commit()
+
+    batch = authenticated_client.get(f"/test_runs/batches/{batch_id}").json()
+
+    assert batch["totals"]["total_tests"] == 3
+    assert _sorted_names(authenticated_client, "total_tests") == ["single", "batch"]

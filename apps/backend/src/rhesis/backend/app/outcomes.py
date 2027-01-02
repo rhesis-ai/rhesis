@@ -23,7 +23,7 @@ Nothing outside this module should invent a seventh.
 """
 
 from enum import Enum
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Sequence, Tuple
 
 
 class Execution(str, Enum):
@@ -231,6 +231,11 @@ GRID_RESULT: Dict[Outcome, str] = {
 INCONCLUSIVE_RESULT = "inconclusive"
 
 
+def outcome_to_run_result(outcome: Outcome) -> str:
+    """The word get_test_outcomes_for_run uses for ``outcome``."""
+    return INCONCLUSIVE_RESULT if outcome == Outcome.INCONCLUSIVE else GRID_RESULT[outcome]
+
+
 def execution_verdict_from_status_name(
     status_name: Optional[str],
 ) -> Tuple[Execution, Optional[Verdict]]:
@@ -271,3 +276,21 @@ def run_pass_rate(passed: int, failed: int, errors: int) -> Optional[float]:
     """
     judged = passed + failed + errors
     return passed / judged if judged else None
+
+
+def outcome_of_trials(trials: Sequence[Outcome]) -> Outcome:
+    """One outcome for a test from all its trials: one failed trial fails the test.
+
+    Trials without a verdict don't change a pass or a fail. When no trial has one, the test
+    takes the most telling outcome its trials have.
+    """
+    for outcome in (
+        Outcome.FAIL,
+        Outcome.PASS,
+        Outcome.ERROR,
+        Outcome.INCONCLUSIVE,
+        Outcome.CANCELLED,
+    ):
+        if outcome in trials:
+            return outcome
+    return Outcome.PENDING

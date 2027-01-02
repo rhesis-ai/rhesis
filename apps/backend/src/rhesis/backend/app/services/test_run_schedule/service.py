@@ -65,7 +65,7 @@ _RUN_SETTING_KEYS = (
     "evaluation_model_id",
     "parameters_ref",
     "execution_mode",
-    "repeats",
+    "trials",
     "tests_tagged",
 )
 

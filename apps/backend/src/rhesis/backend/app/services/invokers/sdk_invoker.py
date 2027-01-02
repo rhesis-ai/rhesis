@@ -30,6 +30,15 @@ from .context import InvocationContext
 logger = logging.getLogger(__name__)
 
 
+def _context_for_agent(test_execution_context: Dict[str, Any]) -> Dict[str, Any]:
+    """The checked test context, with the trial also under the name SDK 0.24.0 reads."""
+    context = TestExecutionContext(**test_execution_context)
+    return {
+        **context.model_dump(mode="json"),
+        TestContextConstants.Fields.TRIAL_INDEX_0_24: context.trial_index,
+    }
+
+
 class SdkEndpointInvoker(BaseEndpointInvoker):
     """Invoker for SDK-connected endpoints via WebSocket."""
 
@@ -664,8 +673,9 @@ class SdkEndpointInvoker(BaseEndpointInvoker):
 
             # Inject test and conversation context into function kwargs
             if test_execution_context:
-                context = TestExecutionContext(**test_execution_context)
-                function_kwargs[TestContextConstants.CONTEXT_KEY] = context.model_dump(mode="json")
+                function_kwargs[TestContextConstants.CONTEXT_KEY] = _context_for_agent(
+                    test_execution_context
+                )
 
             conversation_id = self._inject_conversation_context(conversation_field, function_kwargs)
 

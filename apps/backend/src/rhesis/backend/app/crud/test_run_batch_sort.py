@@ -6,12 +6,13 @@ from __future__ import annotations
 from typing import Callable
 from uuid import UUID
 
-from sqlalchemy import Integer, asc, case, cast, column, desc, distinct, func, select, true
+from sqlalchemy import asc, case, column, desc, distinct, func, select, true
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Query, aliased
 
 from rhesis.backend.app import models
 from rhesis.backend.app.crud.test_run import _batch_key
+from rhesis.backend.app.crud.test_trials import planned_tests_expression
 from rhesis.backend.app.utils.count_sort import (
     ANNOTATED_TESTS_SORT_FIELD,
     VIRTUAL_COUNT_SORT_FIELDS,
@@ -38,7 +39,7 @@ _RUN_ENTITY = "TestRun"
 
 
 def _total_tests(run) -> object:
-    return func.coalesce(cast(run.attributes["total_tests"].astext, Integer), 0)
+    return func.coalesce(planned_tests_expression(run), 0)
 
 
 def _members(organization_id: str | None, name: str):

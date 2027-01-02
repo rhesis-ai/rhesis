@@ -6,19 +6,45 @@ calculating statistics, determining status, and formatting data for reporting.
 """
 
 from datetime import datetime
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from rhesis.backend.app import schemas
 from rhesis.backend.app.crud.test_run import update_test_run
+from rhesis.backend.app.crud.test_trials import TestInRun, get_trials
 from rhesis.backend.app.models.test_run import TestRun
+from rhesis.backend.app.outcomes import Outcome, outcome_of_trials
 from rhesis.backend.jobs.enums import RunStatus
 from rhesis.backend.jobs.execution.run import announce_when_committed
 from rhesis.backend.jobs.utils import format_execution_time, format_execution_time_from_ms
 
+_STATISTIC_OF = {
+    Outcome.PASS: "passed",
+    Outcome.FAIL: "failed",
+    Outcome.ERROR: "errors",
+    Outcome.CANCELLED: "cancelled",
+}
+
 
 def get_test_statistics(test_run: TestRun, db) -> Tuple[int, int, int, int, int]:
+    """The counts of :func:`get_result_statistics`, with a test that was played several
+    times counted once (see ``crud/test_trials.py``)."""
+    org_id = str(test_run.organization_id) if test_run.organization_id else None
+    trials = get_trials(db, [test_run.id], org_id)
+    if not trials:
+        return get_result_statistics(test_run, db)
+    counts = get_test_statistics_for_runs(db, [test_run.id], org_id, trials)[str(test_run.id)]
+    return (
+        counts["total"],
+        counts["passed"],
+        counts["failed"],
+        counts["errors"] + counts["cancelled"],
+        counts["cancelled"],
+    )
+
+
+def get_result_statistics(test_run: TestRun, db) -> Tuple[int, int, int, int, int]:
     """
-    Calculate test statistics from test run data using efficient SQL aggregation.
+    Calculate statistics over a run's results, every trial on its own, in SQL.
 
     Grouped by ``execution``/``verdict`` (see ``app/outcomes.py``) -- the
     source of truth every write path sets atomically -- rather than the
@@ -86,26 +112,41 @@ def get_test_statistics(test_run: TestRun, db) -> Tuple[int, int, int, int, int]
 
 
 def count_not_applicable_tests(test_run: TestRun, db) -> int:
-    """The run's tests whose every metric was not applicable."""
+    """The run's tests whose every metric was not applicable, in every trial."""
     from rhesis.backend.app import models
     from rhesis.backend.app.outcomes import Execution, Verdict, nothing_applied
 
-    rows = db.query(models.TestResult.test_metrics).filter(
-        models.TestResult.test_run_id == test_run.id,
-        models.TestResult.execution == Execution.OK.value,
-        models.TestResult.verdict == Verdict.INCONCLUSIVE.value,
+    result = models.TestResult
+    rows = db.query(result.id, result.test_id, result.test_metrics).filter(
+        result.test_run_id == test_run.id,
+        result.execution == Execution.OK.value,
+        result.verdict == Verdict.INCONCLUSIVE.value,
     )
-    return sum(
-        nothing_applied((metrics or {}).get("metrics")) for (metrics,) in rows.yield_per(500)
-    )
+    org_id = str(test_run.organization_id) if test_run.organization_id else None
+    trials = {
+        test_id: outcome_of_trials(outcomes)
+        for (_, test_id), outcomes in get_trials(db, [test_run.id], org_id).items()
+    }
+    none_applied: Dict[Any, bool] = {}
+    for result_id, test_id, metrics in rows.yield_per(500):
+        if trials.get(test_id, Outcome.INCONCLUSIVE) != Outcome.INCONCLUSIVE:
+            continue
+        key = test_id if test_id in trials else result_id
+        applied = not nothing_applied((metrics or {}).get("metrics"))
+        none_applied[key] = none_applied.get(key, True) and not applied
+    return sum(none_applied.values())
 
 
 def get_test_statistics_for_runs(
     db,
     test_run_ids,
     organization_id: Optional[str] = None,
+    trials: Optional[Dict[TestInRun, List[Outcome]]] = None,
 ) -> Dict[str, Dict[str, int]]:
-    """Aggregate per-run pass/fail/error counts in a single query.
+    """Aggregate per-run pass/fail/error counts.
+
+    A test that was played several times counts once (see ``crud/test_trials.py``); pass
+    ``trials`` when they are already read.
 
     Batched counterpart of :func:`get_test_statistics`. Used by list-style
     endpoints (e.g. ``GET /experiments/{id}/results``) that need accurate
@@ -136,7 +177,7 @@ def get_test_statistics_for_runs(
         passed/failed/errors (an inconclusive verdict, or a result still
         in flight) -- the three buckets need not sum to it.
     """
-    from sqlalchemy import func
+    from sqlalchemy import func, or_, tuple_
 
     from rhesis.backend.app import models
 
@@ -151,6 +192,24 @@ def get_test_statistics_for_runs(
     filters = [models.TestResult.test_run_id.in_(run_id_strs)]
     if organization_id:
         filters.append(models.TestResult.organization_id == organization_id)
+
+    if trials is None:
+        trials = get_trials(db, run_id_strs, organization_id)
+    for (run_id, _), outcomes in trials.items():
+        bucket = stats[str(run_id)]
+        bucket["total"] += 1
+        key = _STATISTIC_OF.get(outcome_of_trials(outcomes))
+        if key:
+            bucket[key] += 1
+    if trials:
+        filters.append(
+            or_(
+                models.TestResult.test_id.is_(None),
+                tuple_(models.TestResult.test_run_id, models.TestResult.test_id).notin_(
+                    list(trials)
+                ),
+            )
+        )
 
     rows = (
         db.query(
@@ -633,7 +692,8 @@ class TestRunProcessor:
                 completion_time,
             )
 
-        # Calculate test statistics using SQL aggregation
+        # Whether everything could run is about every trial; the counts are about tests.
+        total_results, _, _, result_errors, _ = get_result_statistics(test_run, db)
         total_tests, tests_passed, tests_failed, execution_errors, tests_cancelled = (
             get_test_statistics(test_run, db)
         )
@@ -645,7 +705,7 @@ class TestRunProcessor:
 
         # Determine overall status
         overall_status, email_status, execution_status = determine_overall_status(
-            tests_passed, tests_failed, execution_errors, total_tests, self.logger_func
+            tests_passed, tests_failed, result_errors, total_results, self.logger_func
         )
         self.logger_func(
             "info",
@@ -668,7 +728,7 @@ class TestRunProcessor:
         )
 
         # Build and return summary data
-        return build_summary_data(
+        summary = build_summary_data(
             test_run_id,
             email_status,
             execution_status,
@@ -685,3 +745,5 @@ class TestRunProcessor:
             tests_cancelled=tests_cancelled,
             tests_not_applicable=count_not_applicable_tests(test_run, db),
         )
+        summary["total_results"] = total_results
+        return summary

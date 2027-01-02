@@ -277,8 +277,10 @@ class FailureKind(str, Enum):
     EXECUTION_ERROR = "execution_error"
 
 
-#: Most repeats one run may ask for.
-MAX_RUN_REPEATS = 10
+#: Most trials one run may ask for.
+MAX_RUN_TRIALS = 10
+#: What a request with the old name of ``trials`` is told.
+REPEATS_RENAMED = "repeats is now trials; if you use the rhesis command, update rhesis-sdk"
 #: Redis key prefix for the SDK version and code state a connection reported at register.
 AGENT_STATE_KEY_PREFIX = "ws:agent:"
 #: Redis key prefix for the code states the tests of one run reported.
@@ -713,7 +715,9 @@ class TestExecutionContext:
         TEST_ID = "test_id"
         TEST_RESULT_ID = "test_result_id"
         TEST_CONFIGURATION_ID = "test_configuration_id"
-        REPEAT_INDEX = "repeat_index"
+        TRIAL_INDEX = "trial_index"
+        # The name SDK 0.24.0 reads; sent beside TRIAL_INDEX.
+        TRIAL_INDEX_0_24 = "repeat_index"
 
     # Span attribute names (OpenTelemetry semantic conventions)
     class SpanAttributes:
@@ -721,7 +725,9 @@ class TestExecutionContext:
         TEST_ID = "rhesis.test.id"
         TEST_RESULT_ID = "rhesis.test.result_id"
         TEST_CONFIGURATION_ID = "rhesis.test.configuration_id"
-        REPEAT_INDEX = "rhesis.test.repeat"
+        TRIAL_INDEX = "rhesis.test.trial"
+        # The name SDK 0.24.0 writes.
+        TRIAL_INDEX_0_24 = "rhesis.test.repeat"
 
 
 # A root span with one of these is a turn of a platform endpoint or of a test run.

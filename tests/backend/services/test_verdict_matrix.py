@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import TestResultStatus, TestType
 from rhesis.backend.app.outcomes import classify_metrics
+from rhesis.backend.app.services import test_run as test_run_service
 from rhesis.backend.app.services.test_run import get_verdict_matrix
 from rhesis.backend.app.services.verdict_matrix_cache import get_verdict_matrix_cache
 from rhesis.backend.app.utils.crud_utils import get_or_create_status, get_or_create_type_lookup
@@ -1031,6 +1032,85 @@ class TestDuplicateResults:
 
         index_a = plan["test_order"].index(str(setup["test_a"].id))
         assert matrix.rows[0].verdicts[index_a] == "F"
+
+
+class TestSeveralTrials:
+    @pytest.fixture
+    def play(self, test_db: Session, verdict_matrix_setup):
+        """Adds trials to test_a, which has one passing result, and returns the matrix."""
+        setup = verdict_matrix_setup
+        plan = build_metric_plan(
+            test_db, setup["test_config"], setup["test_set"], organization_id=setup["org_id"]
+        )
+        setup["test_run"].attributes = {"metric_plan": plan}
+
+        def _play(*verdicts, first_trial=1):
+            for offset, success in enumerate(verdicts):
+                metrics = {"Accuracy": {"is_successful": success}}
+                status = TestResultStatus.PASS if success else TestResultStatus.FAIL
+                test_db.add(
+                    models.TestResult(
+                        test_run_id=setup["test_run"].id,
+                        test_configuration_id=setup["test_config"].id,
+                        test_id=setup["test_a"].id,
+                        organization_id=uuid.UUID(setup["org_id"]),
+                        user_id=setup["test_a"].user_id,
+                        status_id=get_or_create_status(
+                            test_db, status.value, "TestResult", organization_id=setup["org_id"]
+                        ).id,
+                        trial_index=first_trial + offset,
+                        test_metrics={"metrics": metrics},
+                        created_at=datetime.now(timezone.utc) + timedelta(hours=1 + offset),
+                        **_execution_verdict(metrics),
+                    )
+                )
+            write_pending_metric_rows(test_db)
+            test_db.commit()
+            test_db.refresh(setup["test_run"])
+            matrix = get_verdict_matrix(test_db, setup["test_run"])
+            index = plan["test_order"].index(str(setup["test_a"].id))
+            return matrix, index
+
+        return _play
+
+    def test_one_failed_trial_fails_the_test_even_when_the_last_passed(self, play):
+        matrix, a = play(False, True)
+
+        assert matrix.test_status[a] == "F"
+        assert matrix.rows[0].verdicts[a] == "F"
+        assert matrix.rows[0].failed == 1
+        assert matrix.requirements[0].test_status[a] == "F"
+        assert (matrix.kpis.pass_rate, matrix.kpis.failures) == (0.0, 1)
+        assert matrix.kpis.mixed_tests == 1
+        assert (matrix.kpis.trials_passed, matrix.kpis.trials_judged) == (2, 3)
+
+    def test_trials_that_agree_are_not_mixed(self, play):
+        assert play(True, True)[0].kpis.mixed_tests == 0
+
+    def test_a_second_result_of_the_same_trial_replaces_it_as_before(self, play):
+        matrix, a = play(False, first_trial=0)
+
+        assert matrix.test_status[a] == matrix.rows[0].verdicts[a] == "F"
+        assert matrix.kpis.mixed_tests == matrix.kpis.trials_judged == 0
+
+    def test_the_csv_numbers_the_trials_only_when_there_are_some(
+        self, play, test_db: Session, verdict_matrix_setup
+    ):
+        run_id, org_id = verdict_matrix_setup["test_run"].id, verdict_matrix_setup["org_id"]
+
+        def header_and_trials():
+            rows = test_run_service.get_test_results_for_test_run(test_db, run_id, org_id)
+            header = test_run_service.test_run_results_to_csv(rows).splitlines()[0].split(",")
+            return header, [row.get("trial") for row in rows if row["test_id"] == test_id]
+
+        test_id = str(verdict_matrix_setup["test_a"].id)
+        header, trials = header_and_trials()
+        assert "trial" not in header and trials == [None]
+
+        play(False, True)
+        header, trials = header_and_trials()
+        assert header[:2] == ["test_id", "trial"]
+        assert sorted(trials) == [1, 2, 3]
 
 
 class TestPassRateIsOverTests:

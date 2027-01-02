@@ -1,7 +1,8 @@
 from typing import Optional
 
-from pydantic import UUID4, BaseModel, Field
+from pydantic import UUID4, BaseModel, Field, field_validator
 
+from rhesis.backend.app.constants import REPEATS_RENAMED
 from rhesis.backend.app.schemas.base import Base, ServerIdentity
 
 
@@ -18,11 +19,22 @@ class TestConfigurationBase(Base):
     attributes: Optional[dict] = None
 
 
-class TestConfigurationCreate(TestConfigurationBase):
+class _RefusesTheOldName(BaseModel):
+    """Says no to ``repeats`` in a request, which would otherwise play each test once."""
+
+    @field_validator("attributes", check_fields=False)
+    @classmethod
+    def refuse_repeats(cls, v: Optional[dict]) -> Optional[dict]:
+        if v and "repeats" in v:
+            raise ValueError(REPEATS_RENAMED)
+        return v
+
+
+class TestConfigurationCreate(_RefusesTheOldName, TestConfigurationBase):
     pass
 
 
-class TestConfigurationUpdate(TestConfigurationBase):
+class TestConfigurationUpdate(_RefusesTheOldName, TestConfigurationBase):
     endpoint_id: Optional[UUID4] = None
 
 

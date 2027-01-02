@@ -1,10 +1,10 @@
 """Shapes of `rhesis check`, `rhesis run` and the run summary (contract sections 6, 7, 9.4)."""
 
-from typing import List, Optional
+from typing import Any, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from rhesis.backend.app.constants import MAX_RUN_REPEATS
+from rhesis.backend.app.constants import MAX_RUN_TRIALS, REPEATS_RENAMED
 from rhesis.backend.app.schemas.test_set import ExecutionMetric, RunVersions
 
 
@@ -21,7 +21,7 @@ class RunAgentRequest(BaseModel):
         max_length=255,
         description="The @endpoint function name. Default: the only one this checkout serves.",
     )
-    repeats: int = Field(3, ge=1, le=MAX_RUN_REPEATS)
+    trials: int = Field(3, ge=1, le=MAX_RUN_TRIALS)
     metrics: Optional[List[ExecutionMetric]] = None
     tests_tagged: List[str] = Field(default_factory=list)
     probes: Optional[List[str]] = Field(
@@ -38,6 +38,13 @@ class RunAgentRequest(BaseModel):
         description="For a test set kept as a file: the versions its sync returned. Default: "
         "the ones the test set shows.",
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def refuse_the_old_name(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "repeats" in data:
+            raise ValueError(REPEATS_RENAMED)
+        return data
 
     @model_validator(mode="after")
     def versions_name_their_test_set(self) -> "RunAgentRequest":

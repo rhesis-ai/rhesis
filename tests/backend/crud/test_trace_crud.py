@@ -168,6 +168,60 @@ class TestUpdateTracesWithTestResultId:
         test_db.refresh(stored_spans[0])
         assert stored_spans[0].test_result_id == test_result.id
 
+    def test_links_only_the_spans_of_its_trial(
+        self,
+        test_db,
+        test_org_id,
+        test_project,
+        test_run,
+        test_entity,
+        test_configuration,
+        test_result,
+    ):
+        """SDK 0.24.0 writes the trial under its old name; trial 0 may not say."""
+        named = (
+            {},
+            {"rhesis.test.trial": 1},
+            {"rhesis.test.repeat": 1},
+            {"rhesis.test.repeat": 2},
+        )
+        spans = [
+            OTELSpanCreate(
+                trace_id=f"{n}" * 32,
+                span_id=f"{n}" * 16,
+                project_id=str(test_project.id),
+                environment="test",
+                span_name="function.test",
+                span_kind=SpanKind.INTERNAL,
+                start_time=datetime.now(timezone.utc),
+                end_time=datetime.now(timezone.utc),
+                status_code=StatusCode.OK,
+                attributes={
+                    "rhesis.test.run_id": str(test_run.id),
+                    "rhesis.test.id": str(test_entity.id),
+                    "rhesis.test.configuration_id": str(test_configuration.id),
+                    **trial,
+                },
+            )
+            for n, trial in enumerate(named, 1)
+        ]
+        stored = create_trace_spans(test_db, spans, str(test_org_id))
+
+        update_traces_with_test_result_id(
+            test_db,
+            test_run_id=str(test_run.id),
+            test_id=str(test_entity.id),
+            test_configuration_id=str(test_configuration.id),
+            test_result_id=str(test_result.id),
+            organization_id=str(test_org_id),
+            trial_index=1,
+        )
+
+        for span in stored:
+            test_db.refresh(span)
+        linked = {span.trace_id[0] for span in stored if span.test_result_id}
+        assert linked == {"2", "3"}
+
     def test_update_traces_idempotent(
         self,
         test_db,

@@ -26,7 +26,7 @@ class _TestContext(NamedTuple):
     test_run_id: str
     test_id: str
     test_configuration_id: str
-    repeat_index: int
+    trial_index: int
 
 
 class TraceLinkingService:
@@ -54,7 +54,7 @@ class TraceLinkingService:
         test_configuration_id: str,
         test_result_id: str,
         organization_id: str,
-        repeat_index: int = 0,
+        trial_index: int = 0,
     ) -> int:
         """Link traces after test result creation.
 
@@ -82,7 +82,7 @@ class TraceLinkingService:
             test_configuration_id=test_configuration_id,
             test_result_id=test_result_id,
             organization_id=organization_id,
-            repeat_index=repeat_index,
+            trial_index=trial_index,
         )
 
     def link_traces_for_incoming_batch(
@@ -127,7 +127,7 @@ class TraceLinkingService:
         test_id: str,
         test_configuration_id: str,
         organization_id: str,
-        repeat_index: int = 0,
+        trial_index: int = 0,
     ) -> Optional[models.TestResult]:
         """Find test result by test execution context.
 
@@ -158,7 +158,7 @@ class TraceLinkingService:
                 models.TestResult.test_id == test_id_uuid,
                 models.TestResult.test_configuration_id == test_config_uuid,
                 models.TestResult.organization_id == org_uuid,
-                models.TestResult.repeat_index == repeat_index,
+                models.TestResult.trial_index == trial_index,
             )
             .first()
         )
@@ -172,7 +172,7 @@ class TraceLinkingService:
         test_configuration_id: str,
         test_result_id: str,
         organization_id: str,
-        repeat_index: int = 0,
+        trial_index: int = 0,
     ) -> int:
         """Shared implementation for linking traces to test result.
 
@@ -196,7 +196,7 @@ class TraceLinkingService:
             test_configuration_id=test_configuration_id,
             test_result_id=test_result_id,
             organization_id=organization_id,
-            repeat_index=repeat_index,
+            trial_index=trial_index,
         )
         if linked:
             self._link_stored_results(test_result_id)
@@ -230,7 +230,7 @@ def _tests_of(spans: List[models.Trace]) -> Set[_TestContext]:
         )
         run_id, test_id = str(span.test_run_id), str(span.test_id)
         if configuration_id:
-            tests.add(_TestContext(run_id, test_id, str(configuration_id), _repeat_of(span)))
+            tests.add(_TestContext(run_id, test_id, str(configuration_id), _trial_of(span)))
         else:
             incomplete.add((run_id, test_id))
     for run_id, test_id in incomplete:
@@ -241,9 +241,10 @@ def _tests_of(spans: List[models.Trace]) -> Set[_TestContext]:
     return tests
 
 
-def _repeat_of(span: models.Trace) -> int:
-    """The repeat a span belongs to; spans of repeat 0 may not say."""
-    value = (span.attributes or {}).get(TestExecutionContext.SpanAttributes.REPEAT_INDEX, 0)
+def _trial_of(span: models.Trace) -> int:
+    """The trial a span belongs to; spans of trial 0 may not say."""
+    names, attributes = TestExecutionContext.SpanAttributes, span.attributes or {}
+    value = attributes.get(names.TRIAL_INDEX, attributes.get(names.TRIAL_INDEX_0_24, 0))
     try:
         return int(value)
     except (TypeError, ValueError):

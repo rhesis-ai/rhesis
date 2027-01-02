@@ -21,6 +21,11 @@ class VerdictKpis(BaseModel):
     verdicts_planned: int = 0
     failures: int = 0
     annotations_count: int = 0
+    # Tests played several times where some trials passed and others failed.
+    mixed_tests: int = 0
+    # Over those tests' trials: how many passed, of the ones that passed, failed or errored.
+    trials_passed: int = 0
+    trials_judged: int = 0
 
 
 class VerdictRequirement(BaseModel):

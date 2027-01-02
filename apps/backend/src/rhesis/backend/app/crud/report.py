@@ -234,6 +234,7 @@ def get_results_for_runs(db: Session, test_run_ids: Iterable[uuid.UUID]) -> list
             models.TestResult.id,
             models.TestResult.test_id,
             models.TestResult.test_run_id,
+            models.TestResult.trial_index,
             models.TestResult.execution,
             models.TestResult.verdict,
             models.TestResult.status_id,

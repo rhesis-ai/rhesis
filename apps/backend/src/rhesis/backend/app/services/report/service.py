@@ -25,6 +25,7 @@ from rhesis.backend.app.services.report.counting import (
     pass_rate,
     pick_counted,
     requirement_tree,
+    settle_trials,
     totals,
 )
 from rhesis.backend.app.services.report.findings import (
@@ -262,7 +263,8 @@ def _compute(db: Session, report: models.Report) -> tuple:
     """Live numbers for a report: (context, metrics)."""
     run_ids, _ = run_ids_of(db, report)
     requirement_ids = report_crud.get_report_requirement_ids(db, report.id)
-    rows = _in_scope(report_crud.get_results_for_runs(db, run_ids), requirement_ids)
+    results = _in_scope(report_crud.get_results_for_runs(db, run_ids), requirement_ids)
+    rows, trials = settle_trials(results)
     counted = pick_counted(rows, report.result_rule)
     # Only meaningful when more than one result per test is looked at.
     inconsistent = inconsistent_tests(rows) if report.result_rule != "latest" else set()
@@ -283,13 +285,14 @@ def _compute(db: Session, report: models.Report) -> tuple:
         versions_differ=_versions_differ(run_rows),
         warnings=warnings(tree, run_rows, counted, report_totals),
         comparison=compare(db, report, report_totals, tree, counted),
-        metric_results=metrics_by_requirement(db, counted, tree),
+        metric_results=metrics_by_requirement(db, counted, tree, trials),
     )
     context = ReportContext(
         report=report,
         test_run_ids=tuple(run_ids),
         requirement_ids=tuple(requirement_ids),
         counted=tuple(counted),
+        trials={kept: tuple(row.id for row in rows) for kept, rows in trials.items()},
     )
     return context, metrics
 

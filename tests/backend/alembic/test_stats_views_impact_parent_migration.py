@@ -36,6 +36,8 @@ _migration = _load("f1a7c3e9d2b5_stats_views_impact_and_parent.py")
 _previous = _load("c47fd570587b_stats_views_security_invoker.py")
 # Redefines v_metric_stats after this migration; stepped back so this one is the latest.
 _metric_result = _load("80adc3d3a157_metric_stats_from_metric_result.py")
+# Redefines v_test_stats after this migration.
+_repeated_tests = _load("b6d3f9a1c7e2_count_repeated_tests_once.py")
 
 
 @pytest.fixture
@@ -43,6 +45,8 @@ def conn(admin_test_db):
     connection = admin_test_db.connection()
     with Operations.context(MigrationContext.configure(connection)):
         _metric_result.downgrade()
+        # Only its view: the index is built outside a transaction. The teardown rolls back.
+        connection.execute(sa.text(_repeated_tests._TEST_STATS))
         yield connection
         _metric_result.upgrade()
 

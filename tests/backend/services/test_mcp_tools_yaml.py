@@ -29,6 +29,21 @@ def _load_schema_module():
 
 
 @pytest.mark.unit
+def test_no_key_is_written_twice():
+    """YAML keeps the last of two equal keys and says nothing, so the first text is lost."""
+
+    def repeated(node):
+        if isinstance(node, yaml.MappingNode):
+            keys = [key.value for key, _ in node.value]
+            yield from {key for key in keys if keys.count(key) > 1}
+        for child in node.value if isinstance(node.value, list) else []:
+            for part in child if isinstance(child, tuple) else (child,):
+                yield from repeated(part)
+
+    assert list(repeated(yaml.compose(_MCP_TOOLS_YAML.read_text()))) == []
+
+
+@pytest.mark.unit
 class TestExploreEndpointInMcpTools:
     def test_explore_endpoint_in_yaml(self):
         names = [tc["name"] for tc in load_tool_configs()]

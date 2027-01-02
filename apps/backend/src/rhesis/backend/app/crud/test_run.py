@@ -33,6 +33,7 @@ from rhesis.backend.app.constants import (
     MetricEntryKey,
     RunOrigin,
 )
+from rhesis.backend.app.crud.test_trials import planned_tests_expression
 from rhesis.backend.app.crud.trace_usage import run_model_pairs, run_usage_totals
 from rhesis.backend.app.outcomes import INCONCLUSIVE_RESULT, Verdict
 from rhesis.backend.app.schemas.insights import InsightsRunScope
@@ -479,7 +480,7 @@ def get_test_runs(
 
     elif sort_by == TOTAL_TESTS_SORT_FIELD:
         # Kept in attributes, which the generic sort can't read.
-        total = cast(models.TestRun.attributes[TOTAL_TESTS_SORT_FIELD].astext, Integer)
+        total = planned_tests_expression()
         order = total.desc() if sort_order.lower() == "desc" else total.asc()
         sort_by = None
 

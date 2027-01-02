@@ -81,23 +81,23 @@ def _rollback_after_failure(session: Session) -> None:
 
 
 def _run_items(test_config: TestConfiguration, tests: List) -> List[tuple]:
-    """(test, repeat) pairs, repeat-major (every test once, then again), so a stopped run
-    still has whole repeats."""
-    from rhesis.backend.app.services.test_set import run_repeats
+    """(test, trial) pairs, every test once and then again, so a stopped run
+    still has whole trials."""
+    from rhesis.backend.app.services.test_set import run_trials
 
-    return [(test, r) for r in range(run_repeats(test_config.attributes)) for test in tests]
+    return [(test, r) for r in range(run_trials(test_config.attributes)) for test in tests]
 
 
-def _with_repeat(result: Any, repeat_index: int) -> Any:
+def _with_trial(result: Any, trial_index: int) -> Any:
     if isinstance(result, dict):
-        result["repeat_index"] = repeat_index
+        result["trial_index"] = trial_index
     return result
 
 
 def _cut_off(items: List, results: List) -> List:
-    """The (test, repeat) pairs the run deadline stopped mid-call."""
+    """The (test, trial) pairs the run deadline stopped mid-call."""
     stopped = {
-        (r["test_id"], r.get("repeat_index", 0))
+        (r["test_id"], r.get("trial_index", 0))
         for r in results
         if r.get("error") == RUN_TIME_LIMIT_ERROR
     }
@@ -107,7 +107,7 @@ def _cut_off(items: List, results: List) -> List:
 def _record_time_limit_errors(
     session: Session, test_config: TestConfiguration, test_run: TestRun, items: List
 ) -> None:
-    """Write an error row for each (test, repeat) the run deadline stopped or never started.
+    """Write an error row for each (test, trial) the run deadline stopped or never started.
 
     Results are counted from rows, so without these a run cut short would read as
     complete. Tests that already have a row are left alone.
@@ -119,15 +119,15 @@ def _record_time_limit_errors(
         return
     try:
         existing = {
-            (str(row.test_id), row.repeat_index)
-            for row in session.query(TestResult.test_id, TestResult.repeat_index).filter(
+            (str(row.test_id), row.trial_index)
+            for row in session.query(TestResult.test_id, TestResult.trial_index).filter(
                 TestResult.test_run_id == test_run.id,
                 TestResult.test_id.in_([test.id for test, _ in items]),
                 TestResult.deleted_at.is_(None),
             )
         }
-        for test, repeat_index in items:
-            if (str(test.id), repeat_index) in existing:
+        for test, trial_index in items:
+            if (str(test.id), trial_index) in existing:
                 continue
             create_test_result_record(
                 db=session,
@@ -140,7 +140,7 @@ def _record_time_limit_errors(
                 execution_time=0,
                 metrics_results={},
                 processed_result=error_test_output(RUN_TIME_LIMIT_ERROR),
-                repeat_index=repeat_index,
+                trial_index=trial_index,
             )
         session.commit()
     except Exception:
@@ -215,7 +215,7 @@ def execute_tests_sequentially(
     not_run: List = []
 
     # Execute tests one by one
-    for i, (test, repeat_index) in enumerate(items, 1):
+    for i, (test, trial_index) in enumerate(items, 1):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             logger.warning(f"Run time limit reached before test {i}/{total}, stopping")
@@ -232,7 +232,7 @@ def execute_tests_sequentially(
             was_cancelled = True
             break
 
-        logger.info(f"Executing test {i}/{total}: {test.id} (repeat {repeat_index})")
+        logger.info(f"Executing test {i}/{total}: {test.id} (trial {trial_index})")
 
         if on_test_phase:
             try:
@@ -265,12 +265,12 @@ def execute_tests_sequentially(
                         reference_test_run_id=reference_test_run_id,
                         trace_id=trace_id,
                         on_test_phase=on_test_phase,
-                        repeat_index=repeat_index,
+                        trial_index=trial_index,
                     ),
                     timeout=remaining,
                 )
             )
-            results.append(_with_repeat(result, repeat_index))
+            results.append(_with_trial(result, trial_index))
 
             _narrate_completion(result, i, total, on_progress, on_emit)
 
@@ -280,7 +280,7 @@ def execute_tests_sequentially(
                 e = TimeoutError(RUN_TIME_LIMIT_ERROR)  # wait_for's own error has no message
             logger.error(f"Test {i}/{total} failed: {str(e)}")
             # Create failure result using shared utility
-            results.append(_with_repeat(create_failure_result(str(test.id), e), repeat_index))
+            results.append(_with_trial(create_failure_result(str(test.id), e), trial_index))
             if on_progress:
                 on_progress(i, total)
             if on_emit:

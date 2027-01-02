@@ -102,12 +102,12 @@ def create_test_run(
 
     # Count tests from the test set so the UI can show the total immediately
     total_tests = 0
-    repeats = 1
+    trials = 1
     if test_config.test_set_id:
         from rhesis.backend.app.services.test_set import (
             count_test_set_tests,
-            run_repeats,
             run_test_ids,
+            run_trials,
             tagged_test_filter,
             tagged_test_match,
         )
@@ -119,16 +119,16 @@ def create_test_run(
             match=tagged_test_match(test_config.attributes),
             test_ids=run_test_ids(test_config.attributes),
         )
-        repeats = run_repeats(test_config.attributes)
+        trials = run_trials(test_config.attributes)
 
-    # total_tests counts results to produce, so progress stays right with repeats.
+    # total_tests counts results to produce, so progress stays right with trials.
     attributes = {
         "configuration_id": str(test_config.id),
         "task_state": initial_status.value,
-        "total_tests": total_tests * repeats,
+        "total_tests": total_tests * trials,
     }
-    if repeats > 1:
-        attributes["repeats"] = repeats
+    if trials > 1:
+        attributes["trials"] = trials
         attributes["tests"] = total_tests
     if task_info.get("id"):
         attributes["task_id"] = task_info["id"]

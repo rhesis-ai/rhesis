@@ -40,7 +40,7 @@ class BaseTestExecutor(ABC):
         evaluation_model: Optional[Any] = None,
         output_provider: Optional[OutputProvider] = None,
         on_test_phase: Optional[Callable[[str, TestPhase], None]] = None,
-        repeat_index: int = 0,
+        trial_index: int = 0,
     ) -> Dict[str, Any]:
         """
         Execute a test and return standardized results.
@@ -61,7 +61,7 @@ class BaseTestExecutor(ABC):
             on_test_phase: Optional (test_id, phase) callback for live phase
                 transitions -- fired with "evaluating" once the model has
                 answered and metric evaluation is about to begin.
-            repeat_index: Which repeat of the test within its run, from 0.
+            trial_index: Which trial of the test within its run, from 0.
 
         Returns:
             Dictionary with standardized structure:

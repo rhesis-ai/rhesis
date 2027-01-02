@@ -89,7 +89,7 @@ class TestCreateAndRead:
         assert detail["usage"]["run_count"] == 0
         assert detail["usage"]["expected_month_usd"] is None
         assert detail["run_settings"]["execution_mode"] == "Parallel"
-        assert detail["run_settings"]["repeats"] == 1
+        assert detail["run_settings"]["trials"] == 1
         assert detail["recent_runs"] == []
 
     def test_unknown_schedule_is_404(self, authenticated_client):

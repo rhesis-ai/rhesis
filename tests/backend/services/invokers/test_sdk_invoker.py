@@ -6,7 +6,10 @@ from uuid import uuid4
 import pytest
 
 from rhesis.backend.app.services.invokers.context import InvocationContext
-from rhesis.backend.app.services.invokers.sdk_invoker import SdkEndpointInvoker
+from rhesis.backend.app.services.invokers.sdk_invoker import (
+    SdkEndpointInvoker,
+    _context_for_agent,
+)
 
 
 class TestSdkEndpointInvoker:
@@ -42,22 +45,12 @@ class TestSdkEndpointInvoker:
         kwargs = invoker._prepare_function_kwargs(function_name)
         assert "_rhesis_test_context" not in kwargs
 
-    def test_test_context_can_be_added_to_function_kwargs(self):
-        """Test that test context can be added to function kwargs dictionary."""
-        function_kwargs = {"input": "test"}
+    def test_the_context_names_the_trial_for_agents_on_0_24_too(self):
+        """Without the old name, such an agent takes every trial for the first."""
+        ids = ("test_run_id", "test_id", "test_configuration_id")
+        context = _context_for_agent({**{name: str(uuid4()) for name in ids}, "trial_index": 2})
 
-        test_execution_context = {
-            "test_run_id": str(uuid4()),
-            "test_result_id": str(uuid4()),
-            "test_id": str(uuid4()),
-            "test_configuration_id": str(uuid4()),
-        }
-
-        function_kwargs["_rhesis_test_context"] = test_execution_context
-
-        assert "_rhesis_test_context" in function_kwargs
-        assert function_kwargs["_rhesis_test_context"] == test_execution_context
-        assert function_kwargs["input"] == "test"
+        assert context["trial_index"] == context["repeat_index"] == 2
 
     def test_connection_lost_maps_to_sdk_connection_lost(self):
         """A connector that dropped mid-call and never came back is its own failure."""

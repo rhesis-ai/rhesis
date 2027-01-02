@@ -391,6 +391,38 @@ class TestReportFindings:
         # Weakest metric first.
         assert groups[0]["metrics"][0]["name"] == "Tone judge"
 
+    def test_a_metric_counts_once_for_a_test_played_several_times(
+        self, authenticated_client, build, db_endpoint
+    ):
+        """Each trial fails another metric, and the errored trial says nothing."""
+        requirement = build.requirement("Judged")
+        run, test = build.run(), build.test(requirement)
+        for trial, (tone, facts) in enumerate(((False, True), (True, False), (True, True))):
+            result = build.result(run, test, "pass" if tone and facts else "fail")
+            result.trial_index = trial
+            result.test_metrics = {
+                "metrics": {
+                    "Tone": {"is_successful": tone},
+                    "Facts": {"is_successful": facts},
+                    "Format": {"is_successful": True},
+                }
+            }
+        errored = build.result(run, test, execution="error")
+        errored.trial_index = 3
+        errored.test_metrics = {"metrics": {"Format": {"is_successful": False}}}
+        build.commit()
+        report = _create(
+            authenticated_client, db_endpoint.id, runs=[run], requirements=[requirement]
+        )
+
+        metrics = _detail(authenticated_client, report["id"])["metrics"]
+
+        counts = {
+            m["name"]: (m["passed"], m["failed"]) for m in metrics["metric_results"][0]["metrics"]
+        }
+        assert counts == {"Tone": (0, 1), "Facts": (0, 1), "Format": (1, 0)}
+        assert (metrics["totals"]["passed"], metrics["totals"]["failed"]) == (0, 1)
+
     def test_a_metric_that_never_applied_is_still_listed(
         self, authenticated_client, build, db_endpoint
     ):

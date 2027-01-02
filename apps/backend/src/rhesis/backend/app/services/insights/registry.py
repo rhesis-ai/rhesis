@@ -22,6 +22,7 @@ from typing import Any, Callable, Dict, Optional
 from sqlalchemy import Float, Integer, Numeric, case, cast, func
 
 from rhesis.backend.app.constants import MetricResultSource, OverallTestResult
+from rhesis.backend.app.crud.test_trials import extra_metric_results, extra_results
 from rhesis.backend.app.models.stats_views import (
     MetricStatsView,
     MetricUnitStatsView,
@@ -79,6 +80,10 @@ class Entity:
     # (view, 'pass'|'fail') -> predicate behind its outcome param.
     id_column: Any = None
     apply_outcome: Optional[Callable] = None
+    # The view's row id, and (db, organization_id) -> query of the rows to leave out, so that
+    # a test a run played several times counts once.
+    row_id: Any = None
+    extra_rows: Optional[Callable] = None
     # (db, start_date, end_date) -> subquery, for an entity no view can express; see the
     # module docstring.
     source: Optional[Callable] = None
@@ -234,12 +239,15 @@ REGISTRY: Dict[str, Entity] = {
     "test_result": Entity(
         view=TR,
         description=(
-            "One row per test execution. Use for pass rates and breakdowns of what was run: "
+            "One row per test and run, also when the run played the test several times: one "
+            "failed trial fails it. Use for pass rates and breakdowns of what was run: "
             "per requirement, topic, run, endpoint, over time."
         ),
         date_column=TR.created_at,
         id_column=TR.test_id,
         apply_outcome=_overall_result_outcome,
+        row_id=TR.test_result_id,
+        extra_rows=extra_results,
         dimensions={
             **_requirement_dimensions(TR),
             "category": Dimension(TR.category_name, "Test category", TR.category_id),
@@ -293,11 +301,14 @@ REGISTRY: Dict[str, Entity] = {
             "One row per metric result, from a test result or from a production turn or "
             "conversation (source). Use for per-metric pass rates and scores, which metrics "
             "fail where, and production versus tests. For which spans a per-span metric "
-            "fails on, use metric_unit."
+            "fails on, use metric_unit. A test that a run played several times counts once, and "
+            "one failed trial fails the metric."
         ),
         date_column=ME.created_at,
         id_column=ME.test_id,
         apply_outcome=_metric_success_outcome,
+        row_id=ME.metric_result_id,
+        extra_rows=extra_metric_results,
         dimensions={
             "metric": Dimension(ME.metric_name, "Metric name"),
             **_requirement_dimensions(ME),

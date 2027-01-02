@@ -24,8 +24,8 @@ from __future__ import annotations
 
 import logging
 import uuid
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Literal, Optional, Tuple
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Literal, Mapping, Optional, Tuple
 
 from rhesis.backend.app.features import FeatureName, FeatureRegistry
 from rhesis.backend.app.services.report.counting import CountedResult
@@ -47,6 +47,17 @@ class ReportContext:
     test_run_ids: Tuple[uuid.UUID, ...]
     requirement_ids: Tuple[uuid.UUID, ...]
     counted: Tuple[CountedResult, ...]
+    # Counted result id to the results of all its trials, for a test played several times.
+    trials: Mapping[uuid.UUID, Tuple[uuid.UUID, ...]] = field(default_factory=dict)
+
+    @property
+    def result_ids(self) -> List[uuid.UUID]:
+        """The results behind the counted ones, every trial included."""
+        return [
+            result_id
+            for r in self.counted
+            for result_id in self.trials.get(r.test_result_id, (r.test_result_id,))
+        ]
 
 
 SectionBuilder = Callable[["Session", ReportContext], Any]

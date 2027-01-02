@@ -188,10 +188,10 @@ test('G8 rhesis run tests a local agent from a test set file, and compares after
     cli.git('commit', '-qm', 'agent');
 
     const verdict = (out: string) => out.match(/G8 Names the days: (\d+ of \d+)/)?.[1] ?? null;
-    const first = await sc.step('Run it: the agent starts, answers and stops', async () => cli.run(['run', 'agent:ask', '--repeats', '1']));
+    const first = await sc.step('Run it: the agent starts, answers and stops', async () => cli.run(['run', 'agent:ask', '--trials', '1']));
     expect.soft(sc.fact('first_run', { rc: first.rc, passed: verdict(first.out) })).toEqual({ rc: 0, passed: '0 of 6' });
     agent('You have 30 days.');
-    const second = await sc.step('Fix the agent and run again', async () => cli.run(['run', 'agent:ask', '--repeats', '1']));
+    const second = await sc.step('Fix the agent and run again', async () => cli.run(['run', 'agent:ask', '--trials', '1']));
     expect.soft(sc.fact('second_run', { rc: second.rc, passed: verdict(second.out), better: /^Verdict: better /m.test(second.out) })).toEqual({ rc: 0, passed: '6 of 6', better: true });
     expect.soft(sc.fact('agent_still_running', /\(connected\)/.test(cli.run(['check']).out)), 'the agent stops with the run').toBe(false);
     expect.soft(sc.fact('inventory', (await h.projectInventory(sc, projectId)).sets), 'the file is the same test set').toEqual([{ name: 'G8 refunds', tests: 6, multi_turn: 0 }]);

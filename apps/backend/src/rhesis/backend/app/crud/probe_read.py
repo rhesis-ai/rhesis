@@ -16,7 +16,7 @@ def add_probe_reads(db: Session, rows: List[ProbeRead]) -> None:
 
 
 def link_probe_reads(db: Session, test_run_id: Any) -> None:
-    """Give each read of the run its test result, matched by test and repeat. No commit."""
+    """Give each read of the run its test result, matched by test and trial. No commit."""
     db.execute(
         update(ProbeRead)
         .where(
@@ -24,7 +24,7 @@ def link_probe_reads(db: Session, test_run_id: Any) -> None:
             ProbeRead.test_result_id.is_(None),
             TestResult.test_run_id == ProbeRead.test_run_id,
             TestResult.test_id == ProbeRead.test_id,
-            TestResult.repeat_index == ProbeRead.repeat_index,
+            TestResult.trial_index == ProbeRead.trial_index,
             TestResult.deleted_at.is_(None),
         )
         .values(test_result_id=TestResult.id)
@@ -39,7 +39,7 @@ def failed_reads(
     rows = (
         db.query(
             ProbeRead.probe_name,
-            func.count(func.distinct(func.concat(ProbeRead.test_id, ":", ProbeRead.repeat_index))),
+            func.count(func.distinct(func.concat(ProbeRead.test_id, ":", ProbeRead.trial_index))),
             func.min(ProbeRead.error),
         )
         .filter(

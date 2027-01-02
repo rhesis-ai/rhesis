@@ -869,7 +869,7 @@ def create_test_set_configuration(
             str(current_user.id),
             db_test_set.id,
             tests_tagged,
-            repeats=run_repeats(test_configuration_attributes),
+            trials=run_trials(test_configuration_attributes),
             test_ids=test_ids,
             match=tests_tagged_match,
         )
@@ -1028,17 +1028,17 @@ def execute_test_set_on_endpoint(
 
 
 #: How many times a run plays each test; in ``test_configuration.attributes``.
-REPEATS_KEY = "repeats"
+TRIALS_KEY = "trials"
 
 
-def run_repeats(attributes: Dict[str, Any] | None) -> int:
+def run_trials(attributes: Dict[str, Any] | None) -> int:
     """How many times a run plays each test, 1 unless the configuration asks for more."""
-    from rhesis.backend.app.constants import MAX_RUN_REPEATS
+    from rhesis.backend.app.constants import MAX_RUN_TRIALS
 
-    value = (attributes or {}).get(REPEATS_KEY)
+    value = (attributes or {}).get(TRIALS_KEY)
     if isinstance(value, bool) or not isinstance(value, int):
         return 1
-    return min(max(value, 1), MAX_RUN_REPEATS)
+    return min(max(value, 1), MAX_RUN_TRIALS)
 
 
 #: Where the tags a run filters its tests by live in ``test_configuration.attributes``.
@@ -1212,17 +1212,17 @@ def enforce_test_run_quota(
     user_id: str,
     test_set_id: uuid.UUID,
     tests_tagged: Sequence[str] = (),
-    repeats: int = 1,
+    trials: int = 1,
     test_ids: Sequence[str] | None = None,
     match: "TagMatch | None" = None,
 ) -> None:
     """Refuse a run whose tests don't fit in the org's remaining test executions.
 
-    The job records one test execution per test and repeat once the run ends, so
+    The job records one test execution per test and trial once the run ends, so
     this counts the same up front. Raises ``QuotaExceededError``.
     """
     tests = count_test_set_tests(db, test_set_id, tests_tagged, match=match, test_ids=test_ids)
-    enforce_test_execution_quota(db, organization_id, user_id, tests * repeats)
+    enforce_test_execution_quota(db, organization_id, user_id, tests * trials)
 
 
 def enforce_test_execution_quota(

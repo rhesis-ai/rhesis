@@ -411,8 +411,9 @@ def read_test_run_summary(
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
-    """A run in under 1,500 tokens for a coding agent: progress while it goes, then the code
-    it ran on, pass counts per metric, the top failure groups, warnings and a link."""
+    """A run in under 1,500 tokens (1,650 with trials) for a coding agent: progress while it
+    goes, then the code it ran on, pass counts per metric, the top failure groups, warnings
+    and a link."""
     return run_summary(db, _dev_run(db, test_run_id, tenant_context))
 
 

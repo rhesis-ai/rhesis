@@ -39,6 +39,7 @@ def test_the_summary_names_every_metric_that_never_applied():
         execution="ok",
         verdict="inconclusive",
         test_id="t",
+        trial_index=0,
         test_metrics={"metrics": dict.fromkeys(names, SKIPPED)},
     )
     run = MagicMock(attributes={}, origin="regular")
