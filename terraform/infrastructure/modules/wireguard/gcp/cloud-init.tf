@@ -50,12 +50,12 @@ locals {
   # For each allowed hostname (e.g. "argocd.example.com"), derive the ExternalDNS TXT
   # ownership record name that internal-dns-external-dns writes when using
   # --txt-prefix=internaldns- and --registry=txt.
-  # Pattern: internaldns-a-{first_label}.{domain}  (A-record ownership)
+  # Pattern: internaldns-a-{hostname}  (A-record ownership)
   # The name grant covers only that exact TXT name — no wildcard, no zone-wide access.
   bind9_txt_ownership_names = {
     for env, hostnames in var.bind9_allowed_names : env => [
       for hostname in hostnames :
-      "internaldns-a-${split(".", hostname)[0]}.${var.bind9_domain}"
+      "internaldns-a-${hostname}"
     ]
   }
 

@@ -162,6 +162,11 @@ variable "bind9_allowed_names" {
   description = "Per-environment list of DNS hostnames each TSIG key may update. Keys must match bind9_tsig_keys env names. Each entry generates a subdomain grant covering the hostname and its sub-names (TXT ownership, ACME challenge records)."
   type        = map(list(string))
   default     = {}
+
+  validation {
+    condition     = alltrue([for name in flatten(values(var.bind9_allowed_names)) : endswith(name, ".${var.bind9_domain}")])
+    error_message = "bind9_allowed_names must be hostnames under bind9_domain."
+  }
 }
 
 variable "bind9_domain" {
@@ -172,6 +177,11 @@ variable "bind9_domain" {
   validation {
     condition     = var.bind9_domain != "" || length(var.bind9_tsig_keys) == 0
     error_message = "Set bind9_domain when bind9_tsig_keys is set."
+  }
+
+  validation {
+    condition     = can(regex("^([a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+)?$", var.bind9_domain))
+    error_message = "bind9_domain must be a lowercase domain without a trailing dot."
   }
 }
 
