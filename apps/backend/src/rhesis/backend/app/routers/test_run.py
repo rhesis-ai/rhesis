@@ -459,7 +459,7 @@ def compare_test_run(
     """Compare a run with a baseline against noise: better, worse, not distinguishable, or
     too few tests, per metric and overall, with flipped tests and effect changes."""
     db_test_run = _dev_run(db, test_run_id, tenant_context)
-    return compare_runs(db, db_test_run, body.baseline, body.default_branch)
+    return compare_runs(db, db_test_run, current_user, body.baseline, body.default_branch)
 
 
 @router.get("/{test_run_id}/comparisons", **capability(Permission.TestRun.READ))

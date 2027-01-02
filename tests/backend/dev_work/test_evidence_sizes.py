@@ -10,8 +10,9 @@ import pytest
 
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import BaselineKind
-from rhesis.backend.app.services.dev_run import compact_trace
+from rhesis.backend.app.services.dev_run import compact_trace, explain_model
 from rhesis.backend.app.services.dev_run import compare as compare_module
+from rhesis.backend.app.services.dev_run.explain import MAX_DIFFERENCES, Difference
 from rhesis.backend.app.services.telemetry.evaluation_trace import _node, _trace
 
 pytestmark = pytest.mark.unit
@@ -60,6 +61,16 @@ def test_compare_at_its_caps_is_under_1500_tokens(count, monkeypatch):
     assert result["more_metrics"] == 5
     assert len(result["flipped"]["to_fail"]) <= compare_module.MAX_FLIPPED
     assert count(result) < 1500
+
+
+def test_an_explanation_at_its_caps_is_under_450_tokens(count):
+    """On top of the comparison, and only when tests now fail."""
+    what = ("The tool call leaves out the currency. " * 9)[: explain_model.WHAT_CHARS]
+    line = Difference(what, 50, 50, 50, 50, example=str(uuid.UUID(int=7 << 90))).view()
+    summary = ("The agent skips the lookup. " * 20)[: explain_model.SUMMARY_CHARS]
+    noticed = [line] * explain_model.MAX_NOTICED
+    model = {"summary": summary, "differences": noticed}
+    assert count({"differences": [line] * MAX_DIFFERENCES, "model": model}) < 450
 
 
 PROSE = (

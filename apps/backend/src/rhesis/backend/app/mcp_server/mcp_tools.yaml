@@ -3894,7 +3894,11 @@ tools:
       previous run on other code, or the default branch's when this branch
       has none, and says which in baseline (branch names it when it is
       another branch's). Tests count as passing on the metrics both runs
-      share. Tell the developer the verdict in the method's terms and give them url.
+      share. When enough tests now fail, explanation says what their
+      failing tries did and their passing tries didn't, with counts, and in
+      model what a model noticed and the counts confirmed. It goes together
+      with the failures; check it in a trace before calling it the cause.
+      Tell the developer the verdict in the method's terms and give them url.
     parameters:
       test_run_id:
         description: "REQUIRED. The run after the change."
