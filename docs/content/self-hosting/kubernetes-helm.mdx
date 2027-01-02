@@ -407,33 +407,11 @@ kubectl rollout restart deployment frontend -n rhesis
 
 ## Images
 
-Each release publishes `ghcr.io/rhesis-ai/{backend,worker,frontend,chatbot,code-runner}:<version>`. The chart's
-image tags default to its `appVersion`, which is the release it shipped with, so a `deploy` branch
-on a release tag pulls that release's images with no tag to set. Point the chart at GHCR in
-`rhesis-application.yaml`. These are `helm.parameters` rather than values because `workers` is a
-list, and a values file would have to repeat its whole first entry:
+Each release publishes `ghcr.io/rhesis-ai/{backend,worker,frontend,chatbot,code-runner}:<version>`.
+The chart pulls these images. Its tags default to its `appVersion`, which is the release it shipped
+with, so a `deploy` branch on a release tag runs that release with nothing to set.
 
-<CodeBlock filename="kubernetes/clusters/customer/rhesis/rhesis-application.yaml" language="yaml">
-{`    helm:
-      valueFiles:
-        - values.yaml
-        - values-customer.yaml
-      parameters:
-        - name: global.registry
-          value: ghcr.io/rhesis-ai
-        - name: backend.image.repository
-          value: backend
-        - name: frontend.image.repository
-          value: frontend
-        - name: chatbot.image.repository
-          value: chatbot
-        - name: codeRunner.image.repository
-          value: code-runner
-        - name: workers[0].image.repository
-          value: worker`}
-</CodeBlock>
-
-`docs`, `polyphemus`, `otelCollector` and `telemetryProcessor` have no public image. The Docker
+`docs`, `polyphemus`, `otelCollector` and `telemetryProcessor` have no release image. The Docker
 Compose setup runs without them too. Disable them:
 
 <CodeBlock filename="charts/rhesis/values-customer.yaml" language="yaml">
@@ -965,12 +943,11 @@ The chart takes one registry for every image, so running `docs`, `polyphemus`, `
 `telemetryProcessor` means serving all images from your own registry:
 
 1. Build every image you run from your `deploy` branch and push it to your registry under the
-   chart's names (`rhesis-backend`, `rhesis-worker`, `rhesis-frontend`, `rhesis-chatbot`,
-   `rhesis-code-runner`,
-   `rhesis-docs`, `rhesis-polyphemus`, `rhesis-otel-collector`, `rhesis-telemetry-processor`),
-   tagged with the release version. The Dockerfiles are under `apps/` and `docs/src`.
-2. Remove the GHCR `helm.parameters` from `rhesis-application.yaml`, set `global.registry` in
-   `values-customer.yaml` to your registry, and set each component's `.enabled: true`.
+   chart's names (`backend`, `worker`, `frontend`, `chatbot`, `code-runner`, `docs`, `polyphemus`,
+   `otel-collector`, `telemetry-processor`), tagged with the release version. The Dockerfiles are
+   under `apps/` and `docs/src`.
+2. Set `global.registry` in `values-customer.yaml` to your registry, and set each component's
+   `.enabled: true`.
 3. Commit and push. ArgoCD's `selfHeal: true` picks up the change.
 
 ## Upgrade / Uninstall

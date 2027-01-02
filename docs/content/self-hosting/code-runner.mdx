@@ -54,14 +54,9 @@ it can.
 
 ### 2. Turn the runner on
 
-With the images on GHCR, also set the repository name, as for the
-[other images](/self-hosting/kubernetes-helm):
-
 <CodeBlock filename="charts/rhesis/values-customer.yaml" language="yaml">
 {`codeRunner:
-  enabled: true
-  image:
-    repository: code-runner`}
+  enabled: true`}
 </CodeBlock>
 
 The chart sets `CODE_RUNNER_URL` on the backend and worker.
