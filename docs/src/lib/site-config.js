@@ -41,7 +41,7 @@ export const siteConfig = {
     'agent testing',
     'collaborative testing',
     'test generation',
-    'LLM as a judge',
+    'LLM-as-a-Judge',
     'AI metrics',
   ],
 

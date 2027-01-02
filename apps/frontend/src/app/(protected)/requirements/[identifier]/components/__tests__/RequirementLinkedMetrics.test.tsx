@@ -6,6 +6,16 @@ import type { RequirementWithMetrics } from '@/utils/api-client/interfaces/requi
 import RequirementLinkedMetrics from '../RequirementLinkedMetrics';
 
 let columns: GridColDef[] = [];
+let createNew: (() => void) | undefined;
+const mockPush = jest.fn();
+jest.mock('next/navigation', () => ({ useRouter: () => ({ push: mockPush }) }));
+jest.mock('@/components/common/AssignEntityDrawer', () => ({
+  __esModule: true,
+  default: (props: { onCreateNew?: () => void }) => {
+    createNew = props.onCreateNew;
+    return null;
+  },
+}));
 jest.mock('@/components/common/Can', () => ({ useCan: () => true }));
 jest.mock('@/components/common/NotificationContext', () => ({
   useNotifications: () => ({ show: jest.fn() }),
@@ -45,5 +55,21 @@ describe('RequirementLinkedMetrics', () => {
     };
     expect(unassign('mine')).toBeInTheDocument();
     expect(unassign('filed')).not.toBeInTheDocument();
+  });
+
+  it('opens the metric form from "Create new", which needs a type', () => {
+    render(
+      <RequirementLinkedMetrics
+        requirement={
+          {
+            id: 'r1',
+            name: 'Refunds once',
+            metrics: [],
+          } as unknown as RequirementWithMetrics
+        }
+      />
+    );
+    createNew?.();
+    expect(mockPush).toHaveBeenCalledWith('/metrics/new?type=custom-prompt');
   });
 });

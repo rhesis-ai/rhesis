@@ -36,7 +36,7 @@ export interface EntityEmptyStateProps {
   title: string;
   description?: string;
   actionLabel?: string;
-  onAction?: () => void;
+  onAction?: (event: React.MouseEvent<HTMLElement>) => void;
   actionDisabled?: boolean;
   /**
    * When true renders a Figma-aligned Paper card around the empty state

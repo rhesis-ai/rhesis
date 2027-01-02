@@ -90,7 +90,7 @@ A requirement is shared by all the test sets in the project. When the default br
 
 The `metrics` at the top of the file judge all its tests. The `metrics` of a requirement judge the tests of that requirement too. A test that gets no metric from the file is judged by the metrics linked to its requirement on Rhesis. A requirement the file creates has none there, so give it one.
 
-Define a metric once. Anywhere else in the file, use its name. A metric defined in the file is a rule or a judge:
+Define a metric once. Anywhere else in the file, use its name. A metric defined in the file scores with a rule or with an LLM judge:
 
 ```yaml filename=".rhesis/test-sets/refunds.yaml"
 name: Refunds

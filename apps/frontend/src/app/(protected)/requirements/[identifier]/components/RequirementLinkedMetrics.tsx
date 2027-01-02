@@ -34,6 +34,7 @@ import { MetricsClient } from '@/utils/api-client/metrics-client';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
+import { METRIC_TYPES } from '@/constants/metric-types';
 import { isTunableMetric } from '@/utils/metric-tunable';
 import { useAccessibilityMode } from '@/hooks/useAccessibilityMode';
 import { DeleteModal } from '@/components/common/DeleteModal';
@@ -604,7 +605,9 @@ export default function RequirementLinkedMetrics({
         onFilterClick={() => setAssignFilterOpen(true)}
         hasActiveFilters={hasActiveLinkedFilters(assignFilters)}
         activeFilterCount={countActiveLinkedFilters(assignFilters)}
-        onCreateNew={() => router.push('/metrics/new')}
+        onCreateNew={() =>
+          router.push(`/metrics/new?type=${METRIC_TYPES.CUSTOM_PROMPT}`)
+        }
         createNewLabel="Create new metric"
       />
 

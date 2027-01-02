@@ -890,7 +890,7 @@ export const ConnectionForm = forwardRef<
                   needsTextModel: true,
                 },
                 {
-                  label: 'Default for Evaluation (LLM as Judge)',
+                  label: 'Default for Evaluation (LLM-as-a-Judge)',
                   checked: defaultForEvaluation,
                   onChange: setDefaultForEvaluation,
                   needsTextModel: false,

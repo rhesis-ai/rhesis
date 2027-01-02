@@ -113,7 +113,11 @@ import {
   PAGE_HEADERS,
   directoryCrumb,
 } from '@/constants/page-headers';
-import { NEW_METRIC_STEPS, newMetricTitle } from './new-metric-header';
+import {
+  NEW_METRIC_STEPS,
+  NEW_METRIC_TITLE,
+  newMetricTypeLabel,
+} from './new-metric-header';
 import { NEWEST_METRICS_HREF } from '@/app/(protected)/metrics/components/metric-url-state';
 import type { NewMetricInitialTarget } from '@/app/(protected)/metrics/new/components/new-metric-target';
 
@@ -1641,13 +1645,12 @@ export default function NewMetricForm({
     }
   };
 
-  const getTitle = () => newMetricTitle(type);
-
-  useDocumentTitle(getTitle());
+  useDocumentTitle(NEW_METRIC_TITLE);
 
   return (
     <PageLayout
-      title={getTitle()}
+      title={NEW_METRIC_TITLE}
+      description={newMetricTypeLabel(type)}
       breadcrumbs={[
         directoryCrumb(PAGE_HEADERS.metrics),
         { label: NEW_METRIC_CRUMB },

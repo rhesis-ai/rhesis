@@ -2,9 +2,10 @@
 
 > **Docs:** https://docs.rhesis.ai/docs/metrics/index.md
 
-A metric is a judge prompt that another person has to review and a judge LLM has to apply the same
-way twice. Filling every field is the floor, not the goal: one thin sentence per field passes
-validation and still produces a metric nobody can defend when it fails a test.
+A metric scores in one of three ways: an LLM judge, a rule or custom code. This page is about the
+first. Another person has to review its prompt, and a judge LLM has to apply it the same way twice.
+Filling every field is the floor, not the goal: one thin sentence per field passes validation and
+still produces a metric nobody can defend when it fails a test.
 
 Read this before `create_metric`, `generate_metric`, `improve_metric`, or writing `metrics[]` in
 `save_plan`. Pair it with `metric-targets.md` (what the metric judges and which tests it runs on) and
@@ -12,7 +13,8 @@ Read this before `create_metric`, `generate_metric`, `improve_metric`, or writin
 
 A limit or an exact check (answers within 5 seconds, valid JSON, equals the expected answer) needs
 no judge prompt at all: it is a rule, a metric with no model. See "When a rule fits" in
-`metric-targets.md`. This page is about judges.
+`metric-targets.md`. Custom code fits a check that needs logic; see
+`create_metric` in `tool-catalog.md`.
 
 ---
 

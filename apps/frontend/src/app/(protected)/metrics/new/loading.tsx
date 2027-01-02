@@ -19,7 +19,8 @@ import {
 } from '@/constants/page-headers';
 import {
   NEW_METRIC_STEPS,
-  newMetricTitle,
+  NEW_METRIC_TITLE,
+  newMetricTypeLabel,
 } from './components/new-metric-header';
 
 /** The form's first step: its section headings and fields. */
@@ -32,11 +33,12 @@ const SECTIONS = [
 // skeleton, the wrong shape for a form. The header, trail and stepper are
 // known from the URL, so they are real; the fields wait for the models.
 export default function NewMetricLoading() {
-  const title = newMetricTitle(useSearchParams().get('type'));
+  const typeLabel = newMetricTypeLabel(useSearchParams().get('type'));
   return (
     <SkeletonMode>
       <PageLayout
-        title={title}
+        title={NEW_METRIC_TITLE}
+        description={typeLabel}
         breadcrumbs={[
           directoryCrumb(PAGE_HEADERS.metrics),
           { label: NEW_METRIC_CRUMB },

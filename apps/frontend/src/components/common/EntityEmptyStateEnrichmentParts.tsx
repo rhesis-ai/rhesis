@@ -458,7 +458,7 @@ export function EnrichmentPrimaryAction({
   showAddIcon,
 }: {
   actionLabel: string;
-  onAction: () => void;
+  onAction: (event: React.MouseEvent<HTMLElement>) => void;
   actionDisabled?: boolean;
   showAddIcon?: boolean;
 }) {

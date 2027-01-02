@@ -1,6 +1,6 @@
 # Metrics
 
-Metrics are the judges that decide whether your LLM application meets your requirements. Each
+Metrics decide whether your LLM application meets your requirements. Each
 metric reads a [target](/docs/metrics/targets), which can be the whole conversation, a single
 turn, or each span that matches its conditions, such as a tool call or a retrieval. They are
 organized by [**Requirements**](/docs/requirements): requirements define what you expect, metrics
@@ -43,7 +43,11 @@ Here are some examples:
 
 ## Creating Custom Metrics
 
-You can create custom metrics tailored to your specific evaluation needs.
+Open **Metrics**, click **Create metric** and choose how the metric scores:
+
+- **LLM-as-a-Judge**: a model scores against criteria you write. Use it for questions of meaning, such as tone or helpfulness.
+- **Rule-based check**: a [rule](/docs/metrics/rules) compares one value, such as a duration or the response, without a model.
+- **Custom code**: [Python you write](/docs/metrics/code-metrics) scores the result, without a model.
 
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-metric-detail.webp"
@@ -51,7 +55,7 @@ You can create custom metrics tailored to your specific evaluation needs.
   alt="A custom metric's evaluation process: the judge prompt and its numbered evaluation steps"
 />
 
-This section presents what needs to be configured to create a custom metric using a Judge-as-Model approach.
+The steps below configure an LLM-as-a-Judge metric.
 
 ### 1. Evaluation Process
 

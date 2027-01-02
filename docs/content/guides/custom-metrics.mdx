@@ -35,8 +35,8 @@ You can use any supported LLM provider (OpenAI, Azure OpenAI, Google Gemini, Ant
 
 ## Overview of Custom Metrics
 
-- **`Metric`** judges by criteria you write, and answers with a category (such as "professional" or "casual") or a score
-- **`GoalAchievementJudge`** checks whether a conversation achieved its goal
+- **`Metric`** creates a metric from criteria you write. It answers with a category (such as "professional" or "casual") or a score
+- **`GoalAchievementJudge`** is a built-in metric that checks whether a conversation achieved its goal
 
 A metric's [target](/docs/metrics/targets) says what it judges: each turn by default, or the whole conversation, the whole run, or steps inside your agent such as tool calls.
 
@@ -251,7 +251,7 @@ print(f"Analysis: {result.details['reason']}")`}
 
 ### Goal Achievement Judge
 
-`GoalAchievementJudge` evaluates whether specific objectives were met during a conversation.
+`GoalAchievementJudge` is a built-in metric. It evaluates whether specific objectives were met during a conversation.
 
 <CodeBlock filename="goal_achievement_judge.py" language="python">
 {`from rhesis.sdk.metrics import GoalAchievementJudge, ConversationHistory

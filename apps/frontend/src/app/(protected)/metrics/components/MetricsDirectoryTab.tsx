@@ -50,7 +50,7 @@ import {
 } from './list';
 import { PAGE_HEADERS } from '@/constants/page-headers';
 import { getMetricTarget } from '@/utils/metric-targets';
-import { METRIC_TYPES } from '@/constants/metric-types';
+import { METRIC_TYPES, METRIC_TYPE_LABELS } from '@/constants/metric-types';
 import { showsPagination } from '@/constants/pagination';
 import type { SavedTarget } from '@/utils/api-client/interfaces/saved-target';
 export interface FilterState {
@@ -159,10 +159,9 @@ export default function MetricsDirectoryTab({
   const [assignDialogOpen, setAssignDialogOpen] = React.useState(false);
   const [selectedMetric, setSelectedMetric] =
     React.useState<MetricDetail | null>(null);
-  const [fabAnchorEl, setFabAnchorEl] = React.useState<null | HTMLElement>(
-    null
-  );
-  const fabMenuOpen = Boolean(fabAnchorEl);
+  const [createAnchorEl, setCreateAnchorEl] =
+    React.useState<null | HTMLElement>(null);
+  const createMenuOpen = Boolean(createAnchorEl);
   const [deleteMetricDialogOpen, setDeleteMetricDialogOpen] =
     React.useState(false);
   const [metricToDeleteCompletely, setMetricToDeleteCompletely] =
@@ -342,35 +341,35 @@ export default function MetricsDirectoryTab({
               icon={<FabAddIcon />}
               tooltip="Create metric"
               aria-label="Create metric"
-              onClick={e => setFabAnchorEl(e.currentTarget)}
+              onClick={e => setCreateAnchorEl(e.currentTarget)}
             />
           </Can>
           <Menu
-            anchorEl={fabAnchorEl}
-            open={fabMenuOpen}
-            onClose={() => setFabAnchorEl(null)}
+            anchorEl={createAnchorEl}
+            open={createMenuOpen}
+            onClose={() => setCreateAnchorEl(null)}
             anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
             transformOrigin={{ vertical: 'top', horizontal: 'right' }}
           >
             <MenuItem
               onClick={() => {
-                setFabAnchorEl(null);
-                router.push('/metrics/new?type=custom-prompt');
+                setCreateAnchorEl(null);
+                router.push(`/metrics/new?type=${METRIC_TYPES.CUSTOM_PROMPT}`);
               }}
             >
-              Judge
+              {METRIC_TYPE_LABELS[METRIC_TYPES.CUSTOM_PROMPT]}
             </MenuItem>
             <MenuItem
               onClick={() => {
-                setFabAnchorEl(null);
+                setCreateAnchorEl(null);
                 router.push(`/metrics/new?type=${METRIC_TYPES.RULE}`);
               }}
             >
-              Rule
+              {METRIC_TYPE_LABELS[METRIC_TYPES.RULE]}
             </MenuItem>
             <MenuItem
               onClick={() => {
-                setFabAnchorEl(null);
+                setCreateAnchorEl(null);
                 if (codeRunnerEnabled) {
                   router.push(`/metrics/new?type=${METRIC_TYPES.CUSTOM_CODE}`);
                   return;
@@ -379,7 +378,7 @@ export default function MetricsDirectoryTab({
                 window.open(CODE_METRICS_DOCS, '_blank', 'noopener,noreferrer');
               }}
             >
-              Code
+              {METRIC_TYPE_LABELS[METRIC_TYPES.CUSTOM_CODE]}
             </MenuItem>
           </Menu>
         </FabGroup>
@@ -394,9 +393,7 @@ export default function MetricsDirectoryTab({
             description="Create your first metric to measure requirements and evaluate whether your AI applications meet requirements."
             actionLabel={canCreate ? 'Create metric' : undefined}
             onAction={
-              canCreate
-                ? () => router.push('/metrics/new?type=custom-prompt')
-                : undefined
+              canCreate ? e => setCreateAnchorEl(e.currentTarget) : undefined
             }
             enrichment={getEntityEmptyStateEnrichment('metrics')}
           />

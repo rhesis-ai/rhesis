@@ -23,21 +23,25 @@ test.describe('Metrics — CRUD @crud', () => {
 
     const menu = page.getByRole('menu');
     await expect(
-      menu.getByRole('menuitem', { name: /^judge$/i })
+      menu.getByRole('menuitem', { name: /^llm-as-a-judge$/i })
     ).toBeVisible();
-    await expect(menu.getByRole('menuitem', { name: /^code$/i })).toBeVisible();
+    await expect(
+      menu.getByRole('menuitem', { name: /^custom code$/i })
+    ).toBeVisible();
 
     await page.keyboard.press('Escape');
     await expect(menu).toBeHidden();
   });
 
-  test('choosing Judge opens the metric creation form', async ({ page }) => {
+  test('choosing LLM-as-a-Judge opens the metric creation form', async ({
+    page,
+  }) => {
     const metricsPage = new MetricsPage(page);
     await metricsPage.goto();
     await metricsPage.expectLoaded();
 
     await page.getByRole('button', { name: /^create metric$/i }).click();
-    await page.getByRole('menuitem', { name: /^judge$/i }).click();
+    await page.getByRole('menuitem', { name: /^llm-as-a-judge$/i }).click();
 
     await page.waitForURL(/\/metrics\/new\?type=custom-prompt/, {
       timeout: 15_000,
@@ -105,7 +109,7 @@ test.describe('Metrics — CRUD @crud', () => {
     test.slow();
     await page.goto('/metrics');
     await page.getByRole('button', { name: /^create metric$/i }).click();
-    await page.getByRole('menuitem', { name: /^code$/i }).click();
+    await page.getByRole('menuitem', { name: /^custom code$/i }).click();
     await page.waitForURL(/type=custom-code/, { timeout: 15_000 });
     const editor = page.getByTestId('code-fields').locator('.monaco-editor');
     await expect(editor.first()).toBeVisible({ timeout: 30_000 });

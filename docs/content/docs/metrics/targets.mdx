@@ -234,7 +234,7 @@ The target is optional. A metric created without one gets its default, which is 
 
 ## What each kind of metric takes
 
-| | Judge | Goal Achievement | Trajectory Judge | Code metric | Rule | Framework metric |
+| | LLM-as-a-Judge | Goal Achievement | Trajectory Judge | Code metric | Rule | Framework metric |
 | --- | --- | --- | --- | --- | --- | --- |
 | Examples | Numeric and categorical judges, the OWASP judges | Goal Achievement | Trajectory Judge | Code written in the platform, or a function decorated with `@metric` | Field rules, `ResponseRule`, Tool Call Trajectory | DeepEval, Ragas, Garak |
 | Targets | Every target. One that needs the expected response takes neither the per-span targets nor `conversation`, and one that names the expected tool calls takes no per-span target | `conversation`, `run` | `run`, `conversation`, `turn`, `agent` | Every target in the platform. For `@metric`, what its parameters allow: `input` or `output` give `turn` and every per-span target, `trace` gives every target | A field rule takes every target. `ResponseRule` takes `turn`, and Tool Call Trajectory `turn`, `conversation` and `run` | `turn` and every per-span target for one that reads input and output, `conversation` and `run` for a conversational one |

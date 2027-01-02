@@ -1270,7 +1270,7 @@ tools:
       list_metrics first and reuse the existing id, or use improve_metric
       to change it — do NOT retry with a suffixed name.
 
-      To check which tools an endpoint calls, do not write a judge: reuse
+      To check which tools an endpoint calls, do not create a metric: reuse
       the built-in "Tool Call Trajectory" metric and give the tests
       expected_tool_calls (see create_test_set_bulk). Change how it matches
       with update_metric's config. When several paths are acceptable, so
@@ -1655,7 +1655,7 @@ tools:
           {"on": "tool_call", "name": "issue_refund"}. When the step the
           description needs is one the endpoint can't report, no metric is
           created and the error says what to map: tell the user that, rather
-          than creating a judge of the turn instead.
+          than creating a metric on the turn instead.
       project_id:
         description: >
           Omit. The project scope is taken from the request, not from
@@ -1883,7 +1883,7 @@ tools:
       the turn or the run. Plan only targets the endpoint reports ("seen")
       or could report ("not_seen", and say so). When the one needed is
       "not_possible", tell the user what to map or turn on (the hint)
-      instead of creating a stand-in judge. Before planning a judge that reads
+      instead of creating a stand-in metric. Before planning a judge that reads
       the trace, check report.tier: on "invocation" the trace holds only
       the call, so the judge sees no more than the input and output.
       The report counts the calls Rhesis makes, test results run against
