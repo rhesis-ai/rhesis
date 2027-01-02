@@ -6,7 +6,8 @@ name: "[Deploy] K8s via ArgoCD (reusable)"
 # All-services deploy:  leave `service` empty → every service but the chatbot.
 # Per-service deploy:   set `service` to the values key (e.g. backend, workers).
 #
-# Required secret: GITOPS_DEPLOY_APP_PRIVATE_KEY, a GitHub App that may start that workflow.
+# Required: variable GITOPS_DEPLOY_APP_ID and secret GITOPS_DEPLOY_APP_PRIVATE_KEY, a
+# GitHub App that may start that workflow.
 
 on:
   workflow_call:
