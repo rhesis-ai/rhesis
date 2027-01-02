@@ -20,6 +20,7 @@ from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.services.invokers.common.errors import EndpointInvocationError
 from rhesis.backend.app.services.invokers.common.schemas import ErrorResponse
 from rhesis.backend.app.services.invokers.conversation import ConversationTracker
+from rhesis.backend.app.services.invokers.tracing import pop_deferred_trace
 from rhesis.backend.app.usage_attribution import with_usage_attribution
 from rhesis.backend.app.utils.response_extractor import is_endpoint_failure
 from rhesis.penelope.targets.base import Target, TargetResponse
@@ -545,6 +546,8 @@ class BackendEndpointTarget(Target):
                 error=f"Invalid request: {str(e)}",
             )
         except EndpointInvocationError as e:
+            # A failed turn is a turn of the conversation too.
+            self._track_trace({"_deferred_trace": pop_deferred_trace(e.error_response)})
             return self._target_response_from_invocation_error(e)
         except Exception as e:
             logger.error(

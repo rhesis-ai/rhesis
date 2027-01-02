@@ -13,6 +13,9 @@ Responsible for three concerns:
 import logging
 from typing import Any, Dict, List, Optional
 
+from sqlalchemy.orm import Session
+
+from rhesis.backend.app.crud.file import get_files_for_entity
 from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.services.invokers.conversation.tracker import (
     mapping_has_template_variable,
@@ -154,3 +157,36 @@ def enrich_files_with_extraction(
         enriched.append(f)
 
     return enriched
+
+
+def load_test_files(db: Session, test_id: Any, organization_id: Optional[str]) -> List[Any]:
+    """The files attached to a test, as references: no bytes, and the text extracted at upload.
+
+    A failure is logged with its traceback and returns no files, so the test still runs,
+    without the context the user attached.
+    """
+    from rhesis.sdk.connector.types import FileReference
+
+    try:
+        files = get_files_for_entity(db, test_id, "Test", organization_id, limit=None)
+        return [
+            FileReference(
+                id=str(f.id),
+                filename=f.filename,
+                content_type=f.content_type,
+                size_bytes=f.size_bytes,
+                content_hash=f.content_hash or "",
+                storage_path=f.storage_path,
+                extracted_text=f.extracted_text,
+            )
+            for f in files
+            if f.storage_path
+        ]
+    except Exception as e:
+        logger.error(
+            "Failed to load input files for test %s, so it runs WITHOUT its attached files: %s",
+            test_id,
+            e,
+            exc_info=True,
+        )
+        return []

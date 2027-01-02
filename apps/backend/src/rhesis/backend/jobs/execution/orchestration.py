@@ -1,9 +1,4 @@
-"""
-Main orchestration module for test execution.
-
-This module determines the execution mode and delegates to the appropriate
-execution strategy (parallel, batch, or sequential).
-"""
+"""Picks a test run's tests and execution mode, and runs them."""
 
 import logging
 from typing import Any, Dict
@@ -27,7 +22,6 @@ from rhesis.backend.jobs.enums import ExecutionMode
 from rhesis.backend.jobs.execution.batch import execute_tests_as_batch
 from rhesis.backend.jobs.execution.modes import get_execution_mode
 from rhesis.backend.jobs.execution.run import TestExecutionError
-from rhesis.backend.jobs.execution.sequential import execute_tests_sequentially
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +31,6 @@ def execute_test_cases(
     test_config: TestConfiguration,
     test_run: TestRun,
     reference_test_run_id: str | None = None,
-    trace_id: str | None = None,
     on_progress=None,
     on_emit=None,
     on_test_phase=None,
@@ -49,12 +42,10 @@ def execute_test_cases(
         test_config: Test configuration model
         test_run: Test run model
         reference_test_run_id: Optional previous test run ID for re-scoring
-        trace_id: Optional trace ID for trace-based evaluation
         on_progress: Optional callback(current, total) to update job progress
         on_emit: Optional callback(message) to write activity log entries
-        on_test_phase: Optional callback(test_id, phase) for "generating" /
-            "evaluating" transitions, batch mode only (see sequential.py for
-            why the sequential path only ever reports "generating")
+        on_test_phase: Optional callback(test_id, phase) as each test moves from
+            "generating" to "evaluating" to "done"
     """
 
     test_set = get_test_set(session, str(test_config.test_set_id), str(test_config.organization_id))
@@ -94,27 +85,14 @@ def execute_test_cases(
     if on_emit:
         on_emit(f"Execution mode: {mode_label}, {len(tests)} tests")
 
-    if execution_mode == ExecutionMode.SEQUENTIAL:
-        return execute_tests_sequentially(
-            session,
-            test_config,
-            test_run,
-            tests,
-            reference_test_run_id=reference_test_run_id,
-            trace_id=trace_id,
-            on_progress=on_progress,
-            on_emit=on_emit,
-            on_test_phase=on_test_phase,
-        )
-    else:
-        return execute_tests_as_batch(
-            session,
-            test_config,
-            test_run,
-            tests,
-            reference_test_run_id=reference_test_run_id,
-            trace_id=trace_id,
-            on_progress=on_progress,
-            on_emit=on_emit,
-            on_test_phase=on_test_phase,
-        )
+    return execute_tests_as_batch(
+        session,
+        test_config,
+        test_run,
+        tests,
+        reference_test_run_id=reference_test_run_id,
+        on_progress=on_progress,
+        on_emit=on_emit,
+        on_test_phase=on_test_phase,
+        execution_mode=execution_mode,
+    )

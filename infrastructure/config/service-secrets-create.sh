@@ -102,7 +102,7 @@ function show_usage() {
   echo "  CELERY_WORKER_CONCURRENCY     Worker concurrency (number of threads)"
   echo "  CELERY_ARCHITECT_CONCURRENCY  Architect worker concurrency (number of threads)"
   echo "  CELERY_WORKER_PREFETCH_MULTIPLIER Worker prefetch multiplier"
-  echo "  BATCH_CONCURRENCY             Async LLM fan-out within a single batch task"
+  echo "  BATCH_CONCURRENCY             Tests a run sends to its endpoint at once"
   echo "  STORAGE_SERVICE_URI           Google Cloud Storage bucket URI"
   echo "  STORAGE_SERVICE_ACCOUNT_KEY   Google Cloud Storage service account key (Base64 encoded JSON)"
   echo "  LOCAL_STORAGE_PATH            Local storage path for temporary files"

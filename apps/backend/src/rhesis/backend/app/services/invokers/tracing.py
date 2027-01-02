@@ -7,7 +7,7 @@ import secrets
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -77,44 +77,61 @@ def persist_deferred_trace(
     db: Session, trace_data: DeferredTraceData | DeferredConversationLink
 ) -> None:
     """Write deferred trace data to DB using a live session."""
+    persist_deferred_traces(db, [trace_data])
+
+
+def persist_deferred_traces(
+    db: Session, traces: Sequence[DeferredTraceData | DeferredConversationLink]
+) -> None:
+    """Write one test's deferred traces, all turns of a conversation together.
+
+    Storing spans reads the whole trace again to enrich it and total its usage, so a
+    turn at a time costs more with every turn.
+    """
     from rhesis.backend.app.services.endpoint.service import EndpointService
     from rhesis.backend.app.services.telemetry.enrichment import EnrichmentService
 
-    if isinstance(trace_data, DeferredConversationLink):
-        EndpointService._link_first_turn_trace(
-            db=db,
-            trace_id=trace_data.trace_id,
-            conversation_id=trace_data.conversation_id,
-            organization_id=trace_data.organization_id,
-            project_id=trace_data.project_id,
-            endpoint_id=trace_data.endpoint_id,
+    with_spans = [trace for trace in traces if isinstance(trace, DeferredTraceData)]
+    rows = {}
+    if with_spans:
+        stored, _, _ = EnrichmentService(db).create_and_enrich_spans(
+            spans=[span for trace in with_spans for span in trace.spans],
+            # One test calls one endpoint, so its traces share these.
+            organization_id=with_spans[0].organization_id,
+            project_id=with_spans[0].project_id,
         )
-        return
+        rows = {(row.trace_id, row.span_id): row for row in stored}
 
-    enrichment_service = EnrichmentService(db)
-    stored_spans, _, _ = enrichment_service.create_and_enrich_spans(
-        spans=trace_data.spans,
-        organization_id=trace_data.organization_id,
-        project_id=trace_data.project_id,
-    )
-
-    if stored_spans and trace_data.file_data:
-        _store_trace_files(
-            db=db,
-            trace_id=stored_spans[0].id,
-            files=trace_data.file_data,
-            organization_id=trace_data.organization_id,
-        )
-
-    if trace_data.first_turn_link and stored_spans:
-        EndpointService._link_first_turn_trace(
-            db=db,
-            trace_id=trace_data.first_turn_link["trace_id"],
-            conversation_id=trace_data.first_turn_link["conversation_id"],
-            organization_id=trace_data.organization_id,
-            project_id=trace_data.project_id,
-            endpoint_id=trace_data.first_turn_link.get("endpoint_id"),
-        )
+    for trace in traces:
+        if isinstance(trace, DeferredConversationLink):
+            EndpointService._link_first_turn_trace(
+                db=db,
+                trace_id=trace.trace_id,
+                conversation_id=trace.conversation_id,
+                organization_id=trace.organization_id,
+                project_id=trace.project_id,
+                endpoint_id=trace.endpoint_id,
+            )
+            continue
+        row = rows.get((trace.otel_span.trace_id, trace.otel_span.span_id))
+        if row is None:
+            continue
+        if trace.file_data:
+            _store_trace_files(
+                db=db,
+                trace_id=row.id,
+                files=trace.file_data,
+                organization_id=trace.organization_id,
+            )
+        if trace.first_turn_link:
+            EndpointService._link_first_turn_trace(
+                db=db,
+                trace_id=trace.first_turn_link["trace_id"],
+                conversation_id=trace.first_turn_link["conversation_id"],
+                organization_id=trace.organization_id,
+                project_id=trace.project_id,
+                endpoint_id=trace.first_turn_link.get("endpoint_id"),
+            )
 
 
 class EndpointAttributes:

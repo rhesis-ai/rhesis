@@ -248,11 +248,9 @@ DATABASE_URL = get_database_url()
 # migration -- with this set, the same leak fails loudly at the call site
 # instead.
 #
-# The floor is the longest transaction the application legitimately holds open,
-# which today is one test in sequential mode: ``jobs/execution/sequential.py``
-# commits before each test but then hands the session to ``execute_test``, so
-# the transaction reopens for that test's endpoint call and evaluation. Thirty
-# minutes clears that with room to spare. Set to 0 to disable.
+# The floor is the longest transaction the application legitimately holds open.
+# Running tests holds none during endpoint calls or scoring, so thirty minutes
+# clears it with room to spare. Set to 0 to disable.
 #
 # Migrations are unaffected: alembic builds its own engine from ``admin_url``.
 #

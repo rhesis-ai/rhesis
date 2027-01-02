@@ -53,19 +53,7 @@ OFF_LOOP_COROUTINE_DEPENDENCIES = frozenset({bind_affordance_context})
 #:
 #: This list only shrinks. Adding to it is a regression: make the handler
 #: ``def``, or keep it async and move the DB work off the loop.
-ALLOWED_OFFENDERS: frozenset[str] = frozenset(
-    {
-        # services/test_execution.py hands ``db`` to SingleTurnRunner.run /
-        # MultiTurnRunner.run (jobs/execution/executors/runners.py), which query
-        # between their awaits: get_test_metrics, _get_endpoint_routing,
-        # MetricEvaluator + evaluate_*_metrics (which runs the judge LLM calls
-        # synchronously, so the loop is held for the whole evaluation),
-        # _signal_penelope_conversation_complete, and SingleTurnOutput.get_output.
-        # Clearing it means wrapping those six call sites in run_sync inside
-        # runners.py, which the Celery executors share, and is a change of its own.
-        "POST /tests/execute",
-    }
-)
+ALLOWED_OFFENDERS: frozenset[str] = frozenset()
 
 
 def _is_coroutine(call) -> bool:

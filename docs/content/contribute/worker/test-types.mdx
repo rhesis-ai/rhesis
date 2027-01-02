@@ -195,7 +195,7 @@ The complete Penelope trace is stored, including:
 
 ## Test Type Detection
 
-The system automatically routes tests to the appropriate executor:
+A test run may mix both types. Code that depends on the type asks for it:
 
 <CodeBlock language="python" filename="test_type_detection.py" isTerminal={false}>
 {`from rhesis.backend.jobs.execution.modes import get_test_type, is_multi_turn_test

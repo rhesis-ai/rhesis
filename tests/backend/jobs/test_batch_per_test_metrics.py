@@ -12,12 +12,14 @@ Scenarios:
 - Batch evaluation uses per-test configs
 """
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
 
 from rhesis.backend.jobs.execution.batch.context import ExecutionContext
+from rhesis.backend.jobs.execution.batch.evaluation import score
+from rhesis.backend.jobs.execution.batch.invocation import TestOutput
 
 
 @pytest.fixture(autouse=True)
@@ -34,6 +36,7 @@ def mock_run_models():
         ),
     ):
         yield
+
 
 # ============================================================================
 # Helpers
@@ -342,9 +345,7 @@ class TestPrefetchMetricResolution:
                 prefetch_execution_context,
             )
 
-            ctx = prefetch_execution_context(
-                session, test_config, test_run, [test_1, test_2]
-            )
+            ctx = prefetch_execution_context(session, test_config, test_run, [test_1, test_2])
 
         assert ctx.evaluation_timeout == expected_timeout
 
@@ -360,6 +361,7 @@ class TestPrefetchMetricResolution:
 
         assert ctx.get_metric_configs_for_test(str(test_1.id)) == ctx.metric_configs
         assert ctx.get_metric_configs_for_test(str(test_2.id)) == ctx.metric_configs
+
 
 class TestPrefetchFallthroughToPerTest:
     """Regression test: a *configured* P1 (execution-time) override that
@@ -488,58 +490,24 @@ class TestBatchEvaluationPerTestMetrics:
     """Tests that batch evaluation passes the correct per-test metrics."""
 
     @pytest.mark.asyncio
-    async def test_evaluate_uses_per_test_configs(self):
-        """evaluate_metrics passes per-test configs to the evaluator, not shared."""
-        mc_a = _make_metric_config("MetricA", "JudgeA")
-        mc_b = _make_metric_config("MetricB", "JudgeB")
-
+    async def test_scoring_uses_the_tests_own_configs(self):
         ctx = _make_execution_context(
             per_test_metric_configs={
-                "test-1": [mc_a],
-                "test-2": [mc_b],
+                "test-1": [_make_metric_config("MetricA", "JudgeA")],
+                "test-2": [_make_metric_config("MetricB", "JudgeB")],
             },
         )
+        evaluator = MagicMock(a_evaluate=AsyncMock(return_value={"MetricA": {}}))
 
-        mock_evaluator = MagicMock()
-        mock_evaluator.a_evaluate = MagicMock(return_value={"MetricA": {"is_successful": True}})
-        # Make it awaitable
-        import asyncio
+        results = await score(
+            ctx,
+            evaluator,
+            MagicMock(test_metadata=None, test_configuration=None),
+            "test-1",
+            TestOutput(response={"output": "response text"}),
+            "prompt",
+            "expected",
+        )
 
-        future = asyncio.Future()
-        future.set_result({"MetricA": {"is_successful": True}})
-        mock_evaluator.a_evaluate.return_value = future
-
-        test = MagicMock()
-        test.test_metadata = None
-
-        with (
-            patch(
-                "rhesis.backend.app.utils.response_extractor.extract_response_with_fallback",
-                return_value="response text",
-            ),
-            patch(
-                "rhesis.backend.app.utils.response_extractor.normalize_context_to_list",
-                return_value=[],
-            ),
-        ):
-            from rhesis.backend.jobs.execution.batch.evaluation import (
-                evaluate_metrics,
-            )
-
-            await evaluate_metrics(
-                ctx=ctx,
-                evaluator=mock_evaluator,
-                test=test,
-                test_id="test-1",
-                output={"output": "response text"},
-                prompt_content="prompt",
-                expected_response="expected",
-                is_multi_turn=False,
-                penelope_metrics={},
-            )
-
-        # The evaluator should have been called with test-1's metric (MetricA),
-        # not test-2's (MetricB) or an empty shared list.
-        metrics_passed = mock_evaluator.a_evaluate.call_args.args[0]
-        assert len(metrics_passed) == 1
-        assert metrics_passed[0].class_name == "JudgeA"
+        assert results == {"MetricA": {}}
+        assert [c.class_name for c in evaluator.a_evaluate.call_args.args[0]] == ["JudgeA"]

@@ -85,7 +85,7 @@ def get_files_for_entity(
     organization_id: str | None = None,
     user_id: str | None = None,
     skip: int = 0,
-    limit: int = 100,
+    limit: int | None = 100,
 ) -> List[models.File]:
     """Get all files for a specific entity (content deferred)."""
     return (

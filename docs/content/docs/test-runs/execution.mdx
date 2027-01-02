@@ -266,7 +266,11 @@ Choose how tests are processed:
 | Mode | Description | Best For |
 |------|-------------|----------|
 | **Parallel** | Tests run simultaneously for faster execution | Large test sets, CI/CD pipelines |
-| **Sequential** | Tests run one after another | Rate-limited APIs, debugging |
+| **Sequential** | Your endpoint gets one test at a time | Rate-limited APIs, debugging |
+
+In both modes, a test is scored after its answer is in, while the endpoint already works on the
+next one. Up to 5 tests are scored at once, or as many as run in parallel if that is more. A test
+result's execution time is the time it took to get the answer, without the scoring.
 
 ### Execution Model (Multi-Turn Only)
 

@@ -1,8 +1,5 @@
 """
-Shared utilities for test execution modes.
-
-This module contains common logic used by both parallel and sequential execution
-to ensure consistent behavior and results.
+What a test run writes about itself, its time limits and its event loop.
 """
 
 import asyncio
@@ -87,9 +84,8 @@ def is_task_revoked(task_id: Optional[str]) -> bool:
     worker. Returns False if called outside a worker (e.g. in tests), or if
     no task id is available.
 
-    Shared by both execution modes: revoke() (called by both the test-run
-    cancel endpoint and the job cancel endpoint) populates the same set,
-    whether the task has not started yet, is mid-batch, or is mid-loop.
+    For jobs that check between steps. One that waits on an event loop can be woken
+    instead, see ``jobs/revocation.py``.
     """
     if not task_id:
         return False
@@ -180,8 +176,7 @@ def trigger_results_collection(
     """
     Trigger results collection as a Celery task.
 
-    This ensures sequential execution gets the same result processing
-    as parallel execution, including email notifications.
+    It sets the run's final status and sends its email.
 
     Args:
         test_config: TestConfiguration object
@@ -212,23 +207,3 @@ def trigger_results_collection(
 
     # Execute the task
     return task.apply_async()
-
-
-def create_failure_result(test_id: str, error: Exception) -> Dict[str, Any]:
-    """
-    Create a standardized failure result.
-
-    Args:
-        test_id: Test ID that failed
-        error: Exception that occurred
-
-    Returns:
-        Failure result dictionary
-    """
-    return {
-        "test_id": test_id,
-        "status": "failed",
-        "error": str(error),
-        "execution_time": 0,
-        "exception_type": type(error).__name__,
-    }

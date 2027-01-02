@@ -74,12 +74,12 @@ def _write(
     execution_time: float,
     is_multi_turn: bool,
 ) -> None:
-    from rhesis.backend.app.services.invokers.tracing import persist_deferred_trace
+    from rhesis.backend.app.services.invokers.tracing import persist_deferred_traces
     from rhesis.backend.jobs.execution.executors.results import create_test_result_record
 
     try:
-        for trace_data in deferred_traces:
-            persist_deferred_trace(db, trace_data)
+        if deferred_traces:
+            persist_deferred_traces(db, deferred_traces)
 
         metadata = None
         if ctx.reference_test_run_id:
@@ -107,13 +107,13 @@ def _write(
         db.commit()
 
         if is_multi_turn and deferred_traces:
-            _signal_conversation_complete(ctx, deferred_traces)
+            signal_conversation_complete_for(ctx, deferred_traces)
     except Exception:
         db.rollback()
         raise
 
 
-def _signal_conversation_complete(ctx: ExecutionContext, deferred_traces: list) -> None:
+def signal_conversation_complete_for(ctx: ExecutionContext, deferred_traces: list) -> None:
     """Notify the trace-metrics cache that a conversation is done."""
     try:
         trace_id = deferred_traces[0].trace_id

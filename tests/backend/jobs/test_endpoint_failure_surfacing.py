@@ -130,74 +130,54 @@ class TestBatchRoutesPermanentFailuresAsResults:
     """The batch path's structural fix: a permanent rejection is a result, not a crash."""
 
     @staticmethod
-    async def _run_single_turn_with(invoke_result):
-        from rhesis.backend.jobs.execution.batch.invocation import _run_single_turn
+    async def _output_of(invoke_result, rounds_left=1):
+        from rhesis.backend.jobs.execution.batch.context import ExecutionContext
+        from rhesis.backend.jobs.execution.batch.invocation import get_output
 
-        ctx = MagicMock()
-        ctx.endpoint.id = "endpoint-1"
-        ctx.test_run.attributes = {}
-        ctx.organization_id = "org-1"
-        ctx.user_id = "user-1"
-        ctx.invoke_max_attempts = 1
-        ctx.invoke_retry_min_wait = 0
-        ctx.invoke_retry_max_wait = 0
-        ctx.input_files = {}
-
+        ctx = ExecutionContext(
+            test_config=MagicMock(),
+            test_run=MagicMock(attributes={}),
+            test_set=MagicMock(),
+            endpoint=MagicMock(),
+            organization_id="org-1",
+            user_id="user-1",
+            invoke_max_attempts=1,
+            rounds_left=rounds_left,
+        )
         service = MagicMock()
         service.invoke_endpoint = AsyncMock(return_value=invoke_result)
 
-        with (
-            patch(
-                "rhesis.backend.app.dependencies.get_endpoint_service",
-                return_value=service,
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.batch.invocation.load_input_files_lazy",
-                new=AsyncMock(return_value=None),
-            ),
-        ):
-            return await _run_single_turn(ctx, "test-1", "a prompt", {}, [])
+        with patch("rhesis.backend.app.dependencies.get_endpoint_service", return_value=service):
+            return await get_output(ctx, MagicMock(), "test-1", "a prompt", {})
 
     @pytest.mark.asyncio
     async def test_400_is_returned_as_output_not_raised(self):
-        """Previously this raised, and the error reached the DB as ``{"error": str(exc)}``
-        with no ``output`` key -- which is what rendered as "No response available".
+        """Raised, it would reach the row without an ``output``, which the detail view shows
+        as "No response available".
         """
-        result = await self._run_single_turn_with(_http_400_error_response())
+        response = (await self._output_of(_http_400_error_response())).response
 
-        output = result["output"]
-        assert output["status_code"] == 400
-        assert output["error_type"] == "http_error"
-        assert SAFEGUARDING_BODY in output["output"]
+        assert response["status_code"] == 400
+        assert response["error_type"] == "http_error"
+        assert SAFEGUARDING_BODY in response["output"]
+        # A flag, with the text in ``output``: the shape error rows use too.
+        assert response["error"] is True
 
     @pytest.mark.asyncio
-    async def test_returned_output_is_recognised_as_a_failure(self):
-        """So create_test_result_record classifies it Error by the endpoint-failure rule
-        rather than falling through to the "no metrics" rule, and a later re-score of the
-        row does not try to grade the error text.
+    async def test_a_rejection_is_not_scored_and_says_why(self):
+        """Its stored output is also recognised as a failure, so a re-score doesn't grade
+        the error text.
         """
-        result = await self._run_single_turn_with(_http_400_error_response())
+        output = await self._output_of(_http_400_error_response())
 
-        assert has_endpoint_failure_in_result(result["output"]) is True
+        assert output.scoreable is False
+        assert output.endpoint_failure["status_code"] == 400
+        assert SAFEGUARDING_BODY in output.endpoint_failure["message"]
+        assert has_endpoint_failure_in_result(output.response) is True
 
     @pytest.mark.asyncio
-    async def test_error_field_is_a_flag_on_both_persist_paths(self):
-        """``test_output.error`` must mean one thing regardless of which path wrote the row.
-
-        The primary path stores the invoker dict verbatim, so ``error`` is the boolean
-        ``True`` with the text in ``output``. ``_persist_failed_results`` used to store the
-        message there instead, leaving readers to guess the type from the row's provenance.
-        """
-        result = await self._run_single_turn_with(_http_400_error_response())
-
-        assert result["output"]["error"] is True
-        assert isinstance(result["output"]["output"], str)
-
-    @pytest.mark.asyncio
-    async def test_error_trace_reaches_persist_as_the_dataclass(self):
-        """model_dump() on the ErrorResponse used to turn the trace into a dict, so persisting
-        it raised and every failed test was stored as "Persist failed: ... 'otel_span'".
-        """
+    async def test_error_trace_is_handed_on_as_the_dataclass(self):
+        """model_dump() on the ErrorResponse turns the trace into a dict, which can't be saved."""
         from rhesis.backend.app.services.invokers.tracing import DeferredTraceData
 
         trace = DeferredTraceData(
@@ -206,18 +186,15 @@ class TestBatchRoutesPermanentFailuresAsResults:
         error = _http_400_error_response()
         error.deferred_trace = trace
 
-        result = await self._run_single_turn_with(error)
+        output = await self._output_of(error)
 
-        assert result["deferred_traces"] == [trace]
-        assert result["deferred_traces"][0] is trace
-        assert "deferred_trace" not in result["output"]
+        assert len(output.traces) == 1
+        assert output.traces[0] is trace
+        assert "deferred_trace" not in output.response
 
-    @pytest.mark.asyncio
-    async def test_transient_failure_still_propagates(self):
-        """Recovery rounds are a flaky endpoint's remaining chance; reporting a transient
-        failure as a result here would silently retire that retry.
-        """
-        transient = ErrorResponse(
+    @staticmethod
+    def _unavailable():
+        return ErrorResponse(
             output="HTTP 503 error from endpoint: Service Unavailable",
             error=True,
             error_type="http_error",
@@ -225,8 +202,19 @@ class TestBatchRoutesPermanentFailuresAsResults:
             status_code=503,
         )
 
+    @pytest.mark.asyncio
+    async def test_transient_failure_propagates_while_a_recovery_round_is_left(self):
+        """Reported as a result, it would lose its second chance."""
         with pytest.raises(EndpointInvocationError):
-            await self._run_single_turn_with(transient)
+            await self._output_of(self._unavailable(), rounds_left=1)
+
+    @pytest.mark.asyncio
+    async def test_transient_failure_is_the_result_when_no_round_is_left(self):
+        output = await self._output_of(self._unavailable(), rounds_left=0)
+
+        assert output.response["status_code"] == 503
+        assert output.scoreable is False
+        assert output.endpoint_failure["status_code"] == 503
 
 
 @pytest.mark.unit
@@ -513,16 +501,15 @@ class TestActivityLogNarration:
 
 @pytest.mark.unit
 class TestResultNormalisation:
-    """`_run_single_turn` converts the raised ErrorResponse with the shared normalizer
-    rather than a local to_dict()/dict() pair, which missed the Pydantic v1/v2 variants
-    and could raise on anything unexpected.
+    """The error path converts the invoker's response with this shared normalizer, which
+    handles the Pydantic v1/v2 variants and never raises.
     """
 
     def test_error_response_is_normalised(self):
         assert as_response_dict(_http_400_error_response())["status_code"] == 400
 
     def test_a_dict_passes_through_by_reference(self):
-        # _run_single_turn pops the deferred trace off the result, so the caller has to be
+        # The caller pops the deferred trace off the result, so it has to be
         # handed the same object rather than a copy.
         original = {"output": "answer"}
         assert as_response_dict(original) is original

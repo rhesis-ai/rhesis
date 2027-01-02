@@ -1,122 +1,14 @@
-"""
-Tests for file support in the execution pipeline.
-
-Tests that input files are injected into input_data as base64,
-and that output files from endpoint responses are stored as File records.
-Also covers the vision-model fallback in _load_input_files.
-"""
+"""Files in a test run: a test's own are sent to the endpoint, the endpoint's are stored."""
 
 import base64
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
-import pytest
-
-from rhesis.backend.jobs.execution.executors.output_providers import SingleTurnOutput
+from rhesis.backend.app.services.endpoint.files import load_test_files
 from rhesis.backend.jobs.execution.executors.results import (
     _is_safe_attachment_storage_path,
     _store_output_files,
 )
-
-
-class TestSingleTurnOutputWithFiles:
-    """Test that SingleTurnOutput injects file data into input_data."""
-
-    @pytest.mark.asyncio
-    async def test_get_output_includes_files(self):
-        """When test has files, input_data should contain 'files' key with base64 content."""
-        provider = SingleTurnOutput()
-        test_id = uuid4()
-        endpoint_id = str(uuid4())
-        org_id = str(uuid4())
-        user_id = str(uuid4())
-
-        # Mock file data
-        file_content = b"\x89PNG test content"
-        mock_file = MagicMock()
-        mock_file.filename = "test.png"
-        mock_file.content_type = "image/png"
-        mock_file.content = file_content
-        mock_file.position = 0
-
-        # Mock _load_input_files to return files
-        with patch.object(
-            SingleTurnOutput,
-            "_load_input_files",
-            return_value=[
-                {
-                    "filename": "test.png",
-                    "content_type": "image/png",
-                    "data": base64.b64encode(file_content).decode("ascii"),
-                }
-            ],
-        ):
-            # Mock endpoint service
-            mock_result = {"output": "test response"}
-            with patch(
-                "rhesis.backend.jobs.execution.executors.output_providers.get_endpoint_service"
-            ) as mock_get_svc:
-                mock_svc = AsyncMock()
-                mock_svc.invoke_endpoint.return_value = mock_result
-                mock_get_svc.return_value = mock_svc
-
-                with patch(
-                    "rhesis.backend.jobs.execution.executors"
-                    ".output_providers.process_endpoint_result",
-                    return_value=mock_result,
-                ):
-                    await provider.get_output(
-                        db=MagicMock(),
-                        endpoint_id=endpoint_id,
-                        prompt_content="test prompt",
-                        organization_id=org_id,
-                        user_id=user_id,
-                        test_id=test_id,
-                    )
-
-                # Verify input_data passed to invoke_endpoint contains files
-                call_kwargs = mock_svc.invoke_endpoint.call_args[1]
-                input_data = call_kwargs["input_data"]
-                assert "input" in input_data
-                assert "files" in input_data
-                assert len(input_data["files"]) == 1
-                assert input_data["files"][0]["filename"] == "test.png"
-                assert input_data["files"][0]["data"] == base64.b64encode(
-                    file_content
-                ).decode("ascii")
-
-    @pytest.mark.asyncio
-    async def test_get_output_no_files_unchanged(self):
-        """When test has no files, input_data should only have 'input' key."""
-        provider = SingleTurnOutput()
-
-        with patch.object(SingleTurnOutput, "_load_input_files", return_value=[]):
-            mock_result = {"output": "test response"}
-            with patch(
-                "rhesis.backend.jobs.execution.executors.output_providers.get_endpoint_service"
-            ) as mock_get_svc:
-                mock_svc = AsyncMock()
-                mock_svc.invoke_endpoint.return_value = mock_result
-                mock_get_svc.return_value = mock_svc
-
-                with patch(
-                    "rhesis.backend.jobs.execution.executors"
-                    ".output_providers.process_endpoint_result",
-                    return_value=mock_result,
-                ):
-                    await provider.get_output(
-                        db=MagicMock(),
-                        endpoint_id=str(uuid4()),
-                        prompt_content="test prompt",
-                        organization_id=str(uuid4()),
-                        user_id=str(uuid4()),
-                        test_id=uuid4(),
-                    )
-
-                call_kwargs = mock_svc.invoke_endpoint.call_args[1]
-                input_data = call_kwargs["input_data"]
-                assert "input" in input_data
-                assert "files" not in input_data
 
 
 class TestOutputFileCapture:
@@ -154,9 +46,7 @@ class TestOutputFileCapture:
         mock_storage = self._patched_storage()
 
         with (
-            patch(
-                "rhesis.backend.jobs.execution.executors.results.file_crud"
-            ) as mock_file_crud,
+            patch("rhesis.backend.jobs.execution.executors.results.file_crud") as mock_file_crud,
             patch(
                 "rhesis.backend.app.services.storage_service.StorageService",
                 return_value=mock_storage,
@@ -165,6 +55,9 @@ class TestOutputFileCapture:
             _store_output_files(db, result_id, output_files, org_id, user_id)
 
             mock_storage.put_object_bytes.assert_called_once()
+            stored = mock_storage.put_object_bytes.call_args.kwargs
+            assert stored["content"] == file_content
+            assert stored["content_type"] == "application/octet-stream"
             mock_file_crud.create_file.assert_called_once()
             call_args = mock_file_crud.create_file.call_args
             file_create = call_args[0][1]
@@ -244,12 +137,7 @@ class TestIsSafeAttachmentStoragePath:
         assert _is_safe_attachment_storage_path(good, "", self.TR) is False
 
     def test_rejects_absolute_paths(self):
-        assert (
-            _is_safe_attachment_storage_path(
-                "/etc/passwd", self.ORG, self.TR
-            )
-            is False
-        )
+        assert _is_safe_attachment_storage_path("/etc/passwd", self.ORG, self.TR) is False
 
     def test_rejects_backslashes(self):
         bad = self._expected_prefix().replace("/", "\\") + "abcd\\original.bin"
@@ -274,15 +162,9 @@ class TestIsSafeAttachmentStoragePath:
             assert _is_safe_attachment_storage_path(p, self.ORG, self.TR) is False, p
 
     def test_rejects_other_org_or_entity_prefix(self):
-        bad_org = (
-            f"attachments/{uuid4()}/TestResult/{self.TR}/abcd/original.bin"
-        )
-        bad_entity = (
-            f"attachments/{self.ORG}/TestResult/{uuid4()}/abcd/original.bin"
-        )
-        bad_kind = (
-            f"attachments/{self.ORG}/Test/{self.TR}/abcd/original.bin"
-        )
+        bad_org = f"attachments/{uuid4()}/TestResult/{self.TR}/abcd/original.bin"
+        bad_entity = f"attachments/{self.ORG}/TestResult/{uuid4()}/abcd/original.bin"
+        bad_kind = f"attachments/{self.ORG}/Test/{self.TR}/abcd/original.bin"
         for p in (bad_org, bad_entity, bad_kind):
             assert _is_safe_attachment_storage_path(p, self.ORG, self.TR) is False, p
 
@@ -297,9 +179,7 @@ class TestStoreOutputFilesPathA:
             "size_bytes": 1234,
             "content_hash": "deadbeef" * 8,
             "signed_url": "https://signed.example.test/x",
-            "storage_path": (
-                f"attachments/{org_id}/TestResult/{tr_id}/abcd/original.pdf"
-            ),
+            "storage_path": (f"attachments/{org_id}/TestResult/{tr_id}/abcd/original.pdf"),
         }
 
     def test_accepts_safe_storage_path(self):
@@ -308,9 +188,7 @@ class TestStoreOutputFilesPathA:
         org_id = str(uuid4())
         user_id = str(uuid4())
 
-        with patch(
-            "rhesis.backend.jobs.execution.executors.results.file_crud"
-        ) as mock_file_crud:
+        with patch("rhesis.backend.jobs.execution.executors.results.file_crud") as mock_file_crud:
             _store_output_files(
                 db,
                 result_id,
@@ -321,9 +199,7 @@ class TestStoreOutputFilesPathA:
 
             mock_file_crud.create_file.assert_called_once()
             file_create = mock_file_crud.create_file.call_args[0][1]
-            assert file_create.storage_path == self._good_payload(
-                org_id, result_id
-            )["storage_path"]
+            assert file_create.storage_path == self._good_payload(org_id, result_id)["storage_path"]
             assert file_create.content_hash == "deadbeef" * 8
 
     def test_rejects_cross_org_storage_path(self):
@@ -336,9 +212,7 @@ class TestStoreOutputFilesPathA:
         user_id = str(uuid4())
 
         payload = self._good_payload(other_org, result_id)
-        with patch(
-            "rhesis.backend.jobs.execution.executors.results.file_crud"
-        ) as mock_file_crud:
+        with patch("rhesis.backend.jobs.execution.executors.results.file_crud") as mock_file_crud:
             _store_output_files(db, result_id, [payload], org_id, user_id)
             mock_file_crud.create_file.assert_not_called()
 
@@ -352,9 +226,7 @@ class TestStoreOutputFilesPathA:
         payload["storage_path"] = (
             f"attachments/{org_id}/TestResult/{result_id}/../../other-org/private.bin"
         )
-        with patch(
-            "rhesis.backend.jobs.execution.executors.results.file_crud"
-        ) as mock_file_crud:
+        with patch("rhesis.backend.jobs.execution.executors.results.file_crud") as mock_file_crud:
             _store_output_files(db, result_id, [payload], org_id, user_id)
             mock_file_crud.create_file.assert_not_called()
 
@@ -366,25 +238,18 @@ class TestStoreOutputFilesPathA:
 
         payload = self._good_payload(org_id, result_id)
         payload["storage_path"] = "/etc/passwd"
-        with patch(
-            "rhesis.backend.jobs.execution.executors.results.file_crud"
-        ) as mock_file_crud:
+        with patch("rhesis.backend.jobs.execution.executors.results.file_crud") as mock_file_crud:
             _store_output_files(db, result_id, [payload], org_id, user_id)
             mock_file_crud.create_file.assert_not_called()
 
 
 # ---------------------------------------------------------------------------
-# _load_input_files (post storage-migration)
+# load_test_files
 # ---------------------------------------------------------------------------
 
 
-class TestLoadInputFiles:
-    """Tests for ``SingleTurnOutput._load_input_files``.
-
-    After the storage migration the function only reads ``File`` rows and
-    returns ``FileReference`` instances — extraction happens at upload
-    time and is read from ``File.extracted_text`` directly.
-    """
+class TestLoadTestFiles:
+    """It reads ``File`` rows only: the text was extracted at upload."""
 
     def _make_db_file(
         self,
@@ -405,48 +270,28 @@ class TestLoadInputFiles:
         f.position = 0
         return f
 
-    def _make_db(self, files):
-        db = MagicMock()
-        query_chain = MagicMock()
-        query_chain.all.return_value = files
-        db.query.return_value.filter.return_value.order_by.return_value = query_chain
-        return db
+    def _load(self, **files):
+        with patch("rhesis.backend.app.services.endpoint.files.get_files_for_entity", **files):
+            return load_test_files(MagicMock(), uuid4(), str(uuid4()))
 
     def test_returns_file_references_with_extracted_text(self):
-        db = self._make_db([self._make_db_file(extracted_text="Hello world")])
+        (file,) = self._load(return_value=[self._make_db_file(extracted_text="Hello world")])
 
-        result = SingleTurnOutput._load_input_files(
-            db=db, test_id=uuid4(), organization_id=str(uuid4())
-        )
-
-        assert len(result) == 1
-        # Pydantic model attribute access, not dict
-        assert result[0].extracted_text == "Hello world"
-        assert result[0].filename == "deck.pdf"
-        assert result[0].storage_path == "attachments/abc"
+        assert file.extracted_text == "Hello world"
+        assert file.filename == "deck.pdf"
+        assert file.storage_path == "attachments/abc"
 
     def test_skips_files_without_storage_path(self):
         """Legacy rows that never made it to object storage are skipped."""
-        db = self._make_db(
-            [
+        files = self._load(
+            return_value=[
                 self._make_db_file(filename="migrated.pdf"),
                 self._make_db_file(filename="legacy.pdf", storage_path=None),
             ]
         )
 
-        result = SingleTurnOutput._load_input_files(
-            db=db, test_id=uuid4(), organization_id=str(uuid4())
-        )
-
-        assert [r.filename for r in result] == ["migrated.pdf"]
+        assert [f.filename for f in files] == ["migrated.pdf"]
 
     def test_db_failure_returns_empty_list(self):
-        """A DB error must not propagate — returns empty list."""
-        db = MagicMock()
-        db.query.side_effect = RuntimeError("connection lost")
-
-        result = SingleTurnOutput._load_input_files(
-            db=db, test_id=uuid4(), organization_id=str(uuid4())
-        )
-
-        assert result == []
+        """The test still runs, without its files."""
+        assert self._load(side_effect=RuntimeError("connection lost")) == []

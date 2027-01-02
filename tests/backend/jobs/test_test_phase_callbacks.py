@@ -10,21 +10,33 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from rhesis.backend.jobs.execution.batch.runner import run_batch
+from rhesis.backend.jobs.execution.batch.context import ExecutionContext
+from rhesis.backend.jobs.execution.batch.invocation import TestOutput
+from rhesis.backend.jobs.execution.batch.runner import _execute_single_test, _Limits, run_batch
 
 
-def _ctx(test_ids, *, recovery_rounds=0):
-    ctx = MagicMock()
-    ctx.batch_concurrency = 4
-    ctx.per_test_timeout = 60
-    ctx.recovery_rounds = recovery_rounds
-    ctx.celery_task_id = None
-    ctx.deadline = None
-    ctx.deadline_exceeded = False
-    ctx.existing_result_ids = set()
-    ctx.test_data = {tid: {"test": MagicMock(category=None)} for tid in test_ids}
-    ctx.input_files = {}
-    return ctx
+def _ctx(test_ids, **values):
+    return ExecutionContext(
+        test_config=MagicMock(),
+        test_run=MagicMock(attributes={}),
+        test_set=MagicMock(),
+        endpoint=MagicMock(),
+        organization_id="org-1",
+        user_id="user-1",
+        test_data={
+            tid: {
+                "test": MagicMock(category=None),
+                "prompt_content": "prompt",
+                "expected_response": "",
+            }
+            for tid in test_ids
+        },
+        tests_with_files=set(),
+        **{"recovery_rounds": 0, **values},
+    )
+
+
+RUNNER = "rhesis.backend.jobs.execution.batch.runner"
 
 
 @pytest.mark.unit
@@ -43,10 +55,14 @@ class TestPhaseReporting:
 
     def test_missing_prefetch_data_still_reports_done(self):
         ctx = _ctx([])
-        ctx.test_data = {}
         phases = []
 
-        asyncio.run(run_batch(ctx, ["t1"], on_test_phase=lambda tid, p: phases.append((tid, p))))
+        async def _run():
+            return await _execute_single_test(
+                ctx, "t1", _Limits.of(ctx), on_test_phase=lambda tid, p: phases.append((tid, p))
+            )
+
+        assert asyncio.run(_run())["error"] == "Test data not pre-fetched"
 
         assert phases == [("t1", "done")]
 
@@ -56,39 +72,19 @@ class TestPhaseReporting:
         """
         ctx = _ctx(["t1"], recovery_rounds=1)
         phases = []
-        attempts = {"n": 0}
+        # The first attempt fails, so a recovery round runs.
+        attempts = [RuntimeError("boom"), TestOutput(response={"output": "fine"})]
 
-        async def _fake_single(ctx, test_id, semaphore, agent, evaluator, **kwargs):
-            attempts["n"] += 1
-            cb = kwargs.get("on_test_phase")
-            if cb:
-                cb(test_id, "generating")
-                cb(test_id, "done")
-            # Fail the first attempt so a recovery round is triggered.
-            if attempts["n"] == 1:
-                return {"test_id": test_id, "status": "failed", "error": "boom"}
-            return {"test_id": test_id, "status": "succeeded", "execution_time": 1}
-
-        with patch(
-            "rhesis.backend.jobs.execution.batch.runner._execute_single_test",
-            side_effect=_fake_single,
+        with (
+            patch(f"{RUNNER}.get_output", side_effect=attempts),
+            patch(f"{RUNNER}._save_result"),
         ):
-            asyncio.run(
-                run_batch(
-                    ctx,
-                    ["t1"],
-                    on_test_phase=lambda tid, p: phases.append((tid, p)),
-                )
+            (result,) = asyncio.run(
+                run_batch(ctx, ["t1"], on_test_phase=lambda tid, p: phases.append(p))
             )
 
-        assert attempts["n"] == 2, "recovery round did not run"
-        # Two full cycles: one per attempt.
-        assert phases == [
-            ("t1", "generating"),
-            ("t1", "done"),
-            ("t1", "generating"),
-            ("t1", "done"),
-        ]
+        assert result["status"] == "succeeded"
+        assert phases == ["generating", "done", "generating", "evaluating", "done"]
 
 
 @pytest.mark.unit
@@ -97,36 +93,25 @@ class TestFailureNarrationIsNotThrottled:
         """The throttle keeps activity-log volume down, but a failure line
         carries the error text -- the reason to read the log at all.
 
-        Concurrency is pinned to 1 so completion order is submission order
-        and ``current`` is the test's index: the failures below sit at odd
-        positions, which ``current % emit_interval`` (interval 2) skips. With
-        a nondeterministic order they would land on an emitting slot roughly
-        half the time and the test would pass without the fix.
+        One endpoint slot, so completion order is submission order and ``current`` is the
+        test's index: the failures below sit at odd positions, which the throttle
+        (every 2nd test) would skip.
         """
         test_ids = [f"t{i}" for i in range(40)]
-        ctx = _ctx(test_ids)
-        ctx.batch_concurrency = 1
+        ctx = _ctx(test_ids, batch_concurrency=1)
         emits = []
 
         # 0-indexed t2/t4/t6 complete as current=3/5/7 -- all odd.
         failing = {"t2", "t4", "t6"}
 
-        async def _fake_single(ctx, test_id, semaphore, agent, evaluator, **kwargs):
-            async with semaphore:
+        async def _fake_single(ctx, test_id, limits, *args, **kwargs):
+            async with limits.endpoint:
                 if test_id in failing:
-                    return {
-                        "test_id": test_id,
-                        "status": "failed",
-                        "error": f"boom-{test_id}",
-                        "execution_time": 1,
-                    }
-                return {"test_id": test_id, "status": "succeeded", "execution_time": 1}
+                    return {"test_id": test_id, "status": "failed", "error": f"boom-{test_id}"}
+                return {"test_id": test_id, "status": "succeeded"}
 
-        with patch(
-            "rhesis.backend.jobs.execution.batch.runner._execute_single_test",
-            side_effect=_fake_single,
-        ):
-            asyncio.run(run_batch(ctx, test_ids, on_emit=lambda m: emits.append(m)))
+        with patch(f"{RUNNER}._execute_single_test", side_effect=_fake_single):
+            asyncio.run(run_batch(ctx, test_ids, on_emit=emits.append))
 
         failure_lines = [m for m in emits if "failed" in m]
         assert len(failure_lines) == 3

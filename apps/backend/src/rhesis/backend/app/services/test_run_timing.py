@@ -42,12 +42,9 @@ class TestPhase(str, Enum):
 
     Defined here rather than in jobs/execution/ -- this module is the
     service-layer owner of the concept, and jobs/ depends on app/services/,
-    never the reverse (see apps/backend/AGENTS.md's "Jobs layout"). Every
-    on_test_phase call site across both execution paths (sequential.py,
-    batch/runner.py, executors/runners.py) imports this rather than passing
-    a bare string, so a typo at a call site is a type error, not a silently
-    dropped phase transition -- the exact failure mode that shipped the
-    test_status 'G'/'E' mismatch bug earlier.
+    never the reverse (see apps/backend/AGENTS.md's "Jobs layout"). Callers
+    of on_test_phase import this rather than passing a bare string, so a typo
+    at a call site is a type error, not a silently dropped phase transition.
     """
 
     GENERATING = "generating"
@@ -237,9 +234,7 @@ _cache = TestRunTimingCache()
 # would block every other in-flight test for its duration. record_phase_async
 # below offloads the write to this pool instead -- the same reason
 # TestRunProgressed's own publish is deferred to a thread by TestRunSink
-# rather than issued inline. Sequential execution has no event loop running
-# between tests either, so this can't lean on asyncio primitives; plain OS
-# threads work unchanged in both call sites.
+# rather than issued inline.
 _executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="trtiming")
 
 

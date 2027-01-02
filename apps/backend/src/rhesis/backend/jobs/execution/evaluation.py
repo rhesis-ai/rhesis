@@ -1,27 +1,15 @@
-"""
-Evaluation orchestration for prompt responses.
+"""The traces metrics judge, and what a test expects of them.
 
-This module handles the coordination of metric evaluation using extracted responses
-from endpoint invocations.
-
-Functions:
-- evaluate_single_turn_metrics: Evaluate single-turn metrics on a prompt/response pair
-- evaluate_multi_turn_metrics: Evaluate conversational metrics on stored traces
-- evaluate_prompt_response: Backward compatibility alias for evaluate_single_turn_metrics
+Built from an endpoint's response or a conversation, live or stored.
 """
 
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Set, Tuple, Union
-
-from sqlalchemy.orm import Session
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple
 
 from rhesis.backend.app.constants import GOAL_ACHIEVEMENT_CLASS, MetricType
 from rhesis.backend.app.models.test import Test
-from rhesis.backend.app.services.evaluation_settings import (
-    resolve_project_evaluation_timeout,
-)
 from rhesis.backend.app.utils.response_extractor import extract_response_with_fallback
 from rhesis.backend.jobs.execution.constants import (
     CONVERSATION_SUMMARY_KEY,
@@ -37,7 +25,6 @@ from rhesis.backend.metrics.applicability import (
     expected_tool_calls,
     expected_tool_calls_per_turn,
 )
-from rhesis.backend.metrics.evaluator import MetricEvaluator
 from rhesis.backend.metrics.inputs import ResponseTrace, TraceLoader
 from rhesis.sdk.entities.trace import Trace
 from rhesis.sdk.metrics.expectations import Expectations
@@ -53,16 +40,13 @@ def _record_discard_reason(stored_output: Dict[str, Any], reason: str) -> None:
     """Attach a user-facing reason to the trace being re-scored, for a discard the UI must
     explain rather than just leave as an unexplained Error status.
 
-    ``stored_output`` is the same dict object that becomes the persisted ``test_output`` --
-    ``MultiTurnRunner.run()`` passes it straight through to ``create_test_result_record`` --
-    so mutating it here is how the reason reaches storage without widening this function's
-    return type to a tuple, which every caller (including tests) would then need to unpack.
+    ``stored_output`` is the dict that gets saved as the new ``test_output``, so writing to it
+    is how the reason reaches storage.
 
-    Uses the same ``error`` key as the live path's synthetic response when a contract is
-    unusable before the conversation even runs (``output_providers.resolve_multi_turn_contract``
-    callers): one field, one meaning, wherever a multi-turn result ends up Error because of the
-    evaluation contract. Safe alongside ``response_extractor``'s HTTP-error detection, which
-    additionally requires ``status_code >= 400`` -- an ``error`` string alone doesn't trip it.
+    Uses the same ``error`` key as a live test whose contract is unusable before the
+    conversation even runs (``batch/invocation._not_run``): one field, one meaning. It doesn't
+    trip ``response_extractor``'s HTTP-error detection, which also needs
+    ``status_code >= 400``.
     """
     stored_output["error"] = reason
 
@@ -175,61 +159,6 @@ def response_trace(
     )
 
 
-def evaluate_single_turn_metrics(
-    metrics_evaluator: MetricEvaluator,
-    prompt_content: str,
-    expected_response: str,
-    context: List[str],
-    result: Dict,
-    metrics: List[Union[Dict[str, Any], MetricConfig]],
-    test_id: str = "unknown",
-    trace_loader: Optional[TraceLoader] = None,
-    expected_tool_calls: Optional[List[Dict[str, Any]]] = None,
-) -> Dict:
-    """
-    Evaluate single-turn metrics on a prompt/response pair.
-
-    Renamed from evaluate_prompt_response() for naming consistency
-    with evaluate_multi_turn_metrics().
-
-    Args:
-        metrics_evaluator: The metrics evaluator instance
-        prompt_content: The original prompt content
-        expected_response: The expected response for comparison
-        context: List of context strings
-        result: The response dictionary from endpoint invocation
-        metrics: List of metric configurations to use for evaluation; the evaluator leaves
-            out those judging a conversation
-        test_id: Test ID, kept for callers that pass it
-        trace_loader: Reads the response's trace, for metrics that declare ``trace``
-        expected_tool_calls: The tools the test expects to be called, if it says
-
-    Returns:
-        Dictionary containing the evaluation results
-    """
-    metrics_results = {}
-
-    if not metrics:
-        return metrics_results
-
-    try:
-        metrics_results = metrics_evaluator.evaluate(
-            metrics,
-            response_trace(prompt_content, result, context, trace_loader),
-            # A test with no expected response has none to compare with, not an empty one.
-            Expectations(response=expected_response or None, tool_calls=expected_tool_calls),
-        )
-    except Exception as e:
-        logger.warning(f"Error evaluating metrics: {str(e)}")
-        # Continue with empty metrics results
-
-    return metrics_results
-
-
-# Backward compatibility alias
-evaluate_prompt_response = evaluate_single_turn_metrics
-
-
 def stored_contract_for_rescore(
     test: Test, stored_output: Dict[str, Any]
 ) -> Tuple[bool, Optional[Dict[str, Any]]]:
@@ -322,124 +251,3 @@ def with_default_goal_metric(metric_configs: List[Any]) -> List[Any]:
         for mc in metric_configs
         if getattr(mc, "class_name", None) not in PENELOPE_EVALUATED_METRICS
     ] + [default_goal_metric_config()]
-
-
-def evaluate_multi_turn_metrics(
-    stored_output: Dict[str, Any],
-    test: Test,
-    db: Session,
-    organization_id: str,
-    user_id: Optional[str],
-    model: Any,
-    test_set: Any = None,
-    test_configuration: Any = None,
-    exclude_class_names: Optional[Set[str]] = None,
-    project_id: Optional[str] = None,
-    environment: Optional[str] = None,
-    score_goal: bool = False,
-    unreported_targets: Optional[Dict[str, str]] = None,
-) -> Dict[str, Any]:
-    """Evaluate conversational metrics on a stored Penelope trace or conversation.
-
-    The multi-turn counterpart to evaluate_single_turn_metrics().
-    Used when re-scoring (TestResultOutput) or evaluating traces (TraceOutput)
-    where Penelope is not running and metrics need standalone evaluation.
-
-    Args:
-        stored_output: The stored Penelope trace or conversation data
-        test: Test model instance
-        db: Database session
-        organization_id: Organization ID for multi-tenant safety
-        user_id: User ID (optional)
-        model: LLM model for metric evaluation
-        test_set: Optional TestSet model for metric override
-        test_configuration: Optional TestConfiguration for execution-time override
-        exclude_class_names: Optional set of metric class names to exclude
-            (e.g., {"GoalAchievementJudge"} when Penelope already evaluated it)
-        score_goal: Add Penelope's own Goal Achievement judge, for a re-score of a
-            test run, where Penelope is not running
-        unreported_targets: The targets the endpoint's settings rule out, with their hints
-
-    Returns:
-        Dictionary of metric evaluation results
-    """
-    from rhesis.backend.jobs.execution.executors.data import (
-        get_test_metrics,
-    )
-    from rhesis.backend.jobs.execution.executors.metrics import (
-        prepare_metric_configs,
-    )
-
-    test_config = test.test_configuration or {}
-    # GoalAchievementJudge's prompt has a mandatory-instructions block a live run always
-    # includes; omitting it here would let a re-score score the same conversation
-    # differently from the live run that originally produced it.
-    instructions = test_config.get("instructions") or ""
-
-    usable, contract_dict = stored_contract_for_rescore(test, stored_output)
-    if not usable:
-        return {}
-
-    # Resolve metrics (execution-time > test set > requirement)
-    metrics = get_test_metrics(
-        test,
-        db,
-        organization_id,
-        user_id,
-        test_set=test_set,
-        test_configuration=test_configuration,
-    )
-
-    # Exclude metrics already evaluated (e.g., by Penelope)
-    if exclude_class_names:
-        metrics = [m for m in metrics if m.class_name not in exclude_class_names]
-
-    metric_configs = prepare_metric_configs(metrics, str(test.id))
-    if score_goal:
-        metric_configs = with_default_goal_metric(metric_configs)
-
-    if not metric_configs:
-        return {}
-
-    from rhesis.backend.app.utils.user_model_utils import text_model_for
-    from rhesis.backend.jobs.execution.executors.runners import (
-        _build_connector_metric_sender,
-    )
-
-    evaluation_project_id = (
-        test_configuration.project_id if test_configuration is not None else project_id
-    )
-
-    evaluation_timeout = resolve_project_evaluation_timeout(
-        db,
-        str(evaluation_project_id) if evaluation_project_id else None,
-    )
-
-    metrics_evaluator = MetricEvaluator(
-        model=model,
-        text_model=text_model_for(db, user_id, model),
-        db=db,
-        organization_id=organization_id,
-        connector_metric_sender=_build_connector_metric_sender(
-            project_id, environment, organization_id
-        ),
-        require_model=True,
-        unreported_targets=unreported_targets,
-        evaluation_timeout=evaluation_timeout,
-    )
-
-    trace = conversation_trace(stored_output, organization_id, project_id, user_id)
-    if trace is None:
-        return {}
-
-    try:
-        results = metrics_evaluator.evaluate(
-            metric_configs,
-            trace,
-            conversation_expectations(test_config, instructions, contract_dict),
-        )
-    except Exception as e:
-        logger.warning(f"Error evaluating multi-turn metrics: {str(e)}")
-        results = {}
-
-    return results

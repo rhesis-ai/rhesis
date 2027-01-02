@@ -14,8 +14,11 @@ from fastapi.testclient import TestClient
 
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import TestType
+from rhesis.backend.app.services import test_execution
+from rhesis.backend.app.services.test_interpretation import ContractResolution
 from rhesis.backend.app.utils.crud_utils import get_or_create_type_lookup
 from rhesis.backend.app.utils.model_errors import MODEL_NOT_CONFIGURED, ModelConfigurationError
+from rhesis.backend.jobs.execution.batch.invocation import TestOutput
 
 _RESOLVE = "rhesis.backend.app.utils.user_model_utils.resolve_model"
 _OWN_MODEL_BROKEN = ModelConfigurationError("API key not found for provider 'openai'")
@@ -349,7 +352,7 @@ class TestRescore:
         resolve.assert_not_called()
 
 
-def _single_turn_test(test_db, organization, user, db_status, backend):
+def _single_turn_test(test_db, organization, user, db_status, db_endpoint, backend):
     """A single-turn test whose requirement carries one metric of *backend*."""
     org_id, user_id = organization.id, user.id
     backend_type = get_or_create_type_lookup(
@@ -399,6 +402,7 @@ def _single_turn_test(test_db, organization, user, db_status, backend):
         test_type_id=test_type.id,
         prompt_id=prompt.id,
         requirement_id=requirement.id,
+        project_id=db_endpoint.project_id,
     )
     test_db.add(test)
     test_db.commit()
@@ -409,8 +413,12 @@ class TestExecuteSingleTest:
     """``POST /tests/execute`` runs one test in place, under the same rule."""
 
     def _execute(self, client, test, endpoint, evaluate_metrics=True):
-        with patch("rhesis.backend.app.services.test_execution.SingleTurnRunner") as runner_class:
-            runner_class.return_value.run = AsyncMock(return_value=(1.0, {"output": "4"}, {}))
+        """The response, and the context the test ran in (None when it was refused)."""
+        get_output = AsyncMock(return_value=TestOutput({"output": "4"}))
+        with (
+            patch.object(test_execution, "get_output", get_output),
+            patch.object(test_execution, "score", AsyncMock(return_value={})) as score,
+        ):
             response = client.post(
                 "/tests/execute",
                 json={
@@ -419,7 +427,9 @@ class TestExecuteSingleTest:
                     "evaluate_metrics": evaluate_metrics,
                 },
             )
-        return response, runner_class.return_value.run
+        ran_in = get_output.call_args.args[0] if get_output.called else None
+        assert score.called is (evaluate_metrics and ran_in is not None)
+        return response, ran_in
 
     def test_sdk_only_test_runs_without_an_evaluation_model(
         self,
@@ -430,14 +440,14 @@ class TestExecuteSingleTest:
         db_status,
         db_endpoint,
     ):
-        test = _single_turn_test(test_db, test_organization, db_user, db_status, "sdk")
+        test = _single_turn_test(test_db, test_organization, db_user, db_status, db_endpoint, "sdk")
 
         with patch(_RESOLVE, side_effect=_OWN_MODEL_BROKEN) as resolve:
-            response, run = self._execute(authenticated_client, test, db_endpoint)
+            response, ran_in = self._execute(authenticated_client, test, db_endpoint)
 
         assert response.status_code == status.HTTP_200_OK, response.text
         resolve.assert_not_called()
-        assert run.call_args.kwargs["model"] is None
+        assert ran_in.evaluation_model is None
 
     def test_llm_metric_is_refused_when_the_evaluation_model_is_broken(
         self,
@@ -448,14 +458,16 @@ class TestExecuteSingleTest:
         db_status,
         db_endpoint,
     ):
-        test = _single_turn_test(test_db, test_organization, db_user, db_status, "rhesis")
+        test = _single_turn_test(
+            test_db, test_organization, db_user, db_status, db_endpoint, "rhesis"
+        )
 
         with patch(_RESOLVE, side_effect=_OWN_MODEL_BROKEN):
-            response, run = self._execute(authenticated_client, test, db_endpoint)
+            response, ran_in = self._execute(authenticated_client, test, db_endpoint)
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST, response.text
         assert response.json()["detail"]["error_code"] == MODEL_NOT_CONFIGURED
-        run.assert_not_called()
+        assert ran_in is None
 
     def test_without_metric_evaluation_no_model_is_needed(
         self,
@@ -467,16 +479,18 @@ class TestExecuteSingleTest:
         db_endpoint,
     ):
         """``evaluate_metrics=false`` judges nothing, whatever metrics the test has."""
-        test = _single_turn_test(test_db, test_organization, db_user, db_status, "rhesis")
+        test = _single_turn_test(
+            test_db, test_organization, db_user, db_status, db_endpoint, "rhesis"
+        )
 
         with patch(_RESOLVE, side_effect=_OWN_MODEL_BROKEN) as resolve:
-            response, run = self._execute(
+            response, ran_in = self._execute(
                 authenticated_client, test, db_endpoint, evaluate_metrics=False
             )
 
         assert response.status_code == status.HTTP_200_OK, response.text
         resolve.assert_not_called()
-        assert run.call_args.kwargs["evaluate_metrics"] is False
+        assert ran_in.evaluation_model is None
 
 
 class TestExecuteSingleMultiTurnTest:
@@ -503,23 +517,31 @@ class TestExecuteSingleMultiTurnTest:
         return test
 
     def _execute(self, client, test, endpoint):
-        with patch("rhesis.backend.app.services.test_execution.MultiTurnRunner") as runner_class:
-            runner_class.return_value.run = AsyncMock(return_value=(1.0, {"turns": 1}, {}))
+        get_output = AsyncMock(return_value=TestOutput({"turns_used": 1}))
+        with (
+            patch.object(test_execution, "get_output", get_output),
+            patch.object(test_execution, "build_penelope", AsyncMock()),
+            # The fake models can't interpret the test's goal.
+            patch(
+                "rhesis.backend.app.services.test_interpretation.resolve_multi_turn_contract",
+                return_value=ContractResolution({}, True),
+            ),
+        ):
             response = client.post(
                 "/tests/execute",
                 json={"test_id": str(test.id), "endpoint_id": str(endpoint.id)},
             )
-        return response, runner_class.return_value.run
+        return response, get_output.call_args.args[0] if get_output.called else None
 
     def test_builds_both_models(
         self, authenticated_client: TestClient, multi_turn_test, db_endpoint
     ):
         with patch(_RESOLVE, side_effect=lambda _db, _user, purpose, override=None: purpose):
-            response, run = self._execute(authenticated_client, multi_turn_test, db_endpoint)
+            response, ran_in = self._execute(authenticated_client, multi_turn_test, db_endpoint)
 
         assert response.status_code == status.HTTP_200_OK, response.text
-        assert run.call_args.kwargs["evaluation_model"] == "evaluation"
-        assert run.call_args.kwargs["execution_model"] == "execution"
+        assert ran_in.evaluation_model == "evaluation"
+        assert ran_in.execution_model == "execution"
 
     def test_is_refused_when_the_execution_model_cannot_be_built(
         self, authenticated_client: TestClient, multi_turn_test, db_endpoint
@@ -530,13 +552,13 @@ class TestExecuteSingleMultiTurnTest:
             return MagicMock()
 
         with patch(_RESOLVE, side_effect=_resolve):
-            response, run = self._execute(authenticated_client, multi_turn_test, db_endpoint)
+            response, ran_in = self._execute(authenticated_client, multi_turn_test, db_endpoint)
 
         assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR, response.text
         detail = response.json()["detail"]
         assert detail["error_code"] == MODEL_NOT_CONFIGURED
         assert "DEFAULT_EXECUTION_MODEL" in detail["deployment_hint"]
-        run.assert_not_called()
+        assert ran_in is None
 
 
 class TestRefusedRunLeavesNoConfiguration:

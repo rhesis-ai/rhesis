@@ -2,7 +2,7 @@
 
 A metric can name its own judge model via `parameters["model_id"]`. The batch
 path evaluates metrics after its DB session has closed, so it cannot resolve
-that id at evaluation time the way the sequential path does -- it has to be
+that id at evaluation time the way a live session does -- it has to be
 pre-resolved during prefetch and handed over. These tests pin that the override
 is honoured in both paths, and that any path which *cannot* honour it says so
 instead of silently falling back to the default judge.
