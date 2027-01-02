@@ -260,19 +260,14 @@ yarn-error.log*
 # Vercel
 .vercel
 
-# Terraform
+# Secret files of scripts that are gone. Old checkouts can still have them.
 infrastructure/scripts/*-setup-secrets.sh
-!infrastructure/scripts/setup-github-secrets.sh
-!infrastructure/scripts/template-setup-secrets.sh
-infrastructure/scripts/trigger-infrastructure.sh
-
-# Service secrets configuration
 infrastructure/scripts/service-secrets-config.sh
-infrastructure/config/service-secrets-file.json
-infrastructure/config/gsm-secrets.json
-!infrastructure/scripts/service-secrets-config.sh.example
-!infrastructure/scripts/service-secrets-create.sh
-
+infrastructure/scripts/db-connect.env
+infrastructure/scripts/trigger-infrastructure.sh
+infrastructure/scripts/*/*.tfvars
+infrastructure/config/*.json
+infrastructure/config/*-secrets-config.sh
 
 # Anything with a -key.json
 *-key.json
@@ -284,20 +279,10 @@ infrastructure/config/gsm-secrets.json
 # Cloud SQL Proxy binary
 **cloud-sql-proxy
 
-# Terraform variables
-infrastructure/scripts/*/*.tfvars
-
-# db-connect.sh environment naming (project IDs, contexts, secret/db names)
-infrastructure/scripts/db-connect.env
-!infrastructure/scripts/db-connect.env.example
-
 # Terraform local files
 **/.terraform/*
 .terraform/
 **/.terraform.lock.hcl
-infrastructure/environments/dev/.terraform.lock.hcl
-infrastructure/environments/stg/.terraform.lock.hcl
-infrastructure/environments/prd/.terraform.lock.hcl
 *.tfstate
 *.tfstate.*
 *.tfvars
