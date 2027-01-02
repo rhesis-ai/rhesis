@@ -27,7 +27,7 @@ spec:
               // Only this node's pods. The chart sets HOSTNAME from spec.nodeName, and the field
               // selector filters server-side, so each instance watches a third of the targets rather
               // than all of them. Without it every instance tails every pod in the cluster and each
-              // line is stored once per node: measured at 3 copies on dev, which has 3 nodes.
+              // line is stored once per node: 3 copies on a cluster with 3 nodes.
               discovery.kubernetes "pods" {
               	role = "pod"
 

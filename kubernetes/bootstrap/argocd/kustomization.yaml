@@ -3,8 +3,6 @@ kind: Kustomization
 namespace: argocd
 resources:
   - https://github.com/argoproj/argo-cd//manifests/cluster-install/?ref=v3.4.19
-  - arc-charts-repository.yaml
-  - arc-appproject.yaml
 patches:
   - path: ./patches/resources.yaml
   - path: ./patches/argocd-cm.yaml

@@ -1,5 +1,5 @@
 # Default values for the Rhesis Helm chart.
-# Override per environment in values-dev.yaml / values-stg.yaml / values-prd.yaml.
+# Override them in your own values file.
 
 # ---------------------------------------------------------------------------
 # Global
@@ -9,8 +9,8 @@ global:
   #   europe-west4-docker.pkg.dev/<project-id>/rhesis
   registry: ""
   imagePullPolicy: IfNotPresent
-  # Default for local/chart-only use. In env overlays (dev/stg/prd) this is
-  # patched to an immutable git SHA tag by CI before each deploy.
+  # Default for local/chart-only use. Empty uses the chart's appVersion, the
+  # release it shipped with.
   imageTag: ""
   requirePinnedTag: false
 
@@ -26,7 +26,7 @@ fullnameOverride: ""
 existingSecret: "rhesis-app-secrets"
 
 # ---------------------------------------------------------------------------
-# Database credentials (stg / prd with CloudNativePG)
+# Database credentials (with CloudNativePG)
 # When database.existingSecret is set:
 #   - APP_DB_USER / APP_DB_PASS come from this secret and are used by the
 #     application at runtime (e.g. rhesis-user).
@@ -55,8 +55,7 @@ config:
 
   # Database (host/port/name/user are computed from subchart or externalDatabase)
   dbPort: "5432"
-  # Per-env overrides: values-dev.yaml ties Bitnami auth + POSTGRES_DB to this name; stg/prd must
-  # keep the same strings as kubernetes/clusters/*/cnpg-cluster/cnpg-cluster.yaml bootstrap.initdb.database.
+  # Must match postgresql.auth.database, or the database name of your external Postgres.
   dbName: "rhesis-db"
   dbUser: "rhesis-user"
   dbDriver: "postgresql+psycopg"
@@ -142,7 +141,7 @@ config:
   embeddingsEnabled: false
 
   # Extra public key (PEM) to accept Enterprise licenses from. Leave empty: the
-  # production key is built in. Our dev and staging values set it.
+  # production key is built in. Set it only to test with your own key.
   licensePublicKey: ""
 
   # Platform-wide daily cap, in USD, on what the default (hosted) models cost us.

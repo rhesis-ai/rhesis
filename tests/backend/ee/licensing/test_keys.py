@@ -4,7 +4,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-import yaml
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
@@ -60,9 +59,3 @@ def test_a_license_from_another_key_works_only_where_that_key_is_added(monkeypat
     entitlements = verify_token(token)
     assert entitlements is not None
     assert entitlements.edition is LicenseEdition.ENTERPRISE
-
-
-@pytest.mark.parametrize("env", ["dev", "stg"])
-def test_our_dev_and_staging_values_add_the_nonproduction_key(env):
-    values = yaml.safe_load((REPO_ROOT / f"charts/rhesis/values-{env}.yaml").read_text())
-    assert values["config"]["licensePublicKey"].strip() == NONPROD_PEM.read_text().strip()

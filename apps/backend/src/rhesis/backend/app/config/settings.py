@@ -473,7 +473,8 @@ class RhesisSettings(BaseSettings):
     base_url: str = Field(default="https://api.rhesis.ai", alias="RHESIS_BASE_URL")
     api_key: str | None = Field(default=None, alias="RHESIS_API_KEY")
     # The model Rhesis cloud serves the ``rhesis`` provider with, so a local instance prices
-    # its calls. Keep the default in step with DEFAULT_*_MODEL in charts/rhesis/values-prd.yaml.
+    # its calls. Keep the default in step with the hosted platform's
+    # DEFAULT_*_MODEL.
     cloud_model: str = Field(default="vertex_ai/gemini-3.1-flash-lite", alias="RHESIS_CLOUD_MODEL")
 
 

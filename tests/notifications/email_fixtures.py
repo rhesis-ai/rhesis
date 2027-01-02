@@ -12,7 +12,7 @@ from rhesis.backend.notifications.email.template_service import EmailTemplate
 
 FRONTEND = "https://app.rhesis.ai"
 
-# EMAIL_IMPRINT as the hosted Helm values set it (charts/rhesis/values-prd.yaml).
+# EMAIL_IMPRINT as the hosted platform sets it.
 HOSTED_IMPRINT = "\n".join(
     [
         "Rhesis AI GmbH",
