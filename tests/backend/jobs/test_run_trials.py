@@ -28,6 +28,7 @@ def test_batch_runs_trial_by_trial_with_each_trials_existing_results(monkeypatch
         existing_by_trial={1: {"t1"}},
         test_data={"t1": {}, "t2": {}},
         input_files={},
+        unsaved_traces={},
         deadline_exceeded=False,
         celery_task_id=None,
     )
@@ -61,6 +62,7 @@ def test_batch_stops_between_trials_when_cancelled(monkeypatch):
         existing_by_trial={},
         test_data={},
         input_files={},
+        unsaved_traces={},
         deadline_exceeded=False,
         celery_task_id="task",
     )

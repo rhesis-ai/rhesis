@@ -20,7 +20,7 @@ save           write the result and its traces`}
 </CodeBlock>
 
 - **`prepare_test`** runs while the test queues for the endpoint, so tests keep their order. What it
-  loads is kept for the run's repeats.
+  loads is kept for the run's trials.
 - **`get_output`** is the only step that depends on the test's type. It returns a `TestOutput` with
   the response, the traces, how long it took, and whether it can be scored. An endpoint's rejection
   and a conversation that stopped early are saved as errors and not scored.
@@ -45,6 +45,10 @@ Each step has its own limit, so slow judges don't leave the endpoint idle:
 Getting an output has a time limit per test, `per_test_timeout`: the endpoint's timeout plus 300
 seconds, and at least `1800`. Tests that failed for a temporary reason run again in one recovery
 round. Cancelling a run stops its tests at once, also in the middle of a call (`jobs/revocation.py`).
+
+A test that is stopped keeps the traces of the endpoint calls it finished. If it ran more than once,
+those are the calls of the last attempt that finished any. A test that reached a time limit or crashed
+also gets an error result, and a cancelled one gets no result.
 
 ## Adding a test type
 

@@ -629,6 +629,8 @@ async def _score_and_save(
         )
 
     done: Dict[str, Any] = {"test_id": test_id, "execution_time": output.execution_time}
+    # Saved with the result from here on, even if the run is cancelled meanwhile.
+    ctx.unsaved_traces.pop(test_id, None)
     try:
         await _save_result(
             ctx,
@@ -642,6 +644,7 @@ async def _score_and_save(
         )
     except Exception as e:
         logger.error(f"[BATCH] Persist failed for {test_id}: {e}", exc_info=True)
+        ctx.unsaved_traces[test_id] = output.traces
         return {**done, "status": "failed", "error": f"Persist failed: {e}"}
 
     if output.endpoint_failure:

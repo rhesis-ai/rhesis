@@ -113,6 +113,30 @@ def _write(
         raise
 
 
+def persist_unsaved_traces(ctx: ExecutionContext) -> None:
+    """Write the traces of tests that were stopped: by a time limit, a crash or a cancel."""
+    from rhesis.backend.app.database import get_db_with_tenant_variables
+    from rhesis.backend.app.services.invokers.tracing import persist_deferred_traces
+
+    stopped = {test_id: traces for test_id, traces in ctx.unsaved_traces.items() if traces}
+    ctx.unsaved_traces.clear()
+    if not stopped:
+        return
+    try:
+        with get_db_with_tenant_variables(
+            ctx.organization_id, ctx.user_id or "", ctx.project_id or ""
+        ) as db:
+            for test_id, traces in stopped.items():
+                try:
+                    persist_deferred_traces(db, traces)
+                    db.commit()
+                except Exception as e:
+                    db.rollback()
+                    logger.warning(f"[BATCH] Could not save the traces of test {test_id}: {e}")
+    except Exception as e:
+        logger.warning(f"[BATCH] Could not save the traces of stopped tests: {e}")
+
+
 def signal_conversation_complete_for(ctx: ExecutionContext, deferred_traces: list) -> None:
     """Notify the trace-metrics cache that a conversation is done."""
     try:

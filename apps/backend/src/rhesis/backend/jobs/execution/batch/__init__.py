@@ -19,6 +19,7 @@ from rhesis.backend.jobs.execution.batch.context import (
     prefetch_execution_context,
     timeout_warnings,
 )
+from rhesis.backend.jobs.execution.batch.persist import persist_unsaved_traces
 from rhesis.backend.jobs.execution.batch.profiling import (
     ResourceSnapshot,
     log_batch_report,
@@ -202,6 +203,8 @@ def _run_trials(
         batch = run_on_thread_loop(
             run_batch(ctx, test_ids, on_emit=on_emit, on_test_phase=on_test_phase)
         )
+        # Before the error rows, which link the traces they find.
+        persist_unsaved_traces(ctx)
         # Error rows for tests that failed without being persisted (invocation
         # exceptions, timeouts), before results collection counts the rows.
         _persist_failed_results(ctx, batch)
