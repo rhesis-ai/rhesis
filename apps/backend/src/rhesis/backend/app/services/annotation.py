@@ -235,6 +235,7 @@ def update_annotation(
 ) -> models.Annotation:
     annotation = _require(db, annotation_id, current_user)
     old_target = (annotation.target_type, annotation.target_reference)
+    old_status_id, old_updated_at = annotation.status_id, annotation.updated_at
 
     fields = data.model_dump(exclude_unset=True)
     target = fields.pop("target", None)
@@ -270,8 +271,12 @@ def update_annotation(
     annotation = _require(db, annotation_id, current_user)
 
     parent = _load_parent(db, annotation.entity_type, annotation.entity_id)
-    if isinstance(parent, _OVERRIDABLE):
-        new_target = (annotation.target_type, annotation.target_reference)
+    new_target = (annotation.target_type, annotation.target_reference)
+    if (annotation.status_id, new_target) == (old_status_id, old_target):
+        # The annotation updated last decides, so resolving or rewording an older one
+        # must not put it ahead of a newer verdict.
+        annotation.updated_at = old_updated_at
+    elif isinstance(parent, _OVERRIDABLE):
         if new_target != old_target:
             revert_override(db, parent, old_target[0], old_target[1], annotation_id)
         apply_override(db, parent, annotation)

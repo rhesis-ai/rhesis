@@ -240,13 +240,19 @@ def _on_metric(metric: str):
 def add_tuning_case_reference(
     db: Session, annotation: models.Annotation, metric_id: uuid.UUID, case_id: uuid.UUID
 ) -> None:
-    """Record a tuning case made from this annotation in ``attributes["tuning_cases"]``."""
+    """Record a tuning case made from this annotation in ``attributes["tuning_cases"]``.
+
+    Keeps ``updated_at``: the annotation updated last decides, and this changes no verdict.
+    """
+    updated_at = annotation.updated_at
     attributes = dict(annotation.attributes or {})
     cases = list(attributes.get("tuning_cases") or [])
     cases.append({"metric_id": str(metric_id), "case_id": str(case_id)})
     attributes["tuning_cases"] = cases
     # A new dict, so the JSONB change is seen without flag_modified.
     annotation.attributes = attributes
+    db.flush()
+    annotation.updated_at = updated_at
     db.flush()
 
 
@@ -415,7 +421,7 @@ def get_annotation_statistics_for_runs(
             func.row_number()
             .over(
                 partition_by=models.Annotation.entity_id,
-                order_by=models.Annotation.updated_at.desc(),
+                order_by=(models.Annotation.updated_at.desc(), models.Annotation.id.desc()),
             )
             .label("rank"),
         )

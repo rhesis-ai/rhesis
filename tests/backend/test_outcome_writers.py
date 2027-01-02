@@ -533,12 +533,10 @@ class TestAnnotatedResultCanLeaveError:
         assert (row.execution, row.verdict) == ("ok", "pass")
 
         revert_override(
-            db,
             row,
             target_type="metric",
             target_reference="Accuracy",
             deleted_annotation_id=str(annotation.id),
-            replacement=None,
         )
 
         assert (row.execution, row.verdict) == ("error", None)
@@ -580,12 +578,10 @@ class TestNoMetricsAppliedResultCanBeReviewed:
         assert (row.execution, row.verdict) == ("ok", "fail")
 
         revert_override(
-            db,
             row,
             target_type="test_result",
             target_reference=None,
             deleted_annotation_id=str(annotation.id),
-            replacement=None,
         )
         assert (row.execution, row.verdict) == ("ok", "inconclusive")
 

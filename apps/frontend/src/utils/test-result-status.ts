@@ -155,10 +155,15 @@ export function automatedMetricsPassed(
   return verdicts.every(Boolean);
 }
 
-/** Whether there is an outcome a person could confirm. */
+/** Whether there is a pass or fail that a person could confirm. An error is neither. */
 export function hasVerdict(test: TestResultDetail): boolean {
-  return getEffectiveTestResultStatus(test) !== 'Inconclusive';
+  const status = getEffectiveTestResultStatus(test);
+  return status === 'Pass' || status === 'Fail';
 }
+
+/** Says "verdict", not "automated result": an annotation may have changed it already. */
+export const confirmComment = (passed: boolean) =>
+  `Confirmed the ${passed ? 'pass' : 'fail'} verdict.`;
 
 /** Whether every metric of the result was not applicable, and no person judged it. */
 export function isNotApplicableResult(test: TestResultDetail): boolean {

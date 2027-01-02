@@ -95,13 +95,16 @@ describe('NotificationProvider', () => {
         screen.getByText('Show Error').click();
       });
       await act(async () => {
-        jest.advanceTimersByTime(60_000);
+        jest.advanceTimersByTime(200);
       });
-
-      expect(screen.getByText('Error!', TOAST)).toBeInTheDocument();
       expect(
         screen.getByText('Error!', { selector: '[aria-live="assertive"]' })
       ).toBeInTheDocument();
+
+      await act(async () => {
+        jest.advanceTimersByTime(60_000);
+      });
+      expect(screen.getByText('Error!')).toBeInTheDocument();
     });
 
     it('lets a success message go after a few seconds, announced politely', async () => {

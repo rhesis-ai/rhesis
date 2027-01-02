@@ -2,7 +2,8 @@
 
 Entity-level annotations set the row's status directly; metric and turn
 annotations rewrite the matching entry in ``test_metrics`` / ``test_output`` and
-the overall status is recalculated from all of them.
+the overall status is recalculated from all of them, unless a person judged the
+whole result: that verdict stays.
 """
 
 from datetime import datetime, timezone
@@ -12,7 +13,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import AnnotationTarget
+from rhesis.backend.app.constants import AnnotationTarget, EntityType
 from rhesis.backend.app.crud.metric_result import SubjectKey
 from rhesis.backend.app.outcomes import (
     Execution,
@@ -91,15 +92,35 @@ def apply_override(
         _apply_metric_override(
             db_test_result, target_reference, passed, annotation_id, user_id, now
         )
-        recalculate_overall_status(db_test_result)
+        _recalculate_unless_judged(db_test_result)
     elif target_type == AnnotationTarget.TURN and target_reference:
         _apply_turn_override(db_test_result, target_reference, passed, annotation_id, user_id, now)
-        recalculate_overall_status(db_test_result)
+        _recalculate_unless_judged(db_test_result)
     elif target_type == AnnotationTarget.TEST_RESULT:
-        if _has_evaluable_content(db_test_result):
-            _set_pass_fail_status(db_test_result, passed)
-        else:
-            _apply_outcome(db_test_result, Execution.ERROR, None)
+        _set_result_verdict(db_test_result, passed)
+
+
+def _set_result_verdict(db_test_result: models.TestResult, passed: bool) -> None:
+    """A person's verdict on the whole result; one with nothing to judge stays an error."""
+    if _has_evaluable_content(db_test_result):
+        _set_pass_fail_status(db_test_result, passed)
+    else:
+        _apply_outcome(db_test_result, Execution.ERROR, None)
+
+
+def _recalculate_unless_judged(db_test_result: models.TestResult) -> None:
+    """Recalculate after a turn or metric annotation. A live verdict on the whole result
+    stays on top of the recalculated one."""
+    from rhesis.backend.app.crud.annotation import get_annotations_for_entities
+
+    db = owning_session(db_test_result)
+    if db is not None:
+        rows = get_annotations_for_entities(db, EntityType.TEST_RESULT.value, [db_test_result.id])
+        for annotation in rows.get(db_test_result.id, []):
+            if annotation.target_type == AnnotationTarget.TEST_RESULT:
+                _set_result_verdict(db_test_result, annotation_passed(db, annotation))
+                return
+    recalculate_overall_status(db_test_result)
 
 
 def _apply_metric_override(
@@ -174,38 +195,29 @@ def _apply_turn_override(
 
 
 def revert_override(
-    db: Session,
     db_test_result: models.TestResult,
     target_type: str,
     target_reference: Optional[str],
     deleted_annotation_id: str,
-    replacement: Optional[models.Annotation],
 ) -> None:
+    """Undo the override of a target that no other annotation judges."""
     if target_type == AnnotationTarget.TEST_RESULT:
-        if replacement:
-            _set_pass_fail_status(db_test_result, annotation_passed(db, replacement))
-        else:
-            recalculate_overall_status(db_test_result)
+        recalculate_overall_status(db_test_result)
         return
 
     if not target_reference:
         return
 
-    args = (db, db_test_result, target_reference, deleted_annotation_id, replacement)
     if target_type == AnnotationTarget.METRIC:
-        _revert_metric_override(*args)
+        _revert_metric_override(db_test_result, target_reference, deleted_annotation_id)
     elif target_type == AnnotationTarget.TURN:
-        _revert_turn_override(*args)
+        _revert_turn_override(db_test_result, target_reference, deleted_annotation_id)
 
-    recalculate_overall_status(db_test_result)
+    _recalculate_unless_judged(db_test_result)
 
 
 def _revert_metric_override(
-    db: Session,
-    db_test_result: models.TestResult,
-    metric_name: str,
-    deleted_annotation_id: str,
-    replacement: Optional[models.Annotation],
+    db_test_result: models.TestResult, metric_name: str, deleted_annotation_id: str
 ) -> None:
     test_metrics = db_test_result.test_metrics
     if not test_metrics or not isinstance(test_metrics, dict):
@@ -222,22 +234,13 @@ def _revert_metric_override(
     if not override or override.get("annotation_id") != deleted_annotation_id:
         return
 
-    if replacement:
-        passed = annotation_passed(db, replacement)
-        override_entry(metric, passed, str(replacement.id), str(replacement.user_id))
-    else:
-        revert_entry(metric)
-
+    revert_entry(metric)
     flag_modified(db_test_result, "test_metrics")
     _mirror(db_test_result, metric_key, metric)
 
 
 def _revert_turn_override(
-    db: Session,
-    db_test_result: models.TestResult,
-    reference: str,
-    deleted_annotation_id: str,
-    replacement: Optional[models.Annotation],
+    db_test_result: models.TestResult, reference: str, deleted_annotation_id: str
 ) -> None:
     turn_num = parse_turn_number(reference)
     if turn_num is None:
@@ -253,28 +256,9 @@ def _revert_turn_override(
         if turn.get("turn") != turn_num:
             continue
         override = turn.get("override")
-        if not override or override.get("annotation_id") != deleted_annotation_id:
-            break
-
-        original_val = override["original_value"]
-
-        if replacement:
-            passed = annotation_passed(db, replacement)
-            if passed == original_val:
-                turn["success"] = original_val
-                turn.pop("override", None)
-            else:
-                now = datetime.now(timezone.utc).isoformat()
-                turn["success"] = passed
-                turn["override"] = {
-                    "original_value": original_val,
-                    "annotation_id": str(replacement.id),
-                    "overridden_by": str(replacement.user_id),
-                    "overridden_at": now,
-                }
-        else:
-            turn["success"] = original_val
-            turn.pop("override", None)
+        if override and override.get("annotation_id") == deleted_annotation_id:
+            turn["success"] = override["original_value"]
+            turn.pop("override")
         break
 
     flag_modified(db_test_result, "test_output")

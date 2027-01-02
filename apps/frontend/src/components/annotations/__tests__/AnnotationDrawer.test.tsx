@@ -54,6 +54,9 @@ jest.mock('@/components/common/MentionTextInput', () => ({
   inferAnnotationTarget: (_comment: string, fallback: string) => ({
     type: fallback,
   }),
+  textWithoutMentions: jest.requireActual(
+    '@/components/common/MentionTextInput'
+  ).textWithoutMentions,
 }));
 
 jest.mock('@/utils/api-client/client-factory', () => ({
@@ -291,4 +294,14 @@ describe('AnnotationDrawer when closed', () => {
     expect(document.querySelector('textarea')).toBeNull();
     expect(await axe(container)).toHaveNoViolations();
   });
+});
+
+it('needs a reason besides the mention it starts with', async () => {
+  renderDrawer({ initialComment: '@[Answer relevancy](metric:relevancy) ' });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: /fail/i }));
+  const save = screen.getByRole('button', { name: 'Save' });
+  expect(save).toBeDisabled();
+  await user.type(screen.getByLabelText('Comment'), 'Ignores the question.');
+  expect(save).toBeEnabled();
 });

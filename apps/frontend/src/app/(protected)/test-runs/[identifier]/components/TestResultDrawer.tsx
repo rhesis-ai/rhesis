@@ -9,6 +9,7 @@ import {
   ANNOTATION_TARGET_TYPES,
   type Annotation,
 } from '@/utils/api-client/interfaces/annotation';
+import { useInvalidateAnnotations } from '@/hooks/useAnnotations';
 import { can, useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import {
@@ -40,6 +41,7 @@ import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import {
   findStatusByCategory,
   getEffectiveTestResultStatus,
+  confirmComment,
   hasVerdict,
 } from '@/utils/test-result-status';
 import { EntityType } from '@/types/entity-type';
@@ -178,6 +180,7 @@ export default function TestResultDrawer({
   onShowTrial,
 }: TestResultDrawerProps) {
   const canAnnotate = useCan(Capability.Annotation.CREATE);
+  const invalidateAnnotations = useInvalidateAnnotations();
   const [activeTab, setActiveTab] = useState(initialTab);
   const [annotationInitialComment, setAnnotationInitialComment] =
     useState<string>('');
@@ -340,6 +343,7 @@ export default function TestResultDrawer({
       await factory
         .getAnnotationsClient()
         .deleteAnnotation(reviewAnnotation.id);
+      invalidateAnnotations();
       onTestResultUpdate(
         await factory.getTestResultsClient().getTestResult(test.id)
       );
@@ -389,16 +393,16 @@ export default function TestResultDrawer({
         return;
       }
 
-      // An annotation agreeing with the automated result
       await new ApiClientFactory().getAnnotationsClient().createAnnotation({
         entity_type: ANNOTATION_ENTITY_TYPES.TEST_RESULT,
         entity_id: test.id,
         status_id: targetStatus.id,
-        comments: `Confirmed automated ${automatedPassed ? 'pass' : 'fail'} result.`,
+        comments: confirmComment(automatedPassed),
         // Agreeing with the automation leaves nothing open to act on.
         resolved: true,
         target: { type: ANNOTATION_TARGET_TYPES.TEST_RESULT, reference: null },
       });
+      invalidateAnnotations();
 
       // Refresh the test result
       const updatedTest = await testResultsClient.getTestResult(test.id);

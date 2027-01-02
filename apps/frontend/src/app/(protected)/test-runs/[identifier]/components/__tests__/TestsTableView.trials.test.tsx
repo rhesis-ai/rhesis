@@ -6,6 +6,12 @@ import type { TestResultDetail } from '@/utils/api-client/interfaces/test-result
 import TestsTableView from '../TestsTableView';
 import { groupTrials, shownTrial } from '../trials';
 
+let mockCanAnnotate = true;
+jest.mock('@/components/common/Can', () => ({
+  ...jest.requireActual('@/components/common/Can'),
+  useCan: () => mockCanAnnotate,
+}));
+
 const mockDrawer = jest.fn((_props: unknown) => null);
 jest.mock('../TestResultDrawer', () => ({
   __esModule: true,
@@ -171,4 +177,23 @@ it('shows a run without trials as before', () => {
     actions.getByRole('button', { name: 'Confirm Annotation' })
   ).toBeInTheDocument();
   expect(actions.getByRole('button', { name: 'Annotate' })).toBeInTheDocument();
+});
+
+describe('the row buttons', () => {
+  afterEach(() => {
+    mockCanAnnotate = true;
+  });
+
+  it('are left out for someone who cannot annotate', () => {
+    mockCanAnnotate = false;
+    show([result(0, true)]);
+    expect(screen.getByTestId('actions')).toBeEmptyDOMElement();
+  });
+
+  it('offer no confirmation of an error, which has no verdict', () => {
+    show([{ ...result(0, false), execution: 'error', verdict: null }]);
+    const actions = within(screen.getByTestId('actions'));
+    expect(actions.queryByRole('button', { name: /^Confirm/ })).toBeNull();
+    expect(actions.getByRole('button', { name: 'Annotate' })).toBeVisible();
+  });
 });

@@ -41,6 +41,9 @@ import { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
 import type { Tag } from '@/utils/api-client/interfaces/tag';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import TestResultDrawer, { TEST_RESULT_DRAWER_TAB } from './TestResultDrawer';
+import { useInvalidateAnnotations } from '@/hooks/useAnnotations';
+import { useCan } from '@/components/common/Can';
+import { Capability } from '@/constants/capabilities';
 import AnnotationDrawer from '@/components/annotations/AnnotationDrawer';
 import {
   automatedMetricsPassed,
@@ -49,6 +52,7 @@ import {
   getTestEvaluationDetails,
   getTestEvaluationSummary,
   getTestResultLabel,
+  confirmComment,
   hasVerdict,
 } from '@/utils/test-result-status';
 import {
@@ -163,6 +167,8 @@ export default function TestsTableView({
   const [hasInitialSelection, setHasInitialSelection] = useState(false);
   const [isConfirmingAnnotation, setIsConfirmingAnnotation] = useState(false);
   const isConfirmingRef = useRef(false);
+  const canAnnotate = useCan(Capability.Annotation.CREATE);
+  const invalidateAnnotations = useInvalidateAnnotations();
   const [localTestUpdates, setLocalTestUpdates] = useState<
     Record<string, TestResultDetail>
   >({});
@@ -278,8 +284,7 @@ export default function TestsTableView({
   };
 
   // useCallback so the columns memo below can depend on this handler without
-  // being rebuilt on every render. Everything it closes over is either a ref
-  // or a setState (both stable), leaving onTestResultUpdate as the only dep.
+  // being rebuilt on every render.
   const handleConfirmAnnotation = useCallback(
     async (event: React.MouseEvent, test: TestResultDetail) => {
       event.stopPropagation();
@@ -298,8 +303,7 @@ export default function TestsTableView({
 
         // Confirm the outcome the annotator is actually looking at. Deriving it
         // from raw metrics here risked submitting a verdict that contradicted
-        // the chip on screen. The annotation flow only offers pass/fail, so any
-        // non-Pass outcome is confirmed as a fail.
+        // the chip on screen.
         const automatedPassed = getEffectiveTestResultStatus(test) === 'Pass';
 
         const targetStatus = findStatusByCategory(
@@ -312,7 +316,7 @@ export default function TestsTableView({
           entity_type: ANNOTATION_ENTITY_TYPES.TEST_RESULT,
           entity_id: test.id,
           status_id: targetStatus.id,
-          comments: `Confirmed automated ${automatedPassed ? 'pass' : 'fail'} result.`,
+          comments: confirmComment(automatedPassed),
           // Agreeing with the automation leaves nothing open to act on.
           resolved: true,
           target: {
@@ -320,6 +324,7 @@ export default function TestsTableView({
             reference: null,
           },
         });
+        invalidateAnnotations();
 
         let updatedTest: TestResultDetail | null = null;
         const delays = [100, 200, 400, 800];
@@ -356,7 +361,7 @@ export default function TestsTableView({
         isConfirmingRef.current = false;
       }
     },
-    [onTestResultUpdate]
+    [onTestResultUpdate, invalidateAnnotations]
   );
 
   const openTestDrawer = useCallback((test: TestResultDetail, tabIndex = 0) => {
@@ -810,6 +815,7 @@ export default function TestsTableView({
         headerAlign: 'center',
         renderCell: params => {
           const test = params.row;
+          if (!canAnnotate) return null;
           const trials = trialsOfRow(test);
           // With several trials, name the one that the buttons act on.
           const which =
@@ -878,6 +884,7 @@ export default function TestsTableView({
     prompts,
     theme,
     isConfirmingAnnotation,
+    canAnnotate,
     openTestDrawer,
     requirements,
     handleConfirmAnnotation,

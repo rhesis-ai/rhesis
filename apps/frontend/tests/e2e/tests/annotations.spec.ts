@@ -108,6 +108,10 @@ test.describe('Annotations — test result level @crud', () => {
       .getByRole('button', { name: /^pass$/i })
       .last()
       .click();
+    // The mention alone is no reason.
+    await expect(save).toBeDisabled();
+    await comment.press('End');
+    await comment.pressSequentially(' reads well to me');
     await save.click();
     await expect(save).toBeHidden({ timeout: 10_000 });
     await expect(

@@ -201,41 +201,28 @@ def _apply_turn_override(
 
 
 def revert_override(
-    db: Session,
     db_trace: models.Trace,
     target_type: str,
     target_reference: Optional[str],
     deleted_annotation_id: str,
-    replacement: Optional[models.Annotation],
 ) -> None:
+    """Undo the override of a target that no other annotation judges."""
     if target_type == AnnotationTarget.TRACE:
-        if replacement:
-            passed = annotation_passed(db, replacement)
-            _set_pass_fail_status(db_trace, passed)
-        else:
-            recalculate_overall_status(db_trace)
+        recalculate_overall_status(db_trace)
         return
 
     if target_type == AnnotationTarget.TURN:
-        _revert_turn_override(db, db_trace, target_reference, deleted_annotation_id, replacement)
-        _recalculate_if_evaluated(db_trace)
+        _revert_turn_override(db_trace, target_reference, deleted_annotation_id)
+    elif not target_reference:
         return
-
-    if not target_reference:
-        return
-
-    if target_type == AnnotationTarget.METRIC:
-        _revert_metric_override(db, db_trace, target_reference, deleted_annotation_id, replacement)
+    elif target_type == AnnotationTarget.METRIC:
+        _revert_metric_override(db_trace, target_reference, deleted_annotation_id)
 
     _recalculate_if_evaluated(db_trace)
 
 
 def _revert_metric_override(
-    db: Session,
-    db_trace: models.Trace,
-    metric_name: str,
-    deleted_annotation_id: str,
-    replacement: Optional[models.Annotation],
+    db_trace: models.Trace, metric_name: str, deleted_annotation_id: str
 ) -> None:
     trace_metrics = db_trace.trace_metrics
     if not trace_metrics or not isinstance(trace_metrics, dict):
@@ -252,22 +239,14 @@ def _revert_metric_override(
         if not override or override.get("annotation_id") != deleted_annotation_id:
             continue
 
-        if replacement:
-            passed = annotation_passed(db, replacement)
-            override_entry(metric, passed, str(replacement.id), str(replacement.user_id))
-        else:
-            revert_entry(metric)
+        revert_entry(metric)
         _mirror(db_trace, section, metric_name, metric)
 
     flag_modified(db_trace, "trace_metrics")
 
 
 def _revert_turn_override(
-    db: Session,
-    db_trace: models.Trace,
-    target_reference: Optional[str],
-    deleted_annotation_id: str,
-    replacement: Optional[models.Annotation],
+    db_trace: models.Trace, target_reference: Optional[str], deleted_annotation_id: str
 ) -> None:
     if not target_reference:
         return
@@ -280,37 +259,13 @@ def _revert_turn_override(
         return
 
     turn_overrides = trace_metrics.get("turn_overrides", {})
-    turn_key = str(turn_num)
-    existing = turn_overrides.get(turn_key)
-    if not existing:
-        return
-
-    override = existing.get("override")
+    override = turn_overrides.get(str(turn_num), {}).get("override")
     if not override or override.get("annotation_id") != deleted_annotation_id:
         return
 
-    original_val = override["original_value"]
-
-    if replacement:
-        passed = annotation_passed(db, replacement)
-        if passed == original_val:
-            turn_overrides.pop(turn_key, None)
-        else:
-            now = datetime.now(timezone.utc).isoformat()
-            turn_overrides[turn_key] = {
-                "success": passed,
-                "override": {
-                    "original_value": original_val,
-                    "annotation_id": str(replacement.id),
-                    "overridden_by": str(replacement.user_id),
-                    "overridden_at": now,
-                },
-            }
-    else:
-        turn_overrides.pop(turn_key, None)
-
+    turn_overrides.pop(str(turn_num))
     if not turn_overrides:
-        trace_metrics.pop("turn_overrides", None)
+        trace_metrics.pop("turn_overrides")
 
     flag_modified(db_trace, "trace_metrics")
 
