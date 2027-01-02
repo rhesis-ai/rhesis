@@ -63,7 +63,19 @@ Say this too: the tests run the agent's tools for real, so writes belong on a te
 check makes the number of tests times 3 conversations.
 
 To check the files only, without a key, use `rhesis-ai/rhesis-action/validate@v2` after the checkout.
-More workflows, such as nightly runs: https://docs.rhesis.ai/docs/github-actions
+
+Two more actions take the same inputs, without `comment`. Offer one when the developer describes the
+problem it solves, in its own workflow file beside `rhesis.yml`:
+
+| To | Action | What differs |
+|---|---|---|
+| Notice when a model provider changes something | `rhesis-ai/rhesis-action/drift@v2` | On a `schedule`, with `issues: write`. No `fail-on` |
+| Know whether the agent can be tricked | `rhesis-ai/rhesis-action/red-team@v2` | On a `schedule` or before a release, never on `pull_request`. Needs `purpose`, one sentence on what the agent does, or a `test-set` of the developer's own attacks. `fail-on` is `worse` or `any` |
+
+`red-team` really attacks the agent. First check its tools, and tell the developer if one sends, pays
+or deletes something outside a test copy.
+
+Workflows: https://docs.rhesis.ai/docs/github-actions
 
 ## Other CI systems
 
