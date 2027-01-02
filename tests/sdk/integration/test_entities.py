@@ -1020,7 +1020,7 @@ def test_test_set_fetch_tests(db_cleanup):
                 category="Robustness",
                 topic="Edge Cases",
                 requirement="Should handle empty input",
-                prompt=Prompt(content=""),
+                prompt=Prompt(content="Empty input test"),
                 test_type=TestType.SINGLE_TURN,
             ),
         ],
