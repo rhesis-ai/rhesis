@@ -40,6 +40,7 @@ from rhesis.backend.app.services.test_set import (
     create_test_set_configuration,
     enforce_test_execution_quota,
     resolve_execution_targets,
+    run_repeats,
 )
 from rhesis.backend.app.utils.name_generator import generate_memorable_name
 
@@ -215,7 +216,8 @@ def start_batch(
         )
         for test_set in test_sets
     )
-    enforce_test_execution_quota(db, organization_id, user_id, tests_per_round * len(experiments))
+    test_count = tests_per_round * len(experiments) * run_repeats(settings.execution_options)
+    enforce_test_execution_quota(db, organization_id, user_id, test_count)
     enforce_job_capacity(db, organization_id, user_id, slots=size)
 
     is_batch = size > 1 or request.test_set_tag is not None
@@ -703,6 +705,7 @@ def _settings(run: models.TestRun, defaults: Dict[str, str | None]) -> Dict[str,
         "default_execution_model": defaults.get("execution"),
         "default_evaluation_model": defaults.get("evaluation"),
         "execution_mode": run_config.get("execution_mode"),
+        "repeats": run_repeats(run.attributes),
         "metrics_source": run_config.get("metrics_source"),
         "metrics": [
             {"id": m["id"], "name": m.get("name")}

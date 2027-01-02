@@ -23,9 +23,11 @@ from rhesis.backend.app.services.test_set import (
     _validate_reference_test_run,
     _validate_test_set_not_empty,
     count_test_set_tests,
+    enforce_test_run_quota,
     execute_test_set_on_endpoint,
     filter_tests_by_tags,
     run_tests_tagged,
+    run_tests_tagged_match,
     tagged_test_filter,
     tagged_test_match,
 )
@@ -135,6 +137,20 @@ def test_ordered_tests_follow_the_slice(test_db, tagged_set, test_org_id):
     assert {test_id for test_id, _, _ in ordered} == {str(tests[k].id) for k in ("a", "b", "c")}
 
 
+def test_ordered_tests_and_quota_follow_the_match(test_db, tagged_set, test_org_id):
+    test_set, tests = tagged_set
+    both = ["smoke", "billing"]
+    ordered = get_ordered_tests_for_test_set(
+        test_db, test_set.id, test_org_id, both, match=TagMatch.ALL
+    )
+    assert [test_id for test_id, _, _ in ordered] == [str(tests["c"].id)]
+    with patch("rhesis.backend.app.services.test_set.enforce_test_execution_quota") as enforce:
+        enforce_test_run_quota(
+            test_db, test_org_id, "user", test_set.id, both, repeats=3, match=TagMatch.ALL
+        )
+    assert enforce.call_args.args[-1] == 3
+
+
 def test_empty_slice_names_the_tags(test_db, tagged_set):
     test_set, _ = tagged_set
     _validate_test_set_not_empty(test_db, test_set, ["smoke"])
@@ -181,10 +197,10 @@ def test_schedule_refuses_an_empty_slice(test_db, tagged_set):
 
 def test_run_snapshot_records_the_slice():
     class _Config:
-        attributes = {"execution_mode": "Parallel", "tests_tagged": ["smoke"]}
+        attributes = {"tests_tagged": ["smoke"], "tests_tagged_match": "all"}
 
     attributes = snapshot_run_config(test_config=_Config(), attributes={})
-    assert attributes[RUN_CONFIG_KEY]["tests_tagged"] == ["smoke"]
+    assert attributes[RUN_CONFIG_KEY] == _Config.attributes
 
 
 def test_set_lists_its_test_tags_with_counts(test_db, tagged_set):
@@ -230,6 +246,36 @@ def test_a_run_reports_its_own_snapshot_over_the_live_config(test_db, tagged_set
     assert run_tests_tagged(run) == ["smoke"]
     legacy = _run_with(test_db, test_set, db_endpoint, config_tags=["billing"])
     assert run_tests_tagged(legacy) == ["billing"]
+
+
+def test_a_run_reports_its_own_match_over_the_live_config(test_db, tagged_set, db_endpoint):
+    test_set, _ = tagged_set
+    run = _run_with(test_db, test_set, db_endpoint, snapshot_tags=["smoke"], config_tags=["smoke"])
+    run.test_configuration.attributes = {"tests_tagged": ["smoke"], "tests_tagged_match": "all"}
+    assert run_tests_tagged_match(run) == TagMatch.ALL
+    run.attributes = {"run_config": {"tests_tagged": ["smoke"], "tests_tagged_match": "any"}}
+    assert run_tests_tagged_match(run) == TagMatch.ANY
+
+
+def test_a_run_of_every_tag_can_be_reused_with_the_same_tags(test_db, tagged_set, db_endpoint):
+    test_set, tests = tagged_set
+    both = ["smoke", "billing"]
+    reference = _run_with(test_db, test_set, db_endpoint, snapshot_tags=both)
+    test_db.add(
+        TestResult(
+            test_run_id=reference.id,
+            test_id=tests["c"].id,
+            organization_id=test_set.organization_id,
+            user_id=test_set.user_id,
+            test_output={"output": "c"},
+        )
+    )
+    test_db.commit()
+    user = _user(test_set)
+
+    _validate_reference_test_run(test_db, reference.id, test_set, user, both, match=TagMatch.ALL)
+    with pytest.raises(ValueError, match="only ran the tests tagged"):
+        _validate_reference_test_run(test_db, reference.id, test_set, user, both)
 
 
 def test_reused_run_must_cover_the_new_runs_tests(test_db, tagged_set, db_endpoint):

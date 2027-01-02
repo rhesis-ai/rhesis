@@ -48,6 +48,24 @@ def test_an_unknown_mode_is_refused():
         TestSetExecutionRequest(execution_options={"execution_mode": "Whenever"})
 
 
+@pytest.mark.parametrize("repeats", [0, 11, "3", True, 2.5, None])
+def test_repeats_out_of_range_are_refused(repeats):
+    with pytest.raises(ValidationError, match="repeats must be a whole number from 1 to 10"):
+        TestSetExecutionRequest(execution_options={"repeats": repeats})
+
+
+def test_repeats_are_kept():
+    request = TestSetExecutionRequest(execution_options={"repeats": 3})
+
+    assert request.execution_options["repeats"] == 3
+
+
+def test_stored_outputs_are_not_scored_more_than_once():
+    with pytest.raises(ValidationError, match="can't be combined with reference_test_run_id"):
+        TestSetExecutionRequest(execution_options={"repeats": 3}, reference_test_run_id=uuid4())
+    TestSetExecutionRequest(execution_options={"repeats": 1}, reference_test_run_id=uuid4())
+
+
 def test_a_batch_started_with_no_settings_records_the_mode():
     # A batch posted from the SDK or the API with nothing but its targets. The
     # default run_settings has to be filled in the same way the drawer's are.

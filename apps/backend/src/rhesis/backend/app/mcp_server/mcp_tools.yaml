@@ -361,6 +361,12 @@ tools:
         description: >
           Optional. "any" (default) runs a test carrying any of
           tests_tagged; "all" runs only the tests carrying every one.
+      execution_options:
+        description: >
+          Optional. {execution_mode: Parallel|Sequential, repeats: 1 to 10}.
+          repeats plays each test that often (default 1); use 3 for runs the
+          user wants to compare. Each time counts as a test execution.
+          repeats can't be combined with reference_test_run_id.
 
   - name: execute_test_set_batch
     label: Running test sets
@@ -476,7 +482,7 @@ tools:
       run_settings:
         description: >
           Optional. Same options as execute_test_set: execution_options
-          ({execution_mode: Parallel|Sequential}), metrics,
+          ({execution_mode: Parallel|Sequential, repeats: 1 to 10}), metrics,
           execution_model_id, evaluation_model_id, tests_tagged,
           tests_tagged_match. Omit for defaults.
 

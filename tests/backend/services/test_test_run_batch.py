@@ -299,6 +299,24 @@ def test_the_quota_is_checked_once_for_every_test(test_db, org_sets, user, submi
     assert enforce.call_args.args[-1] == 10
 
 
+def test_the_quota_counts_every_repeat(test_db, org_sets, user, submit, db_endpoint):
+    with patch(
+        "rhesis.backend.app.services.test_run_batch.enforce_test_execution_quota"
+    ) as enforce:
+        result = start_batch(
+            test_db,
+            user,
+            TestRunBatchCreate(
+                test_set_tag="nightly",
+                endpoint_id=db_endpoint.id,
+                run_settings={"execution_options": {"repeats": 3}},
+            ),
+        )
+    # (alpha 2 + beta 3) tests, three times.
+    assert enforce.call_args.args[-1] == 15
+    assert {c.attributes["repeats"] for c in _configs(test_db, result)} == {3}
+
+
 def test_chosen_metrics_keep_their_run_target(test_db, org_sets, user, submit, db_endpoint):
     metric = Metric(
         name="Relevance",
@@ -448,6 +466,7 @@ def test_a_batch_runs_again_with_the_settings_it_ran_with(
         "beta",
         config_attributes={
             "execution_mode": "Sequential",
+            "repeats": 3,
             "metrics": [metric],
             # Where the old batch came from, which the new one is no part of.
             "batch_id": "old",
@@ -461,6 +480,7 @@ def test_a_batch_runs_again_with_the_settings_it_ran_with(
     assert sorted(m["test_set_name"] for m in result["members"]) == ["alpha", "beta"]
     for config in _configs(test_db, result):
         assert config.attributes["execution_mode"] == "Sequential"
+        assert config.attributes["repeats"] == 3
         assert config.attributes["metrics"] == [metric]
         assert config.attributes["batch_id"] == result["batch_id"]
         assert "schedule_id" not in config.attributes

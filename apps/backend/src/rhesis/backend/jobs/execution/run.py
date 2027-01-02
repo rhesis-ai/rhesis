@@ -109,12 +109,14 @@ def create_test_run(
             run_repeats,
             run_test_ids,
             tagged_test_filter,
+            tagged_test_match,
         )
 
         total_tests = count_test_set_tests(
             session,
             test_config.test_set_id,
             tagged_test_filter(test_config.attributes),
+            match=tagged_test_match(test_config.attributes),
             test_ids=run_test_ids(test_config.attributes),
         )
         repeats = run_repeats(test_config.attributes)

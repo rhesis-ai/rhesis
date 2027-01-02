@@ -6,7 +6,7 @@ import EditIcon from '@mui/icons-material/Edit';
 import RunDrawer from '@/components/common/RunDrawer';
 import { can } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
-import { executionModeLabel } from '@/constants/test-runs';
+import { executionModeLabel, repeatsLabel } from '@/constants/test-runs';
 import { SectionCard } from '@/components/common/SectionCard';
 import SettingRow from '@/components/common/SettingRow';
 import { useModelName } from '@/hooks/useModelName';
@@ -82,6 +82,11 @@ export default function ScheduleConfiguration({
       <SettingRow label="Endpoint">
         <Typography variant="body2">
           {schedule.endpoint?.name ?? '—'}
+        </Typography>
+      </SettingRow>
+      <SettingRow label="Each test plays">
+        <Typography variant="body2">
+          {repeatsLabel(settings.repeats)}
         </Typography>
       </SettingRow>
       <SettingRow label="Execution mode">

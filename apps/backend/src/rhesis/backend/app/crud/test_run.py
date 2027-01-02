@@ -36,6 +36,7 @@ from rhesis.backend.app.constants import (
 from rhesis.backend.app.crud.trace_usage import run_model_pairs, run_usage_totals
 from rhesis.backend.app.outcomes import INCONCLUSIVE_RESULT, Verdict
 from rhesis.backend.app.schemas.insights import InsightsRunScope
+from rhesis.backend.app.schemas.test_set import TagMatch
 from rhesis.backend.app.scope import bypass_tenant_filter
 from rhesis.backend.app.services.telemetry.providers import resolve_provider
 from rhesis.backend.app.utils.crud_utils import (
@@ -792,10 +793,11 @@ def get_ordered_tests_for_test_set(
     organization_id: str | None = None,
     tests_tagged: Sequence[str] = (),
     test_ids: Optional[Sequence[str]] = None,
+    match: TagMatch | None = None,
 ) -> List[Tuple[str, Optional[str], bool]]:
     """Return ``[(test_id, requirement_id, is_multi_turn)]`` for a test set, ordered by test id.
 
-    With ``tests_tagged``, only the tests carrying any of them, like the run itself. With
+    With ``tests_tagged``, only the tests carrying any or all of them, per ``match``. With
     ``test_ids``, those versions of a file's tests, whether the set shows them or not.
 
     Lean projection query (no ORM model hydration) used to snapshot the metric
@@ -822,10 +824,9 @@ def get_ordered_tests_for_test_set(
     if organization_id:
         query = query.filter(Test.organization_id == uuid.UUID(str(organization_id)))
     if tests_tagged:
-        from rhesis.backend.app.crud.tag import tagged_entity_ids
-        from rhesis.backend.app.schemas.tag import EntityType
+        from rhesis.backend.app.crud.test_set import tagged_tests
 
-        query = query.filter(Test.id.in_(tagged_entity_ids(EntityType.TEST, tests_tagged)))
+        query = query.filter(tagged_tests(tests_tagged, match))
 
     rows = query.order_by(Test.id).all()
     return [

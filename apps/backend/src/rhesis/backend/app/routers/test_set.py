@@ -687,7 +687,7 @@ def execute_test_set(
     """Submit a test set for execution against an endpoint.
 
     The request body can include:
-    - execution_options: Execution mode (Parallel/Sequential)
+    - execution_options: execution_mode (Parallel/Sequential) and repeats (1 to 10)
     - metrics: Optional list of execution-time metrics that override test set
                and requirement metrics. Each has id, name, and an optional target
                that replaces the metric's saved target for this run.

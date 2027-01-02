@@ -24,10 +24,12 @@ from rhesis.backend.app.outcomes import (
 )
 from rhesis.backend.app.services.test_set import (
     TESTS_TAGGED_KEY,
+    TESTS_TAGGED_MATCH_KEY,
     VERSIONS_KEY,
     enforce_test_run_quota,
     run_test_ids,
     run_tests_tagged,
+    run_tests_tagged_match,
     run_versions,
 )
 from rhesis.backend.app.services.verdict_matrix_cache import get_verdict_matrix_cache
@@ -266,7 +268,7 @@ def rescore_test_run(
     ref_config = ref_run.test_configuration
     if not ref_config:
         raise ValueError(f"Test run {reference_test_run_id} has no test configuration")
-    tests_tagged = run_tests_tagged(ref_run)
+    tests_tagged, match = run_tests_tagged(ref_run), run_tests_tagged_match(ref_run)
     if ref_config.test_set_id:
         enforce_test_run_quota(
             db,
@@ -275,6 +277,7 @@ def rescore_test_run(
             ref_config.test_set_id,
             tests_tagged,
             test_ids=run_test_ids(ref_config.attributes),
+            match=match,
         )
 
     # 2. Build attributes for the new test configuration
@@ -286,6 +289,7 @@ def rescore_test_run(
     # Re-score the same tests the reference run ran.
     if tests_tagged:
         attributes[TESTS_TAGGED_KEY] = tests_tagged
+        attributes[TESTS_TAGGED_MATCH_KEY] = match.value
     if versions := run_versions(ref_config.attributes):
         attributes[VERSIONS_KEY] = versions
 

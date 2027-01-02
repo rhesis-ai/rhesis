@@ -85,6 +85,7 @@ import {
 } from '@/components/common/run-drawer/ScoringFields';
 import {
   ExecutionModeField,
+  RepeatsField,
   PreflightField,
 } from '@/components/common/run-drawer/OptionFields';
 import {
@@ -102,6 +103,7 @@ import {
   type ScoringTarget,
   type SelectedMetric,
 } from '@/components/common/run-drawer/run-drawer-types';
+import { repeatsLabel } from '@/constants/test-runs';
 import {
   changedFields,
   defaultScheduleForm,
@@ -147,6 +149,7 @@ export interface RerunConfig {
     };
     tests_tagged?: string[];
     tests_tagged_match?: string;
+    repeats?: number;
     [key: string]: unknown;
   };
 }
@@ -362,6 +365,9 @@ export default function RunDrawer(props: RunDrawerProps) {
     EXECUTION_MODE.PARALLEL
   );
 
+  // ---- How often each test plays ----
+  const [repeats, setRepeats] = useState(1);
+
   // ---- When: now, or a schedule ----
   const canSchedule =
     useCan(Capability.TestRun.EXECUTE) && SCHEDULABLE_MODES.has(mode);
@@ -505,6 +511,7 @@ export default function RunDrawer(props: RunDrawerProps) {
     setTestSetTag(editingTag ?? props.testSetTagSeed ?? null);
     setTaggedSets(null);
     setExecutionMode(EXECUTION_MODE.PARALLEL);
+    setRepeats(1);
     setScoringTarget(SCORING_TARGET.FRESH);
     setLastTestRun(null);
     setSelectedMetrics([]);
@@ -687,6 +694,7 @@ export default function RunDrawer(props: RunDrawerProps) {
         : TAG_MATCH.ANY
     );
     setExecutionMode(settings.execution_mode ?? EXECUTION_MODE.PARALLEL);
+    setRepeats(settings.repeats ?? 1);
     setSelectedExecutionModelId(settings.execution_model_id ?? '');
     setSelectedEvaluationModelId(settings.evaluation_model_id ?? '');
     if (
@@ -728,6 +736,7 @@ export default function RunDrawer(props: RunDrawerProps) {
   // instead of the model that happened to be active on the original run.
   useEffect(() => {
     if (!open || mode !== 'rerunTestRun' || !rerunConfig) return;
+    setRepeats(rerunConfig.originalAttributes?.repeats ?? 1);
     setTestsTagged(rerunConfig.originalAttributes?.tests_tagged ?? []);
     setTestsTaggedMatch(
       rerunConfig.originalAttributes?.tests_tagged_match === TAG_MATCH.ALL
@@ -1212,6 +1221,10 @@ export default function RunDrawer(props: RunDrawerProps) {
       ? selectedMetrics.map(m => requestMetric(m, runTargets))
       : null;
 
+  // Stored replies are scored once: playing them again would read the same reply.
+  const reusesOutputs = scoringTarget === SCORING_TARGET.REUSE;
+  const timesEach = reusesOutputs ? 1 : repeats;
+
   const doExecute = async () => {
     const testSetIds = resolveTestSetIds();
     const endpointId = resolveEndpointId();
@@ -1227,6 +1240,7 @@ export default function RunDrawer(props: RunDrawerProps) {
         // made. It used to be honoured here and then dropped, leaving the tab to
         // default it to "on" for every run, including ones where it was turned off.
         run_preflight_checks: preflightEnabled,
+        ...(timesEach > 1 ? { repeats: timesEach } : {}),
       };
 
       const metrics = customMetricsPayload();
@@ -1348,6 +1362,7 @@ export default function RunDrawer(props: RunDrawerProps) {
         execution_options: {
           execution_mode: executionMode,
           run_preflight_checks: preflightEnabled,
+          ...(timesEach > 1 ? { repeats: timesEach } : {}),
         },
         ...(metrics ? { metrics } : {}),
         // The selectors use '' for "default model"; the API wants null.
@@ -1460,7 +1475,7 @@ export default function RunDrawer(props: RunDrawerProps) {
   // than only after it comes back 402. Not a replacement for that check --
   // usage can change between render and submit, and only the backend sees
   // runs still in flight -- so the server-side gate is still authoritative.
-  // Until the test count loads it asks for 1, which fails open.
+  // Until the test count loads it counts one test, which fails open.
   //
   // Compares against `ceiling`, not `limit`: on a soft tier those differ by
   // the overage tolerance, and gating on `limit` would disable the button
@@ -1476,7 +1491,7 @@ export default function RunDrawer(props: RunDrawerProps) {
   );
   const executionQuota = useQuotaGate(
     QuotaResource.TEST_EXECUTIONS,
-    runTestCount?.total ?? 1
+    (runTestCount?.total ?? 1) * timesEach
   );
 
   // A set with nothing matching is left out by the server rather than refusing the
@@ -1626,6 +1641,7 @@ export default function RunDrawer(props: RunDrawerProps) {
   const whenSummary = RUN_WHEN_LABEL[when];
 
   const optionsSummary = summaryOf(
+    `Each test ${repeatsLabel(timesEach).toLowerCase()}`,
     executionMode,
     preflightEnabled ? 'preflight on' : 'preflight off',
     !scheduleMode && tags.length > 0 && plural(tags.length, 'label')
@@ -1642,7 +1658,8 @@ export default function RunDrawer(props: RunDrawerProps) {
     : runningRunCount > 0
       ? summaryOf(
           plural(runningRunCount, 'run'),
-          runTestCount ? plural(runTestCount.total, 'test') : false
+          runTestCount ? plural(runTestCount.total, 'test') : false,
+          timesEach > 1 && `${repeatsLabel(timesEach)} each`
         )
       : null;
 
@@ -1966,6 +1983,9 @@ export default function RunDrawer(props: RunDrawerProps) {
             // until someone goes looking.
             defaultExpanded={false}
           >
+            {!reusesOutputs && (
+              <RepeatsField value={repeats} onChange={setRepeats} />
+            )}
             <ExecutionModeField
               value={executionMode}
               onChange={setExecutionMode}

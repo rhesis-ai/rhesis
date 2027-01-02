@@ -15,7 +15,7 @@ from pydantic import (
 )
 
 from rhesis.backend.app.auth.capabilities import Permission, ResourceType
-from rhesis.backend.app.constants import ExecutionMode, TestSetType, TestType
+from rhesis.backend.app.constants import MAX_RUN_REPEATS, ExecutionMode, TestSetType, TestType
 from rhesis.backend.app.schemas.base import Base, BulkIds, ServerIdentity
 from rhesis.backend.app.schemas.kept_in_file import WithFileAffordances
 from rhesis.backend.app.schemas.metric import MetricCreate
@@ -561,6 +561,9 @@ class TestSetExecutionRequest(BaseModel):
         default = ExecutionMode.PARALLEL.value
         if v is None:
             return {"execution_mode": default}
+        repeats = v.get("repeats", 1)
+        if type(repeats) is not int or not 1 <= repeats <= MAX_RUN_REPEATS:
+            raise ValueError(f"repeats must be a whole number from 1 to {MAX_RUN_REPEATS}")
         if v.get("execution_mode") is None:
             # Named, not left out, so what ran is on the record and readers do not
             # have to know which mode the worker falls back to.
@@ -572,6 +575,12 @@ class TestSetExecutionRequest(BaseModel):
             allowed = ", ".join(f'"{mode.value}"' for mode in ExecutionMode)
             raise ValueError(f"execution_mode must be one of {allowed}") from None
         return v
+
+    @model_validator(mode="after")
+    def refuse_repeats_on_stored_outputs(self):
+        if self.reference_test_run_id and self.execution_options.get("repeats", 1) > 1:
+            raise ValueError("repeats can't be combined with reference_test_run_id")
+        return self
 
 
 class RunVersions(BaseModel):

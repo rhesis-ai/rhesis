@@ -28,6 +28,7 @@ from rhesis.backend.app.services.test_run_schedule.service import (
     status_of,
     timing_of,
 )
+from rhesis.backend.app.services.test_set import run_repeats
 
 # The calendar asks for at most six weeks at a time.
 MAX_WINDOW = timedelta(days=42)
@@ -209,6 +210,7 @@ def _run_settings(config: TestConfiguration) -> dict[str, Any]:
         "execution_model_id": attributes.get("execution_model_id"),
         "evaluation_model_id": attributes.get("evaluation_model_id"),
         "execution_mode": attributes.get("execution_mode"),
+        "repeats": run_repeats(attributes),
         "tests_tagged": attributes.get("tests_tagged") or [],
         "tests_tagged_match": attributes.get("tests_tagged_match") or "any",
     }
