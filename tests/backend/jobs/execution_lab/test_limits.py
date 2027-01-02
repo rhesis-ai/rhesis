@@ -3,14 +3,10 @@
 import asyncio
 import threading
 import time
-import uuid
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
-from celery.worker.control import Panel
 
-from rhesis.backend.app import models
 from rhesis.backend.app.services.test_execution import execute_test_in_place
 from rhesis.backend.app.usage_attribution import current_usage_org, usage_attribution
 from rhesis.backend.jobs.execution.batch.invocation import _resolve_contract, prepare_test
@@ -111,6 +107,7 @@ def test_a_time_limit_while_waiting_for_a_judge(lab: Lab, judged: str, mode: str
     rows = lab.results(run)
     assert [len(rows[test]) for test in tests] == [1] * 7
     assert {row["output"]["message"] for r in rows.values() for row in r} == {RUN_TIME_LIMIT_ERROR}
+    assert lab.traced_results(run) == {test: [rows[test][0]["id"]] for test in tests}
 
 
 @pytest.mark.parametrize("mode", MODES)
@@ -121,13 +118,13 @@ def test_a_cancel_while_waiting_for_a_judge(lab: Lab, judged: str, mode: str):
     lab.model.seconds = 30
     waiting = [lab.add_test(f"hello {i}", judged) for i in range(4)]
     run = lab.add_run([saved, *waiting], execution_mode=mode)
-    with lab.db() as db:
-        task_id = db.get(models.TestRun, uuid.UUID(run)).attributes["task_id"]
-    cancel = threading.Timer(1.5, Panel.data["revoke"], [SimpleNamespace(), task_id])
-    cancel.start()
+    lab.cancel_after(run, 1.5)
     result = lab.execute(run)
     assert result["status"] == "cancelled"
-    assert {test: len(rows) for test, rows in lab.results(run).items()} == {saved: 1}
+    rows = lab.results(run)
+    assert {test: len(saved_rows) for test, saved_rows in rows.items()} == {saved: 1}
+    linked = {saved: [rows[saved][0]["id"]], **{test: [None] for test in waiting}}
+    assert lab.traced_results(run) == linked
 
 
 @pytest.mark.parametrize("mode", MODES)

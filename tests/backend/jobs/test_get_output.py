@@ -1,5 +1,6 @@
 """A test's output from a live call: the endpoint's answer, or Penelope's conversation."""
 
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import sentinel
 
@@ -189,3 +190,25 @@ class TestConversation:
         assert output.scoreable is False
         # The endpoint answered, so it isn't blamed.
         assert output.endpoint_failure is None
+
+
+class TestTracesOfAStoppedTest:
+    async def test_an_answer_keeps_its_trace_until_it_is_saved(self):
+        ctx = make_context()
+        with endpoint_answers({"output": "4", "_deferred_trace": sentinel.trace}):
+            await get_output(ctx, single_turn_test(), TEST_ID)
+
+        assert ctx.unsaved_traces == {TEST_ID: [sentinel.trace]}
+
+    async def test_a_retry_stopped_before_an_answer_keeps_the_earlier_attempts(self):
+        ctx = make_context(contracts={TEST_ID: NO_CONTRACT})
+        penelope = make_penelope(CONVERSATION)
+        for error, traces in (
+            (RuntimeError("crashed"), [sentinel.first]),
+            (asyncio.CancelledError(), []),
+        ):
+            penelope.a_execute_test.side_effect = error
+            with penelope_target(traces=traces), pytest.raises(type(error)):
+                await get_output(ctx, multi_turn_test(), TEST_ID, penelope_agent=penelope)
+
+        assert ctx.unsaved_traces == {TEST_ID: [sentinel.first]}

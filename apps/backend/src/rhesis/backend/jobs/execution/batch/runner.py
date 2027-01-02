@@ -643,6 +643,9 @@ async def _score_and_save(
     except Exception as e:
         logger.error(f"[BATCH] Persist failed for {test_id}: {e}", exc_info=True)
         return {**done, "status": "failed", "error": f"Persist failed: {e}"}
+    # A cancel during the save skips this. Saving the traces again is harmless: stored spans
+    # are left alone.
+    ctx.unsaved_traces.pop(test_id, None)
 
     if output.endpoint_failure:
         # Saved as an Error row, so there is nothing to retry or left to write ("failed"),

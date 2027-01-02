@@ -251,6 +251,9 @@ class ExecutionContext:
     # Set while run_batch runs. Interpreting a contract blocks its thread for a whole model
     # call, and the loop's default pool also serves the DNS lookups of endpoint calls.
     preparation_pool: Optional[ThreadPoolExecutor] = None
+    # Traces of tests that have no saved result yet, by test. What is left when the tests are
+    # over belongs to those that were stopped (batch/persist.py).
+    unsaved_traces: Dict[str, List[Any]] = field(default_factory=dict)
     # Tests of the current trial that already have a result; set per trial.
     existing_result_ids: Set[str] = field(default_factory=set)
     existing_by_trial: Dict[int, Set[str]] = field(default_factory=dict)

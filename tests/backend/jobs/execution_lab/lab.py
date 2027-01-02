@@ -75,7 +75,8 @@ class FakeEndpoint:
             self.in_flight += 1
             self.peak = max(self.peak, self.in_flight)
         try:
-            time.sleep(3.0 if "slow" in message else self.seconds)
+            stalls = "slow" in message or ("stalls" in message and "message 2" in message)
+            time.sleep(3.0 if stalls else self.seconds)
             if "rejected" in message:
                 return 400, {"detail": "prompt not allowed"}
             if "down" in message or ("flaky" in message and attempt <= 2):
@@ -219,6 +220,8 @@ class FakePenelope:
             replies.append(reply)
             if not reply.success:
                 break
+        if "crashes" in goal:
+            raise RuntimeError("penelope crashed")
         return self._result(goal, replies)
 
 
@@ -469,6 +472,26 @@ class Lab:
         with self.db() as db:
             return db.query(models.Trace).filter(models.Trace.parent_span_id.is_(None)).count()
 
+    def cancel_after(self, run_id: str, seconds: float) -> None:
+        """Cancel the run the way a worker hears of it, while it is going."""
+        from celery.worker.control import Panel
+
+        with self.db() as db:
+            task_id = db.get(models.TestRun, uuid.UUID(run_id)).attributes["task_id"]
+        threading.Timer(seconds, Panel.data["revoke"], [SimpleNamespace(), task_id]).start()
+
+    def traced_results(self, run_id: str) -> Dict[str, List[Optional[str]]]:
+        """The result each endpoint call's trace is linked to, by test."""
+        linked: Dict[str, List[Optional[str]]] = defaultdict(list)
+        with self.db() as db:
+            for span in db.query(models.Trace).filter(
+                models.Trace.test_run_id == uuid.UUID(run_id),
+                models.Trace.parent_span_id.is_(None),
+            ):
+                result_id = span.test_result_id
+                linked[str(span.test_id)].append(str(result_id) if result_id else None)
+        return linked
+
     def execute(self, run_id: str, **kwargs) -> Dict[str, Any]:
         """Run it the way the worker task does."""
         from rhesis.backend.app.crud.test_run import get_test_run
@@ -504,6 +527,7 @@ class Lab:
             ):
                 rows[str(row.test_id)].append(
                     {
+                        "id": str(row.id),
                         "execution": row.execution,
                         "verdict": row.verdict,
                         "trial": row.trial_index,
