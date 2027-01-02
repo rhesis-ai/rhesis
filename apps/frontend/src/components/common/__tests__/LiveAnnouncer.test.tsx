@@ -69,6 +69,30 @@ describe('LiveAnnouncer', () => {
     expect(screen.getByRole('status')).toBeEmptyDOMElement();
   });
 
+  it('takes the message away once it was read', () => {
+    render(
+      <LiveAnnouncerProvider>
+        <Announcer message="Saved" />
+      </LiveAnnouncerProvider>
+    );
+    act(() => screen.getByText('polite').click());
+    act(() => {
+      jest.advanceTimersByTime(4000);
+    });
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+
+  it('can still be heard while a drawer hides the page', async () => {
+    render(
+      <LiveAnnouncerProvider>
+        <p>Page</p>
+      </LiveAnnouncerProvider>
+    );
+    const region = screen.getByRole('status');
+    await act(async () => region.setAttribute('aria-hidden', 'true'));
+    expect(region).not.toHaveAttribute('aria-hidden');
+  });
+
   it('does nothing outside the provider', () => {
     render(<Announcer message="x" />);
     expect(() => screen.getByText('polite').click()).not.toThrow();
