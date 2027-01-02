@@ -156,13 +156,15 @@ jobs:
           echo "IMAGE_DIGEST=$DIGEST" >> "$GITHUB_ENV"
           echo "Pushed $REGISTRY/$IMAGE:$TAG ($DIGEST)"
 
+      # Same packages as the releases (publish-ghcr-images.yml). The sha- prefix keeps
+      # these tags apart from versions, a short SHA can be all digits.
       # Only dev pulls from here, so a problem must not stop a stg or prd deploy.
       - name: Push to GHCR
         continue-on-error: ${{ inputs.environment != 'dev' }}
         env:
           GHCR_TOKEN: ${{ github.token }}
         run: |
-          GHCR_IMAGE="ghcr.io/$GITHUB_REPOSITORY_OWNER/$IMAGE:$TAG"
+          GHCR_IMAGE="ghcr.io/$GITHUB_REPOSITORY_OWNER/${IMAGE#rhesis-}:sha-$TAG"
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           # dev and stg can build the same commit. The first image keeps the tag.
           if docker manifest inspect "$GHCR_IMAGE" > /dev/null 2>&1; then
