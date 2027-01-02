@@ -163,7 +163,7 @@ def _mock_metric_model(name: str = "m1") -> MagicMock:
 
 @pytest.mark.unit
 def test_each_metric_says_what_it_came_to_in_the_phase():
-    judge = {"backend": "rhesis", "class_name": "NumericJudge"}
+    judge = {"backend": "rhesis", "class_name": "Judge"}
     judged = {
         "metrics": {
             "passed": {"is_successful": True, "score": 5.0},

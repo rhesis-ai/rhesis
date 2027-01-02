@@ -197,10 +197,22 @@ class TestResultRules:
 def test_metric_kind_from_type_and_model():
     from rhesis.backend.app.services.report.metric_results import kind_of
 
-    assert kind_of("custom-code", None) == "code"
-    assert kind_of("custom-prompt", "jev") == "jev"
-    assert kind_of("custom-prompt", "openai") == "llm"
-    assert kind_of("framework", None) == "llm"
+    assert kind_of("code", None) == {"kind": "code", "jev": False}
+    assert kind_of("rule", None) == {"kind": "rule", "jev": False}
+    assert kind_of("judge", "jev") == {"kind": "judge", "jev": True}
+    assert kind_of("judge", "openai") == {"kind": "judge", "jev": False}
+    assert kind_of("framework", "jev") == {"kind": "framework", "jev": False}
+    assert kind_of(None, None) == {"kind": "judge", "jev": False}
+
+
+def test_reports_saved_before_keep_their_kinds():
+    from rhesis.backend.app.schemas.report import ReportMetricResult
+    from rhesis.backend.app.services.report.pdf import metric_kind
+
+    for kind, label in (("llm", "LLM"), ("jev", "JEV"), ("code", "Custom code")):
+        saved = ReportMetricResult(name="m", kind=kind, passed=1, failed=0)
+        assert metric_kind(saved.model_dump()) == label
+    assert metric_kind({"kind": "judge", "jev": True}) == "LLM-as-a-Judge (JEV)"
 
 
 def test_baseline_rates_are_recounted_from_frozen_results():

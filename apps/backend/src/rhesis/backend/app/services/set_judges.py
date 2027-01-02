@@ -14,6 +14,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
+from rhesis.backend.app.constants import JUDGE_CLASS, MetricType
 from rhesis.backend.app.crud import metric as metric_crud
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.utils.crud_utils import (
@@ -56,7 +57,7 @@ _EXPECTED_ANSWER = {
     "threshold_operator": ">=",
     "ground_truth_required": True,
     "context_required": False,
-    "class_name": "NumericJudge",
+    "class_name": JUDGE_CLASS,
     "config": {"target": {"on": "turn"}},
 }
 
@@ -92,7 +93,7 @@ def expected_answer_judge(db: Session, organization_id: str, user_id: str) -> mo
             user_id=user_id,
         ).id
         for kind, type_name, value in (
-            ("metric_type", "MetricType", "custom-prompt"),
+            ("metric_type", "MetricType", MetricType.JUDGE),
             ("backend_type", "BackendType", "rhesis"),
         )
     }

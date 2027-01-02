@@ -154,8 +154,11 @@ class ReportWarning(BaseModel):
 
 class ReportMetricResult(BaseModel):
     name: str
-    # llm: an LLM judge; jev: a classifier with a Jev decision model; code: a code check.
-    kind: Literal["llm", "jev", "code"]
+    # The metric's type. Older saved reports hold llm (a judge or framework metric), jev (a
+    # judge with a Jev decision model) and code (code or a rule).
+    kind: Literal["judge", "rule", "code", "framework", "llm", "jev"]
+    # Whether the judge uses a Jev decision model.
+    jev: bool = False
     passed: int
     failed: int
     # Results the metric had nothing to judge in. 0 in reports frozen before it was counted.

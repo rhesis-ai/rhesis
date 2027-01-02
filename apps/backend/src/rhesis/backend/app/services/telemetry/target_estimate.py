@@ -34,7 +34,7 @@ from rhesis.backend.app.schemas.metric import (
     named_expectations,
     supported_target_values,
 )
-from rhesis.backend.app.schemas.metric_types import ThresholdOperator
+from rhesis.backend.app.schemas.metric_types import ScoreType, ThresholdOperator
 from rhesis.backend.app.services.telemetry.evaluation_context import (
     project_judge_models,
     project_judge_principal,
@@ -225,6 +225,8 @@ def _production_model(
     except QuotaExceededError:
         default = text = None
     supported = getattr(_metric_class(subject), "SUPPORTED_MODEL_TYPES", _TEXT_MODELS)
+    if subject.row.score_type != ScoreType.CATEGORICAL:  # a score needs a text model
+        supported = _TEXT_MODELS
     model = default if isinstance(default, supported) else text
     if model is not None:
         return model.model_name, shown_name(model, model.model_name)

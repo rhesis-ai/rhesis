@@ -7,6 +7,7 @@ from typing import AbstractSet, Any, Dict, List
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
+from rhesis.backend.app.constants import MetricType
 from rhesis.backend.app.schemas.metric import metric_targets
 from rhesis.backend.app.utils.crud_utils import (
     create_item,
@@ -263,7 +264,7 @@ def _create_new_metric(
     metric_type = get_or_create_type_lookup(
         db=db,
         type_name="MetricType",
-        type_value="custom-code",
+        type_value=MetricType.CODE,
         organization_id=organization_id,
         user_id=user_id,
         commit=False,

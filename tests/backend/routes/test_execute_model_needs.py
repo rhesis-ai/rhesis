@@ -35,11 +35,11 @@ def _test_set_with_metric(test_db, organization, user, db_status, backend, multi
         test_db, "BackendType", backend, str(org_id), str(user_id)
     )
     metric_type = get_or_create_type_lookup(
-        test_db, "MetricType", "custom-prompt", str(org_id), str(user_id)
+        test_db, "MetricType", "judge", str(org_id), str(user_id)
     )
     metric = models.Metric(
         name=f"{backend} metric",
-        class_name="NumericJudge",
+        class_name="Judge",
         score_type="numeric",
         evaluation_prompt="Evaluate",
         backend_type_id=backend_type.id,
@@ -356,14 +356,14 @@ def _single_turn_test(test_db, organization, user, db_status, backend):
         test_db, "BackendType", backend, str(org_id), str(user_id)
     )
     metric_type = get_or_create_type_lookup(
-        test_db, "MetricType", "custom-prompt", str(org_id), str(user_id)
+        test_db, "MetricType", "judge", str(org_id), str(user_id)
     )
     test_type = get_or_create_type_lookup(
         test_db, "TestType", TestType.SINGLE_TURN.value, str(org_id), str(user_id)
     )
     metric = models.Metric(
         name=f"{backend} requirement metric",
-        class_name="NumericJudge",
+        class_name="Judge",
         score_type="numeric",
         evaluation_prompt="Evaluate",
         backend_type_id=backend_type.id,

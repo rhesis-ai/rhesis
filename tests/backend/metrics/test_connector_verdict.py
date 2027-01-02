@@ -51,7 +51,7 @@ def _verdict(config, score, details=None):
     return sync["is_successful"]
 
 
-# A judge such as CategoricalJudge sends its own verdict in details.
+# A judge answering with a category sends its own verdict in details.
 JUDGE_PASSED = {"reason": "courteous", "is_successful": True, "passing_categories": ["polite"]}
 JUDGE_FAILED = {"reason": "curt", "is_successful": False, "passing_categories": ["polite"]}
 

@@ -28,7 +28,7 @@ CONVERSATION = [
 class TestSettings:
     def test_a_judge_takes_judge_input(self):
         config = check_metric_config(
-            "NumericJudge", {"judge_input": "trace", "trace_text_max_chars": 5000}
+            "Judge", {"judge_input": "trace", "trace_text_max_chars": 5000}
         )
 
         assert config == {"judge_input": "trace", "trace_text_max_chars": 5000}
@@ -36,9 +36,8 @@ class TestSettings:
     @pytest.mark.parametrize(
         "class_name, config, message",
         [
-            ("NumericJudge", {"judge_input": "spans"}, "judge_input must be one of"),
-            ("CategoricalJudge", {"trace_text_max_chars": 10}, "trace_text_max_chars"),
-            ("ConversationalJudge", {"judge_input": "trace"}, "reads the conversation"),
+            ("Judge", {"judge_input": "spans"}, "judge_input must be one of"),
+            ("Judge", {"trace_text_max_chars": 10}, "trace_text_max_chars"),
             ("GoalAchievementJudge", {"judge_input": "trace"}, "reads the conversation"),
             ("TrajectoryJudge", {"judge_input": "input_output"}, "always reads the trace"),
         ],
@@ -56,7 +55,7 @@ class TestSettings:
                 min_score=0,
                 max_score=1,
                 threshold=1,
-                class_name="NumericJudge",
+                class_name="Judge",
                 config={"judge_input": "everything"},
             )
 

@@ -94,7 +94,7 @@ class TestRescoreScoresTheGoal:
     @pytest.mark.asyncio
     async def test_rescore_uses_penelopes_judge_not_the_listed_one(self):
         listed_goal = _config("Booking Goal", "GoalAchievementJudge")
-        accuracy = _config("Accuracy", "ConversationalJudge")
+        accuracy = _config("Accuracy", "Judge")
         ctx = _ctx(
             stored_outputs={"test-1": _CONVERSATION},
             per_test_metric_configs={"test-1": [listed_goal, accuracy]},
@@ -107,7 +107,7 @@ class TestRescoreScoresTheGoal:
 
         metrics, _, expectations = evaluator.a_evaluate.call_args.args
         assert [(m.name, m.class_name) for m in metrics] == [
-            ("Accuracy", "ConversationalJudge"),
+            ("Accuracy", "Judge"),
             ("Goal Achievement", "GoalAchievementJudge"),
         ]
         assert expectations.instructions == "Be polite"
@@ -128,7 +128,7 @@ class TestRescoreScoresTheGoal:
     async def test_rescore_with_unusable_contract_scores_nothing(self):
         ctx = _ctx(
             stored_outputs={"test-1": _CONVERSATION},
-            per_test_metric_configs={"test-1": [_config("Accuracy", "ConversationalJudge")]},
+            per_test_metric_configs={"test-1": [_config("Accuracy", "Judge")]},
         )
         evaluator = _evaluator()
 
@@ -149,7 +149,7 @@ class TestRescoreScoresTheGoal:
             per_test_metric_configs={
                 "test-1": [
                     _config("Booking Goal", "GoalAchievementJudge"),
-                    _config("Accuracy", "ConversationalJudge"),
+                    _config("Accuracy", "Judge"),
                 ]
             }
         )
@@ -175,11 +175,11 @@ class TestRescoreScoresTheGoal:
 
 def test_default_goal_metric_replaces_a_listed_one():
     configs = with_default_goal_metric(
-        [_config("Booking Goal", "GoalAchievementJudge"), _config("Accuracy", "NumericJudge")]
+        [_config("Booking Goal", "GoalAchievementJudge"), _config("Accuracy", "Judge")]
     )
 
     assert [(c.name, c.class_name) for c in configs] == [
-        ("Accuracy", "NumericJudge"),
+        ("Accuracy", "Judge"),
         ("Goal Achievement", "GoalAchievementJudge"),
     ]
     assert configs[-1].threshold == 0.7

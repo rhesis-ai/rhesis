@@ -19,7 +19,6 @@ from rhesis.backend.app.constants import (
     CODE_METRIC_CODE,
     MetricBackendType,
     MetricConfigKey,
-    MetricType,
 )
 from rhesis.backend.app.crud import metric as metric_crud
 from rhesis.backend.app.database import temporary_project_scope
@@ -172,7 +171,6 @@ def _relabel_on_class_change(update: schemas.MetricUpdate, stored: models.Metric
     if update.class_name is None or to_code == (stored.class_name == CODE_METRIC_CLASS):
         return
     if to_code:
-        update.metric_type = MetricType.CUSTOM_CODE
         update.backend_type = update.backend_type or MetricBackendType.RHESIS
         # What CodeMetric always has: its code says pass or fail.
         update.score_type = ScoreType.NUMERIC
@@ -180,8 +178,6 @@ def _relabel_on_class_change(update: schemas.MetricUpdate, stored: models.Metric
         update.threshold_operator = ThresholdOperator.GREATER_THAN_OR_EQUAL
         update.categories = update.passing_categories = None
         return
-    if update.metric_type in (None, MetricType.CUSTOM_CODE):
-        update.metric_type = MetricType.CUSTOM_PROMPT
     code_keys = (CODE_METRIC_CODE, MetricConfigKey.CODE_REVIEW.value)
     config = update.config if update.config is not None else stored.config or {}
     update.config = {key: value for key, value in config.items() if key not in code_keys}
@@ -343,7 +339,6 @@ def generate_metric(
         )
         # Without a proposed target, the metric gets its default one.
         metric_data, warnings = build_generated_metric(generated, endpoint, report)
-        metric_data.metric_type = MetricType.CUSTOM_PROMPT
         metric_data.backend_type = MetricBackendType.CUSTOM
         if not metric_data.owner_id:
             metric_data.owner_id = current_user.id

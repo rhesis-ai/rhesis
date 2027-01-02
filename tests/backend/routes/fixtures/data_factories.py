@@ -342,7 +342,7 @@ class MetricDataFactory(BaseDataFactory):
         # Real metrics always have these set (crud/metric.py resolves the string to a
         # type_lookup row); leaving them unset here made every test metric's
         # metric_type_id/backend_type_id NULL, masking N+1s that only fire when populated.
-        data.setdefault("metric_type", MetricType.CUSTOM_PROMPT)
+        data.setdefault("metric_type", MetricType.JUDGE)
         data.setdefault("backend_type", MetricBackendType.RHESIS)
         return data
 

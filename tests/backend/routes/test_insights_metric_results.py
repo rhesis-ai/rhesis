@@ -115,7 +115,7 @@ def results(test_db, test_organization, db_user, db_project, db_status, db_endpo
 @pytest.fixture
 def judge_outage(results, test_db, test_organization, db_user, db_project, db_status):
     """Ten more results in the run: "Helpful" scored eight of them 5.0 and errored on two."""
-    judge = {"backend": "rhesis", "name": "Helpful", "class_name": "NumericJudge"}
+    judge = {"backend": "rhesis", "name": "Helpful", "class_name": "Judge"}
     judged = MetricResultBuilder.success(score=5.0, reason="good", is_successful=True, **judge)
     errored = MetricResultBuilder.error(reason="Error: rate limited", error="rate limited", **judge)
     org = test_organization.id
@@ -145,7 +145,7 @@ def judge_outage(results, test_db, test_organization, db_user, db_project, db_st
 @pytest.fixture
 def mixed_metrics(results, test_db, test_organization, db_project):
     """Metrics that ended each way on production turns, stored as the evaluators store them."""
-    judge = {"backend": "rhesis", "class_name": "NumericJudge"}
+    judge = {"backend": "rhesis", "class_name": "Judge"}
 
     def judged(name, passed):
         return MetricResultBuilder.success(

@@ -38,7 +38,7 @@ class TestDefaultTarget:
         assert MetricCreate(**_payload()).config == {"target": {"on": "turn"}}
 
     def test_a_conversational_metric_judges_the_conversation(self):
-        metric = MetricCreate(**_payload(class_name="ConversationalJudge"))
+        metric = MetricCreate(**_payload(class_name="GoalAchievementJudge"))
         assert metric.config == {"target": {"on": "conversation"}}
 
     def test_a_trajectory_metric_judges_the_run(self):
@@ -61,7 +61,7 @@ class TestDefaultTarget:
 
     def test_a_target_the_metric_cant_take_is_refused(self):
         with pytest.raises(ValidationError, match="can't judge 'turn'"):
-            MetricCreate(**_payload(class_name="ConversationalJudge", config={"target": "turn"}))
+            MetricCreate(**_payload(class_name="GoalAchievementJudge", config={"target": "turn"}))
 
     def test_a_reference_answer_rules_out_the_conversation(self):
         """A conversation has no expected response, so such a metric would never run."""

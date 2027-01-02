@@ -16,14 +16,14 @@ class TestMetricResultBuilderSuccess:
             is_successful=True,
             backend="rhesis",
             name="MyMetric",
-            class_name="NumericJudge",
+            class_name="Judge",
         )
         assert d["score"] == 0.85
         assert d["reason"] == "Score: 0.85"
         assert d["is_successful"] is True
         assert d["backend"] == "rhesis"
         assert d["name"] == "MyMetric"
-        assert d["class_name"] == "NumericJudge"
+        assert d["class_name"] == "Judge"
         assert "error" not in d
         assert "error_type" not in d
 
@@ -48,7 +48,7 @@ class TestMetricResultBuilderSuccess:
             is_successful=True,
             backend="rhesis",
             name="CatJudge",
-            class_name="CategoricalJudge",
+            class_name="Judge",
             reference_score="True",
         )
         assert d["reference_score"] == "True"
@@ -141,7 +141,7 @@ class TestMetricResultBuilderError:
             reason="Evaluation failed: connection error",
             backend="rhesis",
             name="MyMetric",
-            class_name="NumericJudge",
+            class_name="Judge",
             error="connection error",
             error_type="ConnectionError",
         )
@@ -150,7 +150,7 @@ class TestMetricResultBuilderError:
         assert d["is_successful"] is False
         assert d["backend"] == "rhesis"
         assert d["name"] == "MyMetric"
-        assert d["class_name"] == "NumericJudge"
+        assert d["class_name"] == "Judge"
         assert d["error"] == "connection error"
         assert d["error_type"] == "ConnectionError"
 
@@ -175,7 +175,7 @@ class TestMetricResultBuilderTimeout:
         d = MetricResultBuilder.timeout(
             backend="rhesis",
             name="SlowMetric",
-            class_name="NumericJudge",
+            class_name="Judge",
             timeout_seconds=600,
         )
         assert d["score"] == 0.0
@@ -183,7 +183,7 @@ class TestMetricResultBuilderTimeout:
         assert d["is_successful"] is False
         assert d["backend"] == "rhesis"
         assert d["name"] == "SlowMetric"
-        assert d["class_name"] == "NumericJudge"
+        assert d["class_name"] == "Judge"
         assert d["error"] == "Timeout"
         assert d["error_type"] == "TimeoutError"
 

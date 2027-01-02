@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Set, Tupl
 
 from sqlalchemy.orm import Session
 
+from rhesis.backend.app.constants import GOAL_ACHIEVEMENT_CLASS, MetricType
 from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.services.evaluation_settings import (
     resolve_project_evaluation_timeout,
@@ -301,11 +302,11 @@ def default_goal_metric_config() -> MetricConfig:
     )
 
     return MetricConfig(
-        class_name="GoalAchievementJudge",
+        class_name=GOAL_ACHIEVEMENT_CLASS,
         backend="rhesis",
         name=PENELOPE_GOAL_METRIC_KEY,
         score_type="numeric",
-        metric_type="custom-prompt",
+        metric_type=MetricType.JUDGE,
         threshold=DEFAULT_GOAL_ACHIEVEMENT_THRESHOLD,
     )
 

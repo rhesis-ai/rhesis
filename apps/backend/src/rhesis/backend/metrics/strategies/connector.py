@@ -269,7 +269,7 @@ def _connector_verdict(
 
     A numeric score is held to the stored threshold. A category is checked against the stored
     passing categories when the metric has them; otherwise the metric's own bool
-    ``details["is_successful"]`` decides, as a CategoricalJudge sends it.
+    ``details["is_successful"]`` decides, as a judge answering with a category sends it.
     """
     own = details.get("is_successful")
     if isinstance(score, str) and not config.passing_categories and isinstance(own, bool):

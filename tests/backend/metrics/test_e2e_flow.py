@@ -404,7 +404,7 @@ class TestE2EFlow:
         # Create a real RhesisPromptMetric in the database
         metric = models.Metric(
             name="Integration Test Metric",
-            class_name="RhesisPromptMetric",  # Will be split to NumericJudge by adapter
+            class_name="RhesisPromptMetric",  # A class nobody knows
             score_type="numeric",
             threshold=0.7,
             evaluation_prompt="Evaluate the response quality",

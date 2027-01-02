@@ -13,7 +13,7 @@ from rhesis.sdk.models.providers.jev import JevDecisionModel
 
 def _numeric(name="helpfulness"):
     return MetricConfig(
-        class_name="NumericJudge",
+        class_name="Judge",
         backend="rhesis",
         name=name,
         score_type="numeric",
@@ -46,7 +46,7 @@ def test_local_strategy_returns_the_refusal_as_an_error_result():
 @pytest.mark.unit
 def test_a_refusal_never_overwrites_a_result_with_the_same_name():
     categorical = MetricConfig(
-        class_name="CategoricalJudge",
+        class_name="Judge",
         backend="rhesis",
         name="helpfulness",
         score_type="categorical",

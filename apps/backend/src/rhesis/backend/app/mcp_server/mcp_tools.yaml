@@ -1293,7 +1293,7 @@ tools:
       read the trace.
 
       CODE. For a check no rule covers, class_name "CodeMetric" with config
-      {"code", "target"}, metric_type "custom-code", backend_type "rhesis",
+      {"code", "target"}, backend_type "rhesis",
       evaluation_prompt "", score_type "numeric", min_score 0, max_score 1,
       threshold 1 and threshold_operator ">=". code defines evaluate, taking
       only input, output, trace or expectations and no **kwargs, and returns
@@ -1320,7 +1320,7 @@ tools:
       delete_account, at most 20,000 tokens, valid JSON, equals the expected
       answer. Seeded rules already exist ("Response Time", "No Failed Tool
       Calls", "Token Budget", "Exact Match", "Tool Call Trajectory"); check
-      list_metrics before creating one. For a rule send metric_type "rule",
+      list_metrics before creating one. For a rule send
       backend_type "rhesis", score_type "numeric", min_score 0, max_score 1,
       threshold 1, threshold_operator ">=", an evaluation_prompt stating the
       rule in one line (such as "duration_ms <= 5000"), a description and an
@@ -1511,8 +1511,8 @@ tools:
           Explanation".
       metric_type:
         description: >
-          "custom-prompt" for a judge, "rule" for a rule (see RULES in this
-          tool's description). Always include this field.
+          How the metric scores. Leave it out: the platform sets it from the
+          class ("judge", "rule", "code" or "framework").
       backend_type:
         description: >
           "custom" for a judge, "rhesis" for a rule. Always include this

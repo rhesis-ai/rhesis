@@ -66,9 +66,9 @@ class TestOtherFieldsPreservation:
         assert config.name == "My Custom Metric"
 
     def test_class_name_is_preserved(self):
-        metric = _make_metric(class_name="NumericJudge")
+        metric = _make_metric(class_name="Judge")
         config = metric_model_to_config(metric)
-        assert config.class_name == "NumericJudge"
+        assert config.class_name == "Judge"
 
     def test_threshold_is_preserved(self):
         metric = _make_metric(threshold=0.8)

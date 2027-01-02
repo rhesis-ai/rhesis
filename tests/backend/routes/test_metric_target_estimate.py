@@ -349,7 +349,7 @@ class TestEstimate:
         # An SDK function records its parameters; its name says nothing about its calls.
         connection = {"sdk_connection": {"accepted_params": ["output"]}}
         draft = {
-            "class_name": "NumericJudge",
+            "class_name": "Judge",
             "backend_type": "custom",
             "evaluation_examples": json.dumps(connection),
         }
@@ -544,15 +544,15 @@ class TestProductionModel:
 
     def test_a_judge_that_needs_text_is_priced_on_the_text_model(self, monkeypatch):
         name = "openai/gpt-4o-mini"
-        assert self._model(monkeypatch, "NumericJudge") == (name, name)
+        assert self._model(monkeypatch, "Judge") == (name, name)
 
     def test_the_platform_s_model_prices_the_estimate_without_being_named(self, monkeypatch):
-        priced, shown = self._model(monkeypatch, "NumericJudge", metered=True)
+        priced, shown = self._model(monkeypatch, "Judge", metered=True)
         assert (priced, shown) == ("openai/gpt-4o-mini", "Rhesis")
 
     def test_a_categorical_judge_is_priced_on_the_decision_model(self, monkeypatch):
         name = "jev/decider"
-        assert self._model(monkeypatch, "CategoricalJudge", "categorical") == (name, name)
+        assert self._model(monkeypatch, "Judge", "categorical") == (name, name)
 
 
 @pytest.mark.integration
@@ -642,7 +642,7 @@ def test_a_judge_needing_a_reference_answer_asks_no_model():
     from rhesis.sdk.metrics import MetricConfig, Target
 
     config = MetricConfig(
-        name="Matches", class_name="NumericJudge", backend="rhesis", requires_ground_truth=True
+        name="Matches", class_name="Judge", backend="rhesis", requires_ground_truth=True
     )
     rendered = _render(EstimatedMetric(config, 1, "m"), Target(on="turn"), [None, None])
 

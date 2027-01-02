@@ -4,7 +4,7 @@
 # with rhesis.penelope.context but are defined in the backend to avoid pulling the
 # entire penelope → sdk → litellm → gRPC import chain into the Celery
 # main process at autodiscovery time (gRPC is not fork-safe).
-from rhesis.backend.app.constants import ConversationSummaryKey
+from rhesis.backend.app.constants import GOAL_ACHIEVEMENT_CLASS, ConversationSummaryKey
 
 CONVERSATION_SUMMARY_KEY = ConversationSummaryKey.SUMMARY.value
 PENELOPE_MESSAGE_KEY = ConversationSummaryKey.MESSAGE.value
@@ -16,7 +16,7 @@ TURN_TOOL_CALLS_KEY = "tool_calls"
 # Metric class names that Penelope evaluates internally.
 # These must be excluded from the post-execution metric pass to avoid
 # double-counting.
-PENELOPE_EVALUATED_METRICS = frozenset({"GoalAchievementJudge"})
+PENELOPE_EVALUATED_METRICS = frozenset({GOAL_ACHIEVEMENT_CLASS})
 
 # The test_metrics key Penelope stores its goal verdict under on every live
 # multi-turn test: its default judge's name, "goal_achievement", title-cased

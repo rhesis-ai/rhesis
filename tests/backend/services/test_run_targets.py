@@ -23,7 +23,7 @@ from rhesis.backend.metrics.metric_config import metric_model_to_config
 SAVED = {"target": {"on": "turn"}, "judge_input": "trace"}
 
 
-def _metric(db, organization_id, user_id, *, class_name="NumericJudge", config=None):
+def _metric(db, organization_id, user_id, *, class_name="Judge", config=None):
     metric = models.Metric(
         name=f"Relevance {uuid.uuid4().hex[:6]}",
         class_name=class_name,

@@ -387,7 +387,7 @@ class TestReportFindings:
         assert (by_name["Tone judge"]["passed"], by_name["Tone judge"]["failed"]) == (1, 1)
         assert by_name["Format check"]["pass_rate"] == 100.0
         # No metric records for these names: they default to LLM judges.
-        assert {m["kind"] for m in groups[0]["metrics"]} == {"llm"}
+        assert {m["kind"] for m in groups[0]["metrics"]} == {"judge"}
         # Weakest metric first.
         assert groups[0]["metrics"][0]["name"] == "Tone judge"
 

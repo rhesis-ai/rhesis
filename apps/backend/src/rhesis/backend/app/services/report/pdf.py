@@ -287,7 +287,20 @@ def run_rate_spread(runs: List[Dict[str, Any]]) -> Optional[str]:
     return f"{kit.pass_rate_text(min(rates))} to {kit.pass_rate_text(max(rates))}"
 
 
-METRIC_KINDS = {"llm": "LLM", "jev": "JEV", "code": "Code"}
+METRIC_KINDS = {
+    "judge": "LLM-as-a-Judge",
+    "rule": "Rule-based check",
+    "code": "Custom code",
+    "framework": "Framework",
+    # Only in older saved reports.
+    "llm": "LLM",
+    "jev": "JEV",
+}
+
+
+def metric_kind(metric: Dict[str, Any]) -> str:
+    label = METRIC_KINDS.get(metric["kind"], metric["kind"])
+    return f"{label} (JEV)" if metric.get("jev") else label
 
 
 def _metric_results(metrics: Dict[str, Any]) -> List[Any]:
@@ -305,7 +318,7 @@ def _metric_results(metrics: Dict[str, Any]) -> List[Any]:
             rows.append(
                 [
                     metric["name"],
-                    METRIC_KINDS.get(metric["kind"], metric["kind"]),
+                    metric_kind(metric),
                     metric["passed"],
                     metric["failed"],
                     metric.get("not_applicable", 0),
@@ -315,14 +328,13 @@ def _metric_results(metrics: Dict[str, Any]) -> List[Any]:
     return [
         *kit.heading(
             "Metrics by requirement",
-            "How each metric judged the requirement's results. LLM: an LLM judge. "
-            "JEV: a classifier with a Jev model. Code: a code check. "
-            "Not applicable: the metric had nothing to judge.",
+            "How each metric judged the requirement's results. JEV marks a judge that uses a Jev "
+            "decision model. Not applicable: the metric had nothing to judge.",
         ),
         kit.data_table(
             ["Requirement / metric", "Kind", "Passed", "Failed", "Not applicable", "Pass rate"],
             rows,
-            widths=[0.42, 0.1, 0.11, 0.1, 0.15, 0.12],
+            widths=[0.32, 0.22, 0.1, 0.09, 0.15, 0.12],
             right=[2, 3, 4, 5],
             bold_rows=bold,
             indent_rows=indent,

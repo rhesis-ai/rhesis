@@ -3,7 +3,7 @@ import inspect
 import logging
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
-from rhesis.backend.app.constants import NOT_SETTINGS, MetricConfigKey
+from rhesis.backend.app.constants import GOAL_ACHIEVEMENT_CLASS, NOT_SETTINGS, MetricConfigKey
 from rhesis.backend.app.models.metric import Metric as MetricModel
 from rhesis.backend.app.schemas.metric_types import ScoreType
 from rhesis.backend.metrics.inputs import EvaluationInputs
@@ -102,7 +102,7 @@ def _default_threshold_for(metric: MetricModel) -> float:
         DEFAULT_GOAL_ACHIEVEMENT_THRESHOLD,
     )
 
-    if (getattr(metric, "class_name", "") or "") == "GoalAchievementJudge":
+    if (getattr(metric, "class_name", "") or "") == GOAL_ACHIEVEMENT_CLASS:
         return DEFAULT_GOAL_ACHIEVEMENT_THRESHOLD
     return _DEFAULT_NUMERIC_THRESHOLD
 

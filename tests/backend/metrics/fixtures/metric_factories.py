@@ -67,7 +67,7 @@ class MetricConfigFactory:
         """
         config = {
             "name": "Pass/Fail Metric",
-            "class_name": "CategoricalJudge",
+            "class_name": "Judge",
             "backend": "rhesis",
             "description": "Categorical pass/fail evaluation",
             "parameters": {
@@ -127,7 +127,7 @@ class RhesisMetricConfigFactory:
     @classmethod
     def prompt_metric_binary(cls, **overrides) -> Dict[str, Any]:
         """
-        DEPRECATED: Create CategoricalJudge metric (formerly binary).
+        DEPRECATED: Create Judge metric (formerly binary).
         Binary metrics have been migrated to categorical.
         """
         return MetricConfigFactory.binary_config(**overrides)

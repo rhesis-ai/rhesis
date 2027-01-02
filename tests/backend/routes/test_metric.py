@@ -831,7 +831,7 @@ class TestMetricGenerate(MetricTestMixin, BaseEntityTests):
         if data.get("backend_type"):
             assert data["backend_type"]["type_value"] == "custom"
         if data.get("metric_type"):
-            assert data["metric_type"]["type_value"] == "custom-prompt"
+            assert data["metric_type"]["type_value"] == "judge"
 
         metric_factory.client.delete(self.endpoints.remove(data["id"]))
 
@@ -1027,7 +1027,7 @@ class TestJudgeSettings(MetricTestMixin):
     """A judge's reading and target, as an SDK push and the metric page send them."""
 
     def _judge(self, metric_factory, config):
-        data = {**self.get_minimal_data(), "class_name": "NumericJudge", "config": config}
+        data = {**self.get_minimal_data(), "class_name": "Judge", "config": config}
         return metric_factory.create(data)
 
     def _put(self, metric_factory, metric, config):

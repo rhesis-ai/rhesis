@@ -29,9 +29,7 @@ from tests.backend.fixtures.metric_results import write_pending_metric_rows
 
 def _metric(db, org_id, user_id, *, name, target="turn", class_name="AccuracyMetric"):
     backend_type = get_or_create_type_lookup(db, "BackendType", "rhesis", str(org_id), str(user_id))
-    metric_type = get_or_create_type_lookup(
-        db, "MetricType", "custom-prompt", str(org_id), str(user_id)
-    )
+    metric_type = get_or_create_type_lookup(db, "MetricType", "judge", str(org_id), str(user_id))
     metric = models.Metric(
         config={"target": {"on": target}},
         name=name,
@@ -116,7 +114,7 @@ def verdict_matrix_setup(test_db: Session, test_organization, db_user, db_endpoi
         test_db, "BackendType", "rhesis", str(org_id), str(user_id)
     )
     metric_type = get_or_create_type_lookup(
-        test_db, "MetricType", "custom-prompt", str(org_id), str(user_id)
+        test_db, "MetricType", "judge", str(org_id), str(user_id)
     )
 
     metric = models.Metric(
@@ -230,7 +228,7 @@ def two_requirement_setup(test_db: Session, test_organization, db_user, db_endpo
         test_db, "BackendType", "rhesis", str(org_id), str(user_id)
     )
     metric_type = get_or_create_type_lookup(
-        test_db, "MetricType", "custom-prompt", str(org_id), str(user_id)
+        test_db, "MetricType", "judge", str(org_id), str(user_id)
     )
 
     groups = {}

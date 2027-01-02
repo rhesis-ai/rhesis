@@ -257,7 +257,7 @@ def _local_strategy_result(score, reason: str) -> dict:
         is_successful=False,
         backend="rhesis",
         name="Metric",
-        class_name="CategoricalJudge",
+        class_name="Judge",
     )
     assert "error" not in result, "the premise of these tests"
     return result

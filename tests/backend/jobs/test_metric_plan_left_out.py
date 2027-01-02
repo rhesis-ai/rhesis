@@ -12,7 +12,7 @@ def _metric(name, target=None, ground_truth=False):
     return SimpleNamespace(
         id=uuid.uuid4(),
         name=name,
-        class_name="NumericJudge",
+        class_name="Judge",
         backend="rhesis",
         target={"on": target} if target else None,
         requires_ground_truth=ground_truth,

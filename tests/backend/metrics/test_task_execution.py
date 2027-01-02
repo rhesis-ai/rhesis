@@ -201,13 +201,13 @@ class TestTaskExecution:
             test_db, "BackendType", "rhesis", test_org_id, authenticated_user_id
         )
         metric_type = get_or_create_type_lookup(
-            test_db, "MetricType", "custom-prompt", test_org_id, authenticated_user_id
+            test_db, "MetricType", "judge", test_org_id, authenticated_user_id
         )
 
         # Create an execution-time metric
         execution_metric = models.Metric(
             name="Execution Metric",
-            class_name="NumericJudge",
+            class_name="Judge",
             score_type="numeric",
             backend_type_id=backend_type.id,
             metric_type_id=metric_type.id,
@@ -293,13 +293,13 @@ class TestTaskExecution:
             test_db, "BackendType", "rhesis", test_org_id, authenticated_user_id
         )
         metric_type = get_or_create_type_lookup(
-            test_db, "MetricType", "custom-prompt", test_org_id, authenticated_user_id
+            test_db, "MetricType", "judge", test_org_id, authenticated_user_id
         )
 
         # Create a test set metric
         test_set_metric = models.Metric(
             name="Test Set Metric",
-            class_name="CategoricalJudge",
+            class_name="Judge",
             score_type="categorical",
             backend_type_id=backend_type.id,
             metric_type_id=metric_type.id,
@@ -313,7 +313,7 @@ class TestTaskExecution:
         # Create an execution-time metric
         execution_metric = models.Metric(
             name="Execution Override Metric",
-            class_name="NumericJudge",
+            class_name="Judge",
             score_type="numeric",
             backend_type_id=backend_type.id,
             metric_type_id=metric_type.id,
@@ -391,13 +391,13 @@ class TestTaskExecution:
             test_db, "BackendType", "rhesis", test_org_id, authenticated_user_id
         )
         metric_type = get_or_create_type_lookup(
-            test_db, "MetricType", "custom-prompt", test_org_id, authenticated_user_id
+            test_db, "MetricType", "judge", test_org_id, authenticated_user_id
         )
 
         # Create a test set metric
         test_set_metric = models.Metric(
             name="Test Set Override Metric",
-            class_name="CategoricalJudge",
+            class_name="Judge",
             score_type="categorical",
             backend_type_id=backend_type.id,
             metric_type_id=metric_type.id,
@@ -451,13 +451,13 @@ class TestTaskExecution:
             test_db, "BackendType", "rhesis", test_org_id, authenticated_user_id
         )
         metric_type = get_or_create_type_lookup(
-            test_db, "MetricType", "custom-prompt", test_org_id, authenticated_user_id
+            test_db, "MetricType", "judge", test_org_id, authenticated_user_id
         )
 
         # Create Metric models
         metric1 = models.Metric(
             name="Test Metric 1",
-            class_name="NumericJudge",
+            class_name="Judge",
             score_type="numeric",
             backend_type_id=backend_type.id,
             metric_type_id=metric_type.id,
@@ -466,7 +466,7 @@ class TestTaskExecution:
         )
         metric2 = models.Metric(
             name="Test Metric 2",
-            class_name="CategoricalJudge",
+            class_name="Judge",
             score_type="categorical",
             categories=["pass", "fail"],
             passing_categories=["pass"],
@@ -497,13 +497,13 @@ class TestTaskExecution:
             test_db, "BackendType", "rhesis", test_org_id, authenticated_user_id
         )
         metric_type = get_or_create_type_lookup(
-            test_db, "MetricType", "custom-prompt", test_org_id, authenticated_user_id
+            test_db, "MetricType", "judge", test_org_id, authenticated_user_id
         )
 
         # Create valid metric
         valid_metric = models.Metric(
             name="Valid Metric",
-            class_name="NumericJudge",
+            class_name="Judge",
             score_type="numeric",
             backend_type_id=backend_type.id,
             metric_type_id=metric_type.id,
@@ -725,7 +725,7 @@ class TestTaskExecution:
         metric_type = get_or_create_type_lookup(
             test_db,
             type_name="metric_type",
-            type_value="custom-prompt",
+            type_value="judge",
             organization_id=test_org_id,
             user_id=authenticated_user_id,
         )

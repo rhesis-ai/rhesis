@@ -114,7 +114,6 @@ def get_or_create_garak_metric(
         class_name=GARAK_METRIC_CLASS_NAME,
         config={"target": {"on": "turn"}},  # Garak detectors judge one response
         backend_type=MetricBackendType.GARAK,  # Will be converted to backend_type_id by CRUD
-        metric_type="framework",  # Will be converted to metric_type_id by CRUD
         owner_id=user_uuid,
     )
 

@@ -31,7 +31,7 @@ def metric(test_db, test_organization, authenticated_user, first_root):
         scope_to_project(test_db, first_root.project_id)
         created = models.Metric(
             name=name,
-            class_name="NumericJudge",
+            class_name="Judge",
             evaluation_prompt="p",
             score_type="numeric",
             organization_id=test_organization.id,

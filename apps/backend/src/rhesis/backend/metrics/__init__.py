@@ -20,12 +20,10 @@ from rhesis.backend.metrics.score_evaluator import ScoreEvaluator
 from rhesis.backend.metrics.utils import diagnose_invalid_metric
 from rhesis.sdk.metrics import (
     BaseMetric,
-    CategoricalJudge,
+    Judge,
     MetricConfig,
     MetricFactory,
     MetricResult,
-    # Native metrics (renamed)
-    NumericJudge,
 )
 
 __all__ = [
@@ -43,8 +41,7 @@ __all__ = [
     "MetricConfig",
     "MetricResult",
     "MetricFactory",
-    "NumericJudge",
-    "CategoricalJudge",
+    "Judge",
     "DeepEvalAnswerRelevancy",
     "DeepEvalFaithfulness",
     "DeepEvalContextualPrecision",
