@@ -24,7 +24,7 @@ IMAGES=(rhesis-backend rhesis-worker rhesis-frontend rhesis-docs rhesis-polyphem
 DOCKER_CONFIG="$(mktemp -d)"
 export DOCKER_CONFIG
 trap 'rm -rf "$DOCKER_CONFIG"' EXIT
-crane auth login "${SRC_REGISTRY%%/*}" -u oauth2accesstoken --password-stdin <<<"$ACCESS_TOKEN" > /dev/null
+crane auth login "${DST_REGISTRY%%/*}" -u oauth2accesstoken --password-stdin <<<"$ACCESS_TOKEN" > /dev/null
 
 for img in "${IMAGES[@]}"; do
   src="$SRC_REGISTRY/${img#rhesis-}:sha-$TAG"
