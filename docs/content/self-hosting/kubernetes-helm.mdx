@@ -411,19 +411,9 @@ Each release publishes `ghcr.io/rhesis-ai/{backend,worker,frontend,chatbot,code-
 The chart pulls these images. Its tags default to its `appVersion`, which is the release it shipped
 with, so a `deploy` branch on a release tag runs that release with nothing to set.
 
-`docs`, `polyphemus`, `otelCollector` and `telemetryProcessor` have no release image. The Docker
-Compose setup runs without them too. Disable them:
-
-<CodeBlock filename="charts/rhesis/values-customer.yaml" language="yaml">
-{`docs:
-  enabled: false
-polyphemus:
-  enabled: false
-otelCollector:
-  enabled: false
-telemetryProcessor:
-  enabled: false`}
-</CodeBlock>
+`docs`, `polyphemus`, `otelCollector` and `telemetryProcessor` have no release image, so they are off
+by default. The Docker Compose setup runs without them too. To run them, see
+[Enabling the rest](#enabling-the-rest).
 
 ## Choose your database/cache strategy
 

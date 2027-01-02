@@ -463,7 +463,7 @@ chatbot:
 # Polyphemus
 # ---------------------------------------------------------------------------
 polyphemus:
-  enabled: true
+  enabled: false  # releases publish no image for it
   image:
     repository: polyphemus
     tag: ""
@@ -516,7 +516,7 @@ polyphemus:
 # OTel Collector (custom image apps/otel-collector — OTLP in, export to processor)
 # ---------------------------------------------------------------------------
 otelCollector:
-  enabled: true
+  enabled: false  # releases publish no image for it
   image:
     repository: otel-collector
     tag: ""
@@ -555,7 +555,7 @@ otelCollector:
 # Telemetry Processor (gRPC ingest → analytics DB)
 # ---------------------------------------------------------------------------
 telemetryProcessor:
-  enabled: true
+  enabled: false  # releases publish no image for it
   image:
     repository: telemetry-processor
     tag: ""
@@ -609,7 +609,7 @@ codeRunner:
 # Docs
 # ---------------------------------------------------------------------------
 docs:
-  enabled: true
+  enabled: false  # releases publish no image for it
   image:
     repository: docs
     tag: ""
