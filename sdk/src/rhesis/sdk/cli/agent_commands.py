@@ -185,6 +185,12 @@ def _summary_lines(summary: dict[str, Any]) -> list[str]:
             f"Held out: {held_out['passed']} of {held_out['of']} conversations passed "
             f"({counted(held_out['tests'], 'test')}; which ones failed is not shown)"
         )
+    mixed = summary.get("mixed_tests") or {}
+    named = mixed.get("tests", [])
+    for test in named:
+        lines.append(f"Flaky: {test['test']} failed in {test['failed']} of {test['of']} trials")
+    if (more := mixed.get("count", 0) - len(named)) > 0:
+        lines.append(f"Flaky: {counted(more, 'more test')}")
     for metric in summary.get("metrics", []):
         skipped = metric.get("not_applicable")
         rest = f" (not applicable to {skipped} more)" if skipped else ""
@@ -353,7 +359,7 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 def _run(args: argparse.Namespace, say: Callable[[str], None], started_agent: bool) -> int:
     api = Api()
-    body: dict[str, Any] = {"repeats": args.repeats, **_test_set_to_run(api, args)}
+    body: dict[str, Any] = {"trials": args.trials, **_test_set_to_run(api, args)}
     if args.dev:
         body["dev"] = True
     if args.function is not None:
@@ -488,7 +494,7 @@ def register(sub: argparse._SubParsersAction) -> None:
         "Rhesis (default: the only file, else this branch's own test set)",
     )
     p.add_argument("--function", help="the @endpoint function (default: the only one served)")
-    p.add_argument("--repeats", type=int, default=3, help="times each test plays (1 to 10)")
+    p.add_argument("--trials", type=int, default=3, help="times each test plays (1 to 10)")
     p.add_argument("--tag", action="append", default=[], help="run only tests with this tag")
     probes = p.add_mutually_exclusive_group()
     probes.add_argument(

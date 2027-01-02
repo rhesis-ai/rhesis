@@ -32,7 +32,7 @@ STARTED = {
 }
 COMPARED = {
     "verdict": "better",
-    "baseline": {"id": "r-0", "kind": "previous", "repeats": 3},
+    "baseline": {"id": "r-0", "kind": "previous", "trials": 3},
     "tests_matched": 2,
     "metrics": [
         {
@@ -53,7 +53,7 @@ DONE = {
         "status": "completed",
         "origin": "local",
         "tests": 2,
-        "repeats": 3,
+        "trials": 3,
         "minutes": 0.5,
         "cost_usd": 0.02,
     },
@@ -96,8 +96,8 @@ def test_run_needs_no_ids_and_prints_the_verdict(api, api_key, capsys, monkeypat
 
     assert main(["run"]) == 0
 
-    # The test set and function are this branch's own; repeats default to 3.
-    assert api.calls("POST", "/dev_work/runs")[0].json == {"repeats": 3}
+    # The test set and function are this branch's own; trials default to 3.
+    assert api.calls("POST", "/dev_work/runs")[0].json == {"trials": 3}
     assert api.calls("POST", "/test_runs/r-1/comparisons")[0].json == {"baseline": "auto"}
     out = capsys.readouterr().out
     assert "Test set: Refunds (2 tests)" in out
@@ -227,10 +227,10 @@ def test_run_passes_what_is_named(api, api_key, monkeypatch):
     _finished(api, monkeypatch)
     args = ["run", "--test-set", "ts", "--function", "handle"]
 
-    assert main([*args, "--repeats", "5"]) == 0
+    assert main([*args, "--trials", "5"]) == 0
 
     assert api.calls("POST", "/dev_work/runs")[0].json == {
-        "repeats": 5,
+        "trials": 5,
         "test_set_id": "ts",
         "function": "handle",
     }
@@ -475,6 +475,14 @@ def test_summary_shows_a_warning_that_names_no_probe(api, api_key, capsys):
     api.route("GET", "/test_runs/r-1/summary", Reply(body={**DONE, "warnings": [warning]}))
     assert main(["summary", "r-1"]) == 0
     assert "Warning agent_steps_missing: Trace the agent's steps." in capsys.readouterr().out
+
+
+def test_the_summary_names_the_flaky_tests():
+    mixed = {"count": 3, "tests": [{"test": "Where is my order?", "failed": 1, "of": 3}]}
+    out = agent_commands._summary_lines({**DONE, "mixed_tests": mixed})
+
+    assert "Flaky: Where is my order? failed in 1 of 3 trials" in out
+    assert "Flaky: 2 more tests" in out
 
 
 def test_the_summary_names_the_metrics_that_judged_nothing():

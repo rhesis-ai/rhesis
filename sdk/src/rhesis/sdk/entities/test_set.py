@@ -317,6 +317,7 @@ class TestSet(BaseEntity):
         environment: Optional[str] = None,
         tests_tagged: Optional[List[str]] = None,
         tests_tagged_match: Union[str, TagMatch] = TagMatch.ANY,
+        trials: int = 1,
     ) -> Dict[str, Any]:
         """Build the request body for the execute endpoint."""
         resolved_mode = ExecutionMode.from_string(mode)
@@ -325,6 +326,8 @@ class TestSet(BaseEntity):
                 "execution_mode": resolved_mode.value,
             },
         }
+        if trials != 1:
+            body["execution_options"]["trials"] = trials
         if metrics:
             body["metrics"] = self._resolve_metrics(metrics)
         if reference_test_run_id:
@@ -439,6 +442,7 @@ class TestSet(BaseEntity):
         environment: Optional[str] = None,
         tests_tagged: Optional[List[str]] = None,
         tests_tagged_match: Union[str, TagMatch] = TagMatch.ANY,
+        trials: int = 1,
     ) -> Optional[Dict[str, Any]]:
         """Execute the test set against the given endpoint.
 
@@ -476,6 +480,8 @@ class TestSet(BaseEntity):
                 ``tests_tagged``; ``"all"`` runs only the tests carrying every one.
             tests_tagged: Optional tag names. Only the tests carrying any of
                 them run; omit to run every test in the set.
+            trials: How often each test plays, 1 (default) to 10. One failed trial
+                fails the test, and each trial counts as a test execution.
 
         Returns:
             Dict containing the execution submission response.
@@ -499,6 +505,8 @@ class TestSet(BaseEntity):
             >>> result = test_set.execute(endpoint, experiment_id="<uuid>")
             >>> # Only the tests tagged "smoke"
             >>> result = test_set.execute(endpoint, tests_tagged=["smoke"])
+            >>> # Each test three times
+            >>> result = test_set.execute(endpoint, trials=3)
         """
         if not self.id:
             raise ValueError("Test set ID must be set before executing")
@@ -530,6 +538,7 @@ class TestSet(BaseEntity):
             environment=environment,
             tests_tagged=tests_tagged,
             tests_tagged_match=tests_tagged_match,
+            trials=trials,
         )
         client = APIClient()
         return client.send_request(
@@ -1825,6 +1834,7 @@ class TestSets(BaseCollection):
         evaluation_model_id: Optional[str] = None,
         tests_tagged: Optional[List[str]] = None,
         tests_tagged_match: Union[str, TagMatch] = TagMatch.ANY,
+        trials: int = 1,
     ) -> Optional[Dict[str, Any]]:
         """Run several test sets, or every set carrying a tag, as one batch.
 
@@ -1843,7 +1853,7 @@ class TestSets(BaseCollection):
             experiments: ``Experiment`` objects (their latest version runs) or dicts with
                 ``"experiment_id"`` and optional ``"version"``. Each set runs once per entry.
             mode, metrics, execution_model_id, evaluation_model_id, tests_tagged,
-                tests_tagged_match: As in ``TestSet.execute``, shared by every run.
+                tests_tagged_match, trials: As in ``TestSet.execute``, shared by every run.
 
         Returns:
             Dict with ``batch_id``, one member per run started, and ``skipped``: the sets
@@ -1862,6 +1872,7 @@ class TestSets(BaseCollection):
             evaluation_model_id=evaluation_model_id,
             tests_tagged=tests_tagged,
             tests_tagged_match=tests_tagged_match,
+            trials=trials,
         )
         body: Dict[str, Any] = {"endpoint_id": str(endpoint.id), "run_settings": run_settings}
         if tag is not None:

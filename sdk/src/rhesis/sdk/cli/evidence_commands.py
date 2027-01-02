@@ -39,7 +39,7 @@ def _group_lines(group: dict[str, Any]) -> list[str]:
         reason = f"  {sample['reason']}" if sample.get("reason") else ""
         span = f" span {sample['span_id']}" if sample.get("span_id") else ""
         lines.append(
-            f"  sample: {sample.get('test')} (repeat {sample.get('repeat')}) "
+            f"  sample: {sample.get('test')} (trial {sample.get('trial')}) "
             f"trace {sample.get('trace_id')}{span}{reason}"
         )
         if sample.get("reply"):
@@ -84,7 +84,7 @@ def cmd_replies(args: argparse.Namespace) -> None:
     query = urlencode({"skip": args.skip, "limit": REPLIES_PAGE_SIZE})
     replies = Api().request("GET", f"/test_runs/{args.run_id}/replies?{query}")
     lines = [
-        f"{r.get('verdict') or 'error'}  {r['test']} (repeat {r['repeat']}) "
+        f"{r.get('verdict') or 'error'}  {r['test']} (trial {r['trial']}) "
         f"trace {r.get('trace_id') or 'none'}\n  {r.get('reply') or '(no reply)'}"
         for r in replies
     ]
@@ -119,7 +119,7 @@ def _explanation_lines(explanation: dict[str, Any]) -> list[str]:
     if by_model.get("summary"):
         lines.append(f"    {by_model['summary']}")
     lines += [
-        f"    - {one['what']}: {one['failing']} failing tries, {one['passing']} passing tries of "
+        f"    - {one['what']}: {one['failing']} failing trials, {one['passing']} passing trials of "
         "the same tests"
         for one in found
     ]
@@ -142,6 +142,8 @@ def comparison_lines(result: dict[str, Any]) -> list[str]:
         f"Verdict: {result.get('verdict')} against {baseline.get('kind')} run "
         f"{baseline.get('id')}{branch} ({counted(result.get('tests_matched'), 'test')} matched)"
     ]
+    if max((result.get("run") or {}).get("trials", 1), baseline.get("trials", 1)) > 1:
+        lines.append("  The rates below are shares of trials, not of tests.")
     if only_one := result.get("tests_only_in_one"):
         lines.append(
             f"  {counted(only_one, 'test')} ran in only one of the two runs, so this says nothing "

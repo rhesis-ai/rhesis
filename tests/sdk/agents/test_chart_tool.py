@@ -75,6 +75,24 @@ async def test_chart_carries_the_query_rows_and_measure_kinds():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("query", "error"),
+    [
+        ("entity=test_result", "query must be an object"),
+        ({**BAR["query"], "filters": "test_run_ids=[r1]"}, "query.filters must be an object"),
+    ],
+)
+async def test_text_instead_of_an_object_is_refused(query, error):
+    """Dropping text filters would chart every run as if it were the one asked for."""
+    tool, calls = _tool(TOPIC_ROWS)
+
+    result = await tool.execute(**{**BAR, "query": query})
+
+    assert not result.success and error in result.error
+    assert calls == []
+
+
+@pytest.mark.asyncio
 async def test_summary_gives_the_real_labels_and_values():
     """Without them the model narrated invented category names beside the real chart."""
     tool, _ = _tool(TOPIC_ROWS)

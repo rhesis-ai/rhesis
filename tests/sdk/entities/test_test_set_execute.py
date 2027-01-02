@@ -113,6 +113,16 @@ class TestExecute:
         assert body["tests_tagged"] == ["smoke", "billing"]
         assert "tests_tagged" not in body["execution_options"]
 
+    @patch("requests.request")
+    def test_execute_with_trials(self, mock_request, test_set, endpoint):
+        """How often each test plays is sent only when asked for."""
+        mock_request.return_value = MagicMock(json=MagicMock(return_value={}))
+
+        for trials, sent in ((1, None), (3, 3)):
+            test_set.execute(endpoint, trials=trials)
+            options = mock_request.call_args.kwargs["json"]["execution_options"]
+            assert options.get("trials") == sent
+
     def test_execute_invalid_mode_raises(self, test_set, endpoint):
         """Invalid execution mode raises ValueError."""
         with pytest.raises(ValueError, match="Invalid execution mode"):

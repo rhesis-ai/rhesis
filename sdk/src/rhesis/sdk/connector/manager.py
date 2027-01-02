@@ -615,7 +615,7 @@ class ConnectorManager:
             context = ProbeContext(
                 test_run_id=str(probe_msg.context.get("test_run_id", "")),
                 test_id=str(probe_msg.context.get("test_id", "")),
-                repeat_index=int(probe_msg.context.get("repeat_index") or 0),
+                trial_index=int(probe_msg.context.get("trial_index") or 0),
                 phase=ProbePhase(probe_msg.phase),
             )
         except (TypeError, ValueError) as e:

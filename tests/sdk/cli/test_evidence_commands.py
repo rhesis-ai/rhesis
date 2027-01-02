@@ -16,16 +16,16 @@ GROUP = {
     "what": "orders/G7.refunds: (none) -> 2",
     "where": "agent.py:42 handle",
     "samples": [
-        {"test": "Refund G7", "repeat": 0, "trace_id": "t" * 32, "span_id": "s" * 16},
+        {"test": "Refund G7", "trial": 0, "trace_id": "t" * 32, "span_id": "s" * 16},
     ],
 }
 COMPARISON = {
     "comparison_id": "c-1",
-    "run": {"id": "r-2", "repeats": 2},
-    "baseline": {"id": "r-1", "kind": "previous", "repeats": 2},
+    "run": {"id": "r-2", "trials": 2},
+    "baseline": {"id": "r-1", "kind": "previous", "trials": 2},
     "verdict": "not_distinguishable",
     "method": "Paired sign-flip test on per-test pass rates (8 matched tests).",
-    "runs_needed": "Run the new code again with repeats=6.",
+    "runs_needed": "Run the new code again with trials=6.",
     "tests_matched": 8,
     "metrics": [
         {
@@ -93,14 +93,14 @@ def test_a_full_page_of_groups_says_how_to_see_more(api, api_key, capsys):
 
 
 def test_replies_print_the_verdict_and_the_reply(api, api_key, capsys):
-    reply = {"test": "Refund G7", "repeat": 0, "verdict": "pass", "reply": "Done.", "trace_id": "t"}
-    errored = {"test": "Refund G8", "repeat": 0}
+    reply = {"test": "Refund G7", "trial": 0, "verdict": "pass", "reply": "Done.", "trace_id": "t"}
+    errored = {"test": "Refund G8", "trial": 0}
     api.route("GET", "/test_runs/r-1/replies", Reply(body=[reply, errored] * 10))
     assert main(["replies", "r-1", "--skip", "20"]) == 0
     assert api.calls("GET", "/test_runs/r-1/replies")[0].query == {"skip": "20", "limit": "20"}
     out = capsys.readouterr().out
-    assert "pass  Refund G7 (repeat 0) trace t\n  Done." in out
-    assert "error  Refund G8 (repeat 0) trace none\n  (no reply)" in out
+    assert "pass  Refund G7 (trial 0) trace t\n  Done." in out
+    assert "error  Refund G8 (trial 0) trace none\n  (no reply)" in out
     assert "add --skip 40" in out and "None" not in out
 
 
@@ -128,7 +128,10 @@ def test_a_comparison_prints_the_verdict_method_and_runs_needed():
     out = "\n".join(comparison_lines(COMPARISON)) + "\n"
     assert "Verdict: not_distinguishable against previous run r-1" in out
     assert "1.0 to 0.857 (noise +/- 0.143, p 0.5)" in out
-    assert "Runs needed: Run the new code again with repeats=6." in out
+    assert "Runs needed: Run the new code again with trials=6." in out
+    assert "shares of trials, not of tests" in out
+    once = comparison_lines({**COMPARISON, "run": {"trials": 1}, "baseline": {"trials": 1}})
+    assert "shares of trials" not in "\n".join(once)
     assert "Agent cost per conversation: 0.002 to 0.001 USD: better" in out
     assert "Seconds per conversation: 0.38 to 0.52\n" in out
 
@@ -167,8 +170,8 @@ def test_a_comparison_says_what_goes_together_with_the_failures():
     start = lines.index("  What goes together with the failures:")
     assert lines[start + 1 : start + 4] == [
         "    The agent cuts off the prefix.",
-        "    - `find` was empty: 9 of 9 failing tries, 0 of 9 passing tries of the same tests",
-        "    - No prefix: 8 of 9 failing tries, 1 of 9 passing tries of the same tests",
+        "    - `find` was empty: 9 of 9 failing trials, 0 of 9 passing trials of the same tests",
+        "    - No prefix: 8 of 9 failing trials, 1 of 9 passing trials of the same tests",
     ]
 
 

@@ -1,4 +1,4 @@
-"""The connector reports its code state, and tests know their repeat."""
+"""The connector reports its code state, and tests know their trial."""
 
 from unittest.mock import AsyncMock, MagicMock
 
@@ -55,12 +55,12 @@ async def test_code_state_failure_never_blocks_a_result(manager, monkeypatch):
     assert "git exploded" in sent["code"]["error"]
 
 
-def _context(repeat=2):
+def _context(trial=2):
     return {
         FIELDS.TEST_RUN_ID: "run-1",
         FIELDS.TEST_ID: "test-1",
         FIELDS.TEST_CONFIGURATION_ID: "cfg-1",
-        FIELDS.REPEAT_INDEX: repeat,
+        FIELDS.TRIAL_INDEX: trial,
     }
 
 
@@ -84,20 +84,20 @@ async def test_current_test_inside_a_test(disable_tracing):
 
     assert result["status"] == "success"
     test = seen["test"]
-    assert (test.test_run_id, test.test_id, test.repeat_index) == ("run-1", "test-1", 2)
+    assert (test.test_run_id, test.test_id, test.trial_index) == ("run-1", "test-1", 2)
     assert test.tag == "run-1:test-1:2"
     assert current_test() is None
 
 
-def test_span_gets_repeat_attribute():
+def test_span_gets_trial_attribute():
     span = MagicMock()
-    Tracer._set_test_context_attributes(MagicMock(), span, _context(repeat=3))
-    span.set_attribute.assert_any_call("rhesis.test.repeat", 3)
+    Tracer._set_test_context_attributes(MagicMock(), span, _context(trial=3))
+    span.set_attribute.assert_any_call("rhesis.test.trial", 3)
 
 
-def test_span_repeat_defaults_to_zero():
+def test_span_trial_defaults_to_zero():
     context = _context()
-    del context[FIELDS.REPEAT_INDEX]
+    del context[FIELDS.TRIAL_INDEX]
     span = MagicMock()
     Tracer._set_test_context_attributes(MagicMock(), span, context)
-    span.set_attribute.assert_any_call("rhesis.test.repeat", 0)
+    span.set_attribute.assert_any_call("rhesis.test.trial", 0)

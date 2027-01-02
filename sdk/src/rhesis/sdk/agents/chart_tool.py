@@ -236,9 +236,11 @@ class ShowChartTool(BaseTool):
 
 def flatten_query(query: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """A get_insights query with nested ``filters`` lifted to the top level."""
-    flat = dict(query or {})
+    # A model may send text instead of an object; _validate then says so.
+    flat = dict(query) if isinstance(query, dict) else {}
     # get_insights takes filters as top-level arguments; accept them nested too.
-    flat.update(flat.pop("filters", None) or {})
+    if isinstance(flat.get("filters"), dict):
+        flat.update(flat.pop("filters"))
     return flat
 
 
@@ -334,6 +336,10 @@ def _same_chart(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
 
 def _validate(args: Dict[str, Any]) -> Dict[str, Any]:
     query = flatten_query(args.get("query"))
+    if not isinstance(args.get("query") or {}, dict):
+        raise ValueError("query must be an object, not text")
+    if query.pop("filters", None):
+        raise ValueError("query.filters must be an object, not text")
     chart_type = args.get("chart_type")
     x, series = args.get("x"), args.get("series")
     y = list(args.get("y") or [])

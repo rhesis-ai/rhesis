@@ -4814,6 +4814,14 @@ class TestDocumentRequirements:
         assert call.arguments["query"]["environments"] == ["production"]
 
     @pytest.mark.asyncio
+    async def test_a_chart_query_sent_as_text_does_not_end_the_turn(self, mock_model):
+        agent = _make_agent(mock_model)
+        self._asked(agent, "Chart the pass rate in production")
+        call = ToolCall(tool_name="show_chart", arguments={"query": "entity=test_result"})
+
+        assert await agent._scope_to_named_environments(call) == ""
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize(
         ("message", "arguments"),
         [

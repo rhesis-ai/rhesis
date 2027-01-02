@@ -15,10 +15,10 @@ class ProbePhase(str, Enum):
 class ProbeContext:
     test_run_id: str
     test_id: str
-    repeat_index: int
+    trial_index: int
     phase: ProbePhase
 
     @property
     def tag(self) -> str:
         """The test's tag, as ``current_test().tag`` gave it to the agent's writes."""
-        return f"{self.test_run_id}:{self.test_id}:{self.repeat_index}"
+        return f"{self.test_run_id}:{self.test_id}:{self.trial_index}"
