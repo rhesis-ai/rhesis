@@ -476,7 +476,7 @@ Automatic deployment is configured via `.github/workflows/chatbot-k8s.yml`:
 
 - Triggers on push to `main` with changes to `apps/chatbot/**`
 - Supports manual deployment with environment selection
-- Builds and pushes the Docker image to Artifact Registry
+- Builds and pushes the Docker image to GHCR
 - Deploys to Kubernetes by syncing ArgoCD
 
 The chatbot is excluded from `deploy-all-k8s.yml` because of its 9GB image — deploy it on its own.

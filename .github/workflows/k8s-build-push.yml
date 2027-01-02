@@ -1,13 +1,11 @@
 name: "[Build & Push] K8s Image (reusable)"
 
-# Callers must grant `id-token: write`: the push logs in keylessly as
-# deploy-ci-<env> (terraform/infrastructure/modules/deploy-ci/gcp).
-# They must also grant `packages: write` for the push to GHCR.
+# Pushes sha-<commit> images to GHCR. Callers must grant `packages: write`.
 on:
   workflow_call:
     inputs:
       image:
-        description: 'Image name (e.g. rhesis-backend)'
+        description: 'Image name on GHCR (e.g. backend)'
         required: true
         type: string
       dockerfile:
@@ -29,10 +27,6 @@ on:
         required: false
         type: string
         default: ''
-      environment:
-        description: 'Target environment (dev, stg, prd)'
-        required: true
-        type: string
       tag:
         description: 'Image tag override (default: short git SHA)'
         required: false
@@ -52,13 +46,11 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      id-token: write  # keyless login as deploy-ci-<env>
       packages: write  # push to GHCR
     outputs:
       tag: ${{ steps.set-tag.outputs.tag }}
 
     env:
-      ENVIRONMENT: ${{ inputs.environment }}
       IMAGE: ${{ inputs.image }}
 
     steps:
@@ -66,32 +58,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Resolve registry project
+      - name: Set the image name
         run: |
-          case "$ENVIRONMENT" in
-            dev) PROJECT_ID="${{ secrets.TF_PROJECT_ID_DEV }}" ;;
-            stg) PROJECT_ID="${{ secrets.TF_PROJECT_ID_STG }}" ;;
-            prd) PROJECT_ID="${{ secrets.TF_PROJECT_ID_PRD }}" ;;
-            *) echo "ERROR: Unknown ENVIRONMENT: '$ENVIRONMENT'"; exit 1 ;;
-          esac
-          echo "PROJECT_ID=$PROJECT_ID" >> "$GITHUB_ENV"
-          echo "REGISTRY_HOST=europe-west4-docker.pkg.dev" >> "$GITHUB_ENV"
-
-      - name: Set registry and tag
-        run: |
-          REGISTRY="${{ env.REGISTRY_HOST }}/${{ env.PROJECT_ID }}/rhesis"
-          echo "REGISTRY=$REGISTRY" >> "$GITHUB_ENV"
-
           TAG="${{ inputs.tag }}"
-          if [ -z "$TAG" ]; then
-            TAG=$(echo "${{ github.sha }}" | cut -c1-8)
-          fi
+          TAG="${TAG:-${GITHUB_SHA:0:8}}"
           echo "TAG=$TAG" >> "$GITHUB_ENV"
-
-          echo "Registry host:   ${{ env.REGISTRY_HOST }}"
-          echo "Registry:        $REGISTRY"
-          echo "Tag:             $TAG"
-          echo "Image:           $IMAGE"
+          # The sha- prefix keeps these tags apart from versions, a short SHA can be all digits.
+          echo "TARGET_IMAGE=ghcr.io/$GITHUB_REPOSITORY_OWNER/$IMAGE:sha-$TAG" | tee -a "$GITHUB_ENV"
 
       - id: set-tag
         name: Expose resolved tag as output
@@ -118,57 +91,31 @@ jobs:
             "${BUILD_ARG_FLAGS[@]}" \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            -t "$REGISTRY/$IMAGE:$TAG" \
+            -t "$TARGET_IMAGE" \
             -f "${{ inputs.dockerfile }}" \
             "${{ inputs.context }}"
-          echo "Built $REGISTRY/$IMAGE:$TAG"
+          echo "Built $TARGET_IMAGE"
       # provides too many false positives on initial run
       # - name: Scan image for vulnerabilities
       #   uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
       #   with:
-      #     image-ref: "${{ env.REGISTRY }}/${{ env.IMAGE }}:${{ env.TAG }}"
+      #     image-ref: "${{ env.TARGET_IMAGE }}"
       #     format: table
       #     exit-code: 1
       #     severity: CRITICAL
       #     ignore-unfixed: true
       #     version: v0.69.2
 
-      # After the build, so the build can't use the token.
-      - name: Log in as deploy-ci
-        id: auth
-        uses: google-github-actions/auth@v3
-        with:
-          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
-          service_account: ${{ inputs.environment == 'prd' && secrets.DEPLOY_CI_SA_PRD || inputs.environment == 'stg' && secrets.DEPLOY_CI_SA_STG || secrets.DEPLOY_CI_SA_DEV }}
-          token_format: access_token
-          create_credentials_file: false
-
-      - name: Log in to Artifact Registry
-        env:
-          ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
-        run: echo "$ACCESS_TOKEN" | docker login -u oauth2accesstoken --password-stdin "https://$REGISTRY_HOST"
-
-      - name: Push Container
-        run: |
-          docker push "$REGISTRY/$IMAGE:$TAG"
-          DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "$REGISTRY/$IMAGE:$TAG")
-          echo "Digest: $DIGEST"
-          echo "IMAGE_DIGEST=$DIGEST" >> "$GITHUB_ENV"
-          echo "Pushed $REGISTRY/$IMAGE:$TAG ($DIGEST)"
-
-      # Same packages as the releases (publish-ghcr-images.yml). The sha- prefix keeps
-      # these tags apart from versions, a short SHA can be all digits.
+      # Same packages as the releases (publish-ghcr-images.yml).
       - name: Push to GHCR
         env:
           GHCR_TOKEN: ${{ github.token }}
         run: |
-          GHCR_IMAGE="ghcr.io/$GITHUB_REPOSITORY_OWNER/${IMAGE#rhesis-}:sha-$TAG"
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           # Environments can build the same commit. The first image keeps the tag.
-          if docker manifest inspect "$GHCR_IMAGE" > /dev/null 2>&1; then
-            echo "$GHCR_IMAGE exists already"
+          if docker manifest inspect "$TARGET_IMAGE" > /dev/null 2>&1; then
+            echo "$TARGET_IMAGE exists already"
             exit 0
           fi
-          docker tag "$REGISTRY/$IMAGE:$TAG" "$GHCR_IMAGE"
           # GitHub can refuse the first push to a new package, the next one works.
-          docker push "$GHCR_IMAGE" || { sleep 20; docker push "$GHCR_IMAGE"; }
+          docker push "$TARGET_IMAGE" || { sleep 20; docker push "$TARGET_IMAGE"; }
