@@ -3,8 +3,8 @@
 
 Runs are paired by test. Each side's pass rate per test comes from its repeats, so every
 test weighs the same however many repeats it had. Each metric gets an exact paired
-sign-flip test, or on three to five tests an exact test on their repeats; the overall verdict
-uses Holm's correction across metrics.
+sign-flip test, or on three to five tests an exact test on their repeats. The overall verdict
+judges all metrics together, and with several also the share of repeats that passed every one.
 """
 
 from __future__ import annotations
@@ -46,6 +46,8 @@ FAILING_SHARE = 0.5
 _DECIMALS = 3
 _P_DECIMALS = 4
 _NOT_APPLICABLE = "not_applicable"
+#: Listed beside the metrics when there are several: failures spread over them add up here.
+EVERY_CHECK = "Passed every check"
 
 
 @dataclass
@@ -241,8 +243,17 @@ class Measured:
         return _mean(self.after) - _mean(self.before)
 
     @property
+    def moves(self) -> Dict[str, float]:
+        rates = zip(self.tests, self.before, self.after, strict=True)
+        return {test: after - before for test, before, after in rates}
+
+    @property
     def on_repeats(self) -> bool:
-        return noise.uses_repeats([a - b for a, b in zip(self.after, self.before, strict=True)])
+        return noise.uses_repeats(list(self.moves.values()))
+
+    @property
+    def outcome(self) -> noise.MetricOutcome:
+        return noise.MetricOutcome(self.key, self.delta, self.flip.p, self.moves)
 
     def view(self) -> Dict[str, Any]:
         return {
@@ -470,24 +481,27 @@ def _against_text(settle: Dict[str, Any]) -> str:
 
 
 def _runs_needed(
-    verdict: ComparisonVerdict, settle: List[Dict[str, Any]], measured: Sequence[Measured]
+    verdict: ComparisonVerdict,
+    settle: List[Dict[str, Any]],
+    measured: Sequence[Measured],
+    every_check: Sequence[Measured],
 ) -> Optional[str]:
     """One line on what would settle the answer, or make a verdict from few tests a broader one."""
     moved = (ComparisonVerdict.BETTER, ComparisonVerdict.WORSE)
-    most = max((m.k for m in measured), default=0)
     if verdict in moved:
+        behind = [*measured, *(m for m in every_check if m.verdict == verdict)]
+        most = max(m.k for m in behind)
         if most >= noise.MIN_TESTS:
             return None
         return (
             f"This covers only the {most} tests both runs have. To say how the agent does on "
             f"others, add tests until at least {noise.MIN_TESTS} match."
         )
-    alone = next((m for m in measured if m.verdict in moved), None)
+    alone = next((m for m in [*every_check, *measured] if m.verdict in moved), None)
     if alone:
         return (
             f"{alone.name} is {alone.verdict.value} on its own, but with {len(measured)} metrics "
-            "one can move by chance. Add tests: at least "
-            f"{noise.tests_for(len(measured))} have to move the same way on it."
+            "one can move by chance. Add tests to settle it."
         )
     if not settle:
         return "No metric moved by 2 points or more; more runs would not change the answer."
@@ -506,21 +520,23 @@ def _runs_needed(
     )
 
 
-def _method(k: int, before: Side, after: Side, measured: Sequence[Measured]) -> str:
+def _method(k: int, before: Side, after: Side, measured: Sequence[Measured], exact: bool) -> str:
     on_repeats = [m for m in measured if m.on_repeats]
     tests = []
     if not measured or len(on_repeats) < len(measured):
-        exact = all(m.flip.exact for m in measured)
         patterns = "all sign patterns" if exact else f"{noise.SAMPLED_PATTERNS:,} sampled patterns"
         tests.append(f"paired sign-flip test on per-test pass rates ({patterns})")
     if on_repeats:
         tests.append(f"exact test on repeats for a metric with under {noise.MIN_TESTS} tests")
     said = " and ".join(tests)
-    holm = f", the overall verdict uses Holm's correction across {len(measured)} metrics"
+    together = (
+        f", the overall verdict judges the {len(measured)} metrics and the repeats that passed "
+        "every one of them together"
+    )
     return (
         f"{said[0].upper()}{said[1:]}, on {k} matched tests with {before.repeats} and "
         f"{after.repeats} repeats; a metric differs when p <= {noise.ALPHA}"
-        f"{holm if len(measured) > 1 else ''}."
+        f"{together if len(measured) > 1 else ''}."
     )
 
 
@@ -545,6 +561,26 @@ def _measure(before: Side, after: Side) -> List[Measured]:
     return sorted(measured, key=lambda m: (m.flip.p, m.name))
 
 
+def _every_check(before: Side, after: Side, metrics: int) -> List[Measured]:
+    """With several metrics, the share of repeats that passed every one of them."""
+    seed = _seed(before, after, "every_check")
+    every = _measured("every_check", EVERY_CHECK, before.tests, after.tests, seed)
+    return [every] if metrics > 1 and every.k else []
+
+
+def _overall(
+    every_check: Sequence[Measured], measured: Sequence[Measured], seed: str
+) -> ComparisonVerdict:
+    lines, metrics = [m.outcome for m in every_check], [m.outcome for m in measured]
+    if any(m.k >= noise.MIN_TESTS for m in metrics):
+        return noise.overall_verdict([*lines, *metrics], seed)
+    # On few tests each, one more line to correct for would hide a metric's clear change.
+    verdict = noise.overall_verdict(metrics, seed)
+    if verdict in (ComparisonVerdict.BETTER, ComparisonVerdict.WORSE):
+        return verdict
+    return next((m.verdict for m in every_check if m.k >= noise.MIN_TESTS), verdict)
+
+
 def comparison_result(
     db: Session,
     before: Side,
@@ -553,22 +589,23 @@ def comparison_result(
 ) -> Tuple[ComparisonVerdict, Dict[str, Any]]:
     """The verdict and the output, without the stored id and url."""
     measured = _measure(before, after)
-    verdict = noise.overall_verdict(
-        [noise.MetricOutcome(m.key, m.k, m.delta, m.flip.p) for m in measured]
-    )
+    every_check = _every_check(before, after, len(measured))
+    listed = [*every_check, *measured]
+    verdict = _overall(every_check, measured, _seed(before, after, "joint"))
+    exact = noise.counts_every_pattern([m.outcome for m in listed])
     settle = [s for s in (_settle(db, m, before, after) for m in measured) if s]
     matched = set(before.all_tests) & set(after.all_tests)
     result: Dict[str, Any] = {
         "run": _run_view(db, after),
         "baseline": _run_view(db, before, kind.value, baseline_branch(db, after.run, before.run)),
         "verdict": verdict.value,
-        "method": _method(len(matched), before, after, measured),
-        "runs_needed": _runs_needed(verdict, settle, measured),
+        "method": _method(len(matched), before, after, measured, exact),
+        "runs_needed": _runs_needed(verdict, settle, measured, every_check),
         "held_out": _held_out(before, after),
         "tests_matched": len(matched),
         "tests_only_in_one": len(set(before.all_tests) ^ set(after.all_tests)),
-        "metrics": [m.view() for m in measured[:MAX_METRICS]],
-        "more_metrics": len(measured) - MAX_METRICS if len(measured) > MAX_METRICS else None,
+        "metrics": [m.view() for m in listed[:MAX_METRICS]],
+        "more_metrics": len(listed) - MAX_METRICS if len(listed) > MAX_METRICS else None,
         "cost_usd_per_conversation": _cost(before, after),
         "seconds_per_conversation": _seconds(before, after),
         "effects": _effects(before, after)[:MAX_EFFECTS],
@@ -624,7 +661,7 @@ def _store(
         baseline,
         kind,
         verdict.value,
-        ComparisonMethod.SIGN_FLIP_V1.value,
+        ComparisonMethod.JOINT_SIGN_FLIP_V2.value,
         result,
         dev_work_id=run.dev_work_id,
     )

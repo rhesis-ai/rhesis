@@ -1,5 +1,5 @@
 """The statistics behind ``compare_runs`` (contract 10.2 to 10.7): an exact paired sign-flip
-test per metric (on few tests, an exact test on their repeats), Holm's correction across
+test per metric (on few tests, an exact test on their repeats), one joint test across
 metrics, and what could settle a close call.
 Pure functions over per-test differences; nothing here reads the database."""
 
@@ -8,7 +8,9 @@ from __future__ import annotations
 import hashlib
 import math
 import random
+from collections import Counter
 from dataclasses import dataclass
+from itertools import accumulate
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from rhesis.backend.app.constants import ComparisonVerdict
@@ -19,7 +21,7 @@ MIN_TESTS = 6
 #: With fewer than MIN_TESTS, repeats can show a clear change once this many tests moved. Not
 #: one or two: a reply cached for a whole run repeats itself.
 MIN_MOVED_ON_REPEATS = 3
-#: Up to this many tests every sign pattern is counted; above it, a seeded sample.
+#: Up to this many moved tests every sign pattern is counted; above it, a seeded sample.
 EXACT_MAX_TESTS = 16
 SAMPLED_PATTERNS = 20_000
 #: Below this difference in pass rate a close call is not worth more runs.
@@ -49,22 +51,27 @@ def _pattern_sums(diffs: Sequence[float]) -> List[float]:
     return sums
 
 
+def _rng(seed: str) -> random.Random:
+    return random.Random(int.from_bytes(hashlib.sha256(seed.encode()).digest()[:8], "big"))
+
+
 def _sampled_sums(diffs: Sequence[float], seed: str) -> List[float]:
-    rng = random.Random(int.from_bytes(hashlib.sha256(seed.encode()).digest()[:8], "big"))
+    rng = _rng(seed)
     return [sum(d if rng.random() < 0.5 else -d for d in diffs) for _ in range(SAMPLED_PATTERNS)]
 
 
 def sign_flip(diffs: Sequence[float], seed: str = "") -> SignFlip:
     """The two-sided paired sign-flip test of ``mean(diffs) == 0``.
 
-    Exact over all ``2^k`` patterns up to ``EXACT_MAX_TESTS`` tests, else from a sample
-    seeded by ``seed``, so the same comparison always gives the same answer.
+    Exact over all sign patterns of up to ``EXACT_MAX_TESTS`` tests that moved, else from a
+    sample seeded by ``seed``, so the same comparison always gives the same answer.
     """
     k = len(diffs)
     if k == 0:
         return SignFlip(p=1.0, noise=0.0, exact=True)
-    exact = k <= EXACT_MAX_TESTS
-    sums = _pattern_sums(diffs) if exact else _sampled_sums(diffs, seed)
+    moved = [d for d in diffs if abs(d) > _TOLERANCE]
+    exact = len(moved) <= EXACT_MAX_TESTS
+    sums = _pattern_sums(moved) if exact else _sampled_sums(moved, seed)
     means = sorted((abs(s) / k for s in sums), reverse=True)
     observed = abs(sum(diffs)) / k
     p = sum(1 for m in means if m >= observed - _TOLERANCE) / len(means)
@@ -157,34 +164,96 @@ def metric_verdict(k: int, delta: float, p: float) -> ComparisonVerdict:
     return _undecided(k)
 
 
-def tests_for(metrics: int) -> int:
-    """The fewest tests that, all moving the same way, give one of ``metrics`` metrics a
-    verdict after Holm's correction."""
-    n = MIN_TESTS
-    while metrics * 2 / 2**n > ALPHA:
-        n += 1
-    return n
-
-
 @dataclass(frozen=True)
 class MetricOutcome:
     key: str
-    k: int
     delta: float
     p: float
+    #: Test id -> how far its pass rate moved.
+    moves: Mapping[str, float]
+
+    @property
+    def k(self) -> int:
+        return len(self.moves)
 
 
-def overall_verdict(outcomes: Sequence[MetricOutcome]) -> ComparisonVerdict:
-    """``worse`` when any metric is worse after Holm's correction, ``better`` when at least one
-    is better and none worse. A metric with fewer than ``MIN_TESTS`` tests can make it
-    ``better`` only when no metric has more, but can always make it ``worse``."""
-    testable = [o for o in outcomes if o.k >= MIN_TESTS] or outcomes
-    adjusted = holm({o.key: o.p for o in testable})
-    among_all = holm({o.key: o.p for o in outcomes})
-    if any(
-        o.delta < 0 and min(among_all[o.key], adjusted.get(o.key, 1.0)) <= ALPHA for o in outcomes
-    ):
+def _moved(outcomes: Sequence[MetricOutcome]) -> List[str]:
+    return sorted({t for o in outcomes for t, d in o.moves.items() if abs(d) > _TOLERANCE})
+
+
+def counts_every_pattern(outcomes: Sequence[MetricOutcome]) -> bool:
+    return len(_moved(outcomes)) <= EXACT_MAX_TESTS
+
+
+def _joint_sums(outcomes: Sequence[MetricOutcome], seed: str) -> List[List[float]]:
+    """Each metric's distance from 0 under the same sign patterns, the observed one first."""
+    tests = _moved(outcomes)
+    columns = [[o.moves.get(t, 0.0) for t in tests] for o in outcomes]
+    if len(tests) <= EXACT_MAX_TESTS:
+        # Flipping every sign gives the same distance, so the first test's can stay.
+        sums = [[c[0]] if c else [0.0] for c in columns]
+        for i in range(1, len(tests)):
+            sums = [
+                [s + c[i] for s in one] + [s - c[i] for s in one]
+                for one, c in zip(sums, columns, strict=True)
+            ]
+    else:
+        rng = _rng(seed)
+        sums = [[sum(c)] for c in columns]
+        twice = [[(1 << i, 2 * d) for i, d in enumerate(c) if d] for c in columns]
+        for _ in range(SAMPLED_PATTERNS - 1):
+            flipped = rng.getrandbits(len(tests))
+            for one, steps in zip(sums, twice, strict=True):
+                one.append(one[0] - sum(step for bit, step in steps if flipped & bit))
+    return [[round(abs(s), 6) for s in one] for one in sums]
+
+
+def _shares(distances: Sequence[float]) -> List[float]:
+    """For each pattern, the share of patterns at least as far from 0."""
+    counts = Counter(distances)
+    sizes = sorted(counts, reverse=True)
+    beyond = dict(zip(sizes, accumulate(counts[s] for s in sizes), strict=True))
+    return [beyond[d] / len(distances) for d in distances]
+
+
+def _sampling_error(p: float) -> float:
+    """How far apart a sample can put the p-values of two metrics that moved alike (three
+    standard errors)."""
+    return 3 * math.sqrt(2 * p * (1 - p) / SAMPLED_PATTERNS)
+
+
+def joint(outcomes: Sequence[MetricOutcome], seed: str = "") -> Dict[str, float]:
+    """Each metric's p, adjusted for asking about all of them (Westfall and Young's step-down
+    min-p). One sign per test flips all its metrics together, so metrics that move together
+    count less than separate ones, which Holm's correction can't know."""
+    if len(outcomes) == 1:
+        return {outcomes[0].key: outcomes[0].p}
+    exact = counts_every_pattern(outcomes)
+    shares = [_shares(one) for one in _joint_sums(outcomes, seed)]
+    order = sorted(range(len(outcomes)), key=lambda i: (shares[i][0], outcomes[i].key))
+    smallest = [1.0] * len(shares[0]) if shares else []
+    raw: Dict[int, float] = {}
+    for i in reversed(order):
+        smallest = [min(a, b) for a, b in zip(smallest, shares[i], strict=True)]
+        p = shares[i][0]
+        alike = _TOLERANCE if exact else _sampling_error(p)
+        reached = sum(1 for s in smallest if s <= p + alike)
+        raw[i] = reached / len(smallest)
+    highest = accumulate((raw[i] for i in order), max)
+    return {outcomes[i].key: p for i, p in zip(order, highest, strict=True)}
+
+
+def overall_verdict(outcomes: Sequence[MetricOutcome], seed: str = "") -> ComparisonVerdict:
+    """``worse`` when any metric is worse after the adjustment, ``better`` when at least one is
+    better and none worse. Metrics with fewer than ``MIN_TESTS`` tests are adjusted with Holm's
+    correction. They can make it ``better`` only when no metric has more tests, but can always
+    make it ``worse``."""
+    large = [o for o in outcomes if o.k >= MIN_TESTS]
+    adjusted = holm({o.key: o.p for o in outcomes})
+    adjusted.update(joint(large, seed))
+    if any(adjusted[o.key] <= ALPHA and o.delta < 0 for o in outcomes):
         return ComparisonVerdict.WORSE
+    testable = large or outcomes
     if any(adjusted[o.key] <= ALPHA and o.delta > 0 for o in testable):
         return ComparisonVerdict.BETTER
     return _undecided(max((o.k for o in testable), default=0))

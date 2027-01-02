@@ -263,6 +263,7 @@ class ComparisonMethod(str, Enum):
     """Stored with each comparison, so old results stay readable if the method changes."""
 
     SIGN_FLIP_V1 = "sign_flip_v1"
+    JOINT_SIGN_FLIP_V2 = "joint_sign_flip_v2"
 
 
 class FailureKind(str, Enum):
