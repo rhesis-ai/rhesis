@@ -194,8 +194,8 @@ export default function ComparedRunsTable({
                   Figure
                 </Box>
               </TableCell>
-              <TableCell>Baseline</TableCell>
               <TableCell>Current</TableCell>
+              <TableCell>Baseline</TableCell>
               <TableCell>Change</TableCell>
             </TableRow>
           </TableHead>
@@ -207,8 +207,8 @@ export default function ComparedRunsTable({
                   <TableCell component="th" scope="row">
                     {label}
                   </TableCell>
-                  <TableCell>{then}</TableCell>
                   <TableCell>{now}</TableCell>
+                  <TableCell>{then}</TableCell>
                   <TableCell>{delta}</TableCell>
                 </TableRow>
               ))}

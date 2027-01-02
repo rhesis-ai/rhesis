@@ -52,7 +52,7 @@ const show = (
     />
   );
 
-/** A row's baseline, current and change cells; undefined when it is left out. */
+/** A row's current, baseline and change cells; undefined when it is left out. */
 const row = (label: string) => {
   const header = screen.queryByRole('rowheader', { name: label });
   return (
@@ -69,9 +69,12 @@ describe('ComparedRunsTable', () => {
       { total_cost_usd: 0.05, total_tokens: 100000 },
       { total_cost_usd: 0.03, total_tokens: 112557 }
     );
-    expect(row('Pass rate')).toEqual(['97%', '60%', '−37 points']);
-    expect(row('Cost')).toEqual(['$0.05', '$0.03', '−$0.02']);
-    expect(row('Tokens')).toEqual(['100,000', '112,557', '+12,557']);
+    expect(
+      screen.getAllByRole('columnheader').map(cell => cell.textContent)
+    ).toEqual(['Figure', 'Current', 'Baseline', 'Change']);
+    expect(row('Pass rate')).toEqual(['60%', '97%', '−37 points']);
+    expect(row('Cost')).toEqual(['$0.03', '$0.05', '−$0.02']);
+    expect(row('Tokens')).toEqual(['112,557', '100,000', '+12,557']);
     expect(row('Model')).toEqual([
       'gemini/gemini-2.5-flash',
       'gemini/gemini-2.5-flash',
@@ -93,7 +96,7 @@ describe('ComparedRunsTable', () => {
       baseline: { passRate: 66.4 },
       current: { passRate: 67.5 },
     });
-    expect(row('Pass rate')).toEqual(['66%', '68%', '+2 points']);
+    expect(row('Pass rate')).toEqual(['68%', '66%', '+2 points']);
   });
 
   it('leaves out rows neither run has data for', () => {
@@ -128,8 +131,8 @@ describe('ComparedRunsTable', () => {
       { priced_traces: 0, total_cost_usd: 0, total_tokens: 112557 },
       { total_cost_usd: 0.05, total_tokens: 130000 }
     );
-    expect(row('Cost')).toEqual(['No cost data', '$0.05', '']);
-    expect(row('Tokens')).toEqual(['112,557', '130,000', '+17,443']);
+    expect(row('Cost')).toEqual(['$0.05', 'No cost data', '']);
+    expect(row('Tokens')).toEqual(['130,000', '112,557', '+17,443']);
   });
 
   it('shows $0.00 for a run that was priced and free', () => {
@@ -139,7 +142,7 @@ describe('ComparedRunsTable', () => {
 
   it('writes both costs and the change to the same decimals', () => {
     show({ total_cost_usd: 0.009834 }, { total_cost_usd: 0.010535 });
-    expect(row('Cost')).toEqual(['$0.009834', '$0.010535', '+$0.000701']);
+    expect(row('Cost')).toEqual(['$0.010535', '$0.009834', '+$0.000701']);
   });
 
   it('shows no change for floating-point noise', () => {
