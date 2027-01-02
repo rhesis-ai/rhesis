@@ -333,15 +333,23 @@ async def _call_endpoint(
         # code, the reason and the response body. A temporary failure propagates while a
         # recovery round may still get an answer.
         if e.error_response is None or (e.transient and ctx.rounds_left > 0):
+            _keep_trace(ctx, test_id, e.error_response)
             raise
         result = e.error_response
 
     # Before normalizing: model_dump() on an ErrorResponse turns the trace dataclass into a
     # plain dict, which can't be saved.
-    trace = pop_deferred_trace(result)
-    if trace:
-        ctx.unsaved_traces[test_id] = [trace]
+    traces = _keep_trace(ctx, test_id, result)
     return TestOutput(
         response=process_endpoint_result(as_response_dict(result)),
-        traces=[trace] if trace else [],
+        traces=traces,
     )
+
+
+def _keep_trace(ctx: ExecutionContext, test_id: str, result: Any) -> List[Any]:
+    """Take the call's trace off *result*, and keep it in case the test is stopped."""
+    trace = pop_deferred_trace(result)
+    if not trace:
+        return []
+    ctx.unsaved_traces[test_id] = [trace]
+    return [trace]

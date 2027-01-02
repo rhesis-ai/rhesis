@@ -1,10 +1,12 @@
 """A test that is stopped keeps the traces of the endpoint calls it finished."""
 
+import time
 from unittest.mock import patch
 
 import pytest
 
 from rhesis.backend.app.services.invokers.tracing import persist_deferred_traces
+from rhesis.backend.jobs.execution.batch import persist
 from tests.backend.jobs.execution_lab.lab import Lab
 
 MODES = ["Parallel", "Sequential"]
@@ -96,4 +98,35 @@ def test_a_result_that_cannot_be_saved(lab: Lab, judged: str):
         lab.execute(run)
     (row,) = lab.results(run)[answered]
     assert row["output"]["message"] == "Persist failed: database unavailable"
+    assert lab.traced_results(run) == {answered: [row["id"]]}
+
+
+def test_a_temporary_error_before_its_retry(lab: Lab, judged: str):
+    """The run reaches its time limit while another test holds up the recovery round."""
+    down = lab.add_test("down", judged)
+    run = lab.add_run([down, lab.add_test("slow", judged)], invoke_max_attempts=1)
+    with patch("rhesis.backend.jobs.execution.batch.run_deadline", lambda: time.monotonic() + 1.5):
+        lab.execute(run)
+    (row,) = lab.results(run)[down]
+    assert lab.traced_results(run)[down] == [row["id"]]
+
+
+def test_a_save_that_fails_while_the_run_is_stopped(lab: Lab, judged: str):
+    answered = lab.add_test("hello", judged)
+    run = lab.add_run([answered], recovery_rounds=0)
+    save, calls = persist.persist_result, []
+
+    def fails_once(*args, **kwargs):
+        calls.append(args)
+        if len(calls) == 1:
+            time.sleep(2)
+            raise RuntimeError("database unavailable")
+        save(*args, **kwargs)
+
+    with (
+        patch.object(persist, "persist_result", fails_once),
+        patch("rhesis.backend.jobs.execution.batch.run_deadline", lambda: time.monotonic() + 1.5),
+    ):
+        lab.execute(run)
+    (row,) = lab.results(run)[answered]
     assert lab.traced_results(run) == {answered: [row["id"]]}
