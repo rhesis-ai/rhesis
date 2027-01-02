@@ -18,6 +18,9 @@ export interface ComparisonTest {
   /** A result that shows how the test went in each run. */
   current: TestResultDetail;
   baseline?: TestResultDetail;
+  /** Every try on each side, in the order they ran. */
+  currentResults: TestResultDetail[];
+  baselineResults: TestResultDetail[];
   currentRuns: RunsOfTest;
   baselineRuns?: RunsOfTest;
   /** Undefined when the baseline did not play this test. */
@@ -34,6 +37,13 @@ const passed = (result: TestResultDetail) =>
 // The backend compare matches tests by test id, so a test repeated three times is one test.
 const keyOf = (result: TestResultDetail) =>
   String(result.test_id ?? result.prompt_id ?? result.id);
+
+const inOrder = (results: TestResultDetail[]) =>
+  [...results].sort(
+    (a, b) =>
+      (a.repeat_index ?? 0) - (b.repeat_index ?? 0) ||
+      (a.created_at ?? '').localeCompare(b.created_at ?? '')
+  );
 
 function groupByTest(results: TestResultDetail[]): Map<string, Group> {
   const groups = new Map<string, Group>();
@@ -52,6 +62,8 @@ function groupByTest(results: TestResultDetail[]): Map<string, Group> {
     else group.other += 1;
     groups.set(key, group);
   }
+  // The server sends the newest first.
+  for (const group of groups.values()) group.results = inOrder(group.results);
   return groups;
 }
 
@@ -98,6 +110,8 @@ export function buildComparisonTests(
       id: now.results[0].id,
       current: typicalOf(now),
       baseline: then && typicalOf(then),
+      currentResults: now.results,
+      baselineResults: then?.results ?? [],
       currentRuns: runsOf(now),
       baselineRuns: then ? runsOf(then) : undefined,
       change: then ? changeOf(now, then) : undefined,
@@ -109,16 +123,15 @@ export function buildComparisonTests(
 /** The test of `resultId`, showing that result beside one the baseline passed. */
 export function exampleOf(
   resultId: string,
-  tests: ComparisonTest[],
-  current: TestResultDetail[],
-  baseline: TestResultDetail[]
+  tests: ComparisonTest[]
 ): ComparisonTest | undefined {
-  const shown = current.find(result => result.id === resultId);
-  if (!shown) return undefined;
-  const key = keyOf(shown);
-  const test = tests.find(t => keyOf(t.current) === key);
-  const before = baseline.find(r => keyOf(r) === key && passed(r));
-  return test && { ...test, current: shown, baseline: before ?? test.baseline };
+  for (const test of tests) {
+    const shown = test.currentResults.find(({ id }) => id === resultId);
+    if (!shown) continue;
+    const before = test.baselineResults.find(passed);
+    return { ...test, current: shown, baseline: before ?? test.baseline };
+  }
+  return undefined;
 }
 
 /** Counts over the tests both runs played. */
