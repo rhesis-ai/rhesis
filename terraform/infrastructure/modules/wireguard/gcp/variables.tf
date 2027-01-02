@@ -129,7 +129,7 @@ variable "deletion_protection" {
 }
 
 variable "env_nics" {
-  description = "Extra NICs in env VPCs for forwarding kubectl traffic to GKE master (eth1=dev, eth2=stg, eth3=prd)"
+  description = "Extra NICs in env VPCs for forwarding kubectl traffic to GKE master (eth1 onwards, in list order)"
   type = list(object({
     subnet_self_link = string
     network_ip       = string
@@ -144,7 +144,7 @@ variable "env_nics" {
 }
 
 variable "gke_public_endpoints" {
-  description = "Map of env name to GKE cluster public endpoint IP (for stg/prd public endpoint kubectl access)"
+  description = "Map of env name to GKE cluster public endpoint IP, for kubectl access through the VPN"
   type        = map(string)
   default     = {}
 }
@@ -164,22 +164,37 @@ variable "bind9_allowed_names" {
   default     = {}
 }
 
+variable "bind9_domain" {
+  description = "Domain BIND9 serves to VPN clients and cluster pods, e.g. example.com. Required with bind9_tsig_keys."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.bind9_domain != "" || length(var.bind9_tsig_keys) == 0
+    error_message = "Set bind9_domain when bind9_tsig_keys is set."
+  }
+}
+
 variable "bind9_public_names" {
-  description = "Hostnames under rhesis.ai that BIND9 must not answer from its own zone. Each gets a static-stub zone pointing at bind9_public_name_servers, so VPN clients and cluster pods get the public answer (the Cloudflare proxy) instead of an internal record."
+  description = "Hostnames under bind9_domain that BIND9 must not answer from its own zone. Each gets a static-stub zone pointing at bind9_public_name_servers, so VPN clients and cluster pods get the public answer instead of an internal record."
   type        = list(string)
   default     = []
 
   validation {
     condition = alltrue([
-      for name in var.bind9_public_names :
-      can(regex("^([a-z0-9-]+\\.)+rhesis\\.ai$", lower(trimsuffix(name, "."))))
+      for name in var.bind9_public_names : endswith(lower(trimsuffix(name, ".")), ".${var.bind9_domain}")
     ])
-    error_message = "bind9_public_names must be hostnames under rhesis.ai (not the apex)."
+    error_message = "bind9_public_names must be hostnames under bind9_domain."
+  }
+
+  validation {
+    condition     = length(var.bind9_public_names) == 0 || length(var.bind9_public_name_servers) > 0
+    error_message = "Set bind9_public_name_servers when bind9_public_names is set."
   }
 }
 
 variable "bind9_public_name_servers" {
-  description = "Authoritative public name servers for rhesis.ai, used by the bind9_public_names static-stub zones. These are the zone's assigned Cloudflare name servers (dig NS rhesis.ai)."
+  description = "Public name servers of bind9_domain (dig NS example.com), used for bind9_public_names."
   type        = list(string)
-  default     = ["dee.ns.cloudflare.com", "emerson.ns.cloudflare.com"]
+  default     = []
 }

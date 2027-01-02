@@ -82,8 +82,5 @@ resource "google_container_node_pool" "code_runner" {
     }
   }
 
-  depends_on = [
-    google_project_iam_member.code_runner_nodes,
-    google_artifact_registry_repository_iam_member.code_runner_nodes,
-  ]
+  depends_on = [google_project_iam_member.code_runner_nodes]
 }

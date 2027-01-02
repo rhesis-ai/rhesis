@@ -78,7 +78,7 @@ here; this page stops once you have a working cluster.
   rows={[
     ["GCP project", "With billing enabled"],
     ["`gcloud` CLI", "Authenticated: `gcloud auth login` + `gcloud config set project <id>`"],
-    ["Terraform CLI", "Any version compatible with the `hashicorp/google ~> 6.0` provider"],
+    ["Terraform CLI", "1.9 or later"],
     ["IAM permissions", "Project Editor, or equivalent granular roles for networking/GKE/IAM/storage/Secret Manager"],
   ]}
   align={["left", "left"]}
@@ -111,9 +111,7 @@ Enable the required APIs:
 
 ## Get the Terraform code
 
-Clone the repository and work from the shared modules directly, rather than Rhesis's own
-`terraform/infrastructure/envs/*` stacks; those are wired for Rhesis's specific multi-project,
-WireGuard-connected layout via remote-state lookups.
+Clone the repository. It has the modules, and you write the root module that uses them.
 
 <CodeBlock filename="Terminal" language="bash">
 {`git clone https://github.com/rhesis-ai/rhesis.git
@@ -130,7 +128,7 @@ cd rhesis/terraform/infrastructure`}
   ]}
 />
 
-Create a new directory alongside `envs/` (e.g. `envs/customer/`) for your own root module:
+Create a directory for your root module:
 
 <CodeBlock filename="Terminal" language="bash">
 {`mkdir -p envs/customer
@@ -484,6 +482,7 @@ updates signed with it:
 
 <CodeBlock filename="envs/wireguard/main.tf" language="hcl">
 {`# Add to module "wireguard_server":
+bind9_domain = "internal.yourdomain.com"
 bind9_tsig_keys = {
   customer = {
     keyname = module.internal_dns.tsig_keyname   # from the customer-side plan's output

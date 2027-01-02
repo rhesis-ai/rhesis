@@ -1,4 +1,4 @@
-// BIND9 configuration — split-horizon DNS for rhesis.ai
+// BIND9 configuration — split-horizon DNS for ${domain}
 // Managed by Terraform — do not edit manually
 
 options {
@@ -43,20 +43,15 @@ key "${key.keyname}" {
 
 %{ endfor ~}
 
-// rhesis.ai zone — split-horizon: dev-*/stg-* → internal LB IPs (BIND9 only, VPN),
-// prod internal records (argocd, grafana) → rhesis.ai apex (written by prd internal-dns);
-// prd public hosts are static-stub zones below and resolve publicly.
+// ${domain} zone — split-horizon: answers only VPN clients and cluster pods.
 //
-// update-policy: each key restricted to its own hostname subtrees via subdomain grants.
-// A subdomain grant on "dev-api.rhesis.ai." covers the A/AAAA record AND its sub-names
-// (_external-dns.dev-api.rhesis.ai., _acme-challenge.dev-api.rhesis.ai., etc.).
-// A compromised dev or stg key cannot overwrite api.rhesis.ai or app.rhesis.ai.
+// update-policy: each key may only change its own hostnames and their sub-names
+// (_external-dns.<hostname>, _acme-challenge.<hostname>).
 //
-// Adding a new service requires updating bind9_allowed_names in terraform/infrastructure/main.tf
-// and re-applying before ExternalDNS can create records for the new hostname.
-zone "rhesis.ai" {
+// A new hostname must be in bind9_allowed_names before ExternalDNS can create its records.
+zone "${domain}" {
     type master;
-    file "/var/lib/bind/rhesis.ai.zone";
+    file "/var/lib/bind/${domain}.zone";
     update-policy {
 %{ for env, key in tsig_keys ~}
 %{ for hostname in lookup(allowed_names, env, []) ~}
@@ -70,11 +65,11 @@ zone "rhesis.ai" {
 };
 %{ if length(public_names) > 0 ~}
 
-// Public hostnames that must resolve as the internet sees them (proxied through
-// Cloudflare), not from the rhesis.ai zone above. A static-stub zone is the deepest
+// Public hostnames that must resolve as the internet sees them (for example
+// proxied through a CDN), not from the ${domain} zone above. A static-stub zone is the deepest
 // match for these names, so named recurses to the public name servers instead of
 // answering from its own data. A forward zone would not work here: named forwards
-// only what it cannot answer locally, and it answers anything under rhesis.ai
+// only what it cannot answer locally, and it answers anything under ${domain}
 // itself (NXDOMAIN if the record is missing).
 %{ for hostname in public_names ~}
 zone "${hostname}" {

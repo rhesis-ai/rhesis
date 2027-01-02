@@ -120,9 +120,9 @@ resource "terraform_data" "bind9_config_update" {
           mv /tmp/named.conf.new /etc/bind/named.conf && \
           mkdir -p /var/lib/bind && \
           chown -R bind:bind /var/lib/bind && \
-          if [ ! -f /var/lib/bind/rhesis.ai.zone ]; then \
-            printf %s ${base64encode(local.bind9_rhesis_ai_zone_file)} | base64 -d > /var/lib/bind/rhesis.ai.zone && \
-            chown bind:bind /var/lib/bind/rhesis.ai.zone; \
+          if [ ! -f /var/lib/bind/${var.bind9_domain}.zone ]; then \
+            printf %s ${base64encode(local.bind9_zone_file)} | base64 -d > /var/lib/bind/${var.bind9_domain}.zone && \
+            chown bind:bind /var/lib/bind/${var.bind9_domain}.zone; \
           fi && \
           systemctl enable named && \
           systemctl restart named && \
