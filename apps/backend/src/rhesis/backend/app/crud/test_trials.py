@@ -8,7 +8,8 @@ import uuid
 from collections import defaultdict
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-from sqlalchemy import Integer, case, cast, func, tuple_
+from sqlalchemy import Integer, any_, case, cast, func, or_
+from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import Session, aliased
 
 from rhesis.backend.app import models
@@ -47,19 +48,10 @@ def get_trials(
 
     A trial can hold more than one result (a retried write); the newest one counts.
     """
-    result = models.TestResult
-    filters = [result.test_run_id.in_(list(test_run_ids)), result.test_id.isnot(None)]
-    if organization_id:
-        filters.append(result.organization_id == organization_id)
-    repeated = (
-        db.query(result.test_run_id, result.test_id)
-        .filter(*filters, result.trial_index > 0)
-        .distinct()
-        .all()
-    )
-    if not repeated:
+    run_ids = runs_with_trials(db, test_run_ids, organization_id)
+    if not run_ids:
         return {}
-    wanted = {tuple(row) for row in repeated}
+    result = models.TestResult
     rows = (
         db.query(
             result.test_run_id,
@@ -68,18 +60,12 @@ def get_trials(
             result.execution,
             result.verdict,
         )
-        .filter(
-            *filters,
-            result.test_run_id.in_({run_id for run_id, _ in wanted}),
-            result.test_id.in_({test_id for _, test_id in wanted}),
-        )
+        .filter(result.test_run_id.in_(run_ids), result.test_id.isnot(None))
         .order_by(result.created_at, result.id)
-        .all()
     )
     newest: Dict[TestInRun, Dict[int, Outcome]] = defaultdict(dict)
     for run_id, test_id, trial, execution, verdict in rows:
-        if (run_id, test_id) in wanted:
-            newest[(run_id, test_id)][trial] = result_outcome(execution, verdict)
+        newest[(run_id, test_id)][trial] = result_outcome(execution, verdict)
     return {
         key: [trials[trial] for trial in sorted(trials)]
         for key, trials in newest.items()
@@ -103,52 +89,11 @@ def is_mixed(trials: Sequence[Outcome]) -> bool:
     return Outcome.PASS in trials and Outcome.FAIL in trials
 
 
-def _extra_rows(db: Session, row_id, partition: Sequence, outcome_rank, source):
-    """Ids of all rows but the one that settles each ``partition``: of the newest row per
-    trial, the one with the most telling outcome (see ``outcome_of_trials``), and the newest of
-    those."""
-    result = models.TestResult
-    newest = (
-        source.with_entities(
-            row_id.label("row_id"),
-            *(column.label(f"part_{i}") for i, column in enumerate(partition)),
-            outcome_rank.label("outcome_rank"),
-            result.trial_index.label("trial_index"),
-            func.row_number()
-            .over(
-                partition_by=[*partition, result.trial_index],
-                order_by=[result.created_at.desc(), result.id.desc()],
-            )
-            .label("age"),
-        )
-    ).subquery()
-    settled = func.row_number().over(
-        partition_by=[newest.c[f"part_{i}"] for i in range(len(partition))],
-        order_by=[
-            case((newest.c.age == 1, 0), else_=1),
-            newest.c.outcome_rank,
-            newest.c.trial_index.desc(),
-        ],
-    )
-    ranked = db.query(newest.c.row_id, settled.label("place")).subquery()
-    return db.query(ranked.c.row_id).filter(ranked.c.place > 1)
-
-
-def _of_repeated_tests(db: Session, query, organization_id: Optional[str]):
-    """``query`` over test results, kept to tests a run played several times."""
-    result, again = models.TestResult, aliased(models.TestResult)
-    repeated = db.query(again.test_run_id, again.test_id).filter(again.trial_index > 0)
-    if organization_id:
-        query = query.filter(result.organization_id == organization_id)
-        repeated = repeated.filter(again.organization_id == organization_id)
-    return query.filter(tuple_(result.test_run_id, result.test_id).in_(repeated))
-
-
-def extra_results(db: Session, organization_id: Optional[str] = None):
-    """Query of the test result ids to leave out so that each test counts once per run."""
+def _outcome_rank():
+    """The order of ``outcome_of_trials``, in SQL."""
     result = models.TestResult
     passed_or_failed = result.execution == Execution.OK.value
-    rank = case(
+    return case(
         (passed_or_failed & (result.verdict == Verdict.FAIL.value), 0),
         (passed_or_failed & (result.verdict == Verdict.PASS.value), 1),
         (result.execution == Execution.ERROR.value, 2),
@@ -156,11 +101,76 @@ def extra_results(db: Session, organization_id: Optional[str] = None):
         (result.execution == Execution.CANCELLED.value, 4),
         else_=5,
     )
-    rows = _of_repeated_tests(db, db.query(result), organization_id)
-    return _extra_rows(db, result.id, (result.test_run_id, result.test_id), rank, rows)
 
 
-def extra_metric_results(db: Session, organization_id: Optional[str] = None):
+def _placed(db: Session, query, partition: Sequence, outcome_rank, **columns):
+    """``query``'s ``columns`` with each row's ``place`` in its ``partition``. First is the row
+    that settles it: of the newest row per trial, the one with the most telling outcome (see
+    ``outcome_of_trials``), and the newest of those. ``repeated`` says whether the run played the
+    test more than once; only then does the place matter.
+
+    One pass over the rows: with a join, Postgres can compare every row with every other.
+    """
+    result = models.TestResult
+    parts = {f"part_{i}": column for i, column in enumerate(partition)}
+    of_test = [result.test_run_id, result.test_id]
+    rows = query.with_entities(
+        *(column.label(name) for name, column in {**columns, **parts}.items()),
+        outcome_rank.label("outcome_rank"),
+        result.trial_index.label("trial_index"),
+        (
+            result.test_id.isnot(None)
+            & (func.max(result.trial_index).over(partition_by=of_test) > 0)
+        ).label("repeated"),
+        func.row_number()
+        .over(
+            partition_by=[*partition, result.trial_index],
+            order_by=[result.created_at.desc(), result.id.desc()],
+        )
+        .label("age"),
+    ).subquery()
+    place = func.row_number().over(
+        partition_by=[rows.c[name] for name in parts],
+        order_by=[
+            case((rows.c.age == 1, 0), else_=1),
+            rows.c.outcome_rank,
+            rows.c.trial_index.desc(),
+        ],
+    )
+    return db.query(
+        *(rows.c[name] for name in columns), rows.c.repeated, place.label("place")
+    ).subquery()
+
+
+def _in_runs_with_trials(
+    db: Session, query, organization_id: Optional[str], test_run_ids: Optional[Iterable]
+):
+    result, again = models.TestResult, aliased(models.TestResult)
+    repeated = db.query(again.test_run_id).filter(again.trial_index > 0)
+    if organization_id:
+        query = query.filter(result.organization_id == organization_id)
+        repeated = repeated.filter(again.organization_id == organization_id)
+    if test_run_ids is not None:
+        repeated = repeated.filter(again.test_run_id.in_(list(test_run_ids)))
+    # An array, so that it is read once and never joined row by row.
+    runs = func.array(repeated.distinct().scalar_subquery(), type_=ARRAY(UUID(as_uuid=True)))
+    return query.filter(result.test_run_id == any_(runs))
+
+
+def extra_results(
+    db: Session, organization_id: Optional[str] = None, test_run_ids: Optional[Iterable] = None
+):
+    """Query of the test result ids to leave out so that each test counts once per run."""
+    result = models.TestResult
+    rows = _in_runs_with_trials(db, db.query(result), organization_id, test_run_ids)
+    partition = (result.test_run_id, result.test_id)
+    placed = _placed(db, rows, partition, _outcome_rank(), row_id=result.id)
+    return db.query(placed.c.row_id).filter(placed.c.repeated, placed.c.place > 1)
+
+
+def extra_metric_results(
+    db: Session, organization_id: Optional[str] = None, test_run_ids: Optional[Iterable] = None
+):
     """The same for metric results: each metric of a test counts once per run."""
     result, metric = models.TestResult, models.MetricResult
     rank = case(
@@ -170,12 +180,53 @@ def extra_metric_results(db: Session, organization_id: Optional[str] = None):
         (metric.not_applicable.is_(False), 3),
         else_=4,
     )
-    rows = _of_repeated_tests(
+    rows = _in_runs_with_trials(
         db,
-        db.query(metric)
-        .join(result, result.id == metric.test_result_id)
-        .filter(metric.level == MetricResultLevel.METRIC.value),
+        # Outer, as a trial without metrics still says the test was repeated.
+        db.query(result).outerjoin(
+            metric,
+            (metric.test_result_id == result.id) & (metric.level == MetricResultLevel.METRIC.value),
+        ),
         organization_id,
+        test_run_ids,
     )
     partition = (result.test_run_id, result.test_id, metric.metric_name)
-    return _extra_rows(db, metric.id, partition, rank, rows)
+    placed = _placed(db, rows, partition, rank, row_id=metric.id)
+    return db.query(placed.c.row_id).filter(
+        placed.c.row_id.isnot(None), placed.c.repeated, placed.c.place > 1
+    )
+
+
+def runs_with_trials(
+    db: Session, test_run_ids: Iterable, organization_id: Optional[str] = None
+) -> List[uuid.UUID]:
+    """The runs among ``test_run_ids`` that played a test more than once."""
+    result = models.TestResult
+    query = db.query(result.test_run_id).filter(
+        result.test_run_id.in_(list(test_run_ids)), result.trial_index > 0
+    )
+    if organization_id:
+        query = query.filter(result.organization_id == organization_id)
+    return [run_id for (run_id,) in query.distinct()]
+
+
+def settled_results(db: Session, test_run_ids: Iterable, organization_id: Optional[str] = None):
+    """Subquery of ``test_run_id``, ``execution`` and ``verdict``, one row per test and run."""
+    result = models.TestResult
+    query = db.query(result).filter(result.test_run_id.in_(list(test_run_ids)))
+    if organization_id:
+        query = query.filter(result.organization_id == organization_id)
+    placed = _placed(
+        db,
+        query,
+        (result.test_run_id, result.test_id),
+        _outcome_rank(),
+        test_run_id=result.test_run_id,
+        execution=result.execution,
+        verdict=result.verdict,
+    )
+    return (
+        db.query(placed.c.test_run_id, placed.c.execution, placed.c.verdict)
+        .filter(or_(~placed.c.repeated, placed.c.place == 1))
+        .subquery()
+    )

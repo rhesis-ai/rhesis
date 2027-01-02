@@ -8,8 +8,15 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import event
 
 from rhesis.backend.app import models
+from rhesis.backend.app.crud.test_trials import (
+    extra_metric_results,
+    extra_results,
+    get_trials,
+)
+from rhesis.backend.app.outcomes import Outcome
 from rhesis.backend.jobs.execution.result_processor import (
     TestRunProcessor,
     build_summary_data,
@@ -231,6 +238,65 @@ class TestSeveralTrials:
         play([(0, "ok", "fail"), (0, "ok", "pass"), (1, "ok", "pass")])
 
         assert get_test_statistics(db_test_run, test_db) == (1, 1, 0, 0, 0)
+
+    def test_a_later_trial_alone_still_counts(self, test_db, db_test_run, play):
+        play([(1, "ok", "fail")])
+        play([(1, "ok", "fail"), (1, "ok", "pass")])
+
+        assert get_test_statistics(db_test_run, test_db) == (2, 1, 1, 0, 0)
+
+    def test_the_query_does_not_grow_with_the_tests(self, test_db, db_test_run, play):
+        """Postgres refuses a statement with more than 65,535 values."""
+        sent = []
+
+        def count(conn, cursor, statement, parameters, context, executemany):
+            sent.append(len(parameters or ()))
+
+        event.listen(test_db.get_bind(), "before_cursor_execute", count)
+        try:
+            sizes = []
+            for _ in range(2):
+                play([(0, "ok", "pass"), (1, "ok", "fail")])
+                sent.clear()
+                get_test_statistics_for_runs(test_db, [db_test_run.id])
+                sizes.append(max(sent))
+        finally:
+            event.remove(test_db.get_bind(), "before_cursor_execute", count)
+
+        assert sizes[0] == sizes[1]
+
+    def test_a_rewritten_metric_counts_once_beside_a_trial_without_metrics(
+        self, test_db, db_test_run, play
+    ):
+        play([(0, "ok", "pass"), (0, "ok", "pass"), (1, "error", None)])
+        for result in test_db.query(models.TestResult).filter_by(trial_index=0):
+            test_db.add(
+                models.MetricResult(
+                    test_result_id=result.id,
+                    organization_id=result.organization_id,
+                    source="test",
+                    level="metric",
+                    metric_name="Refund policy",
+                    is_successful=True,
+                    occurred_at=result.created_at,
+                )
+            )
+        test_db.commit()
+
+        (left_out,) = extra_metric_results(test_db).all()
+        assert left_out.row_id is not None
+
+    def test_a_soft_deleted_trial_is_left_out(self, test_db, db_test_run, play):
+        play([(0, "ok", "pass"), (1, "ok", "fail"), (2, "ok", "pass")])
+        failed = test_db.query(models.TestResult).filter_by(
+            test_run_id=db_test_run.id, verdict="fail"
+        )
+        failed.one().deleted_at = datetime.now(timezone.utc)
+        test_db.commit()
+
+        assert get_test_statistics(db_test_run, test_db) == (1, 1, 0, 0, 0)
+        assert list(get_trials(test_db, [db_test_run.id]).values()) == [[Outcome.PASS] * 2]
+        assert extra_results(test_db).count() == 1
 
     def test_two_results_of_one_trial_count_as_before(self, test_db, db_test_run, play):
         play([(0, "ok", "fail"), (0, "ok", "pass")])

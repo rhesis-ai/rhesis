@@ -6,33 +6,23 @@ calculating statistics, determining status, and formatting data for reporting.
 """
 
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 from rhesis.backend.app import schemas
 from rhesis.backend.app.crud.test_run import update_test_run
-from rhesis.backend.app.crud.test_trials import TestInRun, get_trials
+from rhesis.backend.app.crud.test_trials import get_trials, runs_with_trials, settled_results
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.outcomes import Outcome, outcome_of_trials
 from rhesis.backend.jobs.enums import RunStatus
 from rhesis.backend.jobs.execution.run import announce_when_committed
 from rhesis.backend.jobs.utils import format_execution_time, format_execution_time_from_ms
 
-_STATISTIC_OF = {
-    Outcome.PASS: "passed",
-    Outcome.FAIL: "failed",
-    Outcome.ERROR: "errors",
-    Outcome.CANCELLED: "cancelled",
-}
-
 
 def get_test_statistics(test_run: TestRun, db) -> Tuple[int, int, int, int, int]:
     """The counts of :func:`get_result_statistics`, with a test that was played several
     times counted once (see ``crud/test_trials.py``)."""
     org_id = str(test_run.organization_id) if test_run.organization_id else None
-    trials = get_trials(db, [test_run.id], org_id)
-    if not trials:
-        return get_result_statistics(test_run, db)
-    counts = get_test_statistics_for_runs(db, [test_run.id], org_id, trials)[str(test_run.id)]
+    counts = get_test_statistics_for_runs(db, [test_run.id], org_id)[str(test_run.id)]
     return (
         counts["total"],
         counts["passed"],
@@ -141,12 +131,10 @@ def get_test_statistics_for_runs(
     db,
     test_run_ids,
     organization_id: Optional[str] = None,
-    trials: Optional[Dict[TestInRun, List[Outcome]]] = None,
 ) -> Dict[str, Dict[str, int]]:
     """Aggregate per-run pass/fail/error counts.
 
-    A test that was played several times counts once (see ``crud/test_trials.py``); pass
-    ``trials`` when they are already read.
+    A test that was played several times counts once (see ``crud/test_trials.py``).
 
     Batched counterpart of :func:`get_test_statistics`. Used by list-style
     endpoints (e.g. ``GET /experiments/{id}/results``) that need accurate
@@ -177,7 +165,7 @@ def get_test_statistics_for_runs(
         passed/failed/errors (an inconclusive verdict, or a result still
         in flight) -- the three buckets need not sum to it.
     """
-    from sqlalchemy import func, or_, tuple_
+    from sqlalchemy import func
 
     from rhesis.backend.app import models
 
@@ -189,41 +177,18 @@ def get_test_statistics_for_runs(
     if not run_id_strs:
         return stats
 
-    filters = [models.TestResult.test_run_id.in_(run_id_strs)]
-    if organization_id:
-        filters.append(models.TestResult.organization_id == organization_id)
-
-    if trials is None:
-        trials = get_trials(db, run_id_strs, organization_id)
-    for (run_id, _), outcomes in trials.items():
-        bucket = stats[str(run_id)]
-        bucket["total"] += 1
-        key = _STATISTIC_OF.get(outcome_of_trials(outcomes))
-        if key:
-            bucket[key] += 1
-    if trials:
-        filters.append(
-            or_(
-                models.TestResult.test_id.is_(None),
-                tuple_(models.TestResult.test_run_id, models.TestResult.test_id).notin_(
-                    list(trials)
-                ),
-            )
-        )
-
-    rows = (
-        db.query(
-            models.TestResult.test_run_id.label("run_id"),
-            models.TestResult.execution,
-            models.TestResult.verdict,
-            func.count().label("count"),
-        )
-        .filter(*filters)
-        .group_by(
-            models.TestResult.test_run_id, models.TestResult.execution, models.TestResult.verdict
-        )
-        .all()
+    repeated = {str(run_id) for run_id in runs_with_trials(db, run_id_strs, organization_id)}
+    result = models.TestResult
+    once = db.query(result.test_run_id, result.execution, result.verdict, func.count()).filter(
+        result.test_run_id.in_([rid for rid in run_id_strs if rid not in repeated])
     )
+    if organization_id:
+        once = once.filter(result.organization_id == organization_id)
+    rows = once.group_by(result.test_run_id, result.execution, result.verdict).all()
+    if repeated:
+        settled = settled_results(db, repeated, organization_id).c
+        columns = (settled.test_run_id, settled.execution, settled.verdict)
+        rows += db.query(*columns, func.count()).group_by(*columns).all()
 
     for run_id, execution, verdict, count in rows:
         bucket = stats.setdefault(

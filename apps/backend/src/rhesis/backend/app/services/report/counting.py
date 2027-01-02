@@ -116,8 +116,9 @@ def _severity(row: Any) -> int:
 def settle_trials(rows: Iterable[Any]) -> Tuple[List[Any], Dict[uuid.UUID, List[Any]]]:
     """One row for each test a run played several times, and by its id the rows of all trials.
 
-    The row is the newest trial with the outcome the trials settle on, one that a reviewer
-    changed first. Every other row stays as it is, in the same order.
+    ``rows`` must come oldest first, so that the last result of a trial counts. The row kept is
+    the newest trial with the outcome the trials settle on, one that a reviewer changed first.
+    Every other row stays as it is, in the same order.
     """
     rows = list(rows)
     newest: Dict[tuple, Dict[int, Any]] = {}
