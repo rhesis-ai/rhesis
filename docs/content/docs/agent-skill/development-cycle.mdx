@@ -61,7 +61,7 @@ The baseline is the newest earlier run of the same tests on the same git branch 
 
 ### What goes together with the failures
 
-When tests now fail, Rhesis compares their failing tries with their passing ones, such as "`get_order` returned nothing, in 9 of 9 failing and 0 of 9 passing tries". Your evaluation model looks for more differences and sums them up, and only what the counts confirm is shown. It is a strong hint, not the cause. It needs at least two such tests with three tries each, or six tests with one.
+When tests now fail, Rhesis compares their failing tries with their passing ones, such as "`get_order` returned nothing, in 9 of 9 failing and 0 of 9 passing tries". Your evaluation model looks for more differences and sums them up, and only what the counts confirm is shown. It is a strong hint, not the cause. Two such tests with three tries each are usually enough, or three with two, or six with one.
 
 CI logs and pull request comments leave out the model's part, as it can quote conversations. The comparison page shows it.
 

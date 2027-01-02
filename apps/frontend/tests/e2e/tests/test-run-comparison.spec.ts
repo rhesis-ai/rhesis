@@ -1,23 +1,23 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { TestRunsPage } from '../pages/TestRunsPage';
 
-/** Opens the comparison of the first run that has one; false when none has. */
+const appears = (target: Locator) =>
+  target
+    .waitFor({ state: 'visible', timeout: 15_000 })
+    .then(() => true)
+    .catch(() => false);
+
+/** Opens the comparison of the newest run; false when there is none to compare. */
 async function openComparison(page: Page): Promise<boolean> {
   const runsPage = new TestRunsPage(page);
   await runsPage.goto();
   await runsPage.expectLoaded();
-  await runsPage.waitForContent();
-  if (!(await runsPage.hasDataGrid())) return false;
-  if ((await page.locator('[role="row"]').count()) < 2) return false;
+  if (!(await appears(page.locator('[role="row"]').nth(1)))) return false;
   await runsPage.clickFirstRow();
   await runsPage.expectDetailPageLoaded();
 
   const compare = page.getByRole('button', { name: /compare runs/i }).first();
-  const visible = await compare
-    .waitFor({ state: 'visible', timeout: 10_000 })
-    .then(() => true)
-    .catch(() => false);
-  if (!visible || !(await compare.isEnabled())) return false;
+  if (!(await appears(compare)) || !(await compare.isEnabled())) return false;
   await compare.click();
   await page.waitForURL(/\/compare/);
   return true;

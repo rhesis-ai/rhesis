@@ -52,7 +52,7 @@ export default function ComparePageClient({
   // The address knows better than the server's props after the browser's Back.
   const address = useSearchParams();
   const [linkedBaselineId] = useState(
-    address.get('baseline') ?? initialBaselineId
+    address.get('baseline') || initialBaselineId
   );
   const selectedBaselineId = availableTestRuns.some(
     r => r.id === linkedBaselineId
