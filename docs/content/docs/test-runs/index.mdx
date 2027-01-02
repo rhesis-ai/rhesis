@@ -48,6 +48,14 @@ By clicking on a test run, you'll see the overview of how the test run went. Fro
   alt="Test run summary — pass rate, tests executed, failures and cost, with a verdict grid of every test broken down by requirement and metric"
 />
 
+## Pass rate
+
+The **Pass rate** card shows the share of judged tests that passed. An error counts as failed, and a test without a pass or fail is left out. A finished run also shows a likely range, for example **17 of 20 tests, likely 64% to 95%**.
+
+Another 20 tests like these might give a different pass rate. The likely range is a 95% interval for the true pass rate, the one you would get with very many tests like these. It says nothing about questions your tests don't cover. More tests make it narrower; repeating the same tests does not.
+
+To judge a change between two runs, [compare them](#compare-test-runs) instead of their ranges.
+
 ## Cost
 
 The **Cost** card on the Summary tab shows what the run spent, the tokens behind it, and the model

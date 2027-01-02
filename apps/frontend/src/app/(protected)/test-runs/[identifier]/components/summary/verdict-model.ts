@@ -20,11 +20,13 @@ export type CellState =
 
 const NOT_APPLICABLE = 'X';
 export const ERROR_CHAR = 'E';
+export const PASSED_CHAR = 'P';
+export const FAILED_CHAR = 'F';
 
 export const CHAR_TO_STATE: Record<string, CellState> = {
   '.': 'pending',
-  P: 'passed',
-  F: 'failed',
+  [PASSED_CHAR]: 'passed',
+  [FAILED_CHAR]: 'failed',
   S: 'scored',
   [ERROR_CHAR]: 'error',
   [NOT_APPLICABLE]: 'na',

@@ -43,3 +43,11 @@ export function toWholePercent(share: number): number {
   if (share >= 1) return 100;
   return Math.min(99, Math.max(1, Math.round(share * 100)));
 }
+
+/** "likely 64% to 95%", with non-breaking spaces so it wraps as one piece. */
+export function likelyRange({ low, high }: ShareInterval): string {
+  return `likely ${toWholePercent(low)}% to ${toWholePercent(high)}%`.replaceAll(
+    ' ',
+    '\u00a0'
+  );
+}
