@@ -1,16 +1,18 @@
 import { CodeBlock } from '@/components/CodeBlock'
 
-# Judges
+# LLM-as-a-Judge
 
-A judge asks an LLM to score what its [target](/sdk/metrics#targets) picks, against criteria you write. `Metric` creates one that answers with a category or a score. It takes any target: each turn (the default), the whole conversation, the whole run, or steps inside your agent such as tool calls.
+`Metric` creates a metric scored by an LLM, the judge. The judge reads what the metric's [target](/sdk/metrics#targets) picks, and answers your criteria with a category or a score. A metric takes any target: each turn (the default), the whole conversation, the whole run, or steps inside your agent such as tool calls.
 
 The examples below require a Rhesis API key (`RHESIS_API_KEY`); see [Installation & Setup](../installation).
 
 ## Rhesis Metrics
 
+`Metric` covers your own criteria. The others are built-in metrics, ready to use:
+
 | Metric | Description | Configuration |
 | --- | --- | --- |
-| `Metric` | Judges by your own criteria | Criteria, and either categories or a score range |
+| `Metric` | Scores by your own criteria | Criteria, and either categories or a score range |
 | `GoalAchievementJudge` | Evaluates whether a conversation achieved its goal, or met an evaluation contract | Evaluation prompt, score range; goal or contract passed to `evaluate()` in `expectations` |
 | `TrajectoryJudge` | Scores the path an agent took through the trace from 0 to 1, against `expectations.tool_calls` or its criteria ([details](/docs/metrics/trace-judges#the-trajectory-judge)) | Criteria, threshold (default 0.7) |
 | `ToolCallTrajectory` | Compares the trace's tool calls with `expectations.tool_calls`, without a model ([details](/docs/metrics/tool-calls)) | `match`, `arguments` |
@@ -138,7 +140,7 @@ When running tests through the platform, metadata is read from your endpoint's r
 
 ## Goal Achievement Judge
 
-Evaluate whether a conversation achieves a stated goal using `GoalAchievementJudge`. Pass the goal in `expectations`; the judge breaks it into criteria and scores each one, returned under `result.details['criteria_evaluations']`.
+`GoalAchievementJudge` is a built-in metric that evaluates whether a conversation achieves a stated goal. Pass the goal in `expectations`; the judge breaks it into criteria and scores each one, returned under `result.details['criteria_evaluations']`.
 
 <CodeBlock filename="goal_achievement_judge.py" language="python">
 {`from rhesis.sdk.metrics import ConversationHistory, GoalAchievementJudge
@@ -278,7 +280,7 @@ metric = GoalAchievementJudge(model="gemini")`}
 
 ## Saving to a file
 
-`to_dict()` returns a judge's settings, and `Metric.from_dict()` creates it again:
+`to_dict()` returns a metric's settings, and `Metric.from_dict()` creates it again:
 
 <CodeBlock filename="serialization.py" language="python">
 {`import json

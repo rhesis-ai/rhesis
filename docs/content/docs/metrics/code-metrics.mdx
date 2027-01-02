@@ -10,11 +10,11 @@ A code metric scores a result with Python you write, without a model. There are 
 | Where it runs | In a sandbox on Rhesis | In your own process, while it is connected |
 | What it can use | The Python standard library and [a few packages](#what-the-code-can-use) | Anything on your machine: local models, internal services, databases |
 
-Both get the same four inputs. For a check on one field, such as a time limit, a [rule](/docs/metrics/rules) needs no code. For quality, such as helpfulness, use a [judge](/docs/metrics).
+Both get the same four inputs. For a check on one field, such as a time limit, a [rule](/docs/metrics/rules) needs no code. For quality, such as helpfulness, use an [LLM-as-a-Judge](/docs/metrics) metric.
 
 ## Writing Code in the Platform
 
-1. Open **Metrics**, click **Create metric** and choose **Code**.
+1. Open **Metrics**, click **Create metric** and choose **Custom code**.
 2. Write a function called `evaluate`, or describe the check and click **Write with AI**.
 3. Choose the [target](/docs/metrics/targets), the part of the trace the code scores.
 4. Click **Try it** to run the code on up to five recent results. Without recent traces it runs on a built-in example.

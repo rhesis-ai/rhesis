@@ -39,7 +39,7 @@ const footerColumns = [
     key: 'glossary',
     title: 'Glossary',
     links: [
-      { name: 'LLM as a Judge', href: '/glossary/llm-as-a-judge' },
+      { name: 'LLM-as-a-Judge', href: '/glossary/llm-as-a-judge' },
       { name: 'Test Generation', href: '/glossary/test-generation' },
       { name: 'Trace', href: '/glossary/trace' },
       { name: 'Agent', href: '/glossary/agent' },

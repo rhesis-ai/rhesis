@@ -2,7 +2,7 @@ import type { MetaRecord } from "nextra";
 
 const meta: MetaRecord = {
   index: "Overview",
-  judges: "Judges",
+  judges: "LLM-as-a-Judge",
   frameworks: "Framework Metrics",
   "conversation-input": "Conversation Input",
 };
