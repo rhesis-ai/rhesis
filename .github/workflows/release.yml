@@ -18,7 +18,6 @@ jobs:
     if: ${{ !cancelled() && needs.update-notes.outputs.pushed != 'true' }}
     permissions:
       contents: read
-      id-token: write  # image builds and the deploy log in keylessly
       packages: write  # image builds push to GHCR
     uses: ./.github/workflows/deploy-all-k8s.yml
     with:
