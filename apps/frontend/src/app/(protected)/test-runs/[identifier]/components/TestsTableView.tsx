@@ -48,6 +48,7 @@ import {
   getEffectiveTestResultStatus,
   getTestEvaluationDetails,
   getTestEvaluationSummary,
+  getTestResultLabel,
   hasVerdict,
 } from '@/utils/test-result-status';
 import {
@@ -61,6 +62,8 @@ import {
 } from './test-run-results-grid-utils';
 import { NOT_APPLICABLE_LABEL, STATUS_LABEL } from '@/constants/outcomes';
 import { resultHasAnyHumanAnnotation } from './result-annotations';
+import { countOf, countPassed, trialNumber } from './trials';
+import TrialMark from './TrialMark';
 import { EntityType } from '@/types/entity-type';
 import { rem } from '@/styles/theme-constants';
 
@@ -88,8 +91,26 @@ interface TestsTableViewProps {
   projectId?: string;
   projectName?: string;
   metricsSource?: string;
+  /** The trials of tests the run played several times, by the id of each result. */
+  trialsOf?: Map<string, TestResultDetail[]>;
   /** When true, grid renders inside a parent card without its own Paper shell */
   embedded?: boolean;
+}
+
+const NO_TRIALS = new Map<string, TestResultDetail[]>();
+
+/** People's verdicts on a test's trials, when they don't all say the same: "1 passed, 1 failed". */
+function disagreement(
+  trials: TestResultDetail[],
+  isMultiTurn: boolean
+): string | null {
+  const verdicts = trials.map(
+    one =>
+      getTestResultDisplayStatus(one, isMultiTurn).annotationData?.newStatus
+  );
+  const passed = verdicts.filter(verdict => verdict === 'passed').length;
+  const failed = verdicts.filter(verdict => verdict === 'failed').length;
+  return passed > 0 && failed > 0 ? `${passed} passed, ${failed} failed` : null;
 }
 
 export default function TestsTableView({
@@ -109,8 +130,14 @@ export default function TestsTableView({
   projectId,
   projectName,
   metricsSource,
+  trialsOf = NO_TRIALS,
   embedded = false,
 }: TestsTableViewProps) {
+  const hasTrials = trialsOf.size > 0;
+  const trialsOfRow = useCallback(
+    (row: TestResultDetail) => trialsOf.get(String(row.id)) ?? [row],
+    [trialsOf]
+  );
   const isMultiTurn =
     testSetType?.toLowerCase().includes('multi-turn') || false;
   const theme = useTheme();
@@ -151,7 +178,9 @@ export default function TestsTableView({
     if (Object.keys(localTestUpdates).length === 0) return;
 
     const allUpdatesIncluded = Object.keys(localTestUpdates).every(testId => {
-      const propTest = tests.find(t => t.id === testId);
+      const propTest = (trialsOf.get(testId) ?? tests).find(
+        t => t.id === testId
+      );
       const localTest = localTestUpdates[testId];
       return (
         propTest?.last_annotation?.annotation_id ===
@@ -162,7 +191,7 @@ export default function TestsTableView({
     if (allUpdatesIncluded) {
       setLocalTestUpdates({});
     }
-  }, [tests, localTestUpdates]);
+  }, [tests, trialsOf, localTestUpdates]);
 
   useEffect(() => {
     if (
@@ -173,14 +202,19 @@ export default function TestsTableView({
       return;
     }
 
+    const isSelected = (one: TestResultDetail) =>
+      one.id === initialSelectedTestId;
     const testIndex = mergedTests.findIndex(
-      t => t.id === initialSelectedTestId
+      t => isSelected(t) || trialsOfRow(t).some(isSelected)
     );
     if (testIndex === -1) return;
 
     const page = Math.floor(testIndex / paginationModel.pageSize);
     setPaginationModel(prev => ({ ...prev, page }));
-    setSelectedTest(mergedTests[testIndex]);
+    setSelectedTest(
+      trialsOfRow(mergedTests[testIndex]).find(isSelected) ??
+        mergedTests[testIndex]
+    );
     setInitialTab(resolvedInitialTab);
     setDrawerOpen(true);
     setHasInitialSelection(true);
@@ -190,15 +224,18 @@ export default function TestsTableView({
     paginationModel.pageSize,
     hasInitialSelection,
     resolvedInitialTab,
+    trialsOfRow,
   ]);
 
   useEffect(() => {
     setSelectedTest(prev => {
       if (!prev) return prev;
-      const updated = mergedTests.find(t => t.id === prev.id);
+      const updated = (trialsOf.get(String(prev.id)) ?? mergedTests).find(
+        t => t.id === prev.id
+      );
       return updated && updated !== prev ? updated : prev;
     });
-  }, [mergedTests]);
+  }, [mergedTests, trialsOf]);
 
   useEffect(() => {
     const maxPage = Math.max(
@@ -215,9 +252,8 @@ export default function TestsTableView({
   };
 
   const handleTestResultUpdateInDrawer = (updatedTest: TestResultDetail) => {
-    if (selectedTest && selectedTest.id === updatedTest.id) {
-      setSelectedTest(updatedTest);
-    }
+    // The reader may have moved to another trial while this was saved.
+    setSelectedTest(prev => (prev?.id === updatedTest.id ? updatedTest : prev));
     onTestResultUpdate(updatedTest);
   };
 
@@ -338,6 +374,37 @@ export default function TestsTableView({
       WebkitBoxOrient: 'vertical' as const,
     };
 
+    const mostTrials = Math.max(
+      0,
+      ...[...trialsOf.values()].map(t => t.length)
+    );
+    const trialsColumn: GridColDef<TestResultDetail> = {
+      field: 'trials',
+      headerName: 'Trials',
+      // Just wide enough for its marks on one line.
+      width: Math.max(90, 24 + mostTrials * 20),
+      flex: 0,
+      sortable: false,
+      disableColumnMenu: true,
+      renderCell: params => {
+        const trials = trialsOfRow(params.row);
+        const passed = `${countPassed(trials)} of ${trials.length} ${trials.length === 1 ? 'trial' : 'trials'} passed`;
+        return (
+          <Tooltip title={passed}>
+            <Box
+              role="img"
+              aria-label={`${passed}: ${trials.map(getTestResultLabel).join(', ')}`}
+              sx={{ display: 'inline-flex', gap: 0.5 }}
+            >
+              {trials.map(one => (
+                <TrialMark key={one.id} result={one} />
+              ))}
+            </Box>
+          </Tooltip>
+        );
+      },
+    };
+
     return [
       {
         field: 'goal',
@@ -442,6 +509,7 @@ export default function TestsTableView({
           return badge;
         },
       },
+      ...(hasTrials ? [trialsColumn] : []),
       {
         field: 'evaluation',
         headerName: 'Evaluation',
@@ -481,12 +549,15 @@ export default function TestsTableView({
         sortable: false,
         disableColumnMenu: true,
         renderCell: params => {
-          const tags = params.row.tags;
-          if (!tags || tags.length === 0) return null;
-
-          const validTags = tags.filter(
-            (tag: Tag) => tag && tag.id && tag.name
-          );
+          const validTags = trialsOfRow(params.row)
+            .flatMap(one => one.tags ?? [])
+            .filter(
+              (tag: Tag, index, all) =>
+                tag &&
+                tag.id &&
+                tag.name &&
+                all.findIndex(other => other?.id === tag.id) === index
+            );
           if (validTags.length === 0) return null;
 
           return (
@@ -540,6 +611,16 @@ export default function TestsTableView({
         renderCell: params => {
           const test = params.row;
           const status = getTestResultDisplayStatus(test, isMultiTurn);
+          const trials = trialsOfRow(test);
+          // The row's own trial first, then any other that a person judged.
+          const judged = [test, ...trials].find(
+            one => getTestResultDisplayStatus(one, isMultiTurn).isOverruled
+          );
+          const person = judged
+            ? getTestResultDisplayStatus(judged, isMultiTurn)
+            : status;
+          const annotator = person.annotationData?.annotator;
+          const disagree = disagreement(trials, isMultiTurn);
           const failedMetrics = getFailedMetricNames(test);
           const hasMetrics =
             Object.keys(test.test_metrics?.metrics ?? {}).length > 0;
@@ -604,17 +685,25 @@ export default function TestsTableView({
                 </Box>
               </Tooltip>
 
-              <AnnotationIndicator
-                verdict={
-                  status.isOverruled
-                    ? (status.annotationData?.newStatus ?? 'failed')
-                    : null
-                }
-                hasConflict={status.hasConflict}
-                annotator={status.annotationData?.annotator}
-                comment={status.annotationData?.comments}
-                emptyOpacity={0.3}
-              />
+              {disagree ? (
+                <Typography variant="caption">{disagree}</Typography>
+              ) : (
+                <AnnotationIndicator
+                  verdict={
+                    person.isOverruled
+                      ? (person.annotationData?.newStatus ?? 'failed')
+                      : null
+                  }
+                  hasConflict={person.hasConflict}
+                  annotator={
+                    annotator && judged && trials.length > 1
+                      ? `${annotator} (trial ${trialNumber(trials, judged)})`
+                      : annotator
+                  }
+                  comment={person.annotationData?.comments}
+                  emptyOpacity={0.3}
+                />
+              )}
             </Box>
           );
         },
@@ -629,7 +718,14 @@ export default function TestsTableView({
         align: 'center',
         headerAlign: 'center',
         renderCell: params => {
-          const test = params.row;
+          const trials = trialsOfRow(params.row);
+          const comments = countOf(trials, 'comments');
+          const tasks = countOf(trials, 'tasks');
+          const openFirstWith = (of: 'comments' | 'tasks') =>
+            openTestDrawer(
+              trials.find(one => countOf([one], of) > 0) ?? params.row,
+              TEST_RESULT_DRAWER_TAB.tasks
+            );
 
           return (
             <Box
@@ -641,14 +737,12 @@ export default function TestsTableView({
                 width: '100%',
               }}
             >
-              {test.counts && test.counts.comments > 0 && (
-                <Tooltip
-                  title={`${test.counts.comments} comment(s) - Click to view`}
-                >
+              {comments > 0 && (
+                <Tooltip title={`${comments} comment(s) - Click to view`}>
                   <Box
                     onClick={e => {
                       e.stopPropagation();
-                      openTestDrawer(test, TEST_RESULT_DRAWER_TAB.tasks);
+                      openFirstWith('comments');
                     }}
                     sx={{
                       display: 'flex',
@@ -664,18 +758,18 @@ export default function TestsTableView({
                       sx={{ fontSize: rem(18), color: 'action.active' }}
                     />
                     <Typography variant="caption" color="text.secondary">
-                      {test.counts.comments}
+                      {comments}
                     </Typography>
                   </Box>
                 </Tooltip>
               )}
 
-              {test.counts && test.counts.tasks > 0 && (
-                <Tooltip title={`${test.counts.tasks} task(s) - Click to view`}>
+              {tasks > 0 && (
+                <Tooltip title={`${tasks} task(s) - Click to view`}>
                   <Box
                     onClick={e => {
                       e.stopPropagation();
-                      openTestDrawer(test, TEST_RESULT_DRAWER_TAB.tasks);
+                      openFirstWith('tasks');
                     }}
                     sx={{
                       display: 'flex',
@@ -691,14 +785,13 @@ export default function TestsTableView({
                       sx={{ fontSize: rem(18), color: 'action.active' }}
                     />
                     <Typography variant="caption" color="text.secondary">
-                      {test.counts.tasks}
+                      {tasks}
                     </Typography>
                   </Box>
                 </Tooltip>
               )}
 
-              {(!test.counts ||
-                (test.counts.comments === 0 && test.counts.tasks === 0)) && (
+              {comments === 0 && tasks === 0 && (
                 <Typography variant="caption" color="text.disabled">
                   —
                 </Typography>
@@ -717,6 +810,15 @@ export default function TestsTableView({
         headerAlign: 'center',
         renderCell: params => {
           const test = params.row;
+          const trials = trialsOfRow(test);
+          // With several trials, name the one that the buttons act on.
+          const which =
+            trials.length > 1
+              ? `trial ${trialNumber(trials, test)}`
+              : 'Annotation';
+          const confirmLabel = `Confirm ${which}`;
+          const annotateLabel =
+            trials.length > 1 ? `Annotate ${which}` : 'Annotate';
 
           return (
             <Box
@@ -730,10 +832,10 @@ export default function TestsTableView({
               }}
             >
               {!resultHasAnyHumanAnnotation(test) && hasVerdict(test) && (
-                <Tooltip title="Confirm Annotation">
+                <Tooltip title={confirmLabel}>
                   <span>
                     <IconButton
-                      aria-label="Confirm Annotation"
+                      aria-label={confirmLabel}
                       size="small"
                       onClick={e => handleConfirmAnnotation(e, test)}
                       disabled={isConfirmingAnnotation}
@@ -751,7 +853,7 @@ export default function TestsTableView({
                 </Tooltip>
               )}
 
-              <Tooltip title="Annotate">
+              <Tooltip title={annotateLabel}>
                 <IconButton
                   size="small"
                   onClick={e => handleOverruleJudgement(e, test)}
@@ -779,6 +881,9 @@ export default function TestsTableView({
     openTestDrawer,
     requirements,
     handleConfirmAnnotation,
+    hasTrials,
+    trialsOf,
+    trialsOfRow,
   ]);
 
   return (
@@ -814,6 +919,10 @@ export default function TestsTableView({
         open={drawerOpen}
         onClose={handleCloseDrawer}
         test={selectedTest}
+        trials={
+          selectedTest ? trialsOf.get(String(selectedTest.id)) : undefined
+        }
+        onShowTrial={setSelectedTest}
         loading={false}
         testRunId={testRunId}
         onTestResultUpdate={handleTestResultUpdateInDrawer}

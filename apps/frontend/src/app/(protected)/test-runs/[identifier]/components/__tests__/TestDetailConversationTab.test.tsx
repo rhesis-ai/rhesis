@@ -326,3 +326,29 @@ describe('TestDetailConversationTab — traces with one trace per turn or one fo
     );
   });
 });
+
+it('keeps a slow answer out of the trial shown next', async () => {
+  mockSessionStatus = 'authenticated';
+  mockGetSpanFiles.mockResolvedValue([]);
+  let answerFirst: (value: unknown) => void = () => {};
+  mockListTraces.mockImplementation(({ test_result_id }) =>
+    test_result_id === u(2)
+      ? new Promise(resolve => {
+          answerFirst = resolve;
+        })
+      : Promise.resolve({ traces: [trace('t2', 2)] })
+  );
+  mockGetTrace.mockImplementation(async (traceId: string) => ({
+    root_spans: [rootSpan(Number(traceId.slice(1)))],
+  }));
+  const first = makeMultiTurnResult(false);
+
+  const { rerender } = render(<TestDetailConversationTab test={first} />);
+  rerender(<TestDetailConversationTab test={{ ...first, id: u(3) }} />);
+  await waitFor(() =>
+    expect(lastSummary.map(t => t.target_response)).toEqual(['answer 2'])
+  );
+  await act(async () => answerFirst({ traces: [trace('t1', 1)] }));
+
+  expect(lastSummary.map(t => t.target_response)).toEqual(['answer 2']);
+});

@@ -102,7 +102,7 @@ export interface TestRunBatchSettings {
   default_evaluation_model: string | null;
   execution_mode: string | null;
   /** How often each test plays. */
-  repeats?: number;
+  trials?: number;
   metrics_source: string | null;
   metrics: BatchRef[];
   execution_model_id: string | null;

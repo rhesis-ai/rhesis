@@ -207,7 +207,7 @@ const rerunConfig = {
   testRunId: 'run-1',
 };
 
-function renderRunDrawer(originalAttributes?: { repeats?: number }) {
+function renderRunDrawer(originalAttributes?: { trials?: number }) {
   return render(
     <RunDrawer
       open
@@ -303,7 +303,7 @@ describe('RunDrawer quota gate', () => {
   it('counts a test once for each time it plays', async () => {
     mockTestSetTestCount = 20;
     mockExecutionUsage(usageItem(50, 100));
-    renderRunDrawer({ repeats: 3 });
+    renderRunDrawer({ trials: 3 });
 
     expect(
       await screen.findByText(/This needs 60 .+ has 50 left/)
@@ -883,7 +883,7 @@ describe('RunDrawer preflight', () => {
   });
 
   it('plays each test as often as chosen', async () => {
-    renderRunDrawer({ repeats: 2 });
+    renderRunDrawer({ trials: 2 });
     fireEvent.click(screen.getByRole('button', { name: /more options/i }));
     const slider = screen.getByRole('slider', { name: 'Play each test' });
     expect(slider).toHaveAttribute('aria-valuetext', '2 times');
@@ -897,7 +897,7 @@ describe('RunDrawer preflight', () => {
     await waitFor(() =>
       expect(mockExecuteBatchedTestRuns).toHaveBeenCalledWith(
         expect.objectContaining({
-          baseAttributes: expect.objectContaining({ repeats: 3 }),
+          baseAttributes: expect.objectContaining({ trials: 3 }),
         })
       )
     );

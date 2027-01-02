@@ -1,5 +1,8 @@
 import { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
-import { getEffectiveTestResultStatus } from '@/utils/test-result-status';
+import {
+  getEffectiveTestResultStatus,
+  settlingTrial,
+} from '@/utils/test-result-status';
 import { applicableMetrics, type TestResultStatus } from '@/constants/outcomes';
 
 import type { ApiClientFactory } from '@/utils/api-client/client-factory';
@@ -14,6 +17,8 @@ export interface TestExecutionHistoryRow {
   passedMetrics: number;
   totalMetrics: number;
   executedAt: string;
+  /** Which of the run's trials this is, from 0. */
+  trialIndex?: number;
 }
 
 export function mapTestResultToHistoryRow(
@@ -44,6 +49,7 @@ export function mapTestResultToHistoryRow(
     passedMetrics,
     totalMetrics,
     executedAt: result.created_at,
+    trialIndex: result.trial_index,
   };
 }
 
@@ -55,14 +61,18 @@ export function dedupeHistoryByTestRun(
       new Date(b.executedAt).getTime() - new Date(a.executedAt).getTime()
   );
 
-  const uniqueByTestRun = new Map<string, TestExecutionHistoryRow>();
+  const trialsByRun = new Map<string, Map<number, TestExecutionHistoryRow>>();
   sorted.forEach(item => {
-    if (!uniqueByTestRun.has(item.testRunId)) {
-      uniqueByTestRun.set(item.testRunId, item);
-    }
+    const trials = trialsByRun.get(item.testRunId) ?? new Map();
+    const index = item.trialIndex ?? 0;
+    if (!trials.has(index)) trials.set(index, item);
+    trialsByRun.set(item.testRunId, trials);
   });
+  const settled = [...trialsByRun.values()].map(trials =>
+    settlingTrial([...trials.values()], ({ status }) => status)
+  );
 
-  return Array.from(uniqueByTestRun.values()).sort(
+  return settled.sort(
     (a, b) =>
       new Date(b.executedAt).getTime() - new Date(a.executedAt).getTime()
   );
@@ -124,7 +134,13 @@ export async function fetchTestExecutionHistory(
     });
   }
 
-  return dedupeHistoryByTestRun(
+  const rows = dedupeHistoryByTestRun(
     results.data.map(result => mapTestResultToHistoryRow(result, testRunNames))
   );
+  // The limit can cut off the oldest run's first trials, and one of them may have failed.
+  const oldest = results.data.at(-1);
+  const cutOff = results.data.length === MAX_RESULTS && !!oldest?.trial_index;
+  return cutOff && rows.length > 1
+    ? rows.filter(row => row.testRunId !== oldest.test_run_id)
+    : rows;
 }

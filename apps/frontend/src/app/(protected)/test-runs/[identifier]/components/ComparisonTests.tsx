@@ -24,11 +24,13 @@ import {
   getEffectiveTestResultStatus,
   getTestResultLabel,
 } from '@/utils/test-result-status';
-import type {
-  ComparisonTest,
-  RunsOfTest,
-  TestChange,
+import {
+  unequalTrials,
+  type ComparisonTest,
+  type RunsOfTest,
+  type TestChange,
 } from './comparison-tests';
+import { times } from './trials-facts';
 
 const count = (n: number, rest: string) =>
   `${n} ${n === 1 ? 'test' : 'tests'} ${rest}`;
@@ -181,6 +183,7 @@ export default function ComparisonTests({
     tests: found.filter(test => test.change === group.change),
   })).filter(group => group.tests.length > 0);
   const nothingChanged = groups.every(group => group.folded);
+  const trials = unequalTrials(tests);
   const chosen = found.find(test => test.id === chosenId) ?? found[0];
 
   return (
@@ -194,6 +197,11 @@ export default function ComparisonTests({
         placeholder="Search tests..."
         width={288}
       />
+      {trials && (
+        <Typography variant="body2" color="text.secondary">
+          {`The baseline played each test ${times(trials.baseline)}, this run ${times(trials.current)}. More trials find more failures.`}
+        </Typography>
+      )}
       {groups.length === 0 && (
         <Typography variant="body2" color="text.secondary">
           No tests found.

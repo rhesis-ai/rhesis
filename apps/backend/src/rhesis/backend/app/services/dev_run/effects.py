@@ -20,12 +20,16 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from rhesis.backend.app.config.settings import get_job_limit_settings
-from rhesis.backend.app.constants import PROBE_SPAN_SOURCE, AISpanAttributes, ProbePhase
+from rhesis.backend.app.constants import (
+    PROBE_SPAN_SOURCE,
+    AISpanAttributes,
+    ProbePhase,
+    TestExecutionContext,
+)
 from rhesis.backend.app.schemas.telemetry import OTELSpanCreate
 from rhesis.backend.app.services.invokers.tracing import generate_span_id, generate_trace_id
 from rhesis.dev_cycle import MAX_PROBE_STATE_BYTES
 from rhesis.telemetry.attributes import AIAttributes
-from rhesis.telemetry.constants import TestExecutionContext
 from rhesis.telemetry.schemas import AIOperationType, SpanKind, StatusCode
 
 logger = logging.getLogger(__name__)
@@ -207,7 +211,7 @@ async def _read_one(target: ProbeTarget, name: str, phase: ProbePhase, context: 
 
 @dataclass
 class EffectReads:
-    """The probe reads of one test and repeat; ``finish`` stores them and their spans."""
+    """The probe reads of one test and trial; ``finish`` stores them and their spans."""
 
     target: ProbeTarget
     context: Dict[str, Any]
@@ -217,12 +221,13 @@ class EffectReads:
     def probe_context(self) -> Dict[str, Any]:
         test_run_id = str(self.context.get("test_run_id"))
         test_id = str(self.context.get("test_id"))
-        repeat = int(self.context.get("repeat_index") or 0)
+        trial = int(self.context.get("trial_index") or 0)
         return {
             "test_run_id": test_run_id,
             "test_id": test_id,
-            "repeat_index": repeat,
-            "tag": f"{test_run_id}:{test_id}:{repeat}",
+            "trial_index": trial,
+            TestExecutionContext.Fields.TRIAL_INDEX_0_24: trial,
+            "tag": f"{test_run_id}:{test_id}:{trial}",
         }
 
     async def read(self, phase: ProbePhase) -> List[ProbeRead]:
@@ -268,7 +273,7 @@ def _test_attributes(context: Dict[str, Any]) -> Dict[str, Any]:
     attributes = {
         _SPAN_ATTRIBUTES.TEST_RUN_ID: str(context.get("test_run_id")),
         _SPAN_ATTRIBUTES.TEST_ID: str(context.get("test_id")),
-        _SPAN_ATTRIBUTES.REPEAT_INDEX: int(context.get("repeat_index") or 0),
+        _SPAN_ATTRIBUTES.TRIAL_INDEX: int(context.get("trial_index") or 0),
     }
     if context.get("test_configuration_id"):
         attributes[_SPAN_ATTRIBUTES.TEST_CONFIGURATION_ID] = str(context["test_configuration_id"])
@@ -388,7 +393,7 @@ def store_effects(effects: EffectReads, after: List[ProbeRead], trace_id: Option
                 project_id=target.project_id,
                 test_run_id=context["test_run_id"],
                 test_id=context["test_id"],
-                repeat_index=context["repeat_index"],
+                trial_index=context["trial_index"],
                 probe_name=read.name[:128],
                 phase=read.phase.value,
                 state=read.state,

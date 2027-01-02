@@ -7,7 +7,7 @@ import Link from 'next/link';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import FormSectionDivider from '@/components/common/FormSectionDivider';
 import ViewField from '@/components/common/ViewField';
-import { executionModeLabel, repeatsLabel } from '@/constants/test-runs';
+import { executionModeLabel, trialsLabel } from '@/constants/test-runs';
 import { BORDER_RADIUS, ELEVATION } from '@/styles/theme';
 import {
   getMetricsSourceLabel,
@@ -255,7 +255,7 @@ export default function TestRunConfigurationTab({
             <Grid size={{ xs: 12, sm: 6 }}>
               <ViewField
                 label="Each Test Plays"
-                value={repeatsLabel(testRun.attributes?.repeats)}
+                value={trialsLabel(testRun.attributes?.trials)}
               />
             </Grid>
           </Grid>

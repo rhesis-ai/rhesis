@@ -38,6 +38,9 @@ const viewToggleSx = { py: 0.25, px: 1.25, textTransform: 'none' } as const;
 
 export type StatusFilter = 'all' | ResultStatusFilter;
 
+/** Mixed: some trials of the test passed and others failed. */
+export type TrialsFilter = 'all' | 'mixed';
+
 export interface FilterState {
   searchQuery: string;
   statusFilter: StatusFilter;
@@ -49,6 +52,7 @@ export interface FilterState {
   commentCountRange: { min: number; max: number };
   taskFilter: 'all' | 'with_tasks' | 'without_tasks' | 'range';
   taskCountRange: { min: number; max: number };
+  trialsFilter: TrialsFilter;
 }
 
 interface TestRunFilterBarProps {
@@ -72,6 +76,8 @@ interface TestRunFilterBarProps {
   /** Linked entities tab: search + status pills + advanced filters only */
   variant?: 'default' | 'linkedEntities';
   hideViewModeToggle?: boolean;
+  /** Whether the run played tests several times. */
+  hasTrials?: boolean;
 }
 
 export default function TestRunFilterBar({
@@ -93,6 +99,7 @@ export default function TestRunFilterBar({
   rerunDisabledReason,
   variant = 'default',
   hideViewModeToggle = false,
+  hasTrials = false,
 }: TestRunFilterBarProps) {
   const showHeaderActions = variant !== 'linkedEntities';
   const showViewMode = !hideViewModeToggle && onViewModeChange;
@@ -139,6 +146,7 @@ export default function TestRunFilterBar({
       availableRequirements={availableRequirements}
       availableMetrics={availableMetrics}
       onApply={handleDrawerApply}
+      hasTrials={hasTrials}
     />
   );
 

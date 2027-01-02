@@ -89,7 +89,7 @@ def run_agent(
     _quota_gate: Organization = Depends(require_quota(QuotaResource.TEST_EXECUTIONS)),
     _job_capacity: None = Depends(require_job_capacity),
 ):
-    """Run a test set on the developer's local agent, tagged cli (or local, for dev), with repeats.
+    """Run a test set on the developer's local agent, tagged cli (or local, for dev).
     The test set and the function default to this branch's own."""
     with _call_group(request, db, current_user, project_id) as group:
         try:

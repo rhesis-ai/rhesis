@@ -44,6 +44,8 @@ interface TestDetailConversationTabProps {
   onShowEvaluation?: () => void;
   metricsSource?: string;
   onOverrideVerdict?: () => void;
+  /** Which trial of the test this is, when it was played several times. */
+  trialNumber?: number;
   onUndoReview?: () => void;
   isUndoingReview?: boolean;
 }
@@ -108,6 +110,7 @@ export default function TestDetailConversationTab({
   onShowEvaluation,
   metricsSource,
   onOverrideVerdict,
+  trialNumber,
   onUndoReview,
   isUndoingReview,
 }: TestDetailConversationTabProps) {
@@ -131,6 +134,8 @@ export default function TestDetailConversationTab({
 
     if (!test.id || !isAuthenticated(status) || !isMultiTurn) return;
 
+    // A slow answer must not land under the trial shown next.
+    let cancelled = false;
     const load = async () => {
       setTracesLoading(true);
       try {
@@ -152,17 +157,22 @@ export default function TestDetailConversationTab({
           })
         );
 
+        if (cancelled) return;
         setRootSpans(spans);
         setTurnTargets(targets);
         setSpanFiles(files);
       } catch {
         // Traces are optional; conversation may still come from test_output
       } finally {
-        setTracesLoading(false);
+        if (!cancelled) setTracesLoading(false);
       }
     };
 
     void load();
+    return () => {
+      cancelled = true;
+      setTracesLoading(false);
+    };
   }, [test.id, isMultiTurn, status]);
 
   const conversationSummary = useMemo(
@@ -251,6 +261,7 @@ export default function TestDetailConversationTab({
           metricsSource={metricsSource}
           reviewerName={test.last_annotation?.user?.name}
           onOverrideVerdict={onOverrideVerdict}
+          trialNumber={trialNumber}
           onUndoReview={onUndoReview}
           isUndoingReview={isUndoingReview}
         />
@@ -322,6 +333,7 @@ export default function TestDetailConversationTab({
         metricsSource={metricsSource}
         reviewerName={test.last_annotation?.user?.name}
         onOverrideVerdict={onOverrideVerdict}
+        trialNumber={trialNumber}
         onUndoReview={onUndoReview}
         isUndoingReview={isUndoingReview}
       />

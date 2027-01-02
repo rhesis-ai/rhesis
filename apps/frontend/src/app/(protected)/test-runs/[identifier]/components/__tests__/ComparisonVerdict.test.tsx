@@ -33,6 +33,24 @@ describe('ComparisonVerdict', () => {
     expect(screen.getByText('Factual Accuracy: 21% → 92%')).toBeInTheDocument();
   });
 
+  it('says that the rates count trials when tests played several times', () => {
+    render(
+      <ComparisonVerdict
+        comparison={comparison({
+          run: { trials: 3 },
+          baseline: { trials: 1 },
+          held_out: metric(),
+        })}
+      />
+    );
+    expect(
+      screen.getByText('Factual Accuracy: 21% → 92% of trials')
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Held-out tests (8): 21% → 92% of trials, Better')
+    ).toBeInTheDocument();
+  });
+
   it('adds what a model summed up', () => {
     const explanation = {
       differences: [],
@@ -90,7 +108,7 @@ describe('ComparisonVerdict', () => {
 
   it('says no clear change, with what would settle it', () => {
     const settle =
-      'Run the new code again with repeats=6 to settle Factual Accuracy.';
+      'Run the new code again with trials=6 to settle Factual Accuracy.';
     render(
       <ComparisonVerdict
         comparison={comparison({

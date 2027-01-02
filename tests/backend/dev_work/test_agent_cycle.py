@@ -14,7 +14,7 @@ from rhesis.backend.app.services.dev_run import code_version as code_module
 from rhesis.backend.app.services.dev_run import start as start_module
 from rhesis.backend.app.services.dev_run.code_version import fingerprint, upsert_code_version
 from rhesis.backend.app.services.dev_run.origin import DEV_RUN_KEY, stamp_dev_run
-from rhesis.backend.app.services.test_set import run_repeats
+from rhesis.backend.app.services.test_set import run_trials
 from tests.backend.dev_work.conftest import (
     WORK,
     scoped,
@@ -68,7 +68,7 @@ EMAILS = {"name": "emails", "description": "", "partitioned": True}
 
 
 def _run(client, work, **body):
-    payload = {"function": "handle", "repeats": 2, **body}
+    payload = {"function": "handle", "trials": 2, **body}
     return client.post(f"{WORK}runs", json=payload, headers=work["headers"])
 
 
@@ -182,7 +182,7 @@ class TestRunAgent:
         captured = {}
         _starts(monkeypatch, captured)
         response = authenticated_client.post(
-            f"{WORK}runs", json={"repeats": 2}, headers=work["headers"]
+            f"{WORK}runs", json={"trials": 2}, headers=work["headers"]
         )
 
         assert response.status_code == status.HTTP_200_OK, response.text
@@ -277,14 +277,14 @@ class TestRunAgent:
 
         assert response.status_code == status.HTTP_402_PAYMENT_REQUIRED, response.text
 
-    def test_repeats_count_toward_the_limit(
+    def test_trials_count_toward_the_limit(
         self, authenticated_client, work, agent, test_set, monkeypatch, execution_limit
     ):
         # Two tests fit a limit of 5 once, not three times over.
         _connected(monkeypatch)
         execution_limit(5)
 
-        response = _run(authenticated_client, work, test_set_id=test_set["id"], repeats=3)
+        response = _run(authenticated_client, work, test_set_id=test_set["id"], trials=3)
 
         assert response.status_code == status.HTTP_402_PAYMENT_REQUIRED, response.text
 
@@ -297,7 +297,7 @@ class TestRunAgent:
         assert response.status_code == status.HTTP_409_CONFLICT, response.text
         assert response.json()["detail"]["code"] == "not_connected"
 
-    def test_starts_a_local_run_with_repeats_and_its_code(
+    def test_starts_a_local_run_with_trials_and_its_code(
         self,
         authenticated_client,
         work,
@@ -323,7 +323,7 @@ class TestRunAgent:
         assert body["status"] == "queued"
         assert body["url"].endswith(f"/test-runs/{body['test_run_id']}")
         attributes = captured["test_configuration_attributes"]
-        assert attributes["repeats"] == 2
+        assert attributes["trials"] == 2
         dev_run = attributes[DEV_RUN_KEY]
         assert dev_run["origin"] == RunOrigin.LOCAL.value
         assert dev_run["dev_work_id"] == work["work_id"]
@@ -662,13 +662,13 @@ class TestCodeVersion:
         assert row.remote_key == "github.com/acme/x"
 
 
-class TestRepeats:
+class TestTrials:
     @pytest.mark.parametrize(
         "attributes,expected",
-        [(None, 1), ({}, 1), ({"repeats": 3}, 3), ({"repeats": 99}, 10), ({"repeats": 0}, 1)],
+        [(None, 1), ({}, 1), ({"trials": 3}, 3), ({"trials": 99}, 10), ({"trials": 0}, 1)],
     )
-    def test_run_repeats_is_bounded(self, attributes, expected):
-        assert run_repeats(attributes) == expected
+    def test_run_trials_is_bounded(self, attributes, expected):
+        assert run_trials(attributes) == expected
 
     def test_stamp_carries_origin_session_and_version(
         self, test_db, work, test_organization, authenticated_user_id

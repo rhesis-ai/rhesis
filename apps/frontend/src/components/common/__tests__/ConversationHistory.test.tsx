@@ -107,6 +107,21 @@ describe('ConversationHistory', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it.each([
+    [undefined, 'Override', 'Confirm verdict'],
+    [2, 'Override trial 2', 'Confirm trial 2'],
+  ])('names the trial it changes: %s', (trialNumber, override, confirm) => {
+    renderConversation({
+      conversationSummary: [makeTurn(1)],
+      hasExistingAnnotation: false,
+      onOverrideVerdict: jest.fn(),
+      onConfirmAutomatedAnnotation: jest.fn(),
+      trialNumber,
+    });
+    expect(screen.getByRole('button', { name: override })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: confirm })).toBeInTheDocument();
+  });
+
   it('says who confirmed the verdict once it was reviewed', () => {
     renderConversation({
       conversationSummary: [makeTurn(1)],

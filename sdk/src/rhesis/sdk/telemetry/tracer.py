@@ -173,7 +173,7 @@ class Tracer:
         result_id = context.get(fields.TEST_RESULT_ID)
         if result_id:
             span.set_attribute(attrs.TEST_RESULT_ID, result_id)
-        span.set_attribute(attrs.REPEAT_INDEX, int(context.get(fields.REPEAT_INDEX) or 0))
+        span.set_attribute(attrs.TRIAL_INDEX, int(context.get(fields.TRIAL_INDEX) or 0))
 
     def _serialize_arg_for_trace(self, arg: Any, max_length: int = 200) -> Any:
         """

@@ -163,7 +163,7 @@ class TestRunBatchSettings(BaseModel):
     default_execution_model: Optional[str] = None
     default_evaluation_model: Optional[str] = None
     execution_mode: Optional[str] = None
-    repeats: int = 1
+    trials: int = 1
     metrics_source: Optional[str] = None
     metrics: List[NamedRef] = Field(default_factory=list)
     execution_model_id: Optional[UUID4] = None

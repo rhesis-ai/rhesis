@@ -17,6 +17,7 @@ from rhesis.backend.app import models
 from rhesis.backend.app.crud import test_run as test_run_crud
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.crud.test_configuration import get_test_configuration
+from rhesis.backend.app.crud.test_trials import planned_tests
 from rhesis.backend.app.models.entity_counts import attach_counts
 from rhesis.backend.app.schemas.tag import TagRead
 from rhesis.backend.app.schemas.test_run_batch import (
@@ -40,7 +41,7 @@ from rhesis.backend.app.services.test_set import (
     create_test_set_configuration,
     enforce_test_execution_quota,
     resolve_execution_targets,
-    run_repeats,
+    run_trials,
 )
 from rhesis.backend.app.utils.name_generator import generate_memorable_name
 
@@ -216,7 +217,7 @@ def start_batch(
         )
         for test_set in test_sets
     )
-    test_count = tests_per_round * len(experiments) * run_repeats(settings.execution_options)
+    test_count = tests_per_round * len(experiments) * run_trials(settings.execution_options)
     enforce_test_execution_quota(db, organization_id, user_id, test_count)
     enforce_job_capacity(db, organization_id, user_id, slots=size)
 
@@ -385,7 +386,7 @@ def _totals(runs: Iterable[models.TestRun], stats: dict, usage: dict) -> Dict[st
     cost = 0.0
     for run in runs:
         run_stats = stats.get(str(run.id)) or {}
-        totals["total_tests"] += int((run.attributes or {}).get("total_tests") or 0)
+        totals["total_tests"] += planned_tests(run.attributes)
         totals["results"] += run_stats.get("total", 0)
         for key in ("passed", "failed", "errors"):
             totals[key] += run_stats.get(key, 0)
@@ -705,7 +706,7 @@ def _settings(run: models.TestRun, defaults: Dict[str, str | None]) -> Dict[str,
         "default_execution_model": defaults.get("execution"),
         "default_evaluation_model": defaults.get("evaluation"),
         "execution_mode": run_config.get("execution_mode"),
-        "repeats": run_repeats(run.attributes),
+        "trials": run_trials(run.attributes),
         "metrics_source": run_config.get("metrics_source"),
         "metrics": [
             {"id": m["id"], "name": m.get("name")}

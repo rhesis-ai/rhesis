@@ -22,7 +22,7 @@ PROBE_REQUEST = {
     "request_type": "execute_probe",
     "probe_name": "refunds",
     "phase": "before",
-    "context": {"test_run_id": "r", "test_id": "t", "repeat_index": 0, "tag": "r:t:0"},
+    "context": {"test_run_id": "r", "test_id": "t", "trial_index": 0, "tag": "r:t:0"},
     "project_id": PROJECT,
     "environment": ENV,
     "timeout": 10,

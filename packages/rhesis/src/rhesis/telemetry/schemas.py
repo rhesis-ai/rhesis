@@ -25,7 +25,7 @@ class TestExecutionContext(TypedDict, total=False):
     test_id: str  # UUID string
     test_configuration_id: str  # UUID string
     test_result_id: Optional[str]  # UUID string or None
-    repeat_index: int  # which repeat of the test within its run, from 0
+    trial_index: int  # which trial of the test within its run, from 0
 
 
 # Semantic Layer Constants

@@ -5,6 +5,7 @@ from sqlalchemy import (
     Index,
     SmallInteger,
     Text,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
@@ -67,7 +68,15 @@ class TestResult(
                 "deleted_at",
             ],
         ),
-        Index("ix_test_result_run_test_repeat", "test_run_id", "test_id", "repeat_index"),
+        Index("ix_test_result_run_test_trial", "test_run_id", "test_id", "trial_index"),
+        # Only tests played again, so finding them costs nothing when there are none.
+        Index(
+            "ix_test_result_repeated",
+            "organization_id",
+            "test_run_id",
+            "test_id",
+            postgresql_where=text("trial_index > 0"),
+        ),
     )
 
     _annotations_entity_type = AnnotationTarget.TEST_RESULT
@@ -76,8 +85,8 @@ class TestResult(
     test_run_id = Column(GUID(), ForeignKey("test_run.id"))
     prompt_id = Column(GUID(), ForeignKey("prompt.id"))
     test_id = Column(GUID(), ForeignKey("test.id"), index=True)
-    # Which repeat of the test within its run, from 0.
-    repeat_index = Column(SmallInteger, nullable=False, default=0, server_default="0")
+    # Which trial of the test within its run, from 0.
+    trial_index = Column(SmallInteger, nullable=False, default=0, server_default="0")
     status_id = Column(GUID(), ForeignKey("status.id"), index=True)
     original_status_id = Column(GUID(), ForeignKey("status.id"), nullable=True)
     # Source of truth for aggregation -- see app/outcomes.py. `status_id`

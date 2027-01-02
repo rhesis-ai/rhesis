@@ -1,4 +1,4 @@
-"""compare_runs' runs_needed line: more repeats only when they can change the answer."""
+"""compare_runs' runs_needed line: more trials only when they can change the answer."""
 
 import uuid
 from types import SimpleNamespace
@@ -15,16 +15,16 @@ pytestmark = pytest.mark.unit
 METRIC = "Matches the expected answer"
 
 
-def _side(passed, repeats=3):
-    """One run with one metric: ``passed[i]`` of ``repeats`` passed on test i."""
+def _side(passed, trials=3):
+    """One run with one metric: ``passed[i]`` of ``trials`` passed on test i."""
     side = compare_module.Side(
-        run=models.TestRun(id=uuid.uuid4(), attributes={"repeats": repeats}), repeats=repeats
+        run=models.TestRun(id=uuid.uuid4(), attributes={"trials": trials}), trials=trials
     )
     side.names["m"] = METRIC
     for i, count in enumerate(passed):
         test = f"test-{i}"
-        side.rates["m"][test] = [count, repeats]
-        side.tests[test] = [count, repeats]
+        side.rates["m"][test] = [count, trials]
+        side.tests[test] = [count, trials]
         side.all_tests.add(test)
     return side
 
@@ -46,14 +46,14 @@ def compare(monkeypatch):
     return run
 
 
-def test_a_test_that_got_worse_is_named_instead_of_more_repeats(compare):
+def test_a_test_that_got_worse_is_named_instead_of_more_trials(compare):
     # 6 tests better, test 6 went 3/3 to 1/3, test 7 unchanged: p 0.0625.
     result = compare([1, 0, 0, 0, 0, 0, 3, 2], [3, 2, 3, 3, 3, 3, 1, 2])
 
     assert result["metrics"][0]["p"] == 0.0625
     assert result["runs_needed"] == (
         f"Plan 6 (3/3 to 1/3) moved against the rest on {METRIC}; check it first. "
-        "More repeats settle this only if that move is noise."
+        "More trials settle this only if that move is noise."
     )
     assert result["settle"][0]["against"] == [{"test": "Plan 6", "before": "3/3", "after": "1/3"}]
 
@@ -61,7 +61,7 @@ def test_a_test_that_got_worse_is_named_instead_of_more_repeats(compare):
 def test_too_few_tests_moving_together_asks_for_tests(compare):
     result = compare([0, 0, 0, 0, 0, 3, 0, 0], [3, 3, 3, 3, 3, 2, 0, 0])
 
-    assert "repeats=" not in result["runs_needed"]
+    assert "trials=" not in result["runs_needed"]
     assert result["runs_needed"].startswith(f"Only 5 tests moved the same way on {METRIC}")
 
 
@@ -70,7 +70,7 @@ def test_a_clear_fix_on_few_tests_gets_a_verdict_for_those_tests(compare):
 
     assert (result["verdict"], result["metrics"][0]["verdict"]) == ("better", "better")
     assert result["runs_needed"].startswith("This covers only the 5 tests both runs have.")
-    assert result["method"].startswith("Exact test on repeats")
+    assert result["method"].startswith("Exact test on trials")
     assert compare([3] * 5, [0] * 5)["verdict"] == "worse"
 
 
@@ -118,7 +118,7 @@ def test_every_moved_test_agreeing_is_already_a_verdict(compare):
 
 
 def _several(*passed_by_metric):
-    """One run with several metrics, and each test's repeats that passed all of them."""
+    """One run with several metrics, and each test's trials that passed all of them."""
     side = _side(passed_by_metric[0])
     for number, passed in enumerate(passed_by_metric[1:], 2):
         side.names[f"m{number}"] = f"Metric {number}"
@@ -145,7 +145,7 @@ def test_failures_spread_over_metrics_add_up(monkeypatch, compare):
     )
     assert (first["before"], first["after"]) == (1.0, 0.0)
     assert {m["verdict"] for m in metrics} == {"not_distinguishable"}
-    assert "the 3 metrics and the repeats that passed every one" in result["method"]
+    assert "the 3 metrics and the trials that passed every one" in result["method"]
 
 
 def test_metrics_that_never_move_do_not_hide_a_change(monkeypatch, compare):
@@ -157,8 +157,8 @@ def test_metrics_that_never_move_do_not_hide_a_change(monkeypatch, compare):
 
 
 def _on(metric_tests, every=None):
-    """One run with each metric on its own tests: {test number: repeats passed}."""
-    side = compare_module.Side(run=models.TestRun(id=uuid.uuid4(), attributes={}), repeats=3)
+    """One run with each metric on its own tests: {test number: trials passed}."""
+    side = compare_module.Side(run=models.TestRun(id=uuid.uuid4(), attributes={}), trials=3)
     for number, tests in enumerate(metric_tests):
         side.names[f"m{number}"] = f"Metric {number}"
         for test, count in tests.items():

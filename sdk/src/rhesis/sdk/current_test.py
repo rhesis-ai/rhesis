@@ -15,13 +15,13 @@ _FIELDS = TestContextConstants.Fields
 class CurrentTest:
     test_run_id: str
     test_id: str
-    repeat_index: int
+    trial_index: int
 
     @property
     def tag(self) -> str:
-        """Unique per test and repeat in a run; write it with test data so a probe finds it
+        """Unique per test and trial in a run; write it with test data so a probe finds it
         (``ProbeContext.tag`` is the same string)."""
-        return f"{self.test_run_id}:{self.test_id}:{self.repeat_index}"
+        return f"{self.test_run_id}:{self.test_id}:{self.trial_index}"
 
 
 def current_test() -> Optional[CurrentTest]:
@@ -35,5 +35,5 @@ def current_test() -> Optional[CurrentTest]:
     return CurrentTest(
         test_run_id=str(run_id),
         test_id=str(test_id),
-        repeat_index=int(context.get(_FIELDS.REPEAT_INDEX) or 0),
+        trial_index=int(context.get(_FIELDS.TRIAL_INDEX) or 0),
     )

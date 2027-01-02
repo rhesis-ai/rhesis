@@ -1,5 +1,6 @@
 import type { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
 import { getEffectiveTestResultStatus } from '@/utils/test-result-status';
+import { shownTrial, trialsByTest } from './trials';
 
 /** `unclear` when a side has only errors or inconclusive results. */
 export type TestChange = 'improved' | 'regressed' | 'unchanged' | 'unclear';
@@ -12,13 +13,13 @@ export interface RunsOfTest {
   other: number;
 }
 
-/** One test of the set, with every result its repeats produced on each side. */
+/** One test of the set, with every result its trials produced on each side. */
 export interface ComparisonTest {
   id: string;
   /** A result that shows how the test went in each run. */
   current: TestResultDetail;
   baseline?: TestResultDetail;
-  /** Every try on each side, in the order they ran. */
+  /** Every trial on each side, in the order they ran. */
   currentResults: TestResultDetail[];
   baselineResults: TestResultDetail[];
   currentRuns: RunsOfTest;
@@ -41,13 +42,19 @@ const keyOf = (result: TestResultDetail) =>
 const inOrder = (results: TestResultDetail[]) =>
   [...results].sort(
     (a, b) =>
-      (a.repeat_index ?? 0) - (b.repeat_index ?? 0) ||
+      (a.trial_index ?? 0) - (b.trial_index ?? 0) ||
       (a.created_at ?? '').localeCompare(b.created_at ?? '')
   );
 
 function groupByTest(results: TestResultDetail[]): Map<string, Group> {
   const groups = new Map<string, Group>();
+  const byTest = trialsByTest(results);
   for (const result of results) {
+    const newest =
+      result.test_id &&
+      result.trial_index != null &&
+      byTest.get(result.test_id)?.get(result.trial_index);
+    if (newest && newest.id !== result.id) continue;
     const key = keyOf(result);
     const group = groups.get(key) ?? {
       results: [],
@@ -67,19 +74,8 @@ function groupByTest(results: TestResultDetail[]): Map<string, Group> {
   return groups;
 }
 
-// The verdict's rule (FAILING_SHARE in the backend's dev_run/compare.py), so these counts match
-// its "now passing": a test fails when under half its runs pass.
-const FAILING_SHARE = 0.5;
-
-const failing = ({ passed: p, total }: RunsOfTest) => p / total < FAILING_SHARE;
-
-/** A failing result when the test fails, a passing one when it passes. */
-function typicalOf({ results, ...runs }: Group): TestResultDetail {
-  const wanted = failing(runs) ? 'Fail' : 'Pass';
-  return (
-    results.find(r => getEffectiveTestResultStatus(r) === wanted) ?? results[0]
-  );
-}
+// One failed trial fails the test, as in the backend's outcome_of_trials.
+const failing = ({ passed: p, total }: RunsOfTest) => p < total;
 
 function changeOf(current: RunsOfTest, baseline: RunsOfTest): TestChange {
   if (!current.total || !baseline.total) return 'unclear';
@@ -108,8 +104,8 @@ export function buildComparisonTests(
     const then = before.get(key);
     return {
       id: now.results[0].id,
-      current: typicalOf(now),
-      baseline: then && typicalOf(then),
+      current: shownTrial(now.results),
+      baseline: then && shownTrial(then.results),
       currentResults: now.results,
       baselineResults: then?.results ?? [],
       currentRuns: runsOf(now),
@@ -148,4 +144,16 @@ export function countChanges(
     if (test.change) counts[test.change] += 1;
   }
   return counts;
+}
+
+/** How often each run played its tests, when that differs. */
+export function unequalTrials(
+  tests: ComparisonTest[]
+): { baseline: number; current: number } | null {
+  const both = tests.filter(({ baselineResults }) => baselineResults.length);
+  const most = (side: 'baselineResults' | 'currentResults') =>
+    Math.max(0, ...both.map(test => test[side].length));
+  const baseline = most('baselineResults');
+  const current = most('currentResults');
+  return baseline === current ? null : { baseline, current };
 }

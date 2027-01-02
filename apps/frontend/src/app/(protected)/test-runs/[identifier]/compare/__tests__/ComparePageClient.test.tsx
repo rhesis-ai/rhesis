@@ -59,6 +59,22 @@ describe('ComparePageClient', () => {
     expect(window.location.search).toBe('?baseline=older');
   });
 
+  it('opens with the run before this one, not with a newer one', () => {
+    window.history.replaceState(null, '', '?');
+    render(
+      <NotificationProvider>
+        <ComparePageClient
+          currentTestRun={run('now')}
+          currentTestResults={[]}
+          availableTestRuns={[run('newer'), run('before'), run('long ago')]}
+          prompts={{}}
+          runBeforeId="before"
+        />
+      </NotificationProvider>
+    );
+    expect(baseline()).toHaveTextContent('before');
+  });
+
   it('says so when the linked baseline is gone', async () => {
     open('deleted');
     expect(

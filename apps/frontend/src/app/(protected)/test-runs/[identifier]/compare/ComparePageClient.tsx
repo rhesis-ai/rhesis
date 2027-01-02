@@ -32,6 +32,8 @@ interface ComparePageClientProps {
   }>;
   prompts: Record<string, { content: string; name?: string }>;
   initialBaselineId?: string;
+  /** The newest completed run of the test set before this one, one of `availableTestRuns`. */
+  runBeforeId?: string;
   testSetType?: string;
   project?: { icon?: string; useCase?: string; name?: string };
   projectName?: string;
@@ -43,12 +45,13 @@ export default function ComparePageClient({
   availableTestRuns,
   prompts,
   initialBaselineId,
+  runBeforeId,
   testSetType,
   project,
   projectName,
 }: ComparePageClientProps) {
   const notifications = useNotifications();
-  // The view has its own baseline picker, so it opens with the newest run when none is named.
+  // The view has its own baseline picker, so a page without one opens with the run before.
   // The address knows better than the server's props after the browser's Back.
   const address = useSearchParams();
   const [linkedBaselineId] = useState(
@@ -58,14 +61,14 @@ export default function ComparePageClient({
     r => r.id === linkedBaselineId
   )
     ? linkedBaselineId
-    : availableTestRuns[0]?.id;
+    : (runBeforeId ?? availableTestRuns[0]?.id);
 
   const baselineMissing =
     linkedBaselineId !== undefined && linkedBaselineId !== selectedBaselineId;
   useEffect(() => {
     if (baselineMissing && selectedBaselineId) {
       notifications.show(
-        'The linked baseline is not available. Comparing with the newest run.',
+        'The linked baseline is not available. Comparing with another run.',
         { severity: 'warning' }
       );
     }

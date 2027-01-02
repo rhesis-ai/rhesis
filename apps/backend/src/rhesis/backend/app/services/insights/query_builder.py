@@ -123,6 +123,9 @@ def _base_query(
     if organization_id is not None:
         org_column = cols("organization_id") if entry.source else entry.view.organization_id
         q = q.filter(org_column == organization_id)
+    if entry.extra_rows is not None:
+        run_ids = (filters or {}).get("test_run_ids") or None
+        q = q.filter(entry.row_id.notin_(entry.extra_rows(db, organization_id, run_ids)))
 
     q = _apply_filters(q, db, entity, cols, filters)
     q = _apply_run_scope(q, db, entity, cols, runs, organization_id)

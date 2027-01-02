@@ -17,7 +17,7 @@ export interface TestRunAttributes {
   /** Metrics the run judged on none of its tests, and why. */
   left_out_metrics?: LeftOutMetric[];
   /** How often each test played; absent when once. */
-  repeats?: number;
+  trials?: number;
   [key: string]: unknown;
 }
 
@@ -112,6 +112,11 @@ export interface VerdictKpis {
   verdicts_planned: number;
   failures: number;
   annotations_count: number;
+  /** Tests played several times of which some trials passed and others failed. */
+  mixed_tests?: number;
+  /** Over those tests' trials; 0 in a run that played each test once. */
+  trials_passed?: number;
+  trials_judged?: number;
 }
 
 export interface VerdictRequirement {
@@ -182,7 +187,7 @@ export interface ComparedMetric {
   verdict: ComparisonVerdictValue;
 }
 
-/** Something failing tries did and passing tries of the same tests didn't. */
+/** Something failing trials did and passing trials of the same tests didn't. */
 export interface FailureDifference {
   what: string;
   /** Counts as text, such as "21 of 21". */
@@ -203,6 +208,8 @@ export interface ComparisonExplanation {
 
 export interface RunComparison {
   verdict: ComparisonVerdictValue;
+  run?: { trials?: number };
+  baseline?: { trials?: number };
   metrics?: ComparedMetric[];
   runs_needed?: string;
   tests_matched?: number;

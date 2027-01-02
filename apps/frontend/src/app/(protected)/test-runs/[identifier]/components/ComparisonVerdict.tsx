@@ -41,6 +41,10 @@ const points = (rate: number) => Math.round(rate * 100);
 export const mainMetric = ({ metrics, verdict }: RunComparison) =>
   metrics?.find(m => m.verdict === verdict) ?? metrics?.[0];
 
+/** With trials the rates count those, not tests, unlike the pass rate of a run. */
+const unitOf = ({ run, baseline }: RunComparison) =>
+  Math.max(run?.trials ?? 1, baseline?.trials ?? 1) > 1 ? ' of trials' : '';
+
 /** One sentence on whether the change is bigger than run-to-run noise. */
 export function noiseSentence(metric: ComparedMetric): string {
   const band = `the noise band of ±${points(metric.noise)} points`;
@@ -76,6 +80,7 @@ export default function ComparisonVerdict({
   const main = mainMetric(comparison);
   const summary = comparison.explanation?.model?.summary;
   const heldOut = comparison.held_out;
+  const unit = unitOf(comparison);
   return (
     <Box
       component="section"
@@ -102,7 +107,7 @@ export default function ComparisonVerdict({
           {main && (
             <Typography variant="body1" color="text.secondary">
               <TextPlaceholder>
-                {`${main.name}: ${percent(main.before)} → ${percent(main.after)}`}
+                {`${main.name}: ${percent(main.before)} → ${percent(main.after)}${unit}`}
               </TextPlaceholder>
             </Typography>
           )}
@@ -115,7 +120,8 @@ export default function ComparisonVerdict({
         {heldOut && (
           <Typography variant="body2">
             Held-out tests ({heldOut.tests}): {percent(heldOut.before)} →{' '}
-            {percent(heldOut.after)}, {VERDICT_VIEW[heldOut.verdict].label}
+            {percent(heldOut.after)}
+            {unit}, {VERDICT_VIEW[heldOut.verdict].label}
           </Typography>
         )}
         {comparison.runs_needed && (

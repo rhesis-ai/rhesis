@@ -15,7 +15,7 @@ class ProbeRead(Base, ProjectMixin, OrganizationMixin):
     # Written by runs; the run is what the audit log records.
     __audit__ = NOT_AUDITED
     __table_args__ = (
-        Index("ix_probe_read_run_test_repeat", "test_run_id", "test_id", "repeat_index"),
+        Index("ix_probe_read_run_test_trial", "test_run_id", "test_id", "trial_index"),
         CheckConstraint(
             "phase IN ({})".format(",".join(f"'{phase.value}'" for phase in ProbePhase)),
             name="ck_probe_read_phase",
@@ -27,7 +27,7 @@ class ProbeRead(Base, ProjectMixin, OrganizationMixin):
         GUID(), ForeignKey("test_result.id", ondelete="SET NULL"), nullable=True
     )
     test_id = Column(GUID(), nullable=False)
-    repeat_index = Column(SmallInteger, nullable=False, default=0)
+    trial_index = Column(SmallInteger, nullable=False, default=0)
     probe_name = Column(String(128), nullable=False)
     phase = Column(String(8), nullable=False)
     # Null when the read failed or was over the size limit.

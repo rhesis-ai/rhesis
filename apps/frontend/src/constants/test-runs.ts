@@ -55,12 +55,12 @@ export const EXECUTION_MODE = {
 export type ExecutionMode =
   (typeof EXECUTION_MODE)[keyof typeof EXECUTION_MODE];
 
-/** Most times one run may play each test; the backend's MAX_RUN_REPEATS. */
-export const MAX_RUN_REPEATS = 10;
+/** Most times one run may play each test; the backend's MAX_RUN_TRIALS. */
+export const MAX_RUN_TRIALS = 10;
 
 /** "Once" or "3 times", for how often a run plays each test. */
-export function repeatsLabel(repeats: number | null | undefined): string {
-  return repeats && repeats > 1 ? `${repeats} times` : 'Once';
+export function trialsLabel(trials: number | null | undefined): string {
+  return trials && trials > 1 ? `${trials} times` : 'Once';
 }
 
 /** What the worker runs when a run names no mode of its own. */

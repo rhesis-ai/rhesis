@@ -52,7 +52,9 @@ class TestTraceLinkingService:
         service = TraceLinkingService(mock_db)
         assert service.db == mock_db
 
-    @patch("rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id")
+    @patch(
+        "rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id"
+    )
     def test_link_traces_for_test_result(self, mock_update, linking_service, test_context):
         """Test linking traces after test result creation"""
         # Mock CRUD response
@@ -74,7 +76,7 @@ class TestTraceLinkingService:
             test_configuration_id=test_context["test_configuration_id"],
             test_result_id=test_context["test_result_id"],
             organization_id=test_context["organization_id"],
-            repeat_index=0,
+            trial_index=0,
         )
 
     def test_link_traces_for_incoming_batch_empty_spans(self, linking_service):
@@ -116,7 +118,9 @@ class TestTraceLinkingService:
 
         assert result == 0
 
-    @patch("rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id")
+    @patch(
+        "rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id"
+    )
     def test_link_traces_for_incoming_batch_no_test_result(
         self, mock_update, linking_service, mock_db, test_context
     ):
@@ -147,7 +151,9 @@ class TestTraceLinkingService:
         # Should not call update since no test result found
         mock_update.assert_not_called()
 
-    @patch("rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id")
+    @patch(
+        "rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id"
+    )
     def test_link_traces_for_incoming_batch_success(
         self, mock_update, linking_service, mock_db, test_context
     ):
@@ -184,11 +190,13 @@ class TestTraceLinkingService:
         assert result == 3
         mock_update.assert_called_once()
 
-    @patch("rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id")
-    def test_an_incoming_batch_links_each_repeat_of_a_test(
+    @patch(
+        "rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id"
+    )
+    def test_an_incoming_batch_links_each_trial_of_a_test(
         self, mock_update, linking_service, mock_db, test_context
     ):
-        """Repeats share the run, test and configuration, and each has its own result."""
+        """Trials share the run, test and configuration, and each has its own result."""
         attributes = TestExecutionContext.SpanAttributes
         run_id, test_id, config_id = uuid4(), uuid4(), str(uuid4())
         spans = [
@@ -198,18 +206,20 @@ class TestTraceLinkingService:
                 test_id=test_id,
                 attributes={
                     attributes.TEST_CONFIGURATION_ID: config_id,
-                    attributes.REPEAT_INDEX: repeat,
+                    attributes.TRIAL_INDEX: trial,
                 },
             )
-            for repeat in (1, 0, 1)
+            for trial in (1, 0, 1)
         ]
         mock_update.return_value = 1
 
         linking_service.link_traces_for_incoming_batch(spans, test_context["organization_id"])
 
-        assert [call.kwargs["repeat_index"] for call in mock_update.call_args_list] == [0, 1]
+        assert [call.kwargs["trial_index"] for call in mock_update.call_args_list] == [0, 1]
 
-    @patch("rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id")
+    @patch(
+        "rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id"
+    )
     def test_link_idempotent_multiple_calls(self, mock_update, linking_service, test_context):
         """Test that linking is idempotent (can be called multiple times safely)"""
         # First call links 5 traces
@@ -264,7 +274,9 @@ class TestTraceLinkingTimingScenarios:
             "organization_id": str(uuid4()),
         }
 
-    @patch("rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id")
+    @patch(
+        "rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id"
+    )
     def test_fast_test_all_spans_arrive_after_result(
         self, mock_update, linking_service, mock_db, test_context
     ):
@@ -305,7 +317,9 @@ class TestTraceLinkingTimingScenarios:
         assert result == 10
         mock_update.assert_called_once()
 
-    @patch("rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id")
+    @patch(
+        "rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id"
+    )
     def test_medium_test_spans_split_across_result(
         self, mock_update, linking_service, mock_db, test_context
     ):
@@ -365,7 +379,9 @@ class TestTraceLinkingTimingScenarios:
 
         assert result3 == 3  # Links second batch
 
-    @patch("rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id")
+    @patch(
+        "rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id"
+    )
     def test_long_test_multiple_batches(self, mock_update, linking_service, test_context):
         """
         Test scenario: Long test (> 10s)
@@ -413,7 +429,9 @@ class TestTraceLinkingIntegration:
             "organization_id": str(uuid4()),
         }
 
-    @patch("rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id")
+    @patch(
+        "rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id"
+    )
     def test_hybrid_both_paths_called(self, mock_update, linking_service, mock_db, test_context):
         """
         Test that both linking paths can be called for the same test

@@ -20,7 +20,11 @@ import {
   useFilterDrawerDraft,
 } from '@/components/common/FilterDrawer';
 import { NOT_APPLICABLE_LABEL, STATUS_LABEL } from '@/constants/outcomes';
-import type { MetricOutcomeFilter, StatusFilter } from './TestRunFilterBar';
+import type {
+  MetricOutcomeFilter,
+  StatusFilter,
+  TrialsFilter,
+} from './TestRunFilterBar';
 import { rem } from '@/styles/theme-constants';
 
 export type TestRunDetailDrawerFilters = {
@@ -29,6 +33,7 @@ export type TestRunDetailDrawerFilters = {
   overruleFilter: 'all' | 'overruled' | 'original' | 'conflicting';
   commentFilter: 'all' | 'with_comments' | 'without_comments' | 'range';
   taskFilter: 'all' | 'with_tasks' | 'without_tasks' | 'range';
+  trialsFilter: TrialsFilter;
   metricFilters: Record<string, MetricOutcomeFilter>;
   selectedRequirements: string[];
 };
@@ -39,6 +44,7 @@ export const EMPTY_TEST_RUN_DETAIL_DRAWER_FILTERS: TestRunDetailDrawerFilters =
     overruleFilter: 'all',
     commentFilter: 'all',
     taskFilter: 'all',
+    trialsFilter: 'all',
     metricFilters: {},
     selectedRequirements: [],
   };
@@ -48,6 +54,7 @@ export function extractDetailDrawerFilters(filter: {
   overruleFilter: TestRunDetailDrawerFilters['overruleFilter'];
   commentFilter: TestRunDetailDrawerFilters['commentFilter'];
   taskFilter: TestRunDetailDrawerFilters['taskFilter'];
+  trialsFilter: TrialsFilter;
   metricFilters: Record<string, MetricOutcomeFilter>;
   selectedRequirements: string[];
 }): TestRunDetailDrawerFilters {
@@ -56,6 +63,7 @@ export function extractDetailDrawerFilters(filter: {
     overruleFilter: filter.overruleFilter,
     commentFilter: filter.commentFilter,
     taskFilter: filter.taskFilter,
+    trialsFilter: filter.trialsFilter,
     metricFilters: filter.metricFilters,
     selectedRequirements: filter.selectedRequirements,
   };
@@ -74,6 +82,7 @@ export function hasActiveTestRunDetailDrawerFilters(
     filters.overruleFilter !== 'all' ||
     filters.commentFilter !== 'all' ||
     filters.taskFilter !== 'all' ||
+    filters.trialsFilter !== 'all' ||
     Object.keys(filters.metricFilters).length > 0 ||
     filters.selectedRequirements.length > 0
   );
@@ -87,6 +96,7 @@ export function countActiveTestRunDetailDrawerFilters(
     (filters.overruleFilter !== 'all' ? 1 : 0) +
     (filters.commentFilter !== 'all' ? 1 : 0) +
     (filters.taskFilter !== 'all' ? 1 : 0) +
+    (filters.trialsFilter !== 'all' ? 1 : 0) +
     Object.keys(filters.metricFilters).length +
     filters.selectedRequirements.length
   );
@@ -98,6 +108,11 @@ const TEST_STATUS_OPTIONS = [
   { value: 'failed', label: STATUS_LABEL.Fail },
   { value: 'inconclusive', label: STATUS_LABEL.Inconclusive },
   { value: 'not_applicable', label: NOT_APPLICABLE_LABEL },
+] as const;
+
+const TRIALS_OPTIONS = [
+  { value: 'all', label: 'All' },
+  { value: 'mixed', label: 'Mixed results' },
 ] as const;
 
 const ANNOTATION_STATUS_OPTIONS = [
@@ -366,6 +381,8 @@ interface TestRunDetailFilterDrawerProps {
   availableRequirements: Array<{ id: string; name: string }>;
   availableMetrics: Array<{ name: string; description?: string }>;
   onApply: (filters: TestRunDetailDrawerFilters) => void;
+  /** Whether the run played tests several times. */
+  hasTrials?: boolean;
 }
 
 export default function TestRunDetailFilterDrawer({
@@ -375,6 +392,7 @@ export default function TestRunDetailFilterDrawer({
   availableRequirements,
   availableMetrics,
   onApply,
+  hasTrials = false,
 }: TestRunDetailFilterDrawerProps) {
   const { draft, setDraft, handleReset, handleApply } = useFilterDrawerDraft(
     open,
@@ -430,6 +448,27 @@ export default function TestRunDetailFilterDrawer({
           ))}
         </Box>
       </FilterSection>
+
+      {hasTrials && (
+        <FilterSection title="Trials">
+          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+            {TRIALS_OPTIONS.map(option => (
+              <Box
+                key={option.value}
+                component="button"
+                type="button"
+                aria-pressed={draft.trialsFilter === option.value}
+                onClick={() =>
+                  setDraft(prev => ({ ...prev, trialsFilter: option.value }))
+                }
+                sx={filterChipSx(draft.trialsFilter === option.value)}
+              >
+                {option.label}
+              </Box>
+            ))}
+          </Box>
+        </FilterSection>
+      )}
 
       <FilterSection title="Annotation Status">
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>

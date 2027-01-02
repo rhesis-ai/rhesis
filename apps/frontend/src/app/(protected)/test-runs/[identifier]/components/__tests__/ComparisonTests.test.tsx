@@ -142,4 +142,18 @@ describe('ComparisonTests', () => {
     await userEvent.click(row(/^cost/)!);
     expect(onOpenDetails).toHaveBeenCalledTimes(1);
   });
+
+  it('says so when the runs played the tests a different number of times', () => {
+    const one = test_('cost', 'regressed');
+    const played = [result('cost', 'a'), result('cost', 'b')];
+    show([{ ...one, currentResults: played, baselineResults: [played[0]] }]);
+    expect(
+      screen.getByText(/baseline played each test once, this run twice/)
+    ).toBeInTheDocument();
+  });
+
+  it('says nothing of it when they played alike', () => {
+    show([test_('cost', 'regressed')]);
+    expect(screen.queryByText(/played each test/)).not.toBeInTheDocument();
+  });
 });

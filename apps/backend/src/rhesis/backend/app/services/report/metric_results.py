@@ -4,7 +4,8 @@ A metric's kind is its type: judge, rule, code or framework. A judge can use a J
 model, which the report notes beside it.
 """
 
-from typing import Any, Dict, List
+import uuid
+from typing import Any, Dict, List, Mapping
 
 from sqlalchemy.orm import Session
 
@@ -22,6 +23,8 @@ def kind_of(metric_type: Any, provider: Any) -> Dict[str, Any]:
 
 
 _PASSED, _FAILED, _NOT_APPLICABLE = range(3)
+# A metric counts once per test: one failed trial fails it.
+_SETTLES = (_FAILED, _PASSED, _NOT_APPLICABLE)
 
 
 def _tallied(test_metrics: Any) -> Dict[str, int]:
@@ -59,17 +62,37 @@ def _with_children(
     return combined
 
 
+def _settled(tallies: List[Dict[str, int]]) -> Dict[str, int]:
+    """One count per metric from a test's trials."""
+    names = {name: None for tally in tallies for name in tally}
+    return {
+        name: next(c for c in _SETTLES if any(t.get(name) == c for t in tallies)) for name in names
+    }
+
+
 def metrics_by_requirement(
-    db: Session, counted: List[CountedResult], tree: List[dict]
+    db: Session,
+    counted: List[CountedResult],
+    tree: List[dict],
+    trials: Mapping[uuid.UUID, List[Any]],
 ) -> List[Dict[str, Any]]:
     """Per requirement (tree order), its metrics' pass and fail counts, weakest first."""
-    stored = report_crud.get_result_metrics(db, [r.test_result_id for r in counted])
+    judged = {
+        r.test_result_id: [
+            row.id for row in trials[r.test_result_id] if row.execution == Execution.OK.value
+        ]
+        if r.test_result_id in trials
+        else [r.test_result_id]
+        for r in counted
+    }
+    stored = report_crud.get_result_metrics(db, [i for ids in judged.values() for i in ids])
     tallies: Dict[Any, Dict[str, List[int]]] = {}
     for result in counted:
         if result.execution != Execution.OK.value or result.requirement_id is None:
             continue
         per_metric = tallies.setdefault(result.requirement_id, {})
-        for name, count in _tallied(stored.get(result.test_result_id)).items():
+        tallied = [_tallied(stored.get(i)) for i in judged[result.test_result_id]]
+        for name, count in _settled(tallied).items():
             per_metric.setdefault(name, [0, 0, 0])[count] += 1
 
     kinds = report_crud.get_metric_kinds(

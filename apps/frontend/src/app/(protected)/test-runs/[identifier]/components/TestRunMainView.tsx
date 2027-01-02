@@ -57,6 +57,8 @@ import TestRunAnnotationsTab from './TestRunAnnotationsTab';
 import TestResultDrawer, { TEST_RESULT_DRAWER_TAB } from './TestResultDrawer';
 import { PAGE_HEADERS, directoryCrumb } from '@/constants/page-headers';
 import { getPromptContent } from './test-run-results-grid-utils';
+import { countOf, groupTrials, isMixed, shownTrial } from './trials';
+import { metricPassed } from './trials-facts';
 import { runTestsTagged, runTestsTaggedMatch } from '@/utils/test-run-utils';
 
 interface TabPanelProps {
@@ -196,6 +198,7 @@ export default function TestRunMainView({
     commentCountRange: { min: 0, max: 20 },
     taskFilter: 'all',
     taskCountRange: { min: 0, max: 10 },
+    trialsFilter: 'all',
   });
 
   const testResults = useMemo(() => {
@@ -205,12 +208,26 @@ export default function TestRunMainView({
     );
   }, [loadedTestResults, testResultUpdates]);
 
+  // One entry per test. Without trials each holds a single result.
+  const groups = useMemo(() => groupTrials(testResults), [testResults]);
+  const trialsOf = useMemo(
+    () =>
+      new Map(
+        groups
+          .filter(trials => trials.length > 1)
+          .flatMap(trials =>
+            trials.map(one => [String(one.id), trials] as const)
+          )
+      ),
+    [groups]
+  );
+
   const filteredTests = useMemo(() => {
-    let filtered = [...testResults];
+    let filtered = groups;
 
     if (filter.searchQuery) {
       const query = filter.searchQuery.toLowerCase();
-      filtered = filtered.filter(test => {
+      const mentions = (test: TestResultDetail) => {
         const promptContent = (
           getPromptContent(test, prompts) || ''
         ).toLowerCase();
@@ -227,7 +244,8 @@ export default function TestRunMainView({
           goalContent.includes(query) ||
           evaluationContent.includes(query)
         );
-      });
+      };
+      filtered = filtered.filter(trials => trials.some(mentions));
     }
 
     if (filter.statusFilter !== 'all') {
@@ -236,51 +254,55 @@ export default function TestRunMainView({
       // what the user could see: a test annotated Pass showed a "Passed"
       // chip but was excluded from the "passed" filter.
       const statusFilter = filter.statusFilter;
-      filtered = filtered.filter(test =>
-        matchesStatusFilter(test, statusFilter)
+      filtered = filtered.filter(trials =>
+        matchesStatusFilter(shownTrial(trials), statusFilter)
       );
     }
 
+    if (filter.trialsFilter === 'mixed') {
+      filtered = filtered.filter(isMixed);
+    }
+
     if (filter.selectedRequirements.length > 0) {
-      filtered = filtered.filter(test => {
+      const covers = (test: TestResultDetail) => {
         const metrics = test.test_metrics?.metrics || {};
         return filter.selectedRequirements.some(requirementId => {
           const requirement = requirements.find(b => b.id === requirementId);
           if (!requirement) return false;
           return requirement.metrics.some(metric => metrics[metric.name]);
         });
-      });
+      };
+      filtered = filtered.filter(trials => trials.some(covers));
     }
 
     const activeMetricFilters = Object.entries(filter.metricFilters);
     if (activeMetricFilters.length > 0) {
-      filtered = filtered.filter(test => {
-        const metrics = test.test_metrics?.metrics || {};
-        return activeMetricFilters.some(([metricName, outcome]) => {
-          const metric = metrics[metricName];
-          if (!metric) return false;
-          if (outcome === 'evaluated') return true;
-          return outcome === 'passed'
-            ? metric.is_successful === true
-            : metric.is_successful === false;
-        });
-      });
+      filtered = filtered.filter(trials =>
+        activeMetricFilters.some(([metricName, outcome]) => {
+          if (outcome === 'evaluated') {
+            return trials.some(
+              test => !!test.test_metrics?.metrics?.[metricName]
+            );
+          }
+          return metricPassed(trials, metricName) === (outcome === 'passed');
+        })
+      );
     }
 
     if (filter.overruleFilter !== 'all') {
-      filtered = filtered.filter(test => {
-        const hasAnnotation = !!test.last_annotation;
+      filtered = filtered.filter(trials => {
+        const hasAnnotation = trials.some(test => !!test.last_annotation);
         if (filter.overruleFilter === 'overruled') return hasAnnotation;
         if (filter.overruleFilter === 'original') return !hasAnnotation;
         if (filter.overruleFilter === 'conflicting')
-          return hasConflictingAnnotation(test);
+          return trials.some(hasConflictingAnnotation);
         return true;
       });
     }
 
     if (filter.commentFilter !== 'all') {
-      filtered = filtered.filter(test => {
-        const commentCount = test.counts?.comments || 0;
+      filtered = filtered.filter(trials => {
+        const commentCount = countOf(trials, 'comments');
         if (filter.commentFilter === 'with_comments') return commentCount > 0;
         if (filter.commentFilter === 'without_comments')
           return commentCount === 0;
@@ -295,8 +317,8 @@ export default function TestRunMainView({
     }
 
     if (filter.taskFilter !== 'all') {
-      filtered = filtered.filter(test => {
-        const taskCount = test.counts?.tasks || 0;
+      filtered = filtered.filter(trials => {
+        const taskCount = countOf(trials, 'tasks');
         if (filter.taskFilter === 'with_tasks') return taskCount > 0;
         if (filter.taskFilter === 'without_tasks') return taskCount === 0;
         if (filter.taskFilter === 'range') {
@@ -309,8 +331,8 @@ export default function TestRunMainView({
       });
     }
 
-    return filtered;
-  }, [testResults, filter, prompts, requirements]);
+    return filtered.map(shownTrial);
+  }, [groups, filter, prompts, requirements]);
 
   const handleFilterChange = useCallback((newFilter: FilterState) => {
     setFilter(newFilter);
@@ -322,6 +344,7 @@ export default function TestRunMainView({
         ...prev,
         selectedRequirements: [requirementId],
         statusFilter: 'failed',
+        trialsFilter: 'all',
       }));
       handleTabChange(TAB_KEYS.indexOf('linked_entities'));
     },
@@ -334,6 +357,7 @@ export default function TestRunMainView({
         ...prev,
         metricFilters: { [metricName]: 'failed' },
         statusFilter: 'all',
+        trialsFilter: 'all',
       }));
       handleTabChange(TAB_KEYS.indexOf('linked_entities'));
     },
@@ -346,6 +370,18 @@ export default function TestRunMainView({
       selectedRequirements: [],
       metricFilters: {},
       statusFilter: 'failed',
+      trialsFilter: 'all',
+    }));
+    handleTabChange(TAB_KEYS.indexOf('linked_entities'));
+  }, [handleTabChange]);
+
+  const handleDrilldownToMixed = useCallback(() => {
+    setFilter(prev => ({
+      ...prev,
+      selectedRequirements: [],
+      metricFilters: {},
+      statusFilter: 'all',
+      trialsFilter: 'mixed',
     }));
     handleTabChange(TAB_KEYS.indexOf('linked_entities'));
   }, [handleTabChange]);
@@ -606,6 +642,7 @@ export default function TestRunMainView({
           onViewRequirement={handleDrilldownToRequirement}
           onViewMetric={handleDrilldownToMetric}
           onViewFailures={handleDrilldownToFailures}
+          onViewMixed={handleDrilldownToMixed}
         />
         <Box sx={{ mt: 3 }}>
           <TestRunTags testRun={testRun} />
@@ -626,7 +663,8 @@ export default function TestRunMainView({
           onRerun={handleRerun}
           isRerunning={isRerunDrawerOpen}
           canRerun={canRerun}
-          totalTests={testResults.length}
+          totalTests={groups.length}
+          trialsOf={trialsOf}
           testRunId={testRunId}
           loading={loading}
           prompts={prompts}
@@ -671,6 +709,8 @@ export default function TestRunMainView({
           open={openedResult !== null}
           onClose={() => setOpenedResultId(null)}
           test={openedResult}
+          trials={openedResultId ? trialsOf.get(openedResultId) : undefined}
+          onShowTrial={result => setOpenedResultId(String(result.id))}
           testRunId={testRunId}
           onTestResultUpdate={handleTestResultUpdate}
           currentUserId={currentUserId}
@@ -706,7 +746,7 @@ export default function TestRunMainView({
             // The run's own record: a schedule's configuration may have changed since.
             tests_tagged: runTestsTagged(testRun),
             tests_tagged_match: runTestsTaggedMatch(testRun),
-            repeats: testRun.attributes?.repeats,
+            trials: testRun.attributes?.trials,
           },
         }}
         onSuccess={handleRerunSuccess}

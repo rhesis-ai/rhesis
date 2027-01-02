@@ -103,7 +103,7 @@ def build_people(db: Session, context: ReportContext) -> Optional[Dict[str, Any]
     if not report.is_release:
         return None
     runners = queries.run_executors(db, context.test_run_ids)
-    reviewers = queries.result_reviewers(db, [r.test_result_id for r in context.counted])
+    reviewers = queries.result_reviewers(db, context.result_ids)
     by_id = {u.id: u for u in queries.users(db, [report.user_id, *runners, *reviewers])}
 
     def people(ids: List[uuid.UUID]) -> List[Dict[str, Any]]:
@@ -126,7 +126,7 @@ def _percentile(sorted_values: List[float], fraction: float) -> float:
 def build_stats(db: Session, context: ReportContext) -> Dict[str, Any]:
     """Result counts and response times. Tokens and cost come later, from traces."""
     judged = sum(1 for r in context.counted if r.execution == Execution.OK.value)
-    times = sorted(queries.execution_times_ms(db, [r.test_result_id for r in context.counted]))
+    times = sorted(queries.execution_times_ms(db, context.result_ids))
     return {
         "results_judged": judged,
         "results_errored": len(context.counted) - judged,

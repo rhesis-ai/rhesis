@@ -146,7 +146,7 @@ def test_ordered_tests_and_quota_follow_the_match(test_db, tagged_set, test_org_
     assert [test_id for test_id, _, _ in ordered] == [str(tests["c"].id)]
     with patch("rhesis.backend.app.services.test_set.enforce_test_execution_quota") as enforce:
         enforce_test_run_quota(
-            test_db, test_org_id, "user", test_set.id, both, repeats=3, match=TagMatch.ALL
+            test_db, test_org_id, "user", test_set.id, both, trials=3, match=TagMatch.ALL
         )
     assert enforce.call_args.args[-1] == 3
 

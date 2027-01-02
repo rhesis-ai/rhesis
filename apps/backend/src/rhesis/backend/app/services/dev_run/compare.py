@@ -1,10 +1,10 @@
 """``compare_runs``: is a run better or worse than its baseline, beyond the noise
 (contract 10)?
 
-Runs are paired by test. Each side's pass rate per test comes from its repeats, so every
-test weighs the same however many repeats it had. Each metric gets an exact paired
-sign-flip test, or on three to five tests an exact test on their repeats. The overall verdict
-judges all metrics together, and with several also the share of repeats that passed every one.
+Runs are paired by test. Each side's pass rate per test comes from its trials, so every
+test weighs the same however many trials it had. Each metric gets an exact paired
+sign-flip test, or on three to five tests an exact test on their trials. The overall verdict
+judges all metrics together, and with several also the share of trials that passed every one.
 """
 
 from __future__ import annotations
@@ -49,8 +49,6 @@ logger = logging.getLogger(__name__)
 MAX_FLIPPED = 3
 MAX_EFFECTS = 3
 FLIPPED_LABEL_CHARS = 40
-#: A test fails on a side when less than this share of its judged repeats passed.
-FAILING_SHARE = 0.5
 _DECIMALS = 3
 _P_DECIMALS = 4
 _NOT_APPLICABLE = "not_applicable"
@@ -71,7 +69,7 @@ class Side:
     """One run, read for comparing."""
 
     run: TestRun
-    repeats: int
+    trials: int
     names: Dict[str, str] = field(default_factory=dict)
     # metric key -> test id -> [passed, judged]
     rates: Dict[str, Dict[str, List[int]]] = field(
@@ -102,6 +100,18 @@ def _key(metric_id: Any, name: str) -> str:
     return str(metric_id) if metric_id else name
 
 
+def _newest_results(side: Side):
+    """The ids of the run's results, without those that a retried write replaced."""
+    result = models.TestResult
+    test = func.coalesce(result.test_id, result.id)
+    return (
+        select(result.id)
+        .where(result.test_run_id == side.run.id, result.deleted_at.is_(None))
+        .distinct(test, result.trial_index)
+        .order_by(test, result.trial_index, result.created_at.desc(), result.id.desc())
+    )
+
+
 def _read_metrics(db: Session, side: Side) -> None:
     table, result = models.MetricResult, models.TestResult
     rows = db.execute(
@@ -118,7 +128,11 @@ def _read_metrics(db: Session, side: Side) -> None:
             result.id,
         )
         .join(result, and_(result.id == table.test_result_id, result.deleted_at.is_(None)))
-        .where(table.test_run_id == side.run.id, table.deleted_at.is_(None))
+        .where(
+            table.test_run_id == side.run.id,
+            table.deleted_at.is_(None),
+            result.id.in_(_newest_results(side)),
+        )
         .order_by(table.occurred_at, table.unit_index)
     ).all()
     for metric_id, name, level, target, ok, skipped, trace_id, span_id, test_id, result_id in rows:
@@ -149,7 +163,7 @@ def _read_results(db: Session, side: Side) -> Dict[str, str]:
     rows = db.execute(
         select(
             result.id, result.test_id, result.verdict, result.execution, result.test_metrics
-        ).where(result.test_run_id == side.run.id, result.deleted_at.is_(None))
+        ).where(result.id.in_(_newest_results(side)))
     ).all()
     test_of = {}
     for result_id, test_id, verdict, execution, metrics in rows:
@@ -176,7 +190,7 @@ def _metrics_of(side: Side, test: str) -> Set[str]:
 
 
 def _passed_shared(side: Side, test: str, shared: Set[str]) -> Dict[str, bool]:
-    """Whether each judged repeat of a test passed the ``shared`` metrics, by the rule a
+    """Whether each judged trial of a test passed the ``shared`` metrics, by the rule a
     result's own verdict follows (``outcomes.classify_metrics``)."""
     passed = {}
     for result_id, metrics in side.checks[test].items():
@@ -226,8 +240,8 @@ def _read_costs(db: Session, side: Side, test_of: Dict[str, str]) -> None:
 
 
 def read_side(db: Session, run: TestRun, hidden: Set[str]) -> Side:
-    repeats = int((run.attributes or {}).get("repeats") or 1)
-    side = Side(run=run, repeats=repeats, hidden=hidden)
+    trials = int((run.attributes or {}).get("trials") or 1)
+    side = Side(run=run, trials=trials, hidden=hidden)
     _read_metrics(db, side)
     test_of = _read_results(db, side)
     _read_costs(db, side, test_of)
@@ -269,8 +283,8 @@ class Measured:
         return {test: after - before for test, before, after in rates}
 
     @property
-    def on_repeats(self) -> bool:
-        return noise.uses_repeats(list(self.moves.values()))
+    def on_trials(self) -> bool:
+        return noise.uses_trials(list(self.moves.values()))
 
     @property
     def outcome(self) -> noise.MetricOutcome:
@@ -300,8 +314,8 @@ def _measured(
     rates_before = [_rate(before[t]) for t in tests]
     rates_after = [_rate(after[t]) for t in tests]
     diffs = [a - b for a, b in zip(rates_after, rates_before, strict=True)]
-    if noise.uses_repeats(diffs):
-        flip = noise.shuffled_repeats([before[t] for t in tests], [after[t] for t in tests])
+    if noise.uses_trials(diffs):
+        flip = noise.shuffled_trials([before[t] for t in tests], [after[t] for t in tests])
     else:
         flip = noise.sign_flip(diffs, seed)
     verdict = noise.metric_verdict(len(tests), _mean(diffs), flip.p)
@@ -315,7 +329,7 @@ def measure_metric(key: str, before: Side, after: Side) -> Measured:
 
 
 def _held_out(before: Side, after: Side) -> Optional[Dict[str, Any]]:
-    """The held-out tests as one verdict, on the share of repeats that passed every check both
+    """The held-out tests as one verdict, on the share of trials that passed every check both
     runs have."""
     seed = _seed(before, after, "held_out")
     measured = _measured("held_out", "", before.held_out, after.held_out, seed)
@@ -363,12 +377,17 @@ def _share(counts: Sequence[int]) -> str:
     return f"{counts[0]}/{counts[1]}"
 
 
+def _failing(counts: Sequence[int]) -> bool:
+    """One failed trial fails the test, as in ``outcomes.outcome_of_trials``."""
+    passed, judged = counts
+    return passed < judged
+
+
 def _changed(before: Side, after: Side) -> Tuple[List[str], List[str]]:
     """The tests that now fail, and those that now pass."""
     to_fail, to_pass = [], []
     for test in sorted(set(before.tests) & set(after.tests)):
-        failing_before = _rate(before.tests[test]) < FAILING_SHARE
-        failing_after = _rate(after.tests[test]) < FAILING_SHARE
+        failing_before, failing_after = _failing(before.tests[test]), _failing(after.tests[test])
         if failing_after and not failing_before:
             to_fail.append(test)
         elif failing_before and not failing_after:
@@ -444,7 +463,7 @@ def _run_view(
         "kind": kind,
         "branch": branch,
         "code": _code(db, side.run),
-        "repeats": side.repeats,
+        "trials": side.trials,
     }
     return prune(view)
 
@@ -503,7 +522,7 @@ def _against_text(settle: Dict[str, Any]) -> str:
         which += f" and {_tests(more)} more"
     return (
         f"{which} moved against the rest on {settle['metric']}; check "
-        f"{'them' if more else 'it'} first. More repeats settle this only if that move is noise."
+        f"{'them' if more else 'it'} first. More trials settle this only if that move is noise."
     )
 
 
@@ -548,21 +567,21 @@ def _runs_needed(
 
 
 def _method(k: int, before: Side, after: Side, measured: Sequence[Measured], exact: bool) -> str:
-    on_repeats = [m for m in measured if m.on_repeats]
+    on_trials = [m for m in measured if m.on_trials]
     tests = []
-    if not measured or len(on_repeats) < len(measured):
+    if not measured or len(on_trials) < len(measured):
         patterns = "all sign patterns" if exact else f"{noise.SAMPLED_PATTERNS:,} sampled patterns"
         tests.append(f"paired sign-flip test on per-test pass rates ({patterns})")
-    if on_repeats:
-        tests.append(f"exact test on repeats for a metric with under {noise.MIN_TESTS} tests")
+    if on_trials:
+        tests.append(f"exact test on trials for a metric with under {noise.MIN_TESTS} tests")
     said = " and ".join(tests)
     together = (
-        f", the overall verdict judges the {len(measured)} metrics and the repeats that passed "
+        f", the overall verdict judges the {len(measured)} metrics and the trials that passed "
         "every one of them together"
     )
     return (
-        f"{said[0].upper()}{said[1:]}, on {k} matched tests with {before.repeats} and "
-        f"{after.repeats} repeats; a metric differs when p <= {noise.ALPHA}"
+        f"{said[0].upper()}{said[1:]}, on {k} matched tests with {before.trials} and "
+        f"{after.trials} trials; a metric differs when p <= {noise.ALPHA}"
         f"{together if len(measured) > 1 else ''}."
     )
 
@@ -589,7 +608,7 @@ def _measure(before: Side, after: Side) -> List[Measured]:
 
 
 def _every_check(before: Side, after: Side, metrics: int) -> List[Measured]:
-    """With several metrics, the share of repeats that passed every one of them."""
+    """With several metrics, the share of trials that passed every one of them."""
     seed = _seed(before, after, "every_check")
     every = _measured("every_check", EVERY_CHECK, before.tests, after.tests, seed)
     return [every] if metrics > 1 and every.k else []
@@ -656,7 +675,7 @@ class _Explained:
     """What goes together with the tests that now fail, and what it was counted from."""
 
     view: Dict[str, Any]
-    tries: List[explain.Try]
+    trials: List[explain.Trial]
     counted: List[explain.Difference]
     basis: str
 
@@ -667,15 +686,15 @@ def _explanation(db: Session, before: Side, after: Side) -> Optional[_Explained]
     if len(to_fail) < explain.MIN_TESTS:
         return None
     sides = (before.results, after.results)
-    tries = explain.read_tries(db, str(after.run.project_id), to_fail, sides)
-    counted = explain.counted_differences(tries)
-    pairs, _ = explain_model.pick_pairs(tries)
+    trials = explain.read_trials(db, str(after.run.project_id), to_fail, sides)
+    counted = explain.counted_differences(trials)
+    pairs, _ = explain_model.pick_pairs(trials)
     if not (counted or pairs):
         return None
     view = {"differences": [d.view() for d in counted]}
     results = [[side.get(test) for side in sides] for test in to_fail]
     basis = hashlib.sha256(json.dumps([results, view], sort_keys=True).encode()).hexdigest()
-    return _Explained(view, tries, counted, basis)
+    return _Explained(view, trials, counted, basis)
 
 
 def _model_part(db: Session, user: User, explained: _Explained) -> Dict[str, Any]:
@@ -686,7 +705,7 @@ def _model_part(db: Session, user: User, explained: _Explained) -> Dict[str, Any
         # Gives the connection back: the calls can take a while.
         db.commit()
         return {
-            BY_MODEL: explain_model.explain_with_model(model, explained.tries, explained.counted)
+            BY_MODEL: explain_model.explain_with_model(model, explained.trials, explained.counted)
         }
     except Exception as error:
         logger.warning("No model explanation for a comparison: %s", type(error).__name__)

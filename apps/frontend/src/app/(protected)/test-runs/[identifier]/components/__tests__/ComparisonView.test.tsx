@@ -112,22 +112,22 @@ describe('ComparisonView', () => {
     expect(await screen.findByText('back again')).toBeInTheDocument();
   });
 
-  it('opens an example on the try it names', async () => {
+  it('opens an example on the trial it names', async () => {
     const differences = [{ ...explanation.differences[0], example: 'now-2' }];
-    const tries = ['now-1', 'now-2', 'now-3'].map(
-      (id, repeat_index) =>
-        ({ ...answer(id), id, repeat_index }) as TestResultDetail
+    const trials = ['now-1', 'now-2', 'now-3'].map(
+      (id, trial_index) =>
+        ({ ...answer(id), id, trial_index }) as TestResultDetail
     );
     show(
       { verdict: 'worse', explanation: { differences } },
       async () => [answer('then')],
-      tries
+      trials
     );
     await userEvent.click(
       await screen.findByRole('button', { name: /^Show an example/ })
     );
     expect(
-      screen.getByRole('tab', { name: /Try 2/, selected: true })
+      screen.getByRole('tab', { name: /Trial 2/, selected: true })
     ).toBeInTheDocument();
   });
 
@@ -143,5 +143,21 @@ describe('ComparisonView', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Close' }));
     await waitForElementToBeRemoved(details);
+  });
+
+  it('counts a test with several trials once in the pass rate', async () => {
+    const played = (verdict: string, trial: number) => ({
+      ...answer(`${verdict} ${trial}`),
+      verdict: verdict as TestResultDetail['verdict'],
+      trial_index: trial,
+    });
+    const now = [played('pass', 0), played('pass', 1), played('fail', 2)];
+    show({ verdict: 'worse' }, async () => [answer('before')], now);
+    await userEvent.click(
+      await screen.findByRole('tab', { name: 'Run details' })
+    );
+    const rates = await screen.findByRole('row', { name: /^Pass rate/ });
+    expect(rates).toHaveTextContent('0%');
+    expect(rates).not.toHaveTextContent('67%');
   });
 });

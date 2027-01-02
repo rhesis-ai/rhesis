@@ -1,7 +1,7 @@
 """What goes together with the tests that now fail, counted from the recorded traces.
 
-Each try of a test that now fails gets its facts, and a fact is shown when failing tries have
-it clearly more often than passing tries of the same tests. Other tests say nothing: one that
+Each trial of a test that now fails gets its facts, and a fact is shown when failing trials have
+it clearly more often than passing trials of the same tests. Other tests say nothing: one that
 never needed a tool would count as "not called". ``explain_model`` adds what a model notices,
 counted the same way.
 """
@@ -28,11 +28,11 @@ from rhesis.telemetry.schemas import StatusCode
 
 #: One test can differ in many ways by chance.
 MIN_TESTS = 2
-#: Most tests, and tries of each on one side, to read.
+#: Most tests, and trials of each on one side, to read.
 MAX_TESTS = 10
-MAX_TRIES = 5
+MAX_TRIALS = 5
 MAX_DIFFERENCES = 3
-#: How much more often failing tries must have a fact.
+#: How much more often failing trials must have a fact.
 MIN_GAP = 0.5
 PATTERNS = 4_000
 TOOL_CHARS = 60
@@ -40,8 +40,8 @@ _EMPTY_OUTPUTS = ("", "[]", "{}", "null", "None")
 
 
 @dataclass
-class Try:
-    """One repeat of a test that now fails."""
+class Trial:
+    """One trial of a test that now fails."""
 
     test: str
     passed: bool
@@ -74,24 +74,24 @@ class Difference:
 
 @dataclass
 class _Group:
-    """A test's tries, the failing ones first."""
+    """A test's trials, the failing ones first."""
 
-    tries: List[int]
+    trials: List[int]
     failing: int
 
     @property
     def weight(self) -> float:
-        """What one more failing try with a fact adds to the fact's gap."""
-        return len(self.tries) / (len(self.tries) - self.failing)
+        """What one more failing trial with a fact adds to the fact's gap."""
+        return len(self.trials) / (len(self.trials) - self.failing)
 
 
 @dataclass
 class _Spread:
-    """Where a fact holds, as bits, to score many deals quickly. Its gap is the failing tries
-    with the fact, beyond what each test's passing tries predict."""
+    """Where a fact holds, as bits, to score many deals quickly. Its gap is the failing trials
+    with the fact, beyond what each test's passing trials predict."""
 
     base: float
-    #: The group, the tries in it with the fact, and the group's weight.
+    #: The group, the trials in it with the fact, and the group's weight.
     parts: List[Tuple[int, int, float]]
     largest: float
 
@@ -99,10 +99,10 @@ class _Spread:
     def of(cls, having: FrozenSet[int], groups: Sequence[_Group]) -> "_Spread":
         base, largest, parts = 0.0, 0.0, []
         for n, group in enumerate(groups):
-            have = [i for i in group.tries if i in having]
-            if len(have) in (0, len(group.tries)):
+            have = [i for i in group.trials if i in having]
+            if len(have) in (0, len(group.trials)):
                 continue
-            lost = group.failing * len(have) / (len(group.tries) - group.failing)
+            lost = group.failing * len(have) / (len(group.trials) - group.failing)
             base -= lost
             largest += group.weight * min(len(have), group.failing) - lost
             parts.append((n, sum(1 << i for i in have), group.weight))
@@ -113,26 +113,26 @@ class _Spread:
         return self.base + sum(hits)
 
     def tests_moved(self, failing: Sequence[int], groups: Sequence[_Group]) -> int:
-        """The tests whose failing tries have the fact more often than their passing ones."""
+        """The tests whose failing trials have the fact more often than their passing ones."""
         return sum(
-            (have & failing[n]).bit_count() * len(groups[n].tries)
+            (have & failing[n]).bit_count() * len(groups[n].trials)
             > have.bit_count() * groups[n].failing
             for n, have, _ in self.parts
         )
 
 
-def _groups(tries: Sequence[Try], only: Optional[Set[int]] = None) -> List[_Group]:
+def _groups(trials: Sequence[Trial], only: Optional[Set[int]] = None) -> List[_Group]:
     by_test: Dict[str, Tuple[List[int], List[int]]] = defaultdict(lambda: ([], []))
-    for i, one in enumerate(tries):
+    for i, one in enumerate(trials):
         if only is None or i in only:
             by_test[one.test][one.passed].append(i)
     return [_Group(failed + ok, len(failed)) for failed, ok in by_test.values() if failed and ok]
 
 
-def can_confirm(tries: Sequence[Try], only: Optional[Set[int]] = None) -> bool:
-    """Whether a fact that splits these tries perfectly could pass as more than chance."""
-    groups = _groups(tries, only)
-    deals = math.prod(math.comb(len(g.tries), g.failing) for g in groups)
+def can_confirm(trials: Sequence[Trial], only: Optional[Set[int]] = None) -> bool:
+    """Whether a fact that splits these trials perfectly could pass as more than chance."""
+    groups = _groups(trials, only)
+    deals = math.prod(math.comb(len(g.trials), g.failing) for g in groups)
     return len(groups) >= MIN_TESTS and 1 / deals <= noise.ALPHA
 
 
@@ -142,8 +142,8 @@ def _confirmed(
     """The facts whose gap is clear, with that gap. Passing and failing are dealt anew within
     each test, and the largest gap of any fact must rarely reach it that way."""
     failing_total = sum(g.failing for g in groups)
-    real = [sum(1 << i for i in g.tries[: g.failing]) for g in groups]
-    # Facts that hold for the same tries are one fact to the count.
+    real = [sum(1 << i for i in g.trials[: g.failing]) for g in groups]
+    # Facts that hold for the same trials are one fact to the count.
     spreads = {have: _Spread.of(have, groups) for have in map(frozenset, having.values())}
     clear = {}
     for key, have in having.items():
@@ -157,7 +157,7 @@ def _confirmed(
         return {}
     smallest = min(clear.values()) - 1e-9
     rivals = [spread for spread in spreads.values() if spread.largest >= smallest]
-    bits = [[1 << i for i in g.tries] for g in groups]
+    bits = [[1 << i for i in g.trials] for g in groups]
     rng, reached = random.Random(0), dict.fromkeys(clear, 0)
     for _ in range(PATTERNS):
         dealt = [sum(rng.sample(each, g.failing)) for each, g in zip(bits, groups, strict=True)]
@@ -170,17 +170,17 @@ def _confirmed(
 
 
 def differences(
-    tries: Sequence[Try],
+    trials: Sequence[Trial],
     having: Mapping[Hashable, Set[int]],
     texts: Mapping[Hashable, str],
     unseen: Optional[Set[int]] = None,
 ) -> List[Difference]:
-    """The facts that go together with failing, clearest first. ``having`` names the tries with
-    each fact. A fact someone read off some tries has to hold on the ``unseen`` ones."""
-    gaps = _confirmed(_groups(tries, unseen), having)
-    groups = _groups(tries)
-    failed = {i for g in groups for i in g.tries[: g.failing]}
-    passed = {i for g in groups for i in g.tries[g.failing :]}
+    """The facts that go together with failing, clearest first. ``having`` names the trials with
+    each fact. A fact someone read off some trials has to hold on the ``unseen`` ones."""
+    gaps = _confirmed(_groups(trials, unseen), having)
+    groups = _groups(trials)
+    failed = {i for g in groups for i in g.trials[: g.failing]}
+    passed = {i for g in groups for i in g.trials[g.failing :]}
     return [
         Difference(
             texts[k],
@@ -188,7 +188,7 @@ def differences(
             len(failed),
             len(having[k] & passed),
             len(passed),
-            next((r for i in sorted(having[k] & failed) if (r := tries[i].result_id)), None),
+            next((r for i in sorted(having[k] & failed) if (r := trials[i].result_id)), None),
         )
         for k in sorted(gaps, key=lambda k: (-gaps[k], texts[k]))
     ]
@@ -197,8 +197,8 @@ def differences(
 # --- Facts from the traces ---------------------------------------------------------------
 
 
-def _tool_facts(one: Try) -> Tuple[Set[str], Set[str]]:
-    """The tools this try called, and what happened with them."""
+def _tool_facts(one: Trial) -> Tuple[Set[str], Set[str]]:
+    """The tools this trial called, and what happened with them."""
     called, facts = set(), set()
     for span in chain.from_iterable(trace.spans() for trace in one.traces):
         if span.kind != AIAttributes.OPERATION_TOOL_INVOKE:
@@ -212,10 +212,10 @@ def _tool_facts(one: Try) -> Tuple[Set[str], Set[str]]:
     return called, facts
 
 
-def counted_differences(tries: Sequence[Try]) -> List[Difference]:
-    # Without a trace nothing is known about a try, which is not the same as "didn't happen".
-    tries = [one for one in tries if one.traces]
-    found = [_tool_facts(one) for one in tries]
+def counted_differences(trials: Sequence[Trial]) -> List[Difference]:
+    # Without a trace nothing is known about a trial, which is not the same as "didn't happen".
+    trials = [one for one in trials if one.traces]
+    found = [_tool_facts(one) for one in trials]
     every_tool = set().union(*(called for called, _ in found))
     having: Dict[str, Set[int]] = defaultdict(set)
     for i, (called, facts) in enumerate(found):
@@ -223,10 +223,10 @@ def counted_differences(tries: Sequence[Try]) -> List[Difference]:
         facts |= {f"`{name}` was not called" for name in every_tool - called}
         for fact in facts:
             having[fact].add(i)
-    return differences(tries, having, {fact: fact for fact in having})[:MAX_DIFFERENCES]
+    return differences(trials, having, {fact: fact for fact in having})[:MAX_DIFFERENCES]
 
 
-# --- Reading the tries -------------------------------------------------------------------
+# --- Reading the trials -------------------------------------------------------------------
 
 
 def _traces(db: Session, project_id: str, result_ids: Sequence[str]) -> Dict[str, List[Trace]]:
@@ -247,16 +247,16 @@ def _traces(db: Session, project_id: str, result_ids: Sequence[str]) -> Dict[str
     return found
 
 
-def read_tries(
+def read_trials(
     db: Session, project_id: str, tests: Sequence[str], sides: Sequence[Mapping[str, Any]]
-) -> List[Try]:
-    """The tries of ``tests`` on both sides that have a trace. Each side maps a test to its
+) -> List[Trial]:
+    """The trials of ``tests`` on both sides that have a trace. Each side maps a test to its
     results: {result id: passed}. The run being compared comes last."""
     chosen = {
-        result_id: Try(test, passed, result_id=result_id if side is sides[-1] else None)
+        result_id: Trial(test, passed, result_id=result_id if side is sides[-1] else None)
         for test in tests[:MAX_TESTS]
         for side in sides
-        for result_id, passed in sorted(side.get(test, {}).items())[:MAX_TRIES]
+        for result_id, passed in sorted(side.get(test, {}).items())[:MAX_TRIALS]
     }
     for result_id, traces in _traces(db, project_id, list(chosen)).items():
         chosen[result_id].traces = traces

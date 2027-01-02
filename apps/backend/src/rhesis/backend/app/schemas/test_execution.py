@@ -38,4 +38,4 @@ class TestExecutionContext(BaseModel):
     test_result_id: Optional[UUID] = Field(
         None, description="Test result ID (UUID, created after execution completes)"
     )
-    repeat_index: int = Field(0, ge=0, description="Which repeat of the test within its run")
+    trial_index: int = Field(0, ge=0, description="Which trial of the test within its run")

@@ -36,16 +36,16 @@ Omit `group_by` entirely for a single overall row, which is the cheapest way to 
 
 Two calls cover a full post-run analysis. Prefer them to fetching results and counting: a `list_test_results` page can be truncated, and these are computed server-side over the whole run.
 
-### Authoritative total counts
+### How much a run will play
 
-If you need the authoritative test count separately (e.g., for a progress message before stats are ready):
+For a progress message while the run is still going:
 
 ```
 get_test_run(test_run_id="<uuid>")
 ```
 
 The `attributes` field contains:
-- `total_tests` — authoritative count of all tests in the run
+- `total_tests`: how many results the run expects. When each test plays several times, it counts every trial and `tests` is the number of tests
 - `execution_mode`
 - `started_at`
 
@@ -58,6 +58,8 @@ list_test_results
   $filter=test_run_id eq '<uuid>'
   $select=id,test,execution,verdict
 ```
+
+When each test played several times, there is one row per trial. Add `test_id` and `trial_index` (from 0) to `$select`, and group the rows by `test_id`. To see how one test's trials differ, filter on `test_run_id` and `test_id`.
 
 Keep `$select` minimal. Name `test_output` (the reply) or `test_metrics` (scores and reasons) only when you need them — they are large fields that cause truncation.
 
@@ -72,7 +74,7 @@ To understand a specific failure in depth, call `get_test_result` with the resul
 
 ## Run comparison
 
-When the user asks to compare runs or detect regressions, use `get_insights`.
+To tell whether a run is better or worse than an earlier one, use `compare_runs`: it says whether the difference is larger than chance. For pass rates side by side, breakdowns, or more than two runs, use `get_insights`.
 
 ### High-level comparison (most common)
 
@@ -151,7 +153,7 @@ list_test_runs
 
 ## Operational analytics (run volume, not outcomes)
 
-For questions like "how many runs this month?" or "which test sets are run most?", switch entity rather than tool — `entity=test_run` is one row per run, where `entity=test_result` is one row per test execution:
+For questions like "how many runs this month?" or "which test sets are run most?", switch entity rather than tool — `entity=test_run` is one row per run, where `entity=test_result` is one row per test and run:
 
 ```
 get_insights

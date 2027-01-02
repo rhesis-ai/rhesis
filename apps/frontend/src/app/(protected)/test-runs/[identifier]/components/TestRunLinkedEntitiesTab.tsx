@@ -47,6 +47,8 @@ interface TestRunLinkedEntitiesTabProps {
   projectId?: string;
   projectName?: string;
   metricsSource?: string;
+  /** The trials of tests the run played several times, by the id of each result. */
+  trialsOf: Map<string, TestResultDetail[]>;
 }
 
 export default function TestRunLinkedEntitiesTab({
@@ -78,6 +80,7 @@ export default function TestRunLinkedEntitiesTab({
   projectId,
   projectName,
   metricsSource,
+  trialsOf,
 }: TestRunLinkedEntitiesTabProps) {
   return (
     <Paper
@@ -114,6 +117,7 @@ export default function TestRunLinkedEntitiesTab({
         canRerun={canRerun}
         variant="linkedEntities"
         hideViewModeToggle
+        hasTrials={trialsOf.size > 0}
       />
 
       <TestsTableView
@@ -133,6 +137,7 @@ export default function TestRunLinkedEntitiesTab({
         projectId={projectId}
         projectName={projectName}
         metricsSource={metricsSource}
+        trialsOf={trialsOf}
         embedded
       />
     </Paper>

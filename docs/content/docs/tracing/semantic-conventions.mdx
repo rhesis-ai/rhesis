@@ -53,7 +53,7 @@ All span names follow the pattern: `ai.<domain>.<action>`
 
 ### Effect spans
 
-Rhesis writes these itself when a test run reads [probes](/sdk/connector/probes), so your code never opens them. Each holds the test's `rhesis.test.run_id`, `rhesis.test.id` and `rhesis.test.repeat`.
+Rhesis writes these itself when a test run reads [probes](/sdk/connector/probes), so your code never opens them. Each holds the test's `rhesis.test.run_id`, `rhesis.test.id` and `rhesis.test.trial`.
 
 | Span Name | Constant | Description |
 |-----------|----------|-------------|
@@ -180,7 +180,7 @@ span.set_attribute(AIAttributes.LLM_TOKENS_OUTPUT, 200)`}
 
 ### Test attributes
 
-Spans of a test run carry `rhesis.test.run_id`, `rhesis.test.id` and `rhesis.test.repeat`. The last is the repeat index, from 0, when a run plays each test several times.
+Spans of a test run carry `rhesis.test.run_id`, `rhesis.test.id` and `rhesis.test.trial`. The last is the trial index, from 0, when a run plays each test several times.
 
 ### Operation Type Values
 

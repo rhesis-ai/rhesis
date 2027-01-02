@@ -18,23 +18,23 @@ from rhesis.backend.app.services.telemetry.evaluation_trace import _node, _trace
 pytestmark = pytest.mark.unit
 
 
-def _side(passing_share, tests, metrics, repeats=3):
+def _side(passing_share, tests, metrics, trials=3):
     side = compare_module.Side(
-        run=models.TestRun(id=uuid.uuid4(), attributes={"repeats": repeats}), repeats=repeats
+        run=models.TestRun(id=uuid.uuid4(), attributes={"trials": trials}), trials=trials
     )
     for m in range(metrics):
         key = f"metric-{m}"
         side.names[key] = f"Metric number {m} with a fairly long descriptive name"
         side.effect_failing[key] = int(tests * (1 - passing_share))
         for t in range(tests):
-            passed = repeats if (t / tests) < passing_share else 0
-            side.rates[key][f"test-{t}"] = [passed, repeats]
+            passed = trials if (t / tests) < passing_share else 0
+            side.rates[key][f"test-{t}"] = [passed, trials]
     for t in range(tests):
         test = f"test-{t}"
         side.all_tests.add(test)
-        side.tests[test] = [repeats if (t / tests) < passing_share else 0, repeats]
-        side.seconds[test] = [20.0 + t] * repeats
-        side.cost[test] = [0.014] * repeats
+        side.tests[test] = [trials if (t / tests) < passing_share else 0, trials]
+        side.seconds[test] = [20.0 + t] * trials
+        side.cost[test] = [0.014] * trials
         side.checks[test]["result"] = {"metric-0": True}
         side.failing_samples[test]["metric-0"] = (uuid.uuid4().hex, uuid.uuid4().hex[:16])
     return side

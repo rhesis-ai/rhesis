@@ -42,13 +42,13 @@ Set `partitioned=True` only when the probe reads by `ctx.tag`, so it sees this t
 | --- | --- | --- |
 | `test_run_id` | `str` | The test run |
 | `test_id` | `str` | The test |
-| `repeat_index` | `int` | Which repeat of the test, from 0 |
+| `trial_index` | `int` | Which trial of the test, from 0 |
 | `phase` | `ProbePhase` | `ProbePhase.BEFORE` or `ProbePhase.AFTER` |
-| `tag` | `str` | `"<test_run_id>:<test_id>:<repeat_index>"`, unique per test and repeat in a run |
+| `tag` | `str` | `"<test_run_id>:<test_id>:<trial_index>"`, unique per test and trial in a run |
 
 ## current_test
 
-`current_test()` returns the `CurrentTest` that the current call runs for, or `None` outside a test run. Its `test_run_id`, `test_id` and `repeat_index` match the `ProbeContext` of the same test, and its `tag` is the same string as `ProbeContext.tag`. Write the tag next to whatever the agent changes, so a partitioned probe finds this test's writes.
+`current_test()` returns the `CurrentTest` that the current call runs for, or `None` outside a test run. Its `test_run_id`, `test_id` and `trial_index` match the `ProbeContext` of the same test, and its `tag` is the same string as `ProbeContext.tag`. Write the tag next to whatever the agent changes, so a partitioned probe finds this test's writes.
 
 ## Run with probes
 

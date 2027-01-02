@@ -3,16 +3,25 @@ test_result.execution/verdict (the outcome-model source of truth, see
 app/outcomes.py) rather than the legacy status name and its synonym lists.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import event
 
 from rhesis.backend.app import models
+from rhesis.backend.app.crud.test_trials import (
+    extra_metric_results,
+    extra_results,
+    get_trials,
+)
+from rhesis.backend.app.outcomes import Outcome
 from rhesis.backend.jobs.execution.result_processor import (
+    TestRunProcessor,
     build_summary_data,
     count_not_applicable_tests,
+    get_result_statistics,
     get_test_context,
     get_test_statistics,
     get_test_statistics_for_runs,
@@ -177,6 +186,147 @@ class TestGetTestStatisticsForRuns:
             "errors": 0,
             "cancelled": 0,
         }
+
+
+@pytest.mark.unit
+class TestSeveralTrials:
+    @pytest.fixture
+    def play(self, test_db, test_organization, db_user, db_test_configuration, db_test_run):
+        def _play(trials, metrics=None):
+            """One test with a result per ``(trial_index, execution, verdict)``, oldest first."""
+            test = models.Test(user_id=db_user.id, organization_id=test_organization.id)
+            test_db.add(test)
+            test_db.flush()
+            start = datetime(2027, 1, 1, tzinfo=timezone.utc)
+            for minute, (trial, execution, verdict) in enumerate(trials):
+                result = _result(
+                    test_db,
+                    db_test_run,
+                    db_test_configuration,
+                    test_organization.id,
+                    db_user.id,
+                    execution,
+                    verdict,
+                )
+                result.test_id = test.id
+                result.trial_index = trial
+                result.test_metrics = {"metrics": metrics} if metrics else None
+                result.created_at = start + timedelta(minutes=minute)
+            test_db.commit()
+
+        return _play
+
+    def test_a_test_counts_once(self, test_db, db_test_run, play):
+        play([(0, "ok", "pass"), (1, "ok", "pass"), (2, "error", None)])
+        play([(0, "ok", "pass"), (1, "ok", "fail"), (2, "ok", "pass")])
+        play([(0, "error", None), (1, "error", None)])
+        play([(0, "ok", "pass")])
+
+        assert get_test_statistics(db_test_run, test_db) == (4, 2, 1, 1, 0)
+        assert get_result_statistics(db_test_run, test_db) == (9, 5, 1, 3, 0)
+        assert get_test_statistics_for_runs(test_db, [db_test_run.id]) == {
+            str(db_test_run.id): {
+                "total": 4,
+                "passed": 2,
+                "failed": 1,
+                "errors": 1,
+                "cancelled": 0,
+            }
+        }
+
+    def test_the_newest_result_of_a_trial_counts(self, test_db, db_test_run, play):
+        play([(0, "ok", "fail"), (0, "ok", "pass"), (1, "ok", "pass")])
+
+        assert get_test_statistics(db_test_run, test_db) == (1, 1, 0, 0, 0)
+
+    def test_a_later_trial_alone_still_counts(self, test_db, db_test_run, play):
+        play([(1, "ok", "fail")])
+        play([(1, "ok", "fail"), (1, "ok", "pass")])
+
+        assert get_test_statistics(db_test_run, test_db) == (2, 1, 1, 0, 0)
+
+    def test_the_query_does_not_grow_with_the_tests(self, test_db, db_test_run, play):
+        """Postgres refuses a statement with more than 65,535 values."""
+        sent = []
+
+        def count(conn, cursor, statement, parameters, context, executemany):
+            sent.append(len(parameters or ()))
+
+        event.listen(test_db.get_bind(), "before_cursor_execute", count)
+        try:
+            sizes = []
+            for _ in range(2):
+                play([(0, "ok", "pass"), (1, "ok", "fail")])
+                sent.clear()
+                get_test_statistics_for_runs(test_db, [db_test_run.id])
+                sizes.append(max(sent))
+        finally:
+            event.remove(test_db.get_bind(), "before_cursor_execute", count)
+
+        assert sizes[0] == sizes[1]
+
+    def test_a_rewritten_metric_counts_once_beside_a_trial_without_metrics(
+        self, test_db, db_test_run, play
+    ):
+        play([(0, "ok", "pass"), (0, "ok", "pass"), (1, "error", None)])
+        for result in test_db.query(models.TestResult).filter_by(trial_index=0):
+            test_db.add(
+                models.MetricResult(
+                    test_result_id=result.id,
+                    organization_id=result.organization_id,
+                    source="test",
+                    level="metric",
+                    metric_name="Refund policy",
+                    is_successful=True,
+                    occurred_at=result.created_at,
+                )
+            )
+        test_db.commit()
+
+        (left_out,) = extra_metric_results(test_db).all()
+        assert left_out.row_id is not None
+
+    def test_a_soft_deleted_trial_is_left_out(self, test_db, db_test_run, play):
+        play([(0, "ok", "pass"), (1, "ok", "fail"), (2, "ok", "pass")])
+        failed = test_db.query(models.TestResult).filter_by(
+            test_run_id=db_test_run.id, verdict="fail"
+        )
+        failed.one().deleted_at = datetime.now(timezone.utc)
+        test_db.commit()
+
+        assert get_test_statistics(db_test_run, test_db) == (1, 1, 0, 0, 0)
+        assert list(get_trials(test_db, [db_test_run.id]).values()) == [[Outcome.PASS] * 2]
+        assert extra_results(test_db).count() == 1
+
+    def test_two_results_of_one_trial_count_as_before(self, test_db, db_test_run, play):
+        play([(0, "ok", "fail"), (0, "ok", "pass")])
+
+        assert get_test_statistics(db_test_run, test_db) == (2, 1, 1, 0, 0)
+
+    def test_the_summary_counts_a_test_without_a_verdict_once(self, test_db, db_test_run, play):
+        skipped = {"a": {"is_successful": None, "not_applicable": True, "reason": "No context."}}
+        nothing = ("ok", "inconclusive")
+        play([(0, "ok", "pass"), (1, *nothing), (2, *nothing)], skipped)
+        play([(0, *nothing), (1, *nothing), (2, *nothing)], skipped)
+        play([(0, *nothing)])
+
+        summary = TestRunProcessor(lambda *args, **kwargs: None).process_test_run_results(
+            test_db, db_test_run, str(db_test_run.id), datetime.now(timezone.utc)
+        )
+
+        assert summary["total_tests"] == 3
+        assert (summary["tests_not_applicable"], summary["tests_inconclusive"]) == (1, 1)
+
+    def test_an_errored_trial_leaves_the_run_partial(self, test_db, db_test_run, play):
+        play([(0, "ok", "pass"), (1, "error", None)])
+
+        summary = TestRunProcessor(lambda *args, **kwargs: None).process_test_run_results(
+            test_db, db_test_run, str(db_test_run.id), datetime.now(timezone.utc)
+        )
+
+        assert db_test_run.status.name == "Partial"
+        assert (summary["total_tests"], summary["tests_passed"]) == (1, 1)
+        assert summary["total_results"] == 2
 
 
 @pytest.mark.unit

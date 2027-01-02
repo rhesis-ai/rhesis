@@ -35,6 +35,8 @@ interface ConversationResultProps {
   reviewerName?: string;
   onConfirm?: () => void;
   onOverride?: () => void;
+  /** Named on the buttons when the test was played several times. */
+  trialNumber?: number;
   isConfirming?: boolean;
   onUndo?: () => void;
   isUndoing?: boolean;
@@ -140,6 +142,7 @@ function ReviewFooter({
   reviewerName,
   onConfirm,
   onOverride,
+  trialNumber,
   isConfirming,
   onUndo,
   isUndoing,
@@ -150,6 +153,7 @@ function ReviewFooter({
   | 'reviewerName'
   | 'onConfirm'
   | 'onOverride'
+  | 'trialNumber'
   | 'isConfirming'
   | 'onUndo'
   | 'isUndoing'
@@ -192,7 +196,7 @@ function ReviewFooter({
         <Box sx={{ display: 'flex', gap: 1 }}>
           {onOverride && (
             <Button variant="outlined" color="inherit" onClick={onOverride}>
-              Override
+              {trialNumber ? `Override trial ${trialNumber}` : 'Override'}
             </Button>
           )}
           {onConfirm && (
@@ -201,7 +205,7 @@ function ReviewFooter({
               onClick={onConfirm}
               disabled={isConfirming}
             >
-              Confirm verdict
+              {trialNumber ? `Confirm trial ${trialNumber}` : 'Confirm verdict'}
             </Button>
           )}
         </Box>
@@ -227,6 +231,7 @@ export default function ConversationResult({
   reviewerName,
   onConfirm,
   onOverride,
+  trialNumber,
   isConfirming = false,
   onUndo,
   isUndoing = false,
@@ -395,6 +400,7 @@ export default function ConversationResult({
               reviewerName={reviewerName}
               onConfirm={onConfirm}
               onOverride={onOverride}
+              trialNumber={trialNumber}
               isConfirming={isConfirming}
             />
           )}

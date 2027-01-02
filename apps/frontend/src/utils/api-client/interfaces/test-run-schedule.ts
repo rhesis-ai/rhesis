@@ -118,7 +118,7 @@ export interface TestRunScheduleDetail extends TestRunSchedule {
     evaluation_model_id: string | null;
     execution_mode: string | null;
     /** How often each test plays. */
-    repeats?: number;
+    trials?: number;
     tests_tagged: string[];
     tests_tagged_match?: string;
   };

@@ -25,6 +25,7 @@ import {
   getTestResultLabel,
 } from '@/utils/test-result-status';
 import type { ComparisonTest } from './comparison-tests';
+import { countPassed } from './trials';
 import { traceOfResult } from './result-trace';
 
 interface ProjectInfo {
@@ -48,13 +49,11 @@ const resultHref = (result: TestResultDetail) =>
   (traceOfResult(result) ? '&detailTab=traces' : '');
 
 /** "Played 3 times, 1 passed" */
-function playedLine(tries: TestResultDetail[]): string {
-  const passed = tries.filter(
-    one => getEffectiveTestResultStatus(one) === 'Pass'
-  ).length;
+function playedLine(trials: TestResultDetail[]): string {
+  const passed = countPassed(trials);
   const share =
-    passed === tries.length ? 'all' : passed === 0 ? 'none' : passed;
-  return `Played ${tries.length} times, ${share} passed`;
+    passed === trials.length ? 'all' : passed === 0 ? 'none' : passed;
+  return `Played ${trials.length} times, ${share} passed`;
 }
 
 const statusOfMetric = (metric: MetricResult): TestResultStatus => {
@@ -129,8 +128,8 @@ function MetricLines({ metrics }: { metrics: [string, MetricResult][] }) {
   );
 }
 
-/** What the agent said in one try, and how each metric judged it. */
-function Try({
+/** What the agent said in one trial, and how each metric judged it. */
+function Trial({
   result,
   isMultiTurn,
   project,
@@ -183,21 +182,21 @@ function Try({
 
 function Side({
   name,
-  tries,
+  trials,
   shown,
   ...rest
 }: {
   name: string;
-  tries: TestResultDetail[];
-  /** The try to open with. */
+  trials: TestResultDetail[];
+  /** The trial to open with. */
   shown?: TestResultDetail;
   isMultiTurn: boolean;
 } & ProjectInfo) {
   const [chosenId, setChosenId] = useState(shown?.id);
   const headingId = React.useId();
   const panelId = `${headingId}-panel`;
-  const hasTabs = tries.length > 1;
-  const result = tries.find(({ id }) => id === chosenId) ?? shown;
+  const hasTabs = trials.length > 1;
+  const result = trials.find(({ id }) => id === chosenId) ?? shown;
   return (
     <Box sx={{ minWidth: 0 }}>
       <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.5 }}>
@@ -208,7 +207,7 @@ function Side({
           {!result
             ? 'Not played'
             : hasTabs
-              ? playedLine(tries)
+              ? playedLine(trials)
               : getTestResultLabel(result)}
         </Typography>
         {result && (
@@ -234,11 +233,11 @@ function Side({
           aria-labelledby={headingId}
           variant="scrollable"
           // "auto" adds the arrows late, which pushes the chosen tab out of view.
-          scrollButtons={tries.length > 4}
+          scrollButtons={trials.length > 4}
           allowScrollButtonsMobile
           sx={{ borderBottom: 1, borderColor: 'divider' }}
         >
-          {tries.map((one, index) => {
+          {trials.map((one, index) => {
             const { Icon, color } =
               STATUS_ICON[getEffectiveTestResultStatus(one)];
             return (
@@ -247,7 +246,7 @@ function Side({
                 value={one.id}
                 id={`${headingId}-${one.id}`}
                 aria-controls={panelId}
-                label={`Try ${index + 1}`}
+                label={`Trial ${index + 1}`}
                 icon={
                   <Icon
                     fontSize="small"
@@ -276,15 +275,15 @@ function Side({
             'aria-labelledby': `${headingId}-${result.id}`,
           })}
         >
-          <Try result={result} {...rest} />
+          <Trial result={result} {...rest} />
         </Box>
       )}
     </Box>
   );
 }
 
-/** Every try of one compared test, the baseline run beside the current one. */
-export default function TriesDrawer({
+/** Every trial of one compared test, the baseline run beside the current one. */
+export default function TrialsDrawer({
   open,
   test,
   prompt,
@@ -331,13 +330,13 @@ export default function TriesDrawer({
           >
             <Side
               name="Baseline"
-              tries={test.baselineResults}
+              trials={test.baselineResults}
               shown={test.baseline}
               {...rest}
             />
             <Side
               name="Current"
-              tries={test.currentResults}
+              trials={test.currentResults}
               shown={test.current}
               {...rest}
             />

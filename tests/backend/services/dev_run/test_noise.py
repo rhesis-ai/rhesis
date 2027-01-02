@@ -81,7 +81,7 @@ class TestSignFlip:
         assert first.p < 0.001
 
     def test_an_unchanged_rerun_is_rarely_called_a_change(self):
-        """Two plays of the same agent: per-test pass rates from 3 repeats of a coin with
+        """Two plays of the same agent: per-test pass rates from 3 trials of a coin with
         each test's own pass chance. At most 5% (plus sampling slack) should differ."""
         rng = random.Random(7)
         called = 0
@@ -204,7 +204,7 @@ class TestOverallVerdict:
 
 
 def _share_worse(tests, metrics, fails, broken, plays):
-    """How often a comparison says worse: 3 repeats, every check failing at ``fails`` of the
+    """How often a comparison says worse: 3 trials, every check failing at ``fails`` of the
     time, and the (test, metric) pairs in ``broken`` at 90% of it after the change."""
     rng = random.Random(5)
     worse = 0
@@ -256,7 +256,7 @@ class TestSettle:
         assert noise.settle([0.5] * 8, [0.51] * 8, 0.01) is None
 
     def test_too_few_moved_tests_ask_for_tests_not_runs(self):
-        # 5 of 7 moved: the smallest p over 5 signs is 2/32, so no repeat count reaches ALPHA.
+        # 5 of 7 moved: the smallest p over 5 signs is 2/32, so no trial count reaches ALPHA.
         before = [1.0] * 7
         after = [6 / 8] * 5 + [1.0, 1.0]
         planned = noise.settle(before, after, -5 / 28)
@@ -269,16 +269,16 @@ class TestSettle:
         planned = noise.settle(before, after, (5 - 1 / 3) / 8)
         assert planned == noise.Settle(tests_changed=5, tests_needed=noise.MIN_TESTS)
 
-    def test_different_repeat_counts_still_ask_for_tests(self):
-        # Baseline with 1 repeat, new run with 3, 10 tests: 4 moved up. The answer is more
-        # tests, whatever repeats either side had.
+    def test_different_trial_counts_still_ask_for_tests(self):
+        # Baseline with 1 trial, new run with 3, 10 tests: 4 moved up. The answer is more
+        # tests, whatever trials either side had.
         before = [0.0] * 4 + [1.0] * 6
         after = [1 / 3, 2 / 3, 1.0, 1.0] + [1.0] * 6
         planned = noise.settle(before, after, 3 / 10)
         assert planned == noise.Settle(tests_changed=4, tests_needed=noise.MIN_TESTS)
 
-    def test_a_test_against_the_change_is_named_not_more_repeats(self):
-        # A real run: 6 tests better, one 3/3 to 1/3, one unchanged; p 0.0625 at 3 repeats.
+    def test_a_test_against_the_change_is_named_not_more_trials(self):
+        # A real run: 6 tests better, one 3/3 to 1/3, one unchanged; p 0.0625 at 3 trials.
         before = [1 / 3, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 2 / 3]
         after = [1.0, 2 / 3, 1.0, 1.0, 1.0, 1.0, 1 / 3, 2 / 3]
         diffs = [a - b for a, b in zip(after, before, strict=True)]
@@ -288,7 +288,7 @@ class TestSettle:
 
     @pytest.mark.parametrize("moved", range(noise.MIN_TESTS, noise.EXACT_MAX_TESTS + 1))
     def test_enough_tests_moving_one_way_always_reach_alpha(self, moved):
-        # Why no close call asks for repeats: with no test against, p is 2 / 2^moved.
+        # Why no close call asks for trials: with no test against, p is 2 / 2^moved.
         rng = random.Random(moved)
         diffs = [rng.choice([1 / 3, 2 / 3, 1.0]) for _ in range(moved)]
         assert noise.sign_flip(diffs + [0.0, 0.0]).p <= noise.ALPHA
@@ -307,7 +307,7 @@ def _brute_shuffle_p(before, after):
     return sum(s >= observed - 1e-6 for s in sums) / len(sums)
 
 
-class TestShuffledRepeats:
+class TestShuffledTrials:
     @pytest.mark.parametrize(
         "before, after",
         [
@@ -317,25 +317,25 @@ class TestShuffledRepeats:
         ],
     )
     def test_matches_a_brute_force_count(self, before, after):
-        assert noise.shuffled_repeats(before, after).p == pytest.approx(
+        assert noise.shuffled_trials(before, after).p == pytest.approx(
             _brute_shuffle_p(before, after)
         )
 
     def test_nothing_changed(self):
-        flip = noise.shuffled_repeats([(3, 3)] * 4, [(3, 3)] * 4)
+        flip = noise.shuffled_trials([(3, 3)] * 4, [(3, 3)] * 4)
         assert (flip.p, flip.noise) == (pytest.approx(1.0), 0.0)
 
     @pytest.mark.parametrize("changed", range(16))
     def test_significant_exactly_when_outside_the_noise(self, changed):
         """The band and p must never disagree: people read one and machines the other."""
         after = [(min(3, max(0, changed - 3 * i)), 3) for i in range(5)]
-        flip = noise.shuffled_repeats([(0, 3)] * 5, after)
+        flip = noise.shuffled_trials([(0, 3)] * 5, after)
         assert (changed / 15 > flip.noise + 1e-9) == (flip.p <= noise.ALPHA)
 
 
 @pytest.mark.parametrize(
-    "tests, repeats, can",
+    "tests, trials, can",
     [(1, 10, False), (2, 10, False), (3, 3, True), (3, 1, False), (5, 1, False), (6, 1, True)],
 )
-def test_how_few_tests_can_show_a_change(tests, repeats, can):
-    assert noise.can_show_a_change(tests, repeats) is can
+def test_how_few_tests_can_show_a_change(tests, trials, can):
+    assert noise.can_show_a_change(tests, trials) is can

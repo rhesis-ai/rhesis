@@ -1,5 +1,6 @@
 'use client';
 
+import { plannedTests } from '@/utils/test-run-utils';
 import React, { useMemo } from 'react';
 import { GridColDef } from '@mui/x-data-grid';
 import { Typography, Box, Avatar, Chip, Tooltip } from '@mui/material';
@@ -67,7 +68,7 @@ export default function TestSetRunsGrid({
         minWidth: 80,
         align: 'right',
         headerAlign: 'right',
-        valueGetter: (_, row) => row?.attributes?.total_tests || 0,
+        valueGetter: (_, row) => plannedTests(row?.attributes),
       },
       {
         field: 'pass_rate',

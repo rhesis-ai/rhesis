@@ -17,10 +17,11 @@ function makeFilter(statusFilter: StatusFilter = 'all'): FilterState {
     commentCountRange: { min: 0, max: 0 },
     taskFilter: 'all',
     taskCountRange: { min: 0, max: 0 },
+    trialsFilter: 'all',
   };
 }
 
-function renderBar(statusFilter?: StatusFilter) {
+function renderBar(statusFilter?: StatusFilter, hasTrials?: boolean) {
   const onFilterChange = jest.fn();
   render(
     <TestRunFilterBar
@@ -34,6 +35,7 @@ function renderBar(statusFilter?: StatusFilter) {
       filteredTests={0}
       variant="linkedEntities"
       hideViewModeToggle
+      hasTrials={hasTrials}
     />
   );
   return onFilterChange;
@@ -68,5 +70,23 @@ describe('TestRunFilterBar status filter', () => {
     expect(onFilterChange).toHaveBeenCalledWith(
       expect.objectContaining({ statusFilter: to })
     );
+  });
+});
+
+describe('the filter for mixed trials', () => {
+  it('sits in the drawer of a run with trials', () => {
+    const onFilterChange = renderBar('all', true);
+    chooseInDrawer('Mixed results');
+    expect(onFilterChange).toHaveBeenCalledWith(
+      expect.objectContaining({ trialsFilter: 'mixed' })
+    );
+  });
+
+  it('is not there without trials', () => {
+    renderBar();
+    fireEvent.click(screen.getByRole('button', { name: /filter/i }));
+    expect(
+      screen.queryByRole('button', { name: 'Mixed results' })
+    ).not.toBeInTheDocument();
   });
 });

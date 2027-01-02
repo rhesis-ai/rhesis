@@ -169,15 +169,15 @@ class TestUpdate:
     def test_run_settings_change_replaces_the_old_ones(self, test_db, create):
         config = create(
             run_settings=TestSetExecutionRequest(
-                execution_options={"execution_mode": "Sequential", "repeats": 3}
+                execution_options={"execution_mode": "Sequential", "trials": 3}
             )
         )
-        assert config.attributes["repeats"] == 3
+        assert config.attributes["trials"] == 3
         service.update_schedule(
             test_db, config, ScheduleUpdate(run_settings=TestSetExecutionRequest())
         )
         assert config.attributes["execution_mode"] == "Parallel"
-        assert "repeats" not in config.attributes
+        assert "trials" not in config.attributes
         assert "schedule" in config.attributes
 
     def test_finished_schedule_with_a_new_date_is_scheduled_again(self, test_db, create):

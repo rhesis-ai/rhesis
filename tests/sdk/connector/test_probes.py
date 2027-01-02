@@ -42,7 +42,7 @@ def _request(name="refunds", phase="after"):
         "probe_run_id": "pr-1",
         "probe_name": name,
         "phase": phase,
-        "context": {"test_run_id": "run-1", "test_id": "test-1", "repeat_index": 2},
+        "context": {"test_run_id": "run-1", "test_id": "test-1", "trial_index": 2},
     }
 
 
@@ -136,7 +136,7 @@ class TestConnector:
         sent = manager._connection.send.call_args[0][0]
         assert ProbeResultMessage(**sent).state == {"orders/A17": {"refunds": 1}}
         assert sent["probe_run_id"] == "pr-1" and sent["status"] == "success"
-        assert seen["ctx"].phase is ProbePhase.AFTER and seen["ctx"].repeat_index == 2
+        assert seen["ctx"].phase is ProbePhase.AFTER and seen["ctx"].trial_index == 2
 
     @pytest.mark.asyncio
     async def test_an_unknown_probe_answers_with_an_error(self, manager):
@@ -145,12 +145,12 @@ class TestConnector:
         assert sent["status"] == "error" and "missing" in sent["error"]
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("phase, repeat", [("during", 0), ("after", "two")])
-    async def test_a_bad_request_answers_with_an_error(self, manager, phase, repeat):
+    @pytest.mark.parametrize("phase, trial", [("during", 0), ("after", "two")])
+    async def test_a_bad_request_answers_with_an_error(self, manager, phase, trial):
         # Raising here would leave the backend waiting for its RPC timeout.
         manager._probe_registry.register("refunds", lambda ctx: {}, {"takes_context": True})
         request = _request(phase=phase)
-        request["context"]["repeat_index"] = repeat
+        request["context"]["trial_index"] = trial
         await manager._handle_probe_request(request)
         sent = manager._connection.send.call_args[0][0]
         assert sent["probe_run_id"] == "pr-1" and sent["status"] == "error"

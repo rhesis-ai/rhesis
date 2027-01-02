@@ -1,4 +1,4 @@
-"""``get_run_summary``: one run in under 1,500 tokens (contract 9.4).
+"""``get_run_summary``: one run in under 1,500 tokens (contract 9.4), 1,650 with trials.
 
 Progress while the run goes; when it ends, the code it ran on, per-metric pass counts, the
 top failure groups, effects, errors and warnings, with a link.
@@ -18,11 +18,12 @@ from rhesis.backend.app.constants import RunOrigin, RunWarning
 from rhesis.backend.app.crud.probe_read import failed_reads
 from rhesis.backend.app.crud.telemetry import effect_totals
 from rhesis.backend.app.crud.test_run import get_usage_statistics_for_runs
+from rhesis.backend.app.crud.test_trials import is_mixed, result_outcome
 from rhesis.backend.app.models.code_version import AgentSurface, CodeVersion
 from rhesis.backend.app.models.test_result import TestResult
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.models.trace import Trace
-from rhesis.backend.app.outcomes import Execution, Verdict
+from rhesis.backend.app.outcomes import Execution, Outcome, Verdict, outcome_of_trials
 from rhesis.backend.app.services.dev_run.code_version import code_summary
 from rhesis.backend.app.services.dev_run.failures import (
     clip,
@@ -30,6 +31,7 @@ from rhesis.backend.app.services.dev_run.failures import (
     group_view,
     prune,
     run_status,
+    test_labels,
 )
 from rhesis.backend.app.services.dev_run.finalize import (
     RHESIS_USAGE_KEY,
@@ -42,6 +44,7 @@ from rhesis.backend.app.services.test_run import TERMINAL_RUN_STATUSES
 
 MAX_METRICS = 8
 MAX_GROUPS = 5
+MAX_MIXED_TESTS = 3
 # Shorter than list_failure_groups', and samples without the test's text (the compact
 # trace names it), so five groups fit beside eight metrics.
 GROUP_WHAT_CHARS = 100
@@ -82,6 +85,7 @@ def _results(db: Session, test_run: TestRun) -> List[TestResult]:
     return (
         db.query(TestResult)
         .filter(TestResult.test_run_id == test_run.id, TestResult.deleted_at.is_(None))
+        .order_by(TestResult.created_at, TestResult.id)
         .all()
     )
 
@@ -223,9 +227,53 @@ def _failures(db: Session, test_run: TestRun) -> Tuple[List[Dict[str, Any]], Opt
     return views, more
 
 
+def _trials_by_test(results: List[TestResult]) -> Dict[Any, List[Outcome]]:
+    """Each test's outcome per trial; empty when no test played several times."""
+    trials: Dict[Any, Dict[int, Outcome]] = defaultdict(dict)
+    for r in results:
+        trials[r.test_id][r.trial_index] = result_outcome(r.execution, r.verdict)
+    if all(len(outcomes) < 2 for outcomes in trials.values()):
+        return {}
+    return {test_id: list(outcomes.values()) for test_id, outcomes in trials.items()}
+
+
+def _mixed_tests(db: Session, results: List[TestResult]) -> Optional[Dict[str, Any]]:
+    """The flaky tests, which passed in some trials and failed in others."""
+    trials = _trials_by_test(results)
+    if not trials:
+        return None
+    mixed = {test_id: outcomes for test_id, outcomes in trials.items() if is_mixed(outcomes)}
+    shown = list(mixed)[:MAX_MIXED_TESTS]
+    labels = test_labels(db, map(str, shown))
+    tests = [
+        {
+            "test": labels.get(str(test_id), str(test_id)),
+            "failed": mixed[test_id].count(Outcome.FAIL),
+            "of": len(mixed[test_id]),
+        }
+        for test_id in shown
+    ]
+    return prune({"count": len(mixed), "tests": tests}, empty=True)
+
+
+def _tests_line(results: List[TestResult]) -> Optional[str]:
+    """How many tests passed, when the run played tests several times."""
+    played = _trials_by_test(results).values()
+    if not played:
+        return None
+    settled = [outcome_of_trials(outcomes) for outcomes in played]
+    every = [outcome for outcomes in played for outcome in outcomes]
+    return (
+        f"{settled.count(Outcome.PASS)} of {len(settled)} tests passed every check "
+        f"({every.count(Outcome.PASS)} of {len(every)} trials)"
+    )
+
+
 def _verdict(results: List[TestResult]) -> str:
-    """How many conversations passed every check; when none was judged, why not."""
+    """How many tests or conversations passed every check; when none was judged, why not."""
     if any(r.verdict in (Verdict.PASS.value, Verdict.FAIL.value) for r in results):
+        if line := _tests_line(results):
+            return line
         passed = sum(1 for r in results if r.verdict == Verdict.PASS.value)
         return f"{passed} of {len(results)} conversations passed every check"
     if not results:
@@ -285,7 +333,7 @@ def run_summary(db: Session, test_run: TestRun, failures: bool = True) -> Dict[s
             "origin": test_run.origin,
             "code": _code(db, test_run),
             "tests": attributes.get("tests") or len({r.test_id for r in results}),
-            "repeats": attributes.get("repeats", 1),
+            "trials": attributes.get("trials", 1),
             "minutes": _minutes(attributes),
             "cost_usd": cost,
             "agent_cost_usd": agent_cost,
@@ -294,6 +342,7 @@ def run_summary(db: Session, test_run: TestRun, failures: bool = True) -> Dict[s
     summary = {
         "run": run,
         "verdict": _verdict(seen),
+        "mixed_tests": _mixed_tests(db, seen),
         "held_out": _held_out(held_out),
         "metrics": metrics[:MAX_METRICS],
         "more_metrics": len(metrics) - MAX_METRICS if len(metrics) > MAX_METRICS else None,

@@ -100,7 +100,7 @@ def _write(
             metrics_results=metrics_results,
             processed_result=output,
             metadata=metadata,
-            repeat_index=ctx.repeat_index,
+            trial_index=ctx.trial_index,
         )
         tick_progress(db, ctx.celery_task_id)
 

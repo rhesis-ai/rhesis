@@ -122,7 +122,7 @@ interface ComparisonExplanationProps {
   explaining?: boolean;
 }
 
-/** What failing tries did and passing tries of the same tests didn't. */
+/** What failing trials did and passing trials of the same tests didn't. */
 export default function ComparisonExplanation({
   explanation,
   onShowExample,
@@ -165,10 +165,10 @@ export default function ComparisonExplanation({
                   <TextPlaceholder>What happened</TextPlaceholder>
                 </TableCell>
                 <TableCell>
-                  <TextPlaceholder>In failing tries</TextPlaceholder>
+                  <TextPlaceholder>In failing trials</TextPlaceholder>
                 </TableCell>
                 <TableCell>
-                  <TextPlaceholder>In passing tries</TextPlaceholder>
+                  <TextPlaceholder>In passing trials</TextPlaceholder>
                 </TableCell>
                 <TableCell>
                   <Box component="span" sx={visuallyHidden}>

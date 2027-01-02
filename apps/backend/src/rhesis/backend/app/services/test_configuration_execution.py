@@ -59,8 +59,8 @@ def execute_configuration(
     """
     from rhesis.backend.app.services.test_set import (
         enforce_test_run_quota,
-        run_repeats,
         run_test_ids,
+        run_trials,
         tagged_test_filter,
         tagged_test_match,
     )
@@ -72,7 +72,7 @@ def execute_configuration(
             str(user.id),
             config.test_set_id,
             tagged_test_filter(config.attributes),
-            repeats=run_repeats(config.attributes),
+            trials=run_trials(config.attributes),
             test_ids=run_test_ids(config.attributes),
             match=tagged_test_match(config.attributes),
         )

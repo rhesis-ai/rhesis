@@ -25,7 +25,7 @@ Details: `phases/creation.md`, `entity-model.md`, `metric-targets.md`, `metric-a
 | Vague `/rhesis` or "help me test" | This file → `SKILL.md` intake | Matching path below | — |
 | Named endpoint + explore/test | `phases/discovery.md` | `exploration-strategies.md` → `phases/planning.md` | Spec workflow |
 | Pasted PRD / spec / FRs | `spec-workflow.md` | `use-case-bracketfeld.md` (target shape) → `metric-targets.md` | `explore_endpoint` unless user asks |
-| "Run tests" / "analyze" / "compare runs" / Insights summarize | `phases/execution.md` → `phases/analysis.md` | `result-analysis.md`, `insights-summary.md` (Insights handoff) | New plan |
+| "Run tests" / "analyze" / "compare runs" / "is it reliable?" / Insights summarize | `phases/execution.md` → `phases/analysis.md` | `result-analysis.md`, `insights-summary.md` (Insights handoff) | New plan |
 | Agent code in the repo + "run my tests" / "test my agent" / "fix it and show me the evidence" / "prove it" | `dev-cycle.md` | `dev-instrument.md`, `dev-other-languages.md`, `metric-targets.md` | Four-path menu, exploration |
 | "Run the tests on every pull request" / GitHub Actions / CI | `ci.md` | `dev-cycle.md` if there are no test set files yet | Four-path menu |
 | Single action ("list test sets", "fix metric X") | `phases/direct-requests.md` | `tool-catalog.md` if needed | Full phases |

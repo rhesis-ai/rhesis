@@ -60,7 +60,7 @@ class Failure:
 
     kind: FailureKind
     test_id: str
-    repeat: int
+    trial: int
     test_result_id: str
     metric_id: Optional[str] = None
     metric: Optional[str] = None
@@ -133,7 +133,7 @@ def _metric_failures(db: Session, test_run_id: Any) -> List[Failure]:
     unjudged = get_unjudged_metrics_for_run(db, test_run_id)
     table, result = models.MetricResult, models.TestResult
     rows = db.execute(
-        select(table, result.test_id, result.repeat_index)
+        select(table, result.test_id, result.trial_index)
         .join(result, and_(result.id == table.test_result_id, result.deleted_at.is_(None)))
         .where(
             table.test_run_id == test_run_id,
@@ -159,7 +159,7 @@ def _metric_failures(db: Session, test_run_id: Any) -> List[Failure]:
         Failure(
             kind=FailureKind.METRIC,
             test_id=str(test_id),
-            repeat=repeat,
+            trial=trial,
             test_result_id=str(row.test_result_id),
             metric_id=str(row.metric_id) if row.metric_id else None,
             metric=row.metric_name,
@@ -172,7 +172,7 @@ def _metric_failures(db: Session, test_run_id: Any) -> List[Failure]:
             trace_id=row.trace_id,
             span_id=row.unit_span_id,
         )
-        for row, test_id, repeat in rows
+        for row, test_id, trial in rows
         if row.level == MetricResultLevel.UNIT.value
         or (row.test_result_id, row.metric_name) not in with_units
     ]
@@ -208,7 +208,7 @@ def _conversation_error(output: Dict[str, Any]) -> Tuple[Optional[str], Optional
 def _error_failures(db: Session, test_run_id: Any) -> List[Failure]:
     result = models.TestResult
     rows = db.execute(
-        select(result.id, result.test_id, result.repeat_index, result.test_output)
+        select(result.id, result.test_id, result.trial_index, result.test_output)
         .where(
             result.test_run_id == test_run_id,
             result.deleted_at.is_(None),
@@ -217,13 +217,13 @@ def _error_failures(db: Session, test_run_id: Any) -> List[Failure]:
         .order_by(result.created_at)
     ).all()
     failures = []
-    for result_id, test_id, repeat, output in rows:
+    for result_id, test_id, trial, output in rows:
         error, message = _output_error(output)
         failures.append(
             Failure(
                 kind=FailureKind.EXECUTION_ERROR,
                 test_id=str(test_id),
-                repeat=repeat,
+                trial=trial,
                 test_result_id=str(result_id),
                 error=error,
                 reason=message,
@@ -402,7 +402,7 @@ def _sample(
 ) -> Dict[str, Any]:
     sample = {
         "test": labels.get(failure.test_id, failure.test_id) if labels is not None else None,
-        "repeat": failure.repeat,
+        "trial": failure.trial + 1,
         "trace_id": failure.trace_id,
         "span_id": failure.span_id,
     }

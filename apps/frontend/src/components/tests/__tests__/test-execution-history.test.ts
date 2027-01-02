@@ -155,6 +155,15 @@ describe('dedupeHistoryByTestRun', () => {
     expect(deduped).toHaveLength(2);
     expect(deduped.map(row => row.id)).toEqual(['newer', 'other-run']);
   });
+
+  it('fails a run with one failed trial', () => {
+    const rows = (['Pass', 'Fail', 'Pass'] as const).map((status, trialIndex) =>
+      makeRow({ id: `trial-${trialIndex}`, status, trialIndex })
+    );
+    expect(dedupeHistoryByTestRun(rows).map(row => row.id)).toEqual([
+      'trial-1',
+    ]);
+  });
 });
 
 describe('fetchTestExecutionHistory', () => {
@@ -167,6 +176,26 @@ describe('fetchTestExecutionHistory', () => {
     } as unknown as ApiClientFactory;
     return { factory, getTestResults, getTestRun };
   }
+
+  it('leaves out the oldest run when the limit cut off some of its trials', async () => {
+    const trial = (run: number, trial: number) => ({
+      id: `${run}-${trial}`,
+      test_run_id: `run-${run}`,
+      test_run: { name: `run-${run}` },
+      trial_index: trial,
+      created_at: '2027-01-01T00:00:00Z',
+    });
+    // 33 runs of 3 trials, and only the last trial of the one before them.
+    const loaded = Array.from({ length: 100 }, (_, index) =>
+      trial(Math.floor(index / 3), 2 - (index % 3))
+    ) as unknown as Partial<TestResultDetail>[];
+    const rows = await fetchTestExecutionHistory(
+      factoryWith(loaded).factory,
+      't'
+    );
+    expect(rows).toHaveLength(33);
+    expect(rows.map(row => row.testRunId)).not.toContain('run-33');
+  });
 
   it('asks for results without transcripts and skips runs it already has', async () => {
     const { factory, getTestResults, getTestRun } = factoryWith([

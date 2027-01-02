@@ -116,12 +116,11 @@ export async function compareRuns(sc: Scenario, currentRunId: string, baselineRu
   };
 }
 
-/** A4: override a result's verdict in the drawer (Override opens Add annotation). */
+/** A4: override a result's verdict in the drawer (Override opens the form). */
 export async function overrideVerdict(sc: Scenario, runId: string, text: RegExp, verdict: 'Pass' | 'Fail', comment: string) {
   await openResultRow(sc, runId, text);
   const page = sc.page;
   await drawer(page).getByRole('button', { name: 'Override' }).click();
-  await page.getByRole('button', { name: 'Add annotation' }).click();
   const form = page.getByRole('dialog').filter({ hasText: 'Add Annotation' });
   await form.getByRole('button', { name: verdict, exact: true }).click();
   await form.getByRole('textbox').fill(comment);

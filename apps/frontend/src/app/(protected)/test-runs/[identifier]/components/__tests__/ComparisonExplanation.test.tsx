@@ -33,7 +33,7 @@ describe('ComparisonExplanation', () => {
       />
     );
     expect(screen.getAllByRole('row').map(row => row.textContent)).toEqual([
-      'What happenedIn failing triesIn passing triesExample',
+      'What happenedIn failing trialsIn passing trialsExample',
       'get_order returned nothing21 of 210 of 21Show an example',
       'The tool call leaves out the prefixSuggested by a model, confirmed by counting20 of 211 of 21',
     ]);

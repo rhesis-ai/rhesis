@@ -181,7 +181,7 @@ def test_run_plays_what_the_only_file_says(platform, add_file, capsys):
     assert main(["run", "--no-wait"]) == 0
 
     assert platform.calls("POST", "/dev_work/runs")[0].json == {
-        "repeats": 3,
+        "trials": 3,
         "test_set_id": "set-refunds",
         "versions": {"tests": ["refunds-window"], "metrics": ["m-1"]},
     }
@@ -213,7 +213,7 @@ def test_run_of_a_test_set_made_on_rhesis_leaves_the_files_alone(platform, add_f
     assert main(["run", "--no-wait", "--test-set", "ts-1"]) == 0
 
     assert platform.calls("POST", "/dev_work/runs")[0].json == {
-        "repeats": 3,
+        "trials": 3,
         "test_set_id": "ts-1",
     }
     assert synced(platform) == []

@@ -13,6 +13,7 @@ from rhesis.backend.app.services.report.counting import (
     pass_rate,
     pick_counted,
     requirement_tree,
+    settle_trials,
     totals,
 )
 from rhesis.backend.app.services.report.sections import (
@@ -52,6 +53,45 @@ def test_latest_result_per_test_counts():
     counted = pick_counted([old, new])
     assert [c.verdict for c in counted] == ["pass"]
     assert counted[0].test_result_id == new.id
+
+
+def _trials(*verdicts, test_id=None, run_id=None):
+    test_id, run_id = test_id or uuid.uuid4(), run_id or uuid.uuid4()
+    rows = []
+    for trial, verdict in enumerate(verdicts):
+        execution = "error" if verdict == "error" else "ok"
+        row = _row(test_id, verdict=verdict, execution=execution, run_id=run_id)
+        row.trial_index = trial
+        rows.append(row)
+    return rows
+
+
+def test_a_test_played_several_times_counts_once_per_run():
+    mixed, passing = _trials("pass", "fail", "pass"), _trials("pass", "pass", "error")
+
+    # The newest trial with the settled outcome stands for the test.
+    rows, all_trials = settle_trials(mixed + passing)
+    assert rows == [mixed[1], passing[1]]
+    assert all_trials == {mixed[1].id: mixed, passing[1].id: passing}
+
+
+def test_a_trial_a_reviewer_changed_stands_for_the_test():
+    trials = _trials("pass", "pass", "pass")
+    trials[1].original_status_id = uuid.uuid4()
+
+    (row,), _ = settle_trials(trials)
+
+    assert pick_counted([row])[0].overridden
+
+
+def test_settling_keeps_every_run_and_a_test_played_once():
+    test_id = uuid.uuid4()
+    first, second = _trials("fail", test_id=test_id), _trials("pass", test_id=test_id)
+    # Two results of the same trial, as a retried write leaves them.
+    twice = _trials("fail") + _trials("pass")
+    twice[1].test_id, twice[1].test_run_id = twice[0].test_id, twice[0].test_run_id
+
+    assert settle_trials(first + second + twice) == (first + second + twice, {})
 
 
 def test_overridden_when_reviewed_status_differs():

@@ -83,20 +83,20 @@ def _result_lines(rows: List[Any], numbers: Dict[str, int]) -> List[str]:
 
 
 def _header(db: Session, trace_id: str, rows: List[Any]) -> List[str]:
-    """Which test, repeat and run the trace is, and its failing metrics."""
+    """Which test, trial and run the trace is, and its failing metrics."""
     span, result_table = models.Trace, models.TestResult
     result = db.execute(
-        select(span.test_run_id, span.test_id, result_table.repeat_index)
+        select(span.test_run_id, span.test_id, result_table.trial_index)
         .join(result_table, result_table.id == span.test_result_id)
         .where(span.trace_id == trace_id)
         .limit(1)
     ).first()
     line = f"trace {trace_id}"
     if result is not None:
-        test_run_id, test_id, repeat = result
+        test_run_id, test_id, trial = result
         label = test_labels(db, [str(test_id)]).get(str(test_id)) if test_id else None
         line += f'  test "{label}"' if label else ""
-        line += f"  repeat {repeat}  run {test_run_id}"
+        line += f"  trial {trial + 1}  run {test_run_id}"
     failing = [
         r.metric_name
         for r in rows

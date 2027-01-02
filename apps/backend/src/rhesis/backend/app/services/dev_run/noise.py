@@ -1,5 +1,5 @@
 """The statistics behind ``compare_runs`` (contract 10.2 to 10.7): an exact paired sign-flip
-test per metric (on few tests, an exact test on their repeats), one joint test across
+test per metric (on few tests, an exact test on their trials), one joint test across
 metrics, and what could settle a close call.
 Pure functions over per-test differences; nothing here reads the database."""
 
@@ -18,15 +18,15 @@ from rhesis.backend.app.constants import ComparisonVerdict
 ALPHA = 0.05
 #: Fewer matched tests than this can never reach ALPHA: with 5, the smallest p is 2/32.
 MIN_TESTS = 6
-#: With fewer than MIN_TESTS, repeats can show a clear change once this many tests moved. Not
+#: With fewer than MIN_TESTS, trials can show a clear change once this many tests moved. Not
 #: one or two: a reply cached for a whole run repeats itself.
-MIN_MOVED_ON_REPEATS = 3
+MIN_MOVED_ON_TRIALS = 3
 #: Up to this many moved tests every sign pattern is counted; above it, a seeded sample.
 EXACT_MAX_TESTS = 16
 SAMPLED_PATTERNS = 20_000
 #: Below this difference in pass rate a close call is not worth more runs.
 SETTLE_MIN_DELTA = 0.02
-#: How many repeats of a test passed, of how many.
+#: How many trials of a test passed, of how many.
 Counts = Sequence[int]
 # Float sums of the same values in another order differ in the last bits.
 _TOLERANCE = 1e-9
@@ -81,13 +81,13 @@ def sign_flip(diffs: Sequence[float], seed: str = "") -> SignFlip:
     return SignFlip(p=p, noise=noise, exact=exact)
 
 
-def uses_repeats(diffs: Sequence[float]) -> bool:
-    """Too few tests for the sign-flip test, and enough of them moved to ask their repeats."""
+def uses_trials(diffs: Sequence[float]) -> bool:
+    """Too few tests for the sign-flip test, and enough of them moved to ask their trials."""
     moved = sum(abs(d) > _TOLERANCE for d in diffs)
-    return len(diffs) < MIN_TESTS and moved >= MIN_MOVED_ON_REPEATS
+    return len(diffs) < MIN_TESTS and moved >= MIN_MOVED_ON_TRIALS
 
 
-def _repeat_differences(before: Counts, after: Counts) -> Dict[float, float]:
+def _trial_differences(before: Counts, after: Counts) -> Dict[float, float]:
     """The difference in one test's pass rate, and how likely each is, when its results are
     dealt to the two runs at random."""
     passed, n_before, n_after = before[0] + after[0], before[1], after[1]
@@ -100,10 +100,10 @@ def _repeat_differences(before: Counts, after: Counts) -> Dict[float, float]:
     }
 
 
-def shuffled_repeats(before: Sequence[Counts], after: Sequence[Counts]) -> SignFlip:
-    """The two-sided exact test that each test's repeats passed as often in both runs.
+def shuffled_trials(before: Sequence[Counts], after: Sequence[Counts]) -> SignFlip:
+    """The two-sided exact test that each test's trials passed as often in both runs.
 
-    For a few tests, where flipping signs can't reach ``ALPHA``. It counts repeats, so it says
+    For a few tests, where flipping signs can't reach ``ALPHA``. It counts trials, so it says
     whether these tests changed and nothing about others.
     """
     k = len(before)
@@ -111,7 +111,7 @@ def shuffled_repeats(before: Sequence[Counts], after: Sequence[Counts]) -> SignF
     for one_before, one_after in zip(before, after, strict=True):
         step: Dict[float, float] = {}
         for total, p in totals.items():
-            for difference, chance in _repeat_differences(one_before, one_after).items():
+            for difference, chance in _trial_differences(one_before, one_after).items():
                 key = round(total + difference, 9)
                 step[key] = step.get(key, 0.0) + p * chance
         totals = step
@@ -129,12 +129,12 @@ def shuffled_repeats(before: Sequence[Counts], after: Sequence[Counts]) -> SignF
     return SignFlip(p=min(p, 1.0), noise=noise, exact=True)
 
 
-def can_show_a_change(tests: int, repeats: int) -> bool:
-    """Whether ``tests`` that all go from failing to passing, in every repeat, get a verdict."""
+def can_show_a_change(tests: int, trials: int) -> bool:
+    """Whether ``tests`` that all go from failing to passing, in every trial, get a verdict."""
     if tests >= MIN_TESTS:
         return True
-    never, always = [(0, repeats)] * tests, [(repeats, repeats)] * tests
-    return tests >= MIN_MOVED_ON_REPEATS and shuffled_repeats(never, always).p <= ALPHA
+    never, always = [(0, trials)] * tests, [(trials, trials)] * tests
+    return tests >= MIN_MOVED_ON_TRIALS and shuffled_trials(never, always).p <= ALPHA
 
 
 def holm(p_values: Mapping[str, float]) -> Dict[str, float]:
@@ -272,11 +272,11 @@ def settle(before: Sequence[float], after: Sequence[float], delta: float) -> Opt
     """What could still settle a close call (contract 10.7). None when the difference is too
     small to chase or there is nothing to plan from.
 
-    Repeats only sharpen each test's pass rate; the sign-flip p is set by which way each test
+    Trials only sharpen each test's pass rate; the sign-flip p is set by which way each test
     moved. With ``n`` tests moving with the change the smallest p is ``2 / 2^n``, reached
     only when none moved against it. So a close call has either fewer than MIN_TESTS tests
     moving with the change (add tests) or a test that moved against it (check that test:
-    more repeats help only if its move was noise).
+    more trials help only if its move was noise).
     """
     if len(before) < 2 or abs(delta) < SETTLE_MIN_DELTA:
         return None
