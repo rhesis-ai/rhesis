@@ -51,10 +51,9 @@ flowchart TD
 ## Prerequisite: your own git repository
 
 ArgoCD's `Application` resources declare a `source.repoURL` it pulls from and reconciles
-against. Rhesis's own manifests point at `github.com/rhesis-ai/rhesis.git`, which you cannot
-push to. **Fork the repository** so you have a `repoURL` you control. You'll commit your
-cluster overlay and your Helm values file into that fork, in the same layout Rhesis uses
-internally (`kubernetes/clusters/<env>/` and `charts/rhesis/values-<env>.yaml`).
+against. **Fork the repository** so you have a `repoURL` you control. You'll commit your
+cluster overlay and your Helm values file into that fork, as `kubernetes/clusters/customer/` and
+`charts/rhesis/values-customer.yaml`.
 
 <CodeBlock filename="Terminal" language="bash">
 {`gh repo fork rhesis-ai/rhesis --clone
@@ -94,9 +93,7 @@ kubectl apply -n argocd -k kubernetes/bootstrap/argocd/
 kubectl -n argocd wait --for=condition=available --timeout=300s deployment/argocd-server`}
 </CodeBlock>
 
-This is the exact command Rhesis's own environments run: ArgoCD is bootstrapped by hand once
-per cluster (`kubectl apply -k kubernetes/bootstrap/argocd/`, not a Terraform module), then
-manages itself and everything else declaratively from there.
+You install ArgoCD by hand once per cluster. It manages everything else from your fork.
 
 Retrieve the initial admin password, then port-forward and log in with the `argocd` CLI (also
 used for verification and upgrades later in this guide):
@@ -116,12 +113,10 @@ against this same port-forward.
 
 Your fork already has the manifests you need under `kubernetes/base/`: cert-manager,
 external-secrets, and both ingress-nginx variants are pre-built there, each with a `PLACEHOLDER`
-wherever a value has to be per-cluster. Rhesis's own `kubernetes/clusters/dev/` wires these into
-a running cluster with ArgoCD's app-of-apps pattern: a small wrapper `Application` per component
-points at a per-cluster kustomize overlay, which composes the matching `kubernetes/base/`
-directory and fills in only the handful of values that differ. Build
-`kubernetes/clusters/customer/` the same way; you're reusing the existing base manifests, not
-recreating them.
+wherever a value has to be per-cluster. `kubernetes/clusters/customer/` wires these into your
+cluster with ArgoCD's app-of-apps pattern: a small wrapper `Application` per component points at a
+kustomize overlay, which composes the matching `kubernetes/base/` directory and fills in only the
+values that differ.
 
 <FileTree
   title="kubernetes/clusters/customer/"
@@ -201,8 +196,7 @@ spec:
 
 `kubernetes/base/external-secrets` already defines the namespace, the `ClusterSecretStore`, and
 the ESO Helm chart `Application`, with `PLACEHOLDER` for your GCP project ID and ESO service
-account email. Compose it and fill those in, the same way
-`kubernetes/clusters/dev/external-secrets/kustomization.yaml` does for dev:
+account email. Compose it and fill those in:
 
 <CodeBlock filename="kubernetes/clusters/customer/external-secrets/kustomization.yaml" language="yaml">
 {`apiVersion: kustomize.config.k8s.io/v1beta1
@@ -228,7 +222,8 @@ replacements:
   - source: { kind: ConfigMap, name: eso-config, fieldPath: data.eso-service-account-email }
     targets:
       - select: { kind: Application, name: external-secrets }
-        fieldPaths: [spec.source.helm.valuesObject.serviceAccount.annotations.[iam.gke.io/gcp-service-account]]`}
+        fieldPaths:
+          - spec.source.helm.valuesObject.serviceAccount.annotations.[iam.gke.io/gcp-service-account]`}
 </CodeBlock>
 
 The service account email is the `eso` service account output by the Terraform guide's
@@ -312,18 +307,43 @@ metadata:
     argocd.argoproj.io/sync-wave: "0"`}
 </CodeBlock>
 
-`kubernetes/clusters/dev/rhesis/rhesis-application.yaml` is the Application that deploys the
-Helm chart itself. Copy it to `kubernetes/clusters/customer/rhesis/rhesis-application.yaml` and
-change three fields: `source.repoURL` to your fork, `source.targetRevision` to `deploy`, and
-`source.helm.valueFiles` to `[values.yaml, values-customer.yaml]`.
+The Application that deploys the Helm chart itself runs last, once the secrets have synced:
+
+<CodeBlock filename="kubernetes/clusters/customer/rhesis/rhesis-application.yaml" language="yaml">
+{`apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: rhesis
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "10"
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/<your-org>/rhesis.git
+    targetRevision: deploy
+    path: charts/rhesis
+    helm:
+      valueFiles:
+        - values.yaml
+        - values-customer.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: rhesis
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true`}
+</CodeBlock>
 
 ## Configure public hostnames
 
 The chart's default values (`charts/rhesis/values.yaml`) disable ingress and default to the
-`internal` class: Rhesis's own components stay VPN-only unless a values file explicitly
-publishes them (compare `values-dev.yaml`, which doesn't, against `values-prd.yaml`, which sets
-`className: external` per component). Enable ingress and switch to `external` for the two
-components the public needs to reach:
+`internal` class, so nothing is public until you publish it. Enable ingress and switch to
+`external` for the two components the public needs to reach:
 
 <CodeBlock filename="charts/rhesis/values-customer.yaml" language="yaml">
 {`backend:
@@ -430,31 +450,43 @@ telemetryProcessor:
 ## Choose your database/cache strategy
 
 **Recommended for a first deployment: the bundled subcharts.** Valkey (Redis) is enabled by
-default; enable the bundled PostgreSQL subchart too:
+default; enable the bundled PostgreSQL subchart too. Rhesis needs the `vector` extension, so use the
+`pgvector` image instead of the subchart's own:
 
 <CodeBlock filename="charts/rhesis/values-customer.yaml" language="yaml">
 {`postgresql:
   enabled: true
+  image:
+    repository: pgvector/pgvector
+    tag: 1.0.0-pg16-trixie
+  auth:
+    username: rhesis-admin   # owns the schema and runs migrations
+    secretKeys:
+      adminPasswordKey: ADMIN_DB_PASS
+      userPasswordKey: ADMIN_DB_PASS
   primary:
+    extraEnvVars:
+      - name: POSTGRES_DB   # the name the pgvector image reads
+        value: rhesis-db
+    podSecurityContext:
+      fsGroup: 999
+    containerSecurityContext:
+      runAsUser: 999
+      readOnlyRootFilesystem: false
     persistence:
-      enabled: true
       size: 10Gi
 
 valkey:
   enabled: true`}
 </CodeBlock>
 
-<Callout type="info">
-Rhesis's own dev environment swaps in a `pgvector/pgvector` image and custom init scripts for
-vector-search support; see `charts/rhesis/values-dev.yaml` for that pattern if you need it. The
-config above uses the chart's default Bitnami PostgreSQL image, which is simpler to reason about
-for a first deployment but does not include the `vector` extension.
-</Callout>
+The migration Job creates the role the app runs as (`APP_DB_USER`), which can't bypass row-level
+security.
 
-For production scale, Rhesis's own stg/prd environments instead run
-[CloudNativePG](https://cloudnative-pg.io/) as a separate ArgoCD-managed operator and point the
-chart at it via `externalDatabase.host` + `database.existingSecret`; treat that as a follow-up
-once your first deployment is working (see [Where to go from here](#where-to-go-from-here)).
+For production scale, run [CloudNativePG](https://cloudnative-pg.io/) as a separate ArgoCD-managed
+operator and point the chart at it via `externalDatabase.host` + `database.existingSecret`; treat
+that as a follow-up once your first deployment is working (see [Where to go from
+here](#where-to-go-from-here)).
 
 ## Populate secrets
 
@@ -465,6 +497,8 @@ then sync them into the cluster with an `ExternalSecret`.
 <Table
   headers={["Secret Manager key", "Maps to", "How to generate"]}
   rows={[
+    ["customer-admin-db-user", "ADMIN_DB_USER", "`rhesis-admin`, as in `postgresql.auth.username`"],
+    ["customer-admin-db-pass", "ADMIN_DB_PASS", "Random string"],
     ["customer-app-db-user", "APP_DB_USER", "e.g. `rhesis-user`"],
     ["customer-app-db-pass", "APP_DB_PASS", "Random string"],
     ["customer-db-encryption-key", "DB_ENCRYPTION_KEY", "`python -c \"from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())\"`"],
@@ -484,12 +518,15 @@ uploaded to one are missing on the other. A `gs://` bucket also needs
 see [Object storage](/self-hosting/environment-variables#object-storage).
 
 <CodeBlock filename="Terminal" language="bash">
-{`echo -n "rhesis-user" | gcloud secrets create customer-app-db-user --data-file=-
+{`echo -n "rhesis-admin" | gcloud secrets create customer-admin-db-user --data-file=-
+echo -n "$(openssl rand -base64 24)" | gcloud secrets create customer-admin-db-pass --data-file=-
+echo -n "rhesis-user" | gcloud secrets create customer-app-db-user --data-file=-
 echo -n "$(openssl rand -base64 24)" | gcloud secrets create customer-app-db-pass --data-file=-
 # ...repeat for each key in the table above
 
 # Grant the ESO service account access to every secret you created:
-for key in customer-app-db-user customer-app-db-pass customer-db-encryption-key \\
+for key in customer-admin-db-user customer-admin-db-pass \\
+  customer-app-db-user customer-app-db-pass customer-db-encryption-key \\
   customer-jwt-secret-key customer-nextauth-secret customer-session-secret-key \\
   customer-redis-password customer-rhesis-api-key customer-storage-service-uri; do
   gcloud secrets add-iam-policy-binding "$key" \\
@@ -516,6 +553,10 @@ spec:
     name: rhesis-app-secrets
     creationPolicy: Owner
   data:
+    - secretKey: ADMIN_DB_USER
+      remoteRef: { key: customer-admin-db-user }
+    - secretKey: ADMIN_DB_PASS
+      remoteRef: { key: customer-admin-db-pass }
     - secretKey: APP_DB_USER
       remoteRef: { key: customer-app-db-user }
     - secretKey: APP_DB_PASS
@@ -555,8 +596,8 @@ flowchart LR
 This is a minimal set. Optional features documented on the
 [Environment Variables](/self-hosting/environment-variables) page (OAuth sign-in, SMTP,
 your own AI provider instead of `RHESIS_API_KEY`, SSO) each add their own keys to this same
-`ExternalSecret`. See `kubernetes/clusters/dev/external-secrets/rhesis-app-secrets.yaml` in the
-repo for the full ~50-key reference Rhesis's own environments use.
+`ExternalSecret`. Don't put a variable in both places: a key in the Secret overrides the same
+setting from the chart.
 </Callout>
 
 This file is already listed as a resource in the `external-secrets/kustomization.yaml` overlay
@@ -605,8 +646,7 @@ pieces on top, each independently adoptable; pick the ones you need rather than 
 Add a second wrapper Application, `ingress-nginx-internal`, reusing
 `kubernetes/base/ingress-nginx-internal` (same shape as `cert-manager.yaml`, with `name` and
 `path` swapped). It needs two per-cluster values: the reserved internal IP and the ILB subnet name, both
-created by the Terraform guide's `ingress/gcp` module, filled in the same way
-`kubernetes/clusters/dev/ingress-nginx-internal/kustomization.yaml` does for dev:
+created by the Terraform guide's `ingress/gcp` module:
 
 <CodeBlock filename="kubernetes/clusters/customer/ingress-nginx-internal/kustomization.yaml" language="yaml">
 {`apiVersion: kustomize.config.k8s.io/v1beta1
@@ -631,7 +671,8 @@ replacements:
   - source: { kind: ConfigMap, name: ingress-internal-config, fieldPath: data.ilb-subnet-name }
     targets:
       - select: { kind: Application, name: ingress-nginx-internal }
-        fieldPaths: [spec.source.helm.valuesObject.controller.service.internal.annotations.[networking.gke.io/internal-load-balancer-subnet]]`}
+        fieldPaths:
+          - spec.source.helm.valuesObject.controller.service.internal.annotations.[networking.gke.io/internal-load-balancer-subnet]`}
 </CodeBlock>
 
 `internal` is this base manifest's default `IngressClass`: anything without an explicit class
@@ -645,7 +686,7 @@ reachable; leave ArgoCD, Grafana, or a monitoring dashboard unset and they stay 
 `kubernetes/base/external-dns` already bundles the namespace, the Cloudflare `ExternalSecret`,
 and the ExternalDNS Application; add it as a wrapper Application the same way as
 `cert-manager.yaml`, with an overlay that fills in your Secret Manager key, domain, and TXT owner
-ID, mirroring `kubernetes/clusters/dev/external-dns/kustomization.yaml`:
+ID:
 
 <CodeBlock filename="kubernetes/clusters/customer/external-dns/kustomization.yaml" language="yaml">
 {`apiVersion: kustomize.config.k8s.io/v1beta1
@@ -689,8 +730,7 @@ For hostnames on the `internal` ingress class to resolve to anything, you need a
 answers for them: Rhesis's BIND9-on-the-WireGuard-VM, covered in the
 [Terraform guide](/self-hosting/gcp-terraform#optional-gate-control-plane-access-with-a-wireguard-vpn).
 `kubernetes/base/internal-dns` bundles a second, independent ExternalDNS instance that keeps that
-zone in sync; overlay it the same way as
-`kubernetes/clusters/dev/internal-dns/kustomization.yaml`:
+zone in sync:
 
 <CodeBlock filename="kubernetes/clusters/customer/internal-dns/kustomization.yaml" language="yaml">
 {`apiVersion: kustomize.config.k8s.io/v1beta1
@@ -704,7 +744,7 @@ configMapGenerator:
       - tsig-secret-gcp-key=internal-dns-tsig-key-customer
       - rfc2136-host=10.0.0.10   # WireGuard VM's VPC IP
       - tsig-keyname=tsig-customer
-      - domain-filter=yourdomain.com
+      - domain=internal.yourdomain.com   # bind9_domain in the Terraform guide
       - txt-owner-id=customer-internal-dns
     options:
       annotations: { config.kubernetes.io/local-config: "true" }
@@ -723,10 +763,12 @@ replacements:
     targets:
       - select: { kind: Application, name: internal-dns }
         fieldPaths: [spec.source.helm.valuesObject.env.3.value]
-  - source: { kind: ConfigMap, name: internal-dns-config, fieldPath: data.domain-filter }
+  - source: { kind: ConfigMap, name: internal-dns-config, fieldPath: data.domain }
     targets:
       - select: { kind: Application, name: internal-dns }
-        fieldPaths: [spec.source.helm.valuesObject.domainFilters.0]
+        fieldPaths:
+          - spec.source.helm.valuesObject.env.2.value
+          - spec.source.helm.valuesObject.domainFilters.0
   - source: { kind: ConfigMap, name: internal-dns-config, fieldPath: data.txt-owner-id }
     targets:
       - select: { kind: Application, name: internal-dns }
@@ -739,10 +781,36 @@ The TSIG key comes from the Terraform guide's
 ### Put ArgoCD behind the internal ingress
 
 With the internal class and internal DNS in place, expose ArgoCD's own UI the way Rhesis does:
-reachable only over the VPN, instead of `kubectl port-forward`. Copy
-`kubernetes/clusters/dev/argocd/argocd-ingress.yaml` to
-`kubernetes/clusters/customer/argocd/argocd-ingress.yaml`, changing only the `host` field, and
-add it as one more resource in your top-level `kustomization.yaml`.
+reachable only over the VPN, instead of `kubectl port-forward`. Add this file as one more resource
+in your top-level `kustomization.yaml`:
+
+<CodeBlock filename="kubernetes/clusters/customer/argocd/argocd-ingress.yaml" language="yaml">
+{`apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: argocd-ingress
+  namespace: argocd
+  annotations:
+    nginx.ingress.kubernetes.io/backend-protocol: "HTTP"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    cert-manager.io/cluster-issuer: letsencrypt-prod-dns01
+spec:
+  ingressClassName: internal
+  rules:
+    - host: argocd.internal.yourdomain.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: argocd-server
+                port:
+                  number: 80
+  tls:
+    - hosts: [argocd.internal.yourdomain.com]
+      secretName: argocd-tls`}
+</CodeBlock>
 
 It references `letsencrypt-prod-dns01`, already bundled in `kubernetes/base/cert-manager`, using
 Cloudflare DNS-01 instead of HTTP-01 (needed since an internal-only host can't complete an
@@ -853,8 +921,29 @@ PgBouncer needs three settings for Rhesis:
 - `idle_transaction_timeout = 1800`: PgBouncer drops the startup option the app uses to set its
   30 minute idle-in-transaction limit, so PgBouncer has to enforce it
 
-With CloudNativePG, copy `kubernetes/clusters/stg/cnpg-cluster/pooler.yaml` into your cluster
-overlay, rename it and point `spec.cluster.name` at your cluster. It already has those settings.
+With CloudNativePG, add a `Pooler` to your cluster overlay:
+
+<CodeBlock filename="kubernetes/clusters/customer/cnpg-cluster/pooler.yaml" language="yaml">
+{`apiVersion: postgresql.cnpg.io/v1
+kind: Pooler
+metadata:
+  name: customer-pooler-rw
+  namespace: rhesis
+spec:
+  cluster:
+    name: customer   # your Cluster's name
+  instances: 2
+  type: rw
+  pgbouncer:
+    poolMode: transaction
+    parameters:
+      default_pool_size: "25"
+      reserve_pool_size: "5"
+      max_client_conn: "2000"
+      max_prepared_statements: "200"
+      idle_transaction_timeout: "1800"`}
+</CodeBlock>
+
 Keep `default_pool_size` plus `reserve_pool_size`, times `instances`, well under your Postgres
 `max_connections`, leaving room for migrations and other clients. With another PgBouncer, set
 the same three values in `pgbouncer.ini`.
@@ -935,7 +1024,8 @@ Beyond this first deployment, Rhesis's own production environment adds, all opti
 independently adoptable:
 
 - **Switch to CloudNativePG** for managed Postgres backups, replacing the bundled `postgresql`
-  subchart; see `kubernetes/clusters/prd/cnpg-cluster/`
+  subchart. `kubernetes/base/cnpg-system` installs the operator. `kubernetes/base/cnpg-cluster`
+  defines the cluster, and its first lines list what your overlay sets
 - **Turn on autoscaling**: set `*.hpa.enabled: true` per component; already wired into the chart
 - **Scale workers on queue length** and **pool database connections**: see
   [above](#optional-scale-workers-and-pool-database-connections)

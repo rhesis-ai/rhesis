@@ -1,10 +1,12 @@
-# CloudNativePG cluster shared by every environment. Each overlay under
-# kubernetes/clusters/<env>/cnpg-cluster patches in its name, size, database
-# names and backup target; everything here is the same in all of them.
+# CloudNativePG cluster. Your overlay patches in what differs per cluster:
+#   - metadata.name, spec.instances, spec.storage.size and spec.resources
+#   - spec.bootstrap.initdb.database, and the analytics database name (ANALYTICS_DB below)
+#   - spec.backup.barmanObjectStore.destinationPath, and the service account that may write
+#     there, as an annotation in spec.serviceAccountTemplate
 #
 # Roles: rhesis-admin (BYPASSRLS, owner, runs migrations), rhesis-user (DML only,
-# the app), rhesis-analytics-user (owns the analytics DB), grafana-viewer (SELECT),
-# rhesis-enterprise (owns the Rhesis Enterprise licensing registry DB).
+# the app), rhesis-analytics-user (owns the analytics DB), grafana-viewer (SELECT).
+# Each needs a Secret named <role>-credentials with the keys username and password.
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
@@ -23,8 +25,8 @@ spec:
       # here; the operator owns it. Adding a preload library restarts every
       # instance (a switchover on the primary), so sync this at a quiet hour.
       pg_stat_statements.track: "all"
-  # Metrics scrape: cnpg-podmonitor.yaml in each overlay (spec.monitoring.
-  # enablePodMonitor is deprecated upstream, so the PodMonitor is explicit).
+  # Metrics scrape: add a PodMonitor in your overlay (spec.monitoring.
+  # enablePodMonitor is deprecated upstream).
   managed:
     roles:
       - name: rhesis-admin
@@ -61,16 +63,6 @@ spec:
         bypassrls: true
         passwordSecret:
           name: grafana-viewer-credentials
-      # Owns the "rhesis-enterprise" database (customers, subscriptions, license
-      # grants), created by the Database CR in each CNPG overlay. Used only by the
-      # private rhesis-ee repo's workflows, as one-off Jobs; the app never connects.
-      # Its CLI's `migrate` grants grafana-viewer SELECT, as the analytics DB does.
-      - name: rhesis-enterprise
-        ensure: present
-        login: true
-        bypassrls: false
-        passwordSecret:
-          name: rhesis-enterprise-credentials
   # Bootstrap SQL runs once, on a fresh initdb (new environment, or DR restore
   # without a Barman backup). Editing it does nothing to a running cluster; apply
   # the same change by hand there.

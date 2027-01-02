@@ -1,5 +1,6 @@
 """The chart must keep the runner's pod closed. Needs helm."""
 
+import json
 import shutil
 import subprocess
 from pathlib import Path
@@ -78,14 +79,22 @@ def test_network_is_closed(tmp_path):
     assert expression["values"] == ["backend", "worker"]
 
 
-def test_production_uses_its_own_nodes(tmp_path):
-    pod = render(tmp_path, "-f", str(CHART / "values-prd.yaml"), *ON)["Deployment"]["spec"][
-        "template"
-    ]["spec"]
+def test_can_use_its_own_nodes(tmp_path):
+    label = {"rhesis.ai/code-runner": "true"}
+    toleration = {"key": "rhesis.ai/code-runner", "operator": "Exists", "effect": "NoSchedule"}
+    options = (
+        "--set-json",
+        f"codeRunner.nodeSelector={json.dumps(label)}",
+        "--set-json",
+        f"codeRunner.tolerations={json.dumps([toleration])}",
+        "--set",
+        "global.registry=registry.example.com",
+    )
+    pod = render(tmp_path, *options, *ON)["Deployment"]["spec"]["template"]["spec"]
 
-    assert pod["nodeSelector"] == {"rhesis.ai/code-runner": "true"}
-    assert pod["tolerations"][0]["key"] == "rhesis.ai/code-runner"
-    assert pod["containers"][0]["image"].endswith("/rhesis-code-runner:abc")
+    assert pod["nodeSelector"] == label
+    assert pod["tolerations"] == [toleration]
+    assert pod["containers"][0]["image"] == "registry.example.com/rhesis-code-runner:abc"
 
 
 def test_the_app_is_told_where_the_runner_is_only_when_it_is_on(tmp_path):

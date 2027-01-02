@@ -3,7 +3,7 @@
 Beat queues ``beat_heartbeat`` every few minutes (``beat_schedule`` in
 ``celery/config.py``) and a worker runs it, so its log line only appears while
 beat, the broker and a worker are all up. The "Celery beat heartbeat missing"
-Grafana alert (kubernetes/base/grafana-resources/beat-alerts.yaml) counts these
+Grafana alert of the hosted platform counts these
 lines in Loki and fires when they stop. Change ``HEARTBEAT_MESSAGE`` and that
 alert's query together. It also sets a Redis key the API reads
 (``app/services/beat_heartbeat.py``), so the audit log settings can say when

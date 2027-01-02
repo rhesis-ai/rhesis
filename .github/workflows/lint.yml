@@ -69,7 +69,6 @@ jobs:
             kubernetes:
               - 'kubernetes/**'
               - 'charts/rhesis/**'
-              - 'scripts/check-k8s-secret-overlap.sh'
 
       - name: Resolve lint targets
         id: resolve
@@ -302,11 +301,11 @@ jobs:
       - name: Set up Helm
         uses: azure/setup-helm@v4
 
-      # secretRef is listed after configMapRef in every deployment's envFrom, so a
-      # key declared in both silently overrides the chart and values-*.yaml edits
-      # become no-ops with no warning. See issue #2420.
-      - name: Check ConfigMap/ExternalSecret key overlap
-        run: scripts/check-k8s-secret-overlap.sh
+      - name: Render the Helm chart
+        run: helm template rhesis charts/rhesis --set externalDatabase.host=db,externalAnalyticsDatabase.host=db > /dev/null
+
+      - name: Render the shared manifests
+        run: for dir in kubernetes/base/*/; do echo "$dir"; kubectl kustomize "$dir" > /dev/null || exit 1; done
 
   lint:
     needs: [changes, python, migrations, release_notes, frontend, styles, docs, skill, kubernetes]

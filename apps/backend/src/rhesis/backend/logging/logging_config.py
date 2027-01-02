@@ -316,7 +316,7 @@ class _WorkerContextFilter(logging.Filter):
 
 
 #: Infra paths whose *successful* access lines are pure noise. Kubelet hits
-#: /health every 10-15s per pod (charts/rhesis/values-prd.yaml), which is the
+#: /health every 10-15s per pod on the hosted platform, which is the
 #: only access traffic an idle pod produces. Failures still log -- a 503 from a
 #: probe is the signal worth having. Same idea as EXCLUDED_PREFIXES in
 #: telemetry/middleware.py, applied to access logs instead of spans.
