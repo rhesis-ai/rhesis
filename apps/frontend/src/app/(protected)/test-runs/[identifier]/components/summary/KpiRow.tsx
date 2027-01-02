@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useCallback, useMemo } from 'react';
-import { Box, Grid, LinearProgress, Link, Tooltip } from '@mui/material';
+import { Box, Grid, IconButton, LinearProgress, Tooltip } from '@mui/material';
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import KpiCard from './KpiCard';
 import CostCard from './CostCard';
 import VerdictStrip from './VerdictStrip';
@@ -20,7 +21,7 @@ import {
   type TestTimingMap,
 } from './verdict-timeline';
 import { describeStrip } from './verdict-strip-render';
-import { STRIP_HEIGHTS } from './summary-tokens';
+import { INLINE_ICON_SIZE, STRIP_HEIGHTS } from './summary-tokens';
 import { useTestRunUsageQueryState } from '../../hooks/useTestRunUsage';
 import { hasTracedUsage } from '@/utils/trace-utils';
 import { likelyRange, wilsonInterval } from '@/utils/wilson-interval';
@@ -179,16 +180,19 @@ export default function KpiRow({
               runRollup.total > 0 ? (
                 passRateInterval ? (
                   <>
-                    {`${finalCounts.passed} of ${finalCounts.judged} ${judgedTests}, `}
+                    {`${finalCounts.passed} of ${finalCounts.judged} ${judgedTests}, ${likelyRange(passRateInterval)}`}
                     <Tooltip title={LIKELY_RANGE_HINT} describeChild arrow>
-                      <Link
+                      <IconButton
+                        component="a"
                         href={PASS_RATE_DOC_URL}
                         target="_blank"
                         rel="noopener noreferrer"
-                        color="inherit"
+                        aria-label="About the likely range"
+                        // Room to tap without making the line taller.
+                        sx={{ p: 1, my: -1, ml: -0.5, verticalAlign: 'middle' }}
                       >
-                        {likelyRange(passRateInterval)}
-                      </Link>
+                        <InfoOutlinedIcon sx={{ fontSize: INLINE_ICON_SIZE }} />
+                      </IconButton>
                     </Tooltip>
                   </>
                 ) : (

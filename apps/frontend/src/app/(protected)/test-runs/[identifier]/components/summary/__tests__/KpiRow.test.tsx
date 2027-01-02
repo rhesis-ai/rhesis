@@ -199,16 +199,16 @@ describe('KpiRow', () => {
     );
     const { unmount } = renderWithClock(row(false));
     // 3 of the 4 judged tests: the inconclusive one doesn't count.
-    expect(screen.getByText(/^3 of 4 judged tests,/)).toBeInTheDocument();
-    const range = screen.getByRole('link', { name: /likely\s30%\sto\s95%/ });
-    expect(range).toHaveAttribute('href', expect.stringMatching(/#pass-rate$/));
-    expect(range).toHaveAccessibleDescription(/95% interval/);
+    expect(
+      screen.getByText(/^3 of 4 judged tests, likely\s30%\sto\s95%/)
+    ).toBeInTheDocument();
+    const help = screen.getByRole('link', { name: 'About the likely range' });
+    expect(help).toHaveAttribute('href', expect.stringMatching(/#pass-rate$/));
+    expect(help).toHaveAccessibleDescription(/95% interval/);
     unmount();
 
     renderWithClock(row(true));
-    expect(
-      screen.queryByRole('link', { name: /likely/ })
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/likely/)).not.toBeInTheDocument();
   });
 
   it('displays tests executed as value/suffix', () => {
