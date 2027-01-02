@@ -134,6 +134,8 @@ export default function TestDetailConversationTab({
 
     if (!test.id || !isAuthenticated(status) || !isMultiTurn) return;
 
+    // A slow answer must not land under the trial shown next.
+    let cancelled = false;
     const load = async () => {
       setTracesLoading(true);
       try {
@@ -155,17 +157,22 @@ export default function TestDetailConversationTab({
           })
         );
 
+        if (cancelled) return;
         setRootSpans(spans);
         setTurnTargets(targets);
         setSpanFiles(files);
       } catch {
         // Traces are optional; conversation may still come from test_output
       } finally {
-        setTracesLoading(false);
+        if (!cancelled) setTracesLoading(false);
       }
     };
 
     void load();
+    return () => {
+      cancelled = true;
+      setTracesLoading(false);
+    };
   }, [test.id, isMultiTurn, status]);
 
   const conversationSummary = useMemo(

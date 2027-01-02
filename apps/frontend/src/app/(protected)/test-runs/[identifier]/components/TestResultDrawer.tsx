@@ -9,7 +9,7 @@ import {
   ANNOTATION_TARGET_TYPES,
   type Annotation,
 } from '@/utils/api-client/interfaces/annotation';
-import { can } from '@/components/common/Can';
+import { can, useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import {
   Box,
@@ -177,6 +177,7 @@ export default function TestResultDrawer({
   trials,
   onShowTrial,
 }: TestResultDrawerProps) {
+  const canAnnotate = useCan(Capability.Annotation.CREATE);
   const [activeTab, setActiveTab] = useState(initialTab);
   const [annotationInitialComment, setAnnotationInitialComment] =
     useState<string>('');
@@ -514,14 +515,20 @@ export default function TestResultDrawer({
               testSetType={testSetType}
               project={project}
               projectName={projectName}
-              onAnnotateTurn={isMultiTurn ? handleAnnotateTurn : undefined}
+              onAnnotateTurn={
+                isMultiTurn && canAnnotate ? handleAnnotateTurn : undefined
+              }
               onConfirmAutomatedAnnotation={
-                hasVerdict(test) ? handleConfirmAutomatedAnnotation : undefined
+                hasVerdict(test) && canAnnotate
+                  ? handleConfirmAutomatedAnnotation
+                  : undefined
               }
               isConfirmingAnnotation={isConfirmingAnnotation}
               metricsSource={metricsSource}
               onShowEvaluation={() => setActiveTab(TAB.evaluation)}
-              onOverrideVerdict={handleOverrideVerdict}
+              onOverrideVerdict={
+                canAnnotate ? handleOverrideVerdict : undefined
+              }
               trialNumber={shownTrialNumber}
               onUndoReview={canUndoReview ? handleUndoReview : undefined}
               isUndoingReview={isUndoingReview}
@@ -535,7 +542,7 @@ export default function TestResultDrawer({
               expectedResponse={
                 askedPrompt(conversationTest ?? test)?.expected_response
               }
-              onAnnotateMetric={handleAnnotateMetric}
+              onAnnotateMetric={canAnnotate ? handleAnnotateMetric : undefined}
               projectId={test.project_id ?? projectId}
               testSetType={testSetType}
               trials={shownTrialNumber ? trials : undefined}
@@ -544,6 +551,7 @@ export default function TestResultDrawer({
 
           <TabPanel value={activeTab} index={TAB.traces}>
             <TestDetailTracesTab
+              key={test.id}
               test={test}
               active={activeTab === TAB.traces}
               currentUserId={currentUserId}
@@ -578,6 +586,7 @@ export default function TestResultDrawer({
             {/* Same top gap as the History tab; drawer-sized headings. */}
             <Box sx={{ pt: 3 }}>
               <TasksAndCommentsWrapper
+                key={test.id}
                 compact
                 entityType="TestResult"
                 entityId={test.id}
