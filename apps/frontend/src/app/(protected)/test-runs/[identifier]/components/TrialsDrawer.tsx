@@ -7,6 +7,7 @@ import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 import HighlightOffIcon from '@mui/icons-material/HighlightOff';
 import RemoveCircleOutlineIcon from '@mui/icons-material/RemoveCircleOutline';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
+import { alpha } from '@mui/material/styles';
 import { visuallyHidden } from '@mui/utils';
 import BaseDrawer from '@/components/common/BaseDrawer';
 import ConversationHistory from '@/components/common/ConversationHistory';
@@ -185,12 +186,12 @@ function Side({
   name,
   trials,
   shown,
-  muted = false,
+  highlighted = false,
   ...rest
 }: {
   name: string;
-  /** On grey, as the side that the other one is compared with. */
-  muted?: boolean;
+  /** The run that the page is about. */
+  highlighted?: boolean;
   trials: TestResultDetail[];
   /** The trial to open with. */
   shown?: TestResultDetail;
@@ -203,14 +204,16 @@ function Side({
   const result = trials.find(({ id }) => id === chosenId) ?? shown;
   return (
     <Box
-      sx={{
+      sx={theme => ({
         minWidth: 0,
         p: 2.5,
         border: 1,
-        borderColor: muted ? 'transparent' : 'divider',
+        borderColor: highlighted ? 'transparent' : 'divider',
         borderRadius: BORDER_RADIUS.sm,
-        bgcolor: muted ? 'action.hover' : undefined,
-      }}
+        bgcolor: highlighted
+          ? alpha(theme.palette.primary.main, 0.08)
+          : undefined,
+      })}
     >
       <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.5 }}>
         <Typography id={headingId} variant="subtitle1" component="h3">
@@ -343,13 +346,13 @@ export default function TrialsDrawer({
           >
             <Side
               name="Current"
+              highlighted
               trials={test.currentResults}
               shown={test.current}
               {...rest}
             />
             <Side
               name="Baseline"
-              muted
               trials={test.baselineResults}
               shown={test.baseline}
               {...rest}
