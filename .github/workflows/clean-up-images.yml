@@ -1,0 +1,32 @@
+name: "[Cleanup] Deploy images on GHCR"
+
+# Deletes old sha-<commit> images (k8s-build-push.yml). Releases share these packages
+# and always stay. Started by hand, this only lists what it would delete.
+on:
+  schedule:
+    - cron: '0 8 * * 1'
+  workflow_dispatch:
+    inputs:
+      older_than:
+        description: List images older than this, for example "1 day"
+        default: 90 days
+        type: string
+
+permissions: {}
+
+jobs:
+  clean-up:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      packages: write
+    steps:
+      - uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b # v1.3.0
+        with:
+          packages: backend,chatbot,code-runner,docs,frontend,otel-collector,polyphemus,telemetry-processor,worker
+          delete-tags: 'sha-*'
+          exclude-tags: 'latest,dev,*.*.*'
+          older-than: ${{ inputs.older_than || '90 days' }}
+          # Of the old ones, for services that are rarely built
+          keep-n-tagged: 10
+          dry-run: ${{ github.event_name != 'schedule' }}
