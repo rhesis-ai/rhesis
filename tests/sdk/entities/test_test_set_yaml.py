@@ -255,7 +255,7 @@ class TestRefused:
             ("{name: M, evaluation_prompt: x}", "say how it answers"),
             ("{name: M, evaluation_prompt: x, treshold: 1}", "Did you mean 'threshold'?"),
             ("{name: M, evaluation_prompt: x, threshold: 1, model: m}", "model is not supported"),
-            ("{name: M, class_name: NumericJudge}", "class_name must be one of"),
+            ("{name: M, class_name: Judge}", "class_name must be one of"),
             ("{name: M, class_name: FieldRule, config: {field: nope, op: '<'}}", "field must be"),
             ("{name: M, class_name: FieldRule, threshold: 1}", "unknown field 'threshold'"),
             (

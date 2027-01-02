@@ -6,14 +6,12 @@ import pytest
 from trace_fixtures import conversation_trace, refund_trace
 
 from rhesis.sdk.metrics.base import BaseMetric
-from rhesis.sdk.metrics.providers.native.categorical_judge import CategoricalJudge
-from rhesis.sdk.metrics.providers.native.conversational_judge import ConversationalJudge
 from rhesis.sdk.metrics.providers.native.goal_achievement_judge import GoalAchievementJudge
-from rhesis.sdk.metrics.providers.native.numeric_judge import NumericJudge
+from rhesis.sdk.metrics.providers.native.judge import Judge
 
 
 def _numeric(**kwargs):
-    return NumericJudge(evaluation_prompt="p", min_score=0, max_score=1, threshold=0.5, **kwargs)
+    return Judge(evaluation_prompt="p", min_score=0, max_score=1, threshold=0.5, **kwargs)
 
 
 def _calls(metric, response, **kwargs):
@@ -29,7 +27,7 @@ def _calls(metric, response, **kwargs):
         (lambda: _numeric(), {"score": 1.0, "reason": "ok"}),
         (lambda: _numeric(judge_input="trace"), {"score": 1.0, "reason": "ok"}),
         (
-            lambda: CategoricalJudge(
+            lambda: Judge(
                 evaluation_prompt="p",
                 categories=["a", "b"],
                 passing_categories="a",
@@ -47,9 +45,8 @@ def test_single_turn_judges_make_one_call_per_unit(make, response):
     assert len(calls) == 2 * judge.MODEL_CALLS_PER_UNIT
 
 
-@pytest.mark.parametrize("cls", [ConversationalJudge, GoalAchievementJudge])
-def test_conversational_judges_make_one_call_per_unit(cls):
-    judge = cls(evaluation_prompt="p", min_score=0, max_score=1, threshold=0.5)
+def test_goal_achievement_makes_one_call_per_unit():
+    judge = GoalAchievementJudge(evaluation_prompt="p", min_score=0, max_score=1, threshold=0.5)
     calls = _calls(
         judge,
         {"score": 1.0, "reason": "ok", "criteria_evaluations": []},

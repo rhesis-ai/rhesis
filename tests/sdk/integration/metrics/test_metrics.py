@@ -1,28 +1,27 @@
-"""Integration tests for SDK metrics (NumericJudge, ConversationalJudge, etc.)."""
+"""Integration tests for SDK metrics (Judge, GoalAchievementJudge, etc.)."""
 
 import time
 
 import pytest
 
 from rhesis.sdk.metrics import (
-    CategoricalJudge,
     DeepEvalTurnRelevancy,
     GoalAchievementJudge,
-    NumericJudge,
+    Judge,
 )
 
 # ---------------------------------------------------------------------------
-# NumericJudge
+# Judge that answers with a score
 # ---------------------------------------------------------------------------
 
 
 class TestNumericJudgePush:
-    """Tests for NumericJudge push lifecycle."""
+    """Tests for Judge push lifecycle."""
 
     def test_push_sets_id(self, docker_compose_test_env, db_cleanup):
         """Push should assign a backend id to the metric."""
         name = f"numeric-{int(time.time() * 1000)}"
-        judge = NumericJudge(name=name, evaluation_prompt="prompt")
+        judge = Judge(name=name, evaluation_prompt="prompt")
         assert judge.id is None
         judge.push()
         assert judge.id is not None
@@ -30,7 +29,7 @@ class TestNumericJudgePush:
     def test_push_pull_preserves_all_fields(self, docker_compose_test_env, db_cleanup):
         """All config fields should survive a push-pull round trip."""
         name = f"numeric-{int(time.time() * 1000)}"
-        judge = NumericJudge(
+        judge = Judge(
             name=name,
             description="A test metric",
             evaluation_prompt="Evaluate correctness",
@@ -42,7 +41,7 @@ class TestNumericJudgePush:
         )
         judge.push()
 
-        pulled = NumericJudge.pull(name=name)
+        pulled = Judge.pull(name=name)
         assert pulled.id == judge.id
         assert pulled.name == name
         assert pulled.config.description == "A test metric"
@@ -56,20 +55,20 @@ class TestNumericJudgePush:
     def test_push_pull_preserves_the_target(self, docker_compose_test_env, db_cleanup):
         """The target should survive a push-pull round trip."""
         name = f"numeric-target-{int(time.time() * 1000)}"
-        judge = NumericJudge(
+        judge = Judge(
             name=name,
             evaluation_prompt="prompt",
             target={"on": "tool_call", "name": "issue_refund"},
         )
         judge.push()
 
-        pulled = NumericJudge.pull(name=name)
+        pulled = Judge.pull(name=name)
         assert pulled.config.target == {"on": "tool_call", "name": "issue_refund"}
 
     def test_push_update_persists_changes(self, docker_compose_test_env, db_cleanup):
         """Modifying a pushed metric and re-pushing should update, not create."""
         name = f"numeric-{int(time.time() * 1000)}"
-        judge = NumericJudge(name=name, evaluation_prompt="original")
+        judge = Judge(name=name, evaluation_prompt="original")
         judge.push()
         original_id = judge.id
 
@@ -77,14 +76,14 @@ class TestNumericJudgePush:
         judge.push()
         assert judge.id == original_id
 
-        pulled = NumericJudge.pull(name=name)
+        pulled = Judge.pull(name=name)
         assert pulled.id == original_id
         assert pulled.config.evaluation_prompt == "updated"
 
     def test_push_update_preserves_unchanged_fields(self, docker_compose_test_env, db_cleanup):
         """Fields not modified between pushes should be preserved."""
         name = f"numeric-{int(time.time() * 1000)}"
-        judge = NumericJudge(
+        judge = Judge(
             name=name,
             description="keep me",
             evaluation_prompt="original",
@@ -97,7 +96,7 @@ class TestNumericJudgePush:
         judge.config.evaluation_prompt = "changed"
         judge.push()
 
-        pulled = NumericJudge.pull(name=name)
+        pulled = Judge.pull(name=name)
         assert pulled.config.description == "keep me"
         assert pulled.config.min_score == 0.0
         assert pulled.config.max_score == 5.0
@@ -106,21 +105,21 @@ class TestNumericJudgePush:
     def test_pull_nonexistent_raises(self, docker_compose_test_env, db_cleanup):
         """Pulling a metric that doesn't exist should raise ValueError."""
         with pytest.raises(ValueError):
-            NumericJudge.pull(name="does-not-exist")
+            Judge.pull(name="does-not-exist")
 
 
 # ---------------------------------------------------------------------------
-# CategoricalJudge
+# Judge that answers with a category
 # ---------------------------------------------------------------------------
 
 
 class TestCategoricalJudgePush:
-    """Tests for CategoricalJudge push lifecycle."""
+    """Tests for Judge push lifecycle."""
 
     def test_push_sets_id(self, docker_compose_test_env, db_cleanup):
         """Push should assign a backend id to the metric."""
         name = f"categorical-{int(time.time() * 1000)}"
-        judge = CategoricalJudge(
+        judge = Judge(
             name=name,
             evaluation_prompt="Classify quality",
             categories=["good", "bad"],
@@ -133,7 +132,7 @@ class TestCategoricalJudgePush:
     def test_push_pull_preserves_all_fields(self, docker_compose_test_env, db_cleanup):
         """All config fields should survive a push-pull round trip."""
         name = f"categorical-{int(time.time() * 1000)}"
-        judge = CategoricalJudge(
+        judge = Judge(
             name=name,
             description="Quality classifier",
             evaluation_prompt="Rate the output",
@@ -143,7 +142,7 @@ class TestCategoricalJudgePush:
         )
         judge.push()
 
-        pulled = CategoricalJudge.pull(name=name)
+        pulled = Judge.pull(name=name)
         assert pulled.id == judge.id
         assert pulled.name == name
         assert pulled.config.description == "Quality classifier"
@@ -155,7 +154,7 @@ class TestCategoricalJudgePush:
     def test_push_pull_preserves_the_target(self, docker_compose_test_env, db_cleanup):
         """The target should survive a push-pull round trip."""
         name = f"categorical-target-{int(time.time() * 1000)}"
-        judge = CategoricalJudge(
+        judge = Judge(
             name=name,
             evaluation_prompt="Classify",
             categories=["yes", "no"],
@@ -164,13 +163,13 @@ class TestCategoricalJudgePush:
         )
         judge.push()
 
-        pulled = CategoricalJudge.pull(name=name)
+        pulled = Judge.pull(name=name)
         assert pulled.config.target == {"on": "conversation"}
 
     def test_push_update_persists_changes(self, docker_compose_test_env, db_cleanup):
         """Modifying a pushed metric and re-pushing should update."""
         name = f"categorical-{int(time.time() * 1000)}"
-        judge = CategoricalJudge(
+        judge = Judge(
             name=name,
             evaluation_prompt="original",
             categories=["good", "bad"],
@@ -183,14 +182,14 @@ class TestCategoricalJudgePush:
         judge.push()
         assert judge.id == original_id
 
-        pulled = CategoricalJudge.pull(name=name)
+        pulled = Judge.pull(name=name)
         assert pulled.id == original_id
         assert pulled.config.evaluation_prompt == "updated"
 
     def test_pull_nonexistent_raises(self, docker_compose_test_env, db_cleanup):
         """Pulling a metric that doesn't exist should raise ValueError."""
         with pytest.raises(ValueError):
-            CategoricalJudge.pull(name="does-not-exist")
+            Judge.pull(name="does-not-exist")
 
 
 # ---------------------------------------------------------------------------
@@ -308,13 +307,13 @@ class TestPullTypeSafety:
     """Pulling a metric with the wrong class should raise."""
 
     def test_pull_wrong_class_raises(self, docker_compose_test_env, db_cleanup):
-        """Pulling a NumericJudge as a CategoricalJudge should raise ValueError."""
+        """Pulling a Judge as another class should raise ValueError."""
         name = f"numeric-wrong-{int(time.time() * 1000)}"
-        judge = NumericJudge(name=name, evaluation_prompt="prompt")
+        judge = Judge(name=name, evaluation_prompt="prompt")
         judge.push()
 
         with pytest.raises(ValueError):
-            CategoricalJudge.pull(name=name)
+            GoalAchievementJudge.pull(name=name)
 
 
 # ---------------------------------------------------------------------------
@@ -327,9 +326,9 @@ class TestDefaultTargets:
 
     def test_a_judge_judges_each_turn(self, docker_compose_test_env, db_cleanup):
         name = f"numeric-default-target-{int(time.time() * 1000)}"
-        NumericJudge(name=name, evaluation_prompt="prompt").push()
+        Judge(name=name, evaluation_prompt="prompt").push()
 
-        assert NumericJudge.pull(name=name).config.target == {"on": "turn"}
+        assert Judge.pull(name=name).config.target == {"on": "turn"}
 
     def test_a_conversational_metric_judges_the_conversation(
         self, docker_compose_test_env, db_cleanup
@@ -341,14 +340,14 @@ class TestDefaultTargets:
 
     def test_a_categorical_judge_judges_each_turn(self, docker_compose_test_env, db_cleanup):
         name = f"cat-default-target-{int(time.time() * 1000)}"
-        CategoricalJudge(
+        Judge(
             name=name,
             evaluation_prompt="prompt",
             categories=["a", "b"],
             passing_categories=["a"],
         ).push()
 
-        assert CategoricalJudge.pull(name=name).config.target == {"on": "turn"}
+        assert Judge.pull(name=name).config.target == {"on": "turn"}
 
 
 # ---------------------------------------------------------------------------

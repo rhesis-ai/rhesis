@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Dict, List, Optional, Union
 
-from rhesis.sdk.metrics.base import MetricConfig
+from rhesis.sdk.metrics.base import MetricConfig, ScoreType
 from rhesis.sdk.metrics.constants import ThresholdOperator
 
 
@@ -25,7 +25,7 @@ class JudgeInput(StrEnum):
 JUDGE_INPUT_KEY = "judge_input"
 TRACE_TEXT_MAX_CHARS_KEY = "trace_text_max_chars"
 #: Judges that can read the trace; named when another judge refuses it.
-TRACE_JUDGES = ("NumericJudge", "CategoricalJudge", "TrajectoryJudge")
+TRACE_JUDGES = ("Judge", "TrajectoryJudge")
 
 
 def check_judge_input(
@@ -126,7 +126,7 @@ def validate_score_range(min_score: Optional[float], max_score: Optional[float])
 
 
 def set_score_parameters(
-    config: Union["NumericJudgeConfig", "ConversationalNumericConfig"],
+    config: Union["NumericConfig", "JudgeConfig"],
     min_score: Optional[float],
     max_score: Optional[float],
     threshold: Optional[float],
@@ -160,7 +160,7 @@ def set_score_parameters(
 
 
 def initialize_numeric_config(
-    config: Union["NumericJudgeConfig", "ConversationalNumericConfig"],
+    config: Union["NumericConfig", "JudgeConfig"],
 ) -> None:
     """
     Shared initialization for numeric config classes.
@@ -182,17 +182,15 @@ def initialize_numeric_config(
 
 
 @dataclass
-class NumericJudgeConfig(BaseJudgeConfig):
-    """
-    Configuration for single-turn numeric judge metrics.
-
-    Combines base judge configuration with numeric scoring fields.
-    """
+class NumericConfig(BaseJudgeConfig):
+    """Configuration of a judge that answers with a score."""
 
     min_score: Optional[float] = None
     max_score: Optional[float] = None
     threshold: Optional[float] = None
-    threshold_operator: Union[ThresholdOperator, str] = ThresholdOperator.GREATER_THAN_OR_EQUAL
+    threshold_operator: Optional[Union[ThresholdOperator, str]] = (
+        ThresholdOperator.GREATER_THAN_OR_EQUAL
+    )
 
     def __post_init__(self):
         initialize_numeric_config(self)
@@ -200,42 +198,45 @@ class NumericJudgeConfig(BaseJudgeConfig):
 
 
 @dataclass
-class ConversationalNumericConfig(BaseJudgeConfig):
-    """
-    Configuration for conversational numeric judge metrics.
+class JudgeConfig(BaseJudgeConfig):
+    """Configuration of a ``Judge``, which answers with a score or with a category.
 
-    Combines base judge configuration with numeric scoring fields.
-    By default, conversational judges use numeric scoring with thresholds.
-    """
-
-    min_score: Optional[float] = None
-    max_score: Optional[float] = None
-    threshold: Optional[float] = None
-    threshold_operator: Union[ThresholdOperator, str] = ThresholdOperator.GREATER_THAN_OR_EQUAL
-
-    def __post_init__(self):
-        initialize_numeric_config(self)
-        super().__post_init__()
-
-
-@dataclass
-class CategoricalJudgeConfig(BaseJudgeConfig):
-    """
-    Configuration for categorical judge metrics.
-
-    Combines base judge configuration with categorical scoring fields.
+    ``score_type`` says which, and is read from the categories when it isn't given. The other
+    kind's settings are cleared: a stored metric can hold some from before it changed.
     """
 
     categories: Optional[List[str]] = None
     passing_categories: Optional[Union[str, List[str]]] = None
+    threshold_operator: Optional[Union[ThresholdOperator, str]] = None
 
     def __post_init__(self):
+        if self.score_type is None:
+            by_category = self.categories is not None or self.passing_categories is not None
+        else:
+            value = getattr(self.score_type, "value", self.score_type)
+            by_category = value.lower() == ScoreType.CATEGORICAL
+        if by_category:
+            self.score_type = ScoreType.CATEGORICAL
+            self.min_score = self.max_score = self.threshold = self.threshold_operator = None
+            self._check_categories()
+        else:
+            self.score_type = ScoreType.NUMERIC
+            self.categories = self.passing_categories = None
+            if self.threshold_operator is None:
+                self.threshold_operator = ThresholdOperator.GREATER_THAN_OR_EQUAL
+            initialize_numeric_config(self)
+        super().__post_init__()
+
+    @property
+    def answers_by_category(self) -> bool:
+        return self.score_type == ScoreType.CATEGORICAL
+
+    def _check_categories(self) -> None:
         self._validate_categories()
         self._validate_passing_categories()
         self._normalize_passing_categories()
         self._validate_passing_categories_not_empty()
         self._validate_passing_categories_subset()
-        return super().__post_init__()
 
     def _validate_categories(self) -> None:
         """

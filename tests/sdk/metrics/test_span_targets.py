@@ -7,7 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from rhesis.sdk.entities.trace import Span, Trace
-from rhesis.sdk.metrics import FieldRule, NumericJudge, ResponseRule
+from rhesis.sdk.metrics import FieldRule, Judge, ResponseRule
 from rhesis.sdk.metrics.arguments import evaluation_arguments
 from rhesis.sdk.metrics.base import BaseMetric, MetricConfig, MetricResult
 from rhesis.sdk.metrics.conditions import Condition, check_portable_pattern
@@ -643,7 +643,7 @@ def test_hint_says_how_to_report_what_the_target_picks():
 
 def _judge(**kwargs):
     with patch("rhesis.sdk.models.factory.get_model", return_value=Mock()):
-        return NumericJudge(name="refunds", evaluation_prompt="p", model="gemini", **kwargs)
+        return Judge(name="refunds", evaluation_prompt="p", model="gemini", **kwargs)
 
 
 def test_a_judge_keeps_a_span_target_in_its_normalised_form():

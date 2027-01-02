@@ -7,7 +7,7 @@ _CREATE_NATIVE = """
 import sys
 from rhesis.sdk.metrics.factory import MetricFactory
 try:
-    MetricFactory.create("rhesis", "NumericJudge", name="x", evaluation_prompt="p")
+    MetricFactory.create("rhesis", "Judge", name="x", evaluation_prompt="p")
 except Exception:
     pass  # No model configured; only the imports matter here.
 print(sorted(m for m in ("deepeval", "garak") if m in sys.modules))

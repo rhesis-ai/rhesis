@@ -5,7 +5,7 @@ import asyncio
 import pytest
 
 from rhesis.sdk.entities.trace import Trace
-from rhesis.sdk.metrics import CategoricalJudge, Expectations, NumericJudge
+from rhesis.sdk.metrics import Expectations, Judge
 from rhesis.sdk.metrics.providers.deepeval.metrics import (
     DeepEvalContextualPrecision,
     DeepEvalContextualRecall,
@@ -31,7 +31,7 @@ class NeverAsked(BaseLLM):
 
 
 def _categorical(**settings):
-    return CategoricalJudge(categories=["yes", "no"], passing_categories=["no"], **settings)
+    return Judge(categories=["yes", "no"], passing_categories=["no"], **settings)
 
 
 def _evaluate(metric, awaited, **given):
@@ -39,7 +39,7 @@ def _evaluate(metric, awaited, **given):
 
 
 @pytest.mark.parametrize("awaited", [False, True])
-@pytest.mark.parametrize("judge", [NumericJudge, _categorical])
+@pytest.mark.parametrize("judge", [Judge, _categorical])
 @pytest.mark.parametrize("reads", ["input_output", "trace"])
 def test_a_judge_that_needs_context_is_not_applicable_without_it(judge, reads, awaited):
     metric = judge(

@@ -65,6 +65,7 @@ class CodeMetric(BaseMetric):
     """
 
     REQUIRES_MODEL = False
+    METRIC_TYPE = MetricType.CODE
     MODEL_CALLS_PER_UNIT = 0
 
     #: Set by the platform. Without it the metric can be saved but not evaluated.
@@ -90,7 +91,7 @@ class CodeMetric(BaseMetric):
             max_score=1.0,
             threshold=1.0,
             threshold_operator=">=",
-            metric_type=MetricType.CUSTOM_CODE,
+            metric_type=self.METRIC_TYPE,
             target=target,
             id=id,
         )

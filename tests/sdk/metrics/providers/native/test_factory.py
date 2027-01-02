@@ -2,14 +2,12 @@
 
 import pytest
 
-from rhesis.sdk.metrics.providers.native.categorical_judge import CategoricalJudge
-from rhesis.sdk.metrics.providers.native.conversational_judge import ConversationalJudge
 from rhesis.sdk.metrics.providers.native.factory import RhesisMetricFactory
 from rhesis.sdk.metrics.providers.native.goal_achievement_judge import (
     DEFAULT_GOAL_ACHIEVEMENT_THRESHOLD,
     GoalAchievementJudge,
 )
-from rhesis.sdk.metrics.providers.native.numeric_judge import NumericJudge
+from rhesis.sdk.metrics.providers.native.judge import Judge
 
 
 @pytest.fixture
@@ -25,11 +23,9 @@ class TestFactoryListMetrics:
         """Test that factory lists all supported metrics."""
         metrics = factory.list_supported_metrics()
         assert isinstance(metrics, list)
-        assert len(metrics) == 9
+        assert len(metrics) == 7
         assert "TrajectoryJudge" in metrics
-        assert "NumericJudge" in metrics
-        assert "CategoricalJudge" in metrics
-        assert "ConversationalJudge" in metrics
+        assert "Judge" in metrics
         assert "GoalAchievementJudge" in metrics
         assert "ToolCallTrajectory" in metrics
         assert "FieldRule" in metrics
@@ -38,23 +34,23 @@ class TestFactoryListMetrics:
 
 
 class TestFactoryCreateNumericJudge:
-    """Tests for creating NumericJudge instances."""
+    """Tests for creating Judge instances."""
 
     def test_create_numeric_judge_with_required_params(self, factory):
-        """Test creating NumericJudge with only required parameters."""
+        """Test creating Judge with only required parameters."""
         metric = factory.create(
-            "NumericJudge",
+            "Judge",
             evaluation_prompt="Test prompt",
             model="gemini",
         )
-        assert isinstance(metric, NumericJudge)
-        assert metric.name == "numericjudge"
+        assert isinstance(metric, Judge)
+        assert metric.name == "judge"
         assert metric.evaluation_prompt == "Test prompt"
 
     def test_create_numeric_judge_with_all_params(self, factory):
-        """Test creating NumericJudge with all parameters."""
+        """Test creating Judge with all parameters."""
         metric = factory.create(
-            "NumericJudge",
+            "Judge",
             evaluation_prompt="Test prompt",
             evaluation_steps="Step 1\nStep 2",
             reasoning="Test reasoning",
@@ -65,10 +61,9 @@ class TestFactoryCreateNumericJudge:
             threshold_operator=">=",
             name="custom_numeric",
             description="Custom numeric judge",
-            metric_type="rag",
             model="gemini",
         )
-        assert isinstance(metric, NumericJudge)
+        assert isinstance(metric, Judge)
         assert metric.name == "custom_numeric"
         assert metric.description == "Custom numeric judge"
         assert metric.min_score == 0.0
@@ -77,38 +72,38 @@ class TestFactoryCreateNumericJudge:
 
     def test_create_numeric_judge_with_a_target(self, factory):
         metric = factory.create(
-            "NumericJudge",
+            "Judge",
             evaluation_prompt="Test prompt",
             name="conversation_numeric",
             target="conversation",
             model="gemini",
         )
-        assert isinstance(metric, NumericJudge)
+        assert isinstance(metric, Judge)
         assert metric.target == {"on": "conversation"}
 
     def test_create_numeric_judge_missing_required_param(self, factory):
-        """Test that creating NumericJudge without required params raises error."""
+        """Test that creating Judge without required params raises error."""
         with pytest.raises(ValueError, match="Missing required parameters"):
-            factory.create("NumericJudge", model="gemini")
+            factory.create("Judge", model="gemini")
 
     def test_create_numeric_judge_with_parameters_dict(self, factory):
-        """Test creating NumericJudge with parameters in a dict."""
+        """Test creating Judge with parameters in a dict."""
         metric = factory.create(
-            "NumericJudge",
+            "Judge",
             parameters={
                 "evaluation_prompt": "Test prompt",
                 "name": "dict_numeric",
             },
             model="gemini",
         )
-        assert isinstance(metric, NumericJudge)
+        assert isinstance(metric, Judge)
         assert metric.name == "dict_numeric"
         assert metric.evaluation_prompt == "Test prompt"
 
     def test_create_numeric_judge_kwargs_override_parameters(self, factory):
         """Test that kwargs override parameters dict."""
         metric = factory.create(
-            "NumericJudge",
+            "Judge",
             parameters={
                 "evaluation_prompt": "From params",
                 "name": "from_params",
@@ -116,30 +111,31 @@ class TestFactoryCreateNumericJudge:
             evaluation_prompt="From kwargs",
             model="gemini",
         )
-        assert isinstance(metric, NumericJudge)
+        assert isinstance(metric, Judge)
         assert metric.evaluation_prompt == "From kwargs"
 
 
 class TestFactoryCreateCategoricalJudge:
-    """Tests for creating CategoricalJudge instances."""
+    """Tests for creating Judge instances."""
 
     def test_create_categorical_judge_with_required_params(self, factory):
-        """Test creating CategoricalJudge with required parameters."""
+        """Test creating Judge with required parameters."""
         metric = factory.create(
-            "CategoricalJudge",
+            "Judge",
+            evaluation_prompt="Test prompt",
             categories=["good", "bad", "neutral"],
             passing_categories=["good"],
             model="gemini",
         )
-        assert isinstance(metric, CategoricalJudge)
-        assert metric.name == "categoricaljudge"
+        assert isinstance(metric, Judge)
+        assert metric.name == "judge"
         assert metric.categories == ["good", "bad", "neutral"]
         assert metric.passing_categories == ["good"]
 
     def test_create_categorical_judge_with_all_params(self, factory):
-        """Test creating CategoricalJudge with all parameters."""
+        """Test creating Judge with all parameters."""
         metric = factory.create(
-            "CategoricalJudge",
+            "Judge",
             categories=["pass", "fail"],
             passing_categories="pass",  # String should be converted to list
             evaluation_prompt="Evaluate quality",
@@ -151,7 +147,7 @@ class TestFactoryCreateCategoricalJudge:
             requires_context=False,
             model="gemini",
         )
-        assert isinstance(metric, CategoricalJudge)
+        assert isinstance(metric, Judge)
         assert metric.name == "quality_judge"
         assert metric.description == "Quality evaluation"
         assert metric.passing_categories == ["pass"]  # Should be normalized to list
@@ -160,60 +156,23 @@ class TestFactoryCreateCategoricalJudge:
 
     def test_create_categorical_judge_missing_categories(self, factory):
         """Test that missing categories raises error."""
-        with pytest.raises(ValueError, match="Missing required parameters"):
+        with pytest.raises(ValueError, match="categories must be"):
             factory.create(
-                "CategoricalJudge",
+                "Judge",
+                evaluation_prompt="Test prompt",
                 passing_categories=["good"],
                 model="gemini",
             )
 
     def test_create_categorical_judge_missing_passing_categories(self, factory):
         """Test that missing passing_categories raises error."""
-        with pytest.raises(ValueError, match="Missing required parameters"):
+        with pytest.raises(ValueError, match="categories must be"):
             factory.create(
-                "CategoricalJudge",
+                "Judge",
+                evaluation_prompt="Test prompt",
                 categories=["good", "bad"],
                 model="gemini",
             )
-
-
-class TestFactoryCreateConversationalJudge:
-    """Tests for creating ConversationalJudge instances."""
-
-    def test_create_conversational_judge_minimal(self, factory):
-        """Test creating ConversationalJudge with minimal parameters."""
-        metric = factory.create(
-            "ConversationalJudge",
-            model="gemini",
-        )
-        assert isinstance(metric, ConversationalJudge)
-        assert metric.name == "conversationaljudge"
-        assert metric.min_score == 0.0
-        assert metric.max_score == 1.0
-        assert metric.threshold == 0.5
-
-    def test_create_conversational_judge_with_custom_params(self, factory):
-        """Test creating ConversationalJudge with custom parameters."""
-        metric = factory.create(
-            "ConversationalJudge",
-            evaluation_prompt="Custom prompt",
-            min_score=0.0,
-            max_score=5.0,
-            threshold=3.0,
-            name="custom_conv_judge",
-            description="Custom conversational judge",
-            model="gemini",
-        )
-        assert isinstance(metric, ConversationalJudge)
-        assert metric.name == "custom_conv_judge"
-        assert metric.min_score == 0.0
-        assert metric.max_score == 5.0
-        assert metric.threshold == 3.0
-
-    def test_create_conversational_judge_no_required_params(self, factory):
-        """Test that ConversationalJudge has no required params besides model."""
-        metric = factory.create("ConversationalJudge", model="gemini")
-        assert isinstance(metric, ConversationalJudge)
 
 
 class TestFactoryCreateGoalAchievementJudge:
@@ -273,9 +232,7 @@ class TestFactoryErrorHandling:
             factory.create("UnknownMetric", model="gemini")
         except ValueError as e:
             error_msg = str(e)
-            assert "NumericJudge" in error_msg
-            assert "CategoricalJudge" in error_msg
-            assert "ConversationalJudge" in error_msg
+            assert "Judge" in error_msg
             assert "GoalAchievementJudge" in error_msg
 
 
@@ -286,29 +243,30 @@ class TestFactoryParameterFiltering:
         """Test that unsupported parameters are filtered out."""
         # Should not raise error even with unsupported param
         metric = factory.create(
-            "NumericJudge",
+            "Judge",
             evaluation_prompt="Test",
             unsupported_param="should_be_ignored",
             another_bad_param=123,
             model="gemini",
         )
-        assert isinstance(metric, NumericJudge)
+        assert isinstance(metric, Judge)
         assert not hasattr(metric, "unsupported_param")
         assert not hasattr(metric, "another_bad_param")
 
     def test_common_params_work_for_all_metrics(self, factory):
         """Test that common parameters (model) work for all metrics."""
-        # NumericJudge
+        # Judge that answers with a score
         metric1 = factory.create(
-            "NumericJudge",
+            "Judge",
             evaluation_prompt="Test",
             model="gemini",
         )
         assert metric1.model is not None
 
-        # CategoricalJudge
+        # Judge that answers with a category
         metric2 = factory.create(
-            "CategoricalJudge",
+            "Judge",
+            evaluation_prompt="Test prompt",
             categories=["a", "b"],
             passing_categories=["a"],
             model="gemini",
@@ -329,16 +287,16 @@ class TestFactoryDefaultNaming:
     def test_default_name_from_class_name(self, factory):
         """Test that name defaults to lowercase class name."""
         metric = factory.create(
-            "NumericJudge",
+            "Judge",
             evaluation_prompt="Test",
             model="gemini",
         )
-        assert metric.name == "numericjudge"
+        assert metric.name == "judge"
 
     def test_explicit_name_overrides_default(self, factory):
         """Test that explicit name overrides default."""
         metric = factory.create(
-            "NumericJudge",
+            "Judge",
             evaluation_prompt="Test",
             name="my_custom_name",
             model="gemini",
@@ -351,29 +309,23 @@ class TestFactoryIntegration:
 
     def test_create_all_metric_types_sequentially(self, factory):
         """Test creating all metric types in sequence."""
-        # Create NumericJudge
+        # Create Judge
         numeric = factory.create(
-            "NumericJudge",
+            "Judge",
             evaluation_prompt="Numeric test",
             model="gemini",
         )
-        assert isinstance(numeric, NumericJudge)
+        assert isinstance(numeric, Judge)
 
-        # Create CategoricalJudge
+        # Create Judge
         categorical = factory.create(
-            "CategoricalJudge",
+            "Judge",
+            evaluation_prompt="Test prompt",
             categories=["yes", "no"],
             passing_categories=["yes"],
             model="gemini",
         )
-        assert isinstance(categorical, CategoricalJudge)
-
-        # Create ConversationalJudge
-        conversational = factory.create(
-            "ConversationalJudge",
-            model="gemini",
-        )
-        assert isinstance(conversational, ConversationalJudge)
+        assert isinstance(categorical, Judge)
 
         # Create GoalAchievementJudge
         goal = factory.create(
@@ -384,20 +336,19 @@ class TestFactoryIntegration:
 
         # All should be different instances
         assert numeric != categorical
-        assert categorical != conversational
-        assert conversational != goal
+        assert categorical != goal
         assert numeric != goal
 
     def test_factory_instances_are_independent(self, factory):
         """Test that created instances are independent."""
         metric1 = factory.create(
-            "NumericJudge",
+            "Judge",
             evaluation_prompt="Test 1",
             name="metric1",
             model="gemini",
         )
         metric2 = factory.create(
-            "NumericJudge",
+            "Judge",
             evaluation_prompt="Test 2",
             name="metric2",
             model="gemini",

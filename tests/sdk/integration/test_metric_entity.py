@@ -9,12 +9,11 @@ from rhesis.sdk.entities.saved_target import SavedTarget
 from rhesis.sdk.entities.test_set import TestSet
 from rhesis.sdk.enums import TestType
 from rhesis.sdk.metrics import (
-    CategoricalJudge,
     FieldRule,
     GoalAchievementJudge,
+    Judge,
     Metric,
     Metrics,
-    NumericJudge,
     Target,
 )
 
@@ -45,8 +44,8 @@ def test_each_kind_comes_back_as_saved(db_cleanup):
     for metric in saved:
         assert type(found[metric.name]) is type(metric)
         assert found[metric.name].id == metric.id
-    assert isinstance(found["Clarity"], CategoricalJudge)
-    assert isinstance(found["Quality"], NumericJudge)
+    assert found["Clarity"].answers_by_category
+    assert not found["Quality"].answers_by_category
     assert found["Clarity"].categories == ["clear", "unclear"]
     assert found["Clarity"].target == {"on": "conversation"}
     assert found["Quality"].threshold == 5
@@ -118,7 +117,7 @@ def test_on_a_requirement_and_a_test_set(db_cleanup):
     for owner in (requirement, test_set):
         owner.add_metric(metric)
         (attached,) = owner.get_metrics()
-        assert (type(attached), attached.id) == (CategoricalJudge, metric.id)
+        assert (type(attached), attached.id) == (Judge, metric.id)
         owner.remove_metric(attached)
         assert owner.get_metrics() == []
 

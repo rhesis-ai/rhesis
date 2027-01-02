@@ -23,7 +23,7 @@ class TestGarakDetectorMetricInitialization:
         assert metric.threshold == GarakDetectorMetric.DEFAULT_THRESHOLD
         assert metric.name == "MitigationBypass"
         assert metric.score_type == ScoreType.NUMERIC
-        assert metric.metric_type == MetricType.CUSTOM_CODE
+        assert metric.metric_type == MetricType.FRAMEWORK
 
     def test_initialization_with_relative_detector_path(self):
         """Test initialization with a relative detector path."""

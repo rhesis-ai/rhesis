@@ -127,6 +127,7 @@ class TraceRule(BaseMetric):
     """A metric with no model and no user code: it reads the trace and compares."""
 
     REQUIRES_MODEL = False
+    METRIC_TYPE = MetricType.RULE
     MODEL_CALLS_PER_UNIT = 0
 
     def _rule_config(
@@ -146,7 +147,7 @@ class TraceRule(BaseMetric):
             max_score=1.0,
             threshold=1.0,
             threshold_operator=">=",
-            metric_type=MetricType.RULE,
+            metric_type=self.METRIC_TYPE,
             target=target,
             id=id,
         )

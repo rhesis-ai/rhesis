@@ -223,7 +223,7 @@ class MetricSpec(BaseModel):
         description=(
             "Set for a rule, a metric with no model that checks a field of the trace or an "
             "expectation against a fixed value; leave empty for a judge. Sent to "
-            'create_metric as class_name, with metric_type "rule" and backend_type "rhesis". '
+            'create_metric as class_name, with backend_type "rhesis". '
             "Plan a rule whenever the requirement is a limit or an exact check (answers "
             "within 5 seconds, never calls a tool, stays under a token budget, valid JSON, "
             "equals the expected answer): FieldRule for a field of the trace, ResponseRule "

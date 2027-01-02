@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from rhesis.sdk.entities.trace import Trace
-from rhesis.sdk.metrics import Expectations, NumericJudge
+from rhesis.sdk.metrics import Expectations, Judge
 from rhesis.sdk.metrics.arguments import evaluation_arguments, judged_input_output
 from rhesis.sdk.metrics.base import BaseMetric, MetricConfig, MetricResult
 
@@ -214,7 +214,7 @@ def test_the_signature_still_shows_only_the_four_parameters():
 
 
 def test_judges_declare_only_the_four_parameters():
-    judge = NumericJudge(evaluation_prompt="Judge", min_score=0, max_score=1, threshold=0.5)
+    judge = Judge(evaluation_prompt="Judge", min_score=0, max_score=1, threshold=0.5)
 
     assert list(inspect.signature(judge.evaluate).parameters) == [
         "input",
@@ -231,7 +231,7 @@ def test_judges_declare_only_the_four_parameters():
 
 @pytest.fixture
 def judge():
-    return NumericJudge(
+    return Judge(
         evaluation_prompt="Is the answer correct?", min_score=0, max_score=1, threshold=0.5
     )
 

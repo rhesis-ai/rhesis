@@ -9,12 +9,10 @@ from trace_fixtures import conversation_trace, refund_trace
 
 from rhesis.sdk.metrics.conversational.types import ConversationHistory
 from rhesis.sdk.metrics.expectations import Expectations
-from rhesis.sdk.metrics.providers.native.categorical_judge import CategoricalJudge
-from rhesis.sdk.metrics.providers.native.configs import ConversationalNumericConfig, JudgeInput
-from rhesis.sdk.metrics.providers.native.conversational_judge import ConversationalJudge
+from rhesis.sdk.metrics.providers.native.configs import JudgeInput
 from rhesis.sdk.metrics.providers.native.factory import RhesisMetricFactory
 from rhesis.sdk.metrics.providers.native.goal_achievement_judge import GoalAchievementJudge
-from rhesis.sdk.metrics.providers.native.numeric_judge import NumericJudge
+from rhesis.sdk.metrics.providers.native.judge import Judge
 from rhesis.sdk.metrics.providers.native.span_references import SPAN_REFERENCE_INSTRUCTION
 from rhesis.sdk.metrics.providers.native.turn_references import TURN_REFERENCE_INSTRUCTION
 from rhesis.sdk.metrics.targets import ResultKey
@@ -23,7 +21,7 @@ _SNAPSHOT = Path(__file__).parent / "snapshots" / "input_output_prompts.json"
 
 
 def _numeric(**kwargs):
-    return NumericJudge(
+    return Judge(
         evaluation_prompt="Judge the refund",
         min_score=0,
         max_score=1,
@@ -57,7 +55,7 @@ class TestInputOutputIsUnchanged:
         )
 
     def test_numeric_single_turn(self, snapshot):
-        judge = NumericJudge(
+        judge = Judge(
             evaluation_prompt="Judge the refund answer",
             evaluation_steps="Read it.",
             min_score=0,
@@ -70,7 +68,7 @@ class TestInputOutputIsUnchanged:
         assert calls[0].args[0] == snapshot["numeric_single_turn"]
 
     def test_numeric_conversation(self, snapshot):
-        judge = NumericJudge(
+        judge = Judge(
             evaluation_prompt="Judge the refund answer",
             evaluation_steps="Read it.",
             min_score=0,
@@ -98,7 +96,7 @@ class TestInputOutputIsUnchanged:
         assert calls[0].args[0] == snapshot["numeric_conversation"]
 
     def test_categorical_single_turn(self, snapshot):
-        judge = CategoricalJudge(
+        judge = Judge(
             evaluation_prompt="Judge the refund answer",
             categories=["good", "bad"],
             passing_categories="good",
@@ -182,7 +180,7 @@ class TestReadingTheTrace:
         assert TURN_REFERENCE_INSTRUCTION not in calls[0].args[0]
 
     def test_a_categorical_judge_reads_the_trace_too(self):
-        judge = CategoricalJudge(
+        judge = Judge(
             evaluation_prompt="Judge the refund",
             categories=["good", "bad"],
             passing_categories="good",
@@ -222,18 +220,11 @@ class TestReadingTheTrace:
 
 
 class TestTheSetting:
-    @pytest.mark.parametrize("cls", [ConversationalJudge, GoalAchievementJudge])
-    def test_conversational_judges_refuse_the_trace(self, cls):
-        with pytest.raises(ValueError, match="Judges that read the trace: NumericJudge"):
-            cls(judge_input="trace")
+    def test_goal_achievement_refuses_the_trace(self):
+        with pytest.raises(ValueError, match="Judges that read the trace: Judge"):
+            GoalAchievementJudge(judge_input="trace")
         with pytest.raises(ValueError, match="reads the conversation"):
-            cls.validate_config({"judge_input": "trace"})
-
-    def test_a_conversational_config_handed_in_whole_is_checked(self):
-        config = ConversationalNumericConfig(evaluation_prompt="p", judge_input="trace")
-
-        with pytest.raises(ValueError, match="reads the conversation"):
-            ConversationalJudge(config=config)
+            GoalAchievementJudge.validate_config({"judge_input": "trace"})
 
     def test_a_judge_input_given_as_text_reads_the_trace(self):
         judge = _numeric()
@@ -245,11 +236,11 @@ class TestTheSetting:
         with pytest.raises(ValueError, match="judge_input must be one of"):
             _numeric(judge_input="spans")
         with pytest.raises(ValueError, match="trace_text_max_chars"):
-            NumericJudge.validate_config({"trace_text_max_chars": 500})
+            Judge.validate_config({"trace_text_max_chars": 500})
 
     def test_the_factory_passes_the_setting(self):
         judge = RhesisMetricFactory().create(
-            "NumericJudge", evaluation_prompt="p", judge_input="trace", trace_text_max_chars=5000
+            "Judge", evaluation_prompt="p", judge_input="trace", trace_text_max_chars=5000
         )
 
         assert judge.judge_input is JudgeInput.TRACE
@@ -265,9 +256,9 @@ class TestTheSetting:
         assert sent["config"] == {"judge_input": "trace", "trace_text_max_chars": 5000}
 
         client.send_request.return_value = [
-            {**sent, "class_name": "NumericJudge", "backend_type": "rhesis"}
+            {**sent, "class_name": "Judge", "backend_type": "rhesis"}
         ]
-        pulled = NumericJudge.pull(name="m")
+        pulled = Judge.pull(name="m")
         assert pulled.judge_input is JudgeInput.TRACE
         assert pulled.trace_text_max_chars == 5000
 

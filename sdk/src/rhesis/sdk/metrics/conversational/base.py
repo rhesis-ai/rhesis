@@ -2,9 +2,9 @@
 
 import asyncio
 from abc import abstractmethod
-from typing import TYPE_CHECKING, Any, Optional, Union
+from typing import TYPE_CHECKING, Any, ClassVar, Optional, Union
 
-from rhesis.sdk.metrics.base import MetricConfig, MetricResult, resolve_metric_model
+from rhesis.sdk.metrics.base import MetricConfig, MetricResult, MetricType, resolve_metric_model
 from rhesis.sdk.metrics.expectations import ExpectationsLike
 from rhesis.sdk.metrics.metric import Metric
 from rhesis.sdk.models.base import BaseLLM
@@ -23,6 +23,9 @@ class ConversationalMetricBase(Metric):
     They are framework-agnostic and can be used with any conversation system
     (Penelope, LangChain, CrewAI, custom chatbots, etc.).
     """
+
+    # How metrics of this class score.
+    METRIC_TYPE: ClassVar[MetricType] = MetricType.JUDGE
 
     def __init__(self, config: MetricConfig, model: Optional[Union[BaseLLM, str]] = None):
         """

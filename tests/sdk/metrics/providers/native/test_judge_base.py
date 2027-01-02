@@ -12,7 +12,7 @@ def config():
         name="test_metric",
         description="test_description",
         score_type="numeric",
-        metric_type="rag",
+        metric_type="judge",
         requires_context=True,
         requires_ground_truth=True,
     )
@@ -28,7 +28,7 @@ def test_prompt_metric_base__init__(metric):
     assert metric.name == "test_metric"
     assert metric.description == "test_description"
     assert metric.score_type == ScoreType.NUMERIC
-    assert metric.metric_type == MetricType.RAG
+    assert metric.metric_type == MetricType.JUDGE
     assert isinstance(metric.model, GeminiLLM)
 
 

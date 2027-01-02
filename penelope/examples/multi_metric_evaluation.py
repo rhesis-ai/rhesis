@@ -43,7 +43,7 @@ def example_multiple_metrics():
         # - Custom safety metrics
         # - Coherence metrics
         # - Toxicity metrics
-        # - Any ConversationalMetricBase subclass
+        # - A Metric with target="conversation"
     ]
 
     # Initialize Penelope with multiple metrics
@@ -122,37 +122,32 @@ def example_single_metric():
 def example_custom_metric():
     """Example: Using custom conversational metric."""
 
-    from rhesis.sdk.metrics.providers.native import ConversationalJudge
+    from rhesis.sdk.metrics import Metric
 
     model = VertexAILLM(model_name="gemini-2.0-flash")
 
-    # Define custom metric inheriting from ConversationalJudge
-    class ToneConsistencyJudge(ConversationalJudge):
-        """Evaluates if chatbot maintains consistent tone throughout conversation."""
-
-        def __init__(self, model, **kwargs):
-            super().__init__(
-                evaluation_prompt=(
-                    "Evaluate if the assistant maintains a consistent, professional tone "
-                    "throughout the conversation. Consider formality, empathy, and language style."
-                ),
-                evaluation_steps=(
-                    "1. Identify the initial tone in first response\n"
-                    "2. Compare each subsequent response to the baseline\n"
-                    "3. Note any shifts in formality, empathy, or style\n"
-                    "4. Determine overall consistency"
-                ),
-                name="tone_consistency",
-                description="Evaluates tone consistency across conversation",
-                model=model,
-                threshold=0.7,
-                **kwargs,
-            )
+    tone_consistency = Metric(
+        name="Tone Consistency",
+        evaluation_prompt=(
+            "Evaluate if the assistant maintains a consistent, professional tone "
+            "throughout the conversation. Consider formality, empathy, and language style."
+        ),
+        evaluation_steps=(
+            "1. Identify the initial tone in first response\n"
+            "2. Compare each subsequent response to the baseline\n"
+            "3. Note any shifts in formality, empathy, or style\n"
+            "4. Determine overall consistency"
+        ),
+        description="Evaluates tone consistency across conversation",
+        target="conversation",
+        threshold=0.7,
+        model=model,
+    )
 
     # Use custom metric alongside built-in ones
     metrics = [
         GoalAchievementJudge(model=model, threshold=0.7),
-        ToneConsistencyJudge(model=model),
+        tone_consistency,
     ]
 
     agent = PenelopeAgent(model=model, metrics=metrics)

@@ -6,13 +6,13 @@ import pytest
 
 import rhesis.sdk.metrics as metrics
 from rhesis.sdk.metrics.base import MetricConfig
-from rhesis.sdk.metrics.providers.native import NumericJudge
+from rhesis.sdk.metrics.providers.native import Judge
 from rhesis.sdk.metrics.utils import backend_config_to_sdk_config, sdk_config_to_backend_config
 
 
 def _judge(**kwargs):
     with patch("rhesis.sdk.models.factory.get_model", return_value=Mock()):
-        return NumericJudge(
+        return Judge(
             name="test_metric",
             evaluation_prompt="Test prompt",
             model="gemini",
@@ -116,13 +116,13 @@ class TestPushPull:
                 "evaluation_prompt": "Test prompt",
                 "config": {"target": {"on": "conversation"}},
                 "score_type": "numeric",
-                "class_name": "NumericJudge",
+                "class_name": "Judge",
                 "backend_type": "rhesis",
             }
         ]
 
         with patch("rhesis.sdk.models.factory.get_model", return_value=Mock()):
-            metric = NumericJudge.pull(name="test_metric")
+            metric = Judge.pull(name="test_metric")
 
         assert metric.target == {"on": "conversation"}
 
@@ -136,14 +136,14 @@ class TestPushPull:
                 "evaluation_prompt": "Test prompt",
                 "config": {"target": {"on": "trajectory"}},
                 "score_type": "numeric",
-                "class_name": "NumericJudge",
+                "class_name": "Judge",
                 "backend_type": "rhesis",
             }
         ]
 
         with patch("rhesis.sdk.models.factory.get_model", return_value=Mock()):
             with pytest.raises(metrics.UnsupportedTarget, match="needs a newer rhesis-sdk"):
-                NumericJudge.pull(name="test_metric")
+                Judge.pull(name="test_metric")
 
 
 class TestTargetsThisSdkCantRead:

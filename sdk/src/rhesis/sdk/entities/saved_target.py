@@ -30,7 +30,7 @@ class SavedTarget(BaseEntity):
             target=Target.spans(kind="tool_call", name="issue_refund", within="billing_agent"),
         )
         saved.push()
-        NumericJudge(..., target=saved.reference(aggregate="share", min_share=0.9))
+        Metric(..., target=saved.reference(aggregate="share", min_share=0.9))
     """
 
     endpoint: ClassVar[Endpoints] = ENDPOINT

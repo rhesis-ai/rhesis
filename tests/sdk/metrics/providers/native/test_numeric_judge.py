@@ -9,22 +9,21 @@ from rhesis.sdk.metrics.base import (
     ScoreType,
     ThresholdOperator,
 )
-from rhesis.sdk.metrics.providers.native.numeric_judge import (
-    NumericJudge,
-    NumericJudgeConfig,
+from rhesis.sdk.metrics.providers.native.judge import (
+    Judge,
+    JudgeConfig,
 )
 
 
 @pytest.fixture
 def metric():
-    return NumericJudge(
+    return Judge(
         name="test_metric",
         description="test_description",
         evaluation_prompt="test_prompt",
         evaluation_steps="test_steps",
         reasoning="test_reasoning",
         evaluation_examples="test_examples",
-        metric_type="rag",
         min_score=1,
         max_score=10,
         threshold=5,
@@ -38,37 +37,37 @@ def test_numeric_judge__init__(metric):
     assert metric.evaluation_examples == "test_examples"
     assert metric.name == "test_metric"
     assert metric.description == "test_description"
-    assert metric.metric_type == MetricType.RAG
+    assert metric.metric_type == MetricType.JUDGE
     assert metric.score_type == ScoreType.NUMERIC
 
 
 def test_validate_score_range():
-    NumericJudgeConfig(min_score=1, max_score=10)
+    JudgeConfig(min_score=1, max_score=10)
 
     with pytest.raises(ValueError):
-        NumericJudgeConfig(min_score=1, max_score=None)
+        JudgeConfig(min_score=1, max_score=None)
     with pytest.raises(ValueError):
-        NumericJudgeConfig(min_score=None, max_score=1)
+        JudgeConfig(min_score=None, max_score=1)
     with pytest.raises(ValueError):
-        NumericJudgeConfig(min_score=1, max_score=1)
+        JudgeConfig(min_score=1, max_score=1)
 
     with pytest.raises(ValueError):
-        NumericJudgeConfig(min_score=10, max_score=1)
+        JudgeConfig(min_score=10, max_score=1)
 
 
 def test_set_score_parameters():
-    config = NumericJudgeConfig(min_score=1, max_score=10, threshold=5)
+    config = JudgeConfig(min_score=1, max_score=10, threshold=5)
     assert config.min_score == 1
     assert config.max_score == 10
     assert config.threshold == 5
 
-    config = NumericJudgeConfig(min_score=1, max_score=10, threshold=None)
+    config = JudgeConfig(min_score=1, max_score=10, threshold=None)
     assert config.min_score == 1
     assert config.max_score == 10
     assert config.threshold == 5.5
 
     with pytest.raises(ValueError):
-        NumericJudgeConfig(min_score=1, max_score=10, threshold=11)
+        JudgeConfig(min_score=1, max_score=10, threshold=11)
 
 
 def test_evaluate_score(metric):
@@ -171,7 +170,7 @@ def test_evaluate_error_handling(metric):
 
 def test_from_config_to_config(metric):
     config1 = metric.to_config()
-    metric2 = NumericJudge.from_config(config1)
+    metric2 = Judge.from_config(config1)
     config2 = metric2.to_config()
     assert config1 == config2
 
@@ -301,7 +300,7 @@ def test_evaluate_passes_tool_calls_to_template(metric):
     ],
 )
 def test_evaluate_invalid_model_score_returns_error(
-    metric: NumericJudge, score: float, min_score: float, max_score: float, use_async: bool
+    metric: Judge, score: float, min_score: float, max_score: float, use_async: bool
 ) -> None:
     metric.min_score = min_score
     metric.max_score = max_score
@@ -338,7 +337,7 @@ def test_evaluate_invalid_model_score_returns_error(
     ],
 )
 def test_evaluate_valid_model_score_preserves_configured_scale(
-    metric: NumericJudge,
+    metric: Judge,
     score: float,
     min_score: float,
     max_score: float,
