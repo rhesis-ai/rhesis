@@ -141,18 +141,8 @@ class TestApplyOverride:
 class TestRevertOverride:
     @patch("rhesis.backend.app.services.annotation_override.trace.recalculate_overall_status")
     @patch("rhesis.backend.app.services.annotation_override.trace._set_pass_fail_status")
-    def test_revert_trace_with_replacement(self, mock_set_status, mock_recalc, mock_trace):
-        replacement = _MockAnnotation(status_name="Fail")
-        db = MagicMock()
-        revert_override(db, mock_trace, "trace", None, "rev-del", replacement)
-        mock_set_status.assert_called_once_with(mock_trace, False)
-        mock_recalc.assert_not_called()
-
-    @patch("rhesis.backend.app.services.annotation_override.trace.recalculate_overall_status")
-    @patch("rhesis.backend.app.services.annotation_override.trace._set_pass_fail_status")
     def test_revert_trace_no_replacement_recalculates(self, mock_set_status, mock_recalc, mock_trace):
-        db = MagicMock()
-        revert_override(db, mock_trace, "trace", None, "rev-del", None)
+        revert_override(mock_trace, "trace", None, "rev-del")
         mock_set_status.assert_not_called()
         mock_recalc.assert_called_once_with(mock_trace)
 
@@ -270,7 +260,7 @@ class TestRecalculateOverallStatus:
 
         assert automated_outcome(trace.trace_metrics) == (Execution.ERROR, None)
 
-        revert_override(MagicMock(), trace, "metric", "m1", "review-1", None)
+        revert_override(trace, "metric", "m1", "review-1")
 
         assert trace.trace_metrics["turn_metrics"]["metrics"]["m1"] == crashed
         mock_apply.assert_called_once_with(trace, Execution.ERROR, None)
@@ -302,13 +292,13 @@ class TestTraceWithoutMetrics:
 
     @patch("rhesis.backend.app.services.annotation_override.trace.recalculate_overall_status")
     def test_reverting_a_turn_annotation_keeps_the_human_verdict(self, mock_recalc, bare_trace):
-        revert_override(MagicMock(), bare_trace, "turn", "Turn 1", "ann-del", None)
+        revert_override(bare_trace, "turn", "Turn 1", "ann-del")
 
         mock_recalc.assert_not_called()
         assert bare_trace.trace_metrics_status_id == "human-pass"
 
     def test_removing_the_last_trace_annotation_clears_the_verdict(self, bare_trace):
-        revert_override(MagicMock(), bare_trace, "trace", None, "ann-del", None)
+        revert_override(bare_trace, "trace", None, "ann-del")
 
         assert bare_trace.trace_metrics_status_id is None
         assert bare_trace.execution == Execution.NOT_RUN.value

@@ -402,7 +402,7 @@ class TestOverridesOfErroredMetrics:
 
         assert self._row(test_db, test_result_id=result.id) == (passed, None, True, None)
 
-        _revert_metric_override(test_db, result, "Tone", "ann", None)
+        _revert_metric_override(result, "Tone", "ann")
 
         assert result.test_metrics["metrics"]["Tone"] == RATE_LIMITED
         assert self._row(test_db, test_result_id=result.id) == (None, None, False, None)

@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from rhesis.backend.app.constants import EntityType
 from rhesis.backend.app.crud import annotation as annotation_crud
+from rhesis.backend.app.models.annotation import Annotation
 from rhesis.backend.app.models.metric import Metric
 from rhesis.backend.app.models.status import Status
 from rhesis.backend.app.models.test import Test
@@ -306,6 +307,164 @@ class TestAnnotationCRUD:
         with _project_scope(test_db, test_organization.id, authenticated_user.id, db_project.id):
             resp = authenticated_client.get(f"/annotations/{uuid.uuid4()}")
         assert resp.status_code == status.HTTP_404_NOT_FOUND
+
+
+@pytest.mark.integration
+class TestWhichAnnotationDecides:
+    """The verdict of a result or trace that holds several annotations."""
+
+    @pytest.fixture(params=[TestResult, Trace])
+    def annotate(
+        self,
+        request,
+        authenticated_client,
+        test_db,
+        test_organization,
+        test_type_lookup,
+        db_user,
+        authenticated_user,
+        db_project,
+    ):
+        """Annotates one parent that passed automatically; ``on`` names a metric or a turn."""
+        passed, failed = _ensure_pass_fail_statuses(
+            test_db, test_organization, test_type_lookup, db_user
+        )
+        statuses = {"Pass": str(passed.id), "Fail": str(failed.id)}
+        metrics = {"metrics": {"Tone": {"is_successful": True}, "Facts": {"is_successful": True}}}
+        now = datetime.now(timezone.utc)
+        model = request.param
+        fields = {
+            TestResult: {
+                "user_id": authenticated_user.id,
+                "status_id": passed.id,
+                "test_metrics": metrics,
+                "test_output": {"conversation_summary": [{"turn": 1, "success": True}]},
+            },
+            Trace: {
+                "trace_id": uuid.uuid4().hex,
+                "span_id": uuid.uuid4().hex[:16],
+                "environment": "development",
+                "span_name": "ai.llm.invoke",
+                "span_kind": "CLIENT",
+                "start_time": now,
+                "end_time": now,
+                "duration_ms": 0.0,
+                "status_code": "OK",
+                "trace_metrics_status_id": passed.id,
+                "trace_metrics": {"turn_metrics": metrics},
+            },
+        }[model]
+        with _project_scope(test_db, test_organization.id, authenticated_user.id, db_project.id):
+            parent = model(
+                organization_id=test_organization.id,
+                project_id=db_project.id,
+                execution="ok",
+                verdict="pass",
+                **fields,
+            )
+            test_db.add(parent)
+            test_db.commit()
+            parent_id = parent.id
+
+            times = (now - timedelta(hours=1) + timedelta(minutes=n) for n in range(60))
+
+            def _annotate(verdict, on=None):
+                target = on and {
+                    "type": "turn" if on.startswith("Turn") else "metric",
+                    "reference": on,
+                }
+                created = _create_annotation(
+                    authenticated_client,
+                    model.__name__,
+                    parent_id,
+                    statuses[verdict],
+                    target=target,
+                )
+                # The test runs in one transaction, where every row gets the same now().
+                row = test_db.get(Annotation, uuid.UUID(created["id"]))
+                row.updated_at = next(times)
+                test_db.commit()
+                return created["id"]
+
+            def _verdict():
+                test_db.expire_all()
+                return test_db.get(model, parent_id).verdict
+
+            _annotate.verdict = _verdict
+            _annotate.statuses = statuses
+            yield _annotate
+
+    @pytest.mark.parametrize("on", ["Tone", "Turn 1"])
+    def test_a_part_leaves_the_verdict_on_the_whole(self, authenticated_client, annotate, on):
+        whole = annotate("Fail")
+        part = annotate("Pass", on=on)
+        assert annotate.verdict() == "fail"
+
+        authenticated_client.delete(f"/annotations/{part}")
+        assert annotate.verdict() == "fail"
+
+        authenticated_client.delete(f"/annotations/{whole}")
+        assert annotate.verdict() == "pass"
+
+    def test_a_part_decides_once_the_verdict_on_the_whole_is_gone(
+        self, authenticated_client, annotate
+    ):
+        whole = annotate("Pass")
+        annotate("Fail", on="Tone")
+        assert annotate.verdict() == "pass"
+
+        authenticated_client.delete(f"/annotations/{whole}")
+        assert annotate.verdict() == "fail"
+
+    @pytest.mark.parametrize("changes", [{"resolved": True}, {"comments": "Reworded since"}])
+    def test_an_edit_that_keeps_the_verdict_does_not_outrank_a_newer_one(
+        self, authenticated_client, annotate, changes
+    ):
+        older, newer = annotate("Pass"), annotate("Fail")
+        # The app sends the verdict along with every edit.
+        body = {"status_id": annotate.statuses["Pass"], **changes}
+        before = authenticated_client.get(f"/annotations/{older}").json()
+        after = authenticated_client.put(f"/annotations/{older}", json=body).json()
+        assert after["updated_at"] == before["updated_at"]
+        assert annotate.verdict() == "fail"
+
+        # Nor does it on the next change: the newer one still counts as the latest.
+        extra = annotate("Fail", on="Tone")
+        authenticated_client.delete(f"/annotations/{extra}")
+        assert annotate.verdict() == "fail"
+
+        authenticated_client.delete(f"/annotations/{newer}")
+        assert annotate.verdict() == "pass"
+
+    def test_a_changed_verdict_decides(self, authenticated_client, annotate):
+        older, _ = annotate("Pass"), annotate("Pass")
+        fail = {"status_id": annotate.statuses["Fail"]}
+        authenticated_client.put(f"/annotations/{older}", json=fail)
+        assert annotate.verdict() == "fail"
+
+    @pytest.mark.parametrize("on", [None, "Tone", "Turn 1"])
+    def test_deleting_the_newest_brings_back_the_one_before(
+        self, authenticated_client, annotate, on
+    ):
+        older, newer = annotate("Fail", on=on), annotate("Pass", on=on)
+        assert annotate.verdict() == "pass"
+
+        authenticated_client.delete(f"/annotations/{newer}")
+        assert annotate.verdict() == "fail"
+
+        authenticated_client.delete(f"/annotations/{older}")
+        assert annotate.verdict() == "pass"
+
+    def test_a_tuning_case_made_from_an_older_one_changes_nothing(self, test_db, annotate):
+        older, _ = annotate("Pass"), annotate("Fail")
+        test_db.expire_all()
+        annotation = test_db.get(Annotation, uuid.UUID(older))
+        before = annotation.updated_at
+        annotation_crud.add_tuning_case_reference(test_db, annotation, uuid.uuid4(), uuid.uuid4())
+        test_db.commit()
+        test_db.refresh(annotation)
+        assert annotation.updated_at == before
+        assert annotation.attributes["tuning_cases"]
 
 
 @pytest.mark.integration

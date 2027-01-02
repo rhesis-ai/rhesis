@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app import models
 from rhesis.backend.app.services.annotation_override import test_result as _test_result
 from rhesis.backend.app.services.annotation_override import trace as _trace
+from rhesis.backend.app.utils.query_utils import include
 
 
 def _writer(parent):
@@ -56,6 +57,7 @@ def revert_override(
 
     replacement = (
         db.query(models.Annotation)
+        .options(include(models.Annotation.status))
         .filter(
             models.Annotation.entity_type == type(parent).__name__,
             models.Annotation.entity_id == parent.id,
@@ -66,10 +68,11 @@ def revert_override(
             # A comment without a verdict overrides nothing, as on re-evaluation.
             models.Annotation.status_id.isnot(None),
         )
-        .order_by(models.Annotation.updated_at.desc())
+        .order_by(models.Annotation.updated_at.desc(), models.Annotation.id.desc())
         .first()
     )
 
-    writer.revert_override(
-        db, parent, target_type, target_reference, str(deleted_annotation_id), replacement
-    )
+    if replacement:
+        apply_override(db, parent, replacement)
+    else:
+        writer.revert_override(parent, target_type, target_reference, str(deleted_annotation_id))
