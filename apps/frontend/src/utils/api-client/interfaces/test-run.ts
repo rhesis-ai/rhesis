@@ -16,6 +16,8 @@ export interface TestRunAttributes {
   version_info_source?: VersionInfoSource;
   /** Metrics the run judged on none of its tests, and why. */
   left_out_metrics?: LeftOutMetric[];
+  /** How often each test played; absent when once. */
+  repeats?: number;
   [key: string]: unknown;
 }
 

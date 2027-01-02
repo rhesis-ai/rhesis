@@ -632,6 +632,9 @@ The response includes `test_run_id` and `task_id`. Poll `get_job_status` with `t
 - `endpoint_id` (required, path parameter) — UUID of the target endpoint
 - `tests_tagged` — tag names; only the set's tests carrying any of them run. Omit to run every
   test. `list_test_set_test_tags` shows which tags the set's tests carry.
+- `execution_options` — `{execution_mode, repeats}`. `repeats` plays each test 1 to 10 times
+  (default 1); use 3 for runs to compare. Each time counts as a test execution.
+  Not with `reference_test_run_id`.
 
 ### `execute_test_set_batch`
 Run several test sets against one endpoint at once: one run per set, and per experiment version

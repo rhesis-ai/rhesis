@@ -8,6 +8,7 @@ import {
   InputLabel,
   MenuItem,
   Select,
+  Slider,
   Switch,
   Typography,
 } from '@mui/material';
@@ -16,6 +17,7 @@ import {
   CallSplit as CallSplitIcon,
 } from '@mui/icons-material';
 import { drawerOutlinedFieldSx } from '@/components/common/drawerFormFieldSx';
+import { MAX_RUN_REPEATS, repeatsLabel } from '@/constants/test-runs';
 import { EXECUTION_MODE } from './run-drawer-types';
 
 const EXECUTION_MODE_OPTIONS = [
@@ -30,6 +32,51 @@ const EXECUTION_MODE_OPTIONS = [
     caption: 'Tests run one after another, better for rate-limited endpoints',
   },
 ];
+
+export function RepeatsField({
+  value,
+  onChange,
+}: {
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  const id = React.useId();
+  return (
+    <Box>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}>
+        <Typography id={id} variant="body1">
+          Play each test
+        </Typography>
+        <Typography variant="body1" aria-hidden>
+          {repeatsLabel(value)}
+        </Typography>
+      </Box>
+      {/* Inset by the thumb's radius, so it stays inside the drawer at both ends. */}
+      <Box sx={{ px: 1.25 }}>
+        <Slider
+          aria-labelledby={id}
+          slotProps={{ input: { 'aria-describedby': `${id}-help` } }}
+          getAriaValueText={repeatsLabel}
+          value={value}
+          onChange={(_event, next) => onChange(next as number)}
+          min={1}
+          max={MAX_RUN_REPEATS}
+          step={1}
+          marks
+        />
+      </Box>
+      <Typography
+        id={`${id}-help`}
+        variant="caption"
+        color="text.secondary"
+        component="p"
+      >
+        An agent can answer differently each time. 3 times makes runs easier to
+        compare. Each time counts as a test execution.
+      </Typography>
+    </Box>
+  );
+}
 
 export function ExecutionModeField({
   value,

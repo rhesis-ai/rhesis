@@ -207,14 +207,14 @@ const rerunConfig = {
   testRunId: 'run-1',
 };
 
-function renderRunDrawer() {
+function renderRunDrawer(originalAttributes?: { repeats?: number }) {
   return render(
     <RunDrawer
       open
       onClose={jest.fn()}
       onSuccess={jest.fn()}
       mode="rerunTestRun"
-      data={rerunConfig}
+      data={{ ...rerunConfig, originalAttributes }}
     />
   );
 }
@@ -298,6 +298,19 @@ describe('RunDrawer quota gate', () => {
     // Let the fetched count land, so the gate is judging 20 tests, not 1.
     await act(async () => {});
     expect(screen.getByRole('button', { name: /re-run tests/i })).toBeEnabled();
+  });
+
+  it('counts a test once for each time it plays', async () => {
+    mockTestSetTestCount = 20;
+    mockExecutionUsage(usageItem(50, 100));
+    renderRunDrawer({ repeats: 3 });
+
+    expect(
+      await screen.findByText(/This needs 60 .+ has 50 left/)
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('footer-summary')).toHaveTextContent(
+      '1 run · 20 tests · 3 times each'
+    );
   });
 });
 
@@ -423,7 +436,7 @@ describe('RunDrawer sections', () => {
     const moreOptions = screen.getByRole('button', { name: /more options/i });
     expect(moreOptions).toHaveAttribute('aria-expanded', 'false');
     expect(
-      within(moreOptions).getByText('Parallel · preflight on')
+      within(moreOptions).getByText('Each test once · Parallel · preflight on')
     ).toBeInTheDocument();
 
     fireEvent.click(moreOptions);
@@ -867,6 +880,27 @@ describe('RunDrawer preflight', () => {
 
     expect(screen.getByRole('button', { name: 'Checking…' })).toBeDisabled();
     expect(mockExecuteBatchedTestRuns).not.toHaveBeenCalled();
+  });
+
+  it('plays each test as often as chosen', async () => {
+    renderRunDrawer({ repeats: 2 });
+    fireEvent.click(screen.getByRole('button', { name: /more options/i }));
+    const slider = screen.getByRole('slider', { name: 'Play each test' });
+    expect(slider).toHaveAttribute('aria-valuetext', '2 times');
+    expect(slider).toHaveAccessibleDescription(/counts as a test execution/);
+    fireEvent.change(slider, { target: { value: 3 } });
+    expect(slider).toHaveAttribute('aria-valuetext', '3 times');
+    fireEvent.click(screen.getByRole('button', { name: /re-run tests/i }));
+    await waitFor(() => expect(mockRunPreflightChecks).toHaveBeenCalled());
+    complete({ summary: 'passed' });
+
+    await waitFor(() =>
+      expect(mockExecuteBatchedTestRuns).toHaveBeenCalledWith(
+        expect.objectContaining({
+          baseAttributes: expect.objectContaining({ repeats: 3 }),
+        })
+      )
+    );
   });
 
   it('runs straight away when every check passes', async () => {

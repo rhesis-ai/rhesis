@@ -6,7 +6,7 @@ import { SectionCard } from '@/components/common/SectionCard';
 import SettingRow from '@/components/common/SettingRow';
 import { useModelName } from '@/hooks/useModelName';
 import { METRICS_SOURCE_LABEL } from '@/constants/test-run-batches';
-import { executionModeLabel } from '@/constants/test-runs';
+import { executionModeLabel, repeatsLabel } from '@/constants/test-runs';
 import type { TestRunBatchDetail } from '@/utils/api-client/interfaces/test-run-batch';
 
 function Chips({ labels }: { labels: string[] }) {
@@ -102,6 +102,11 @@ export default function BatchConfiguration({
       </SettingRow>
       <SettingRow label="Evaluation model">
         <Typography variant="body2">{evaluationModel}</Typography>
+      </SettingRow>
+      <SettingRow label="Each test plays">
+        <Typography variant="body2">
+          {repeatsLabel(settings.repeats)}
+        </Typography>
       </SettingRow>
       <SettingRow label="Execution mode">
         <Typography variant="body2">

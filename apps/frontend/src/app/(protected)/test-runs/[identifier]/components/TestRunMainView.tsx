@@ -706,6 +706,7 @@ export default function TestRunMainView({
             // The run's own record: a schedule's configuration may have changed since.
             tests_tagged: runTestsTagged(testRun),
             tests_tagged_match: runTestsTaggedMatch(testRun),
+            repeats: testRun.attributes?.repeats,
           },
         }}
         onSuccess={handleRerunSuccess}
