@@ -403,8 +403,8 @@ and the next branch has a run to compare with.
   tests changed. Say "from 70% to 97%, outside the noise of plus or minus
   6 points".
 - `not_distinguishable`: the difference could be noise. Say so; don't call it a win. `Runs
-  needed` says what would settle it: more repeats, or more tests. The more metrics a file has, the
-  more tests must move together: 6 for one metric, 8 for four.
+  needed` says what would settle it: more repeats, or more tests. At least 6 tests must move the
+  same way, and more when a file has several metrics that move on different tests.
 - `Held-out tests`: `worse` while the other tests are `better` means the change fits the tests you
   see and not the agent's job. Don't call it a win; look for a more general fix.
   `not_distinguishable` there is common, as they are few: compare the last run with the first one,
