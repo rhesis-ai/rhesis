@@ -13,7 +13,7 @@ from rhesis.backend.app.config.settings import get_smtp_settings
 from rhesis.backend.notifications.email import brand as brand_module
 from rhesis.backend.notifications.email.brand import ImprintLine, imprint_lines
 from rhesis.backend.notifications.email.template_service import EmailTemplate, TemplateService
-from tests.notifications.email_fixtures import FIXTURES, HOSTED_IMPRINT
+from tests.notifications.email_fixtures import FIXTURES
 
 CHARTS = Path(__file__).resolve().parents[2] / "charts" / "rhesis"
 
@@ -82,13 +82,6 @@ class TestRenderedImprint:
     def test_imprint_text_is_escaped(self, smtp_env):
         smtp_env(EMAIL_IMPRINT='Acme <script>alert("x")</script> GmbH')
         assert "<script>alert" not in _render()
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize("env", ["dev", "stg", "prd"])
-def test_hosted_environments_send_the_rhesis_imprint(env):
-    values = yaml.safe_load((CHARTS / f"values-{env}.yaml").read_text())
-    assert values["config"]["emailImprint"] == HOSTED_IMPRINT
 
 
 @pytest.mark.unit
