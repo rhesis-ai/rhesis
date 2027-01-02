@@ -26,6 +26,8 @@ logger = logging.getLogger(__name__)
 _thread_local = threading.local()
 
 
+# Starts the error for a test whose result could not be saved; recovery rounds skip these.
+SAVE_FAILED_ERROR = "Persist failed"
 # Recorded for tests stopped because the run reached its wall-clock limit.
 RUN_TIME_LIMIT_ERROR = "Run time limit reached"
 # Starts the error for a test stopped by the per-test limit; recovery rounds skip these.

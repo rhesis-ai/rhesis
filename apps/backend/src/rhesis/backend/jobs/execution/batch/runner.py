@@ -13,6 +13,13 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Union
 
+from tenacity import (
+    AsyncRetrying,
+    before_sleep_log,
+    stop_after_attempt,
+    wait_exponential,
+)
+
 from rhesis.backend.app.services.dev_run.effects import (
     ProbeTarget,
     finish_effects,
@@ -35,6 +42,7 @@ from rhesis.backend.jobs.execution.shared import (
     CALL_TIMEOUT_ERROR,
     PER_TEST_TIMEOUT_ERROR,
     RUN_TIME_LIMIT_ERROR,
+    SAVE_FAILED_ERROR,
 )
 from rhesis.backend.jobs.revocation import revoked_event
 from rhesis.sdk.models.base import ModelCallRefused
@@ -52,6 +60,11 @@ _MAX_UNTHROTTLED_FAILURE_EMITS = 20
 # How a per-test status reads in the activity log. "endpoint_error" would otherwise
 # surface as a bare enum value to someone reading the Jobs page.
 _NARRATED_STATUS_WORDING = {"endpoint_error": "endpoint error"}
+
+# A failed save is retried by itself: the endpoint and the judges already did their work.
+# The waits add up to 31 seconds, to outlast a short database outage.
+_SAVE_ATTEMPTS = 6
+_SAVE_RETRY_WAIT = 1.0
 
 
 @dataclass
@@ -157,6 +170,7 @@ def _is_retriable_failure(result: Dict[str, Any]) -> bool:
     - ``succeeded``  — already done
     - Timeout        — the endpoint was too slow; a retry will likely timeout again
     - Missing data   — pre-fetch issue, won't resolve on retry
+    - Failed save    — saving was already retried; the test itself went fine
     - Rejections the target issued itself (4xx, bad endpoint config) — see below
     """
     if result.get("status") != "failed":
@@ -188,6 +202,7 @@ def _is_retriable_failure(result: Dict[str, Any]) -> bool:
             CALL_TIMEOUT_ERROR,
             "Test data not pre-fetched",
             RUN_TIME_LIMIT_ERROR,
+            SAVE_FAILED_ERROR,
         )
     ):
         return False
@@ -371,7 +386,7 @@ async def run_batch(
 
     After the main pass, up to ``ctx.recovery_rounds`` additional passes are run
     for tests whose failure looks transient (network errors, unexpected
-    exceptions, persist failures).  Timeouts and cancellations are not retried.
+    exceptions).  Timeouts, cancellations and failed saves are not retried.
 
     No progress callback: progress is written with each result (see
     ``_run_gather``), and the caller reports the final count once the batch
@@ -527,6 +542,15 @@ async def _persist_to_completion(persist: Any, *args: Any) -> None:
         raise
 
 
+async def _save_with_retry(ctx: ExecutionContext, *args: Any) -> None:
+    await AsyncRetrying(
+        stop=stop_after_attempt(_SAVE_ATTEMPTS),
+        wait=wait_exponential(multiplier=_SAVE_RETRY_WAIT),
+        before_sleep=before_sleep_log(logger, logging.WARNING),
+        reraise=True,
+    )(_save_result, ctx, *args)
+
+
 async def _save_result(ctx: ExecutionContext, *args: Any) -> None:
     """Save a finished test: on the batch's writer, else on a session of its own."""
     if ctx.result_writer is not None:
@@ -630,7 +654,7 @@ async def _score_and_save(
 
     done: Dict[str, Any] = {"test_id": test_id, "execution_time": output.execution_time}
     try:
-        await _save_result(
+        await _save_with_retry(
             ctx,
             test_id,
             test,
@@ -642,7 +666,7 @@ async def _score_and_save(
         )
     except Exception as e:
         logger.error(f"[BATCH] Persist failed for {test_id}: {e}", exc_info=True)
-        return {**done, "status": "failed", "error": f"Persist failed: {e}"}
+        return {**done, "status": "failed", "error": f"{SAVE_FAILED_ERROR}: {e}"}
     # A cancel during the save skips this. Saving the traces again is harmless: stored spans
     # are left alone.
     ctx.unsaved_traces.pop(test_id, None)

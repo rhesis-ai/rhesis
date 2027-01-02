@@ -6,6 +6,7 @@ counter in the same transaction, and signals conversation completion for
 multi-turn tests. Runs on the result writer's shared session, or a session of its own.
 """
 
+import copy
 import logging
 from contextlib import nullcontext
 from typing import Any, Dict, Optional
@@ -98,7 +99,8 @@ def _write(
             user_id=ctx.user_id,
             execution_time=execution_time,
             metrics_results=metrics_results,
-            processed_result=output,
+            # Copied: saving moves files out of it, and a failed save is tried again.
+            processed_result=copy.deepcopy(output),
             metadata=metadata,
             trial_index=ctx.trial_index,
         )

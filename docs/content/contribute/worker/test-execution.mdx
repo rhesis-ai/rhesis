@@ -27,7 +27,8 @@ save           write the result and its traces`}
 - **`score`** builds the trace the metrics read and calls the metric evaluator once for all of them.
   Penelope judges a live conversation's goal, so that result comes with the output. A re-score judges
   the goal with the other metrics.
-- **save** writes the result, its metrics and its traces in one transaction.
+- **save** writes the result, its metrics and its traces. If that fails, only the save is tried again,
+  not the test.
 
 `POST /tests/execute` runs one test through `get_output` and `score` and returns the result without
 saving it.
