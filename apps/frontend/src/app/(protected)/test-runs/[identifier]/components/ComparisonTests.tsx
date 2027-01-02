@@ -17,10 +17,13 @@ import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { SearchPill } from '@/components/common/SearchPill';
 import StatusChip from '@/components/common/StatusChip';
-import { applicableMetrics, STATUS_LABEL } from '@/constants/outcomes';
+import { applicableMetrics } from '@/constants/outcomes';
 import { BORDER_RADIUS } from '@/styles/theme';
 import type { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
-import { getEffectiveTestResultStatus } from '@/utils/test-result-status';
+import {
+  getEffectiveTestResultStatus,
+  getTestResultLabel,
+} from '@/utils/test-result-status';
 import type {
   ComparisonTest,
   RunsOfTest,
@@ -63,13 +66,12 @@ const GROUPS: {
   },
 ];
 
-const statusLabel = (result: TestResultDetail) =>
-  STATUS_LABEL[getEffectiveTestResultStatus(result)];
-
 /** "2 of 3", or "Error" when nothing passed or failed. */
 const outcomeOf = (runs?: RunsOfTest, result?: TestResultDetail) => {
   if (!runs || !result) return '—';
-  return runs.total ? `${runs.passed} of ${runs.total}` : statusLabel(result);
+  return runs.total
+    ? `${runs.passed} of ${runs.total}`
+    : getTestResultLabel(result);
 };
 
 const countsOf = ({ passed, total, other }: RunsOfTest) =>
@@ -118,7 +120,7 @@ function Side({
         {result && (
           <StatusChip
             status={getEffectiveTestResultStatus(result)}
-            label={statusLabel(result)}
+            label={getTestResultLabel(result)}
             size="small"
             variant="filled"
           />

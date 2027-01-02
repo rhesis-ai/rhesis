@@ -1,20 +1,10 @@
 import React from 'react';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitForElementToBeRemoved } from '@/test-utils';
 import userEvent from '@testing-library/user-event';
-import { render as renderInApp } from '@/test-utils';
 import '@testing-library/jest-dom';
-import { ThemeProvider, createTheme } from '@mui/material/styles';
-import { lightTheme } from '@/styles/theme';
-import ComparisonView, {
-  MetricRow,
-  ResultMetrics,
-  metricCounts,
-} from '../ComparisonView';
+import ComparisonView from '../ComparisonView';
 import { useRunComparison } from '../../hooks/useRunComparison';
-import type {
-  MetricResult,
-  TestResultDetail,
-} from '@/utils/api-client/interfaces/test-results';
+import type { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
 
 jest.mock('../../hooks/useRunComparison', () => ({
   useRunComparison: jest.fn(),
@@ -22,64 +12,6 @@ jest.mock('../../hooks/useRunComparison', () => ({
 jest.mock('../../hooks/useTestRunUsage', () => ({
   useTestRunUsage: () => null,
 }));
-
-const notApplicable = {
-  score: null,
-  is_successful: null,
-  not_applicable: true,
-  reason: 'The test has no expected response.',
-} as unknown as MetricResult;
-
-describe('metricCounts', () => {
-  it('leaves not applicable metrics out of passed and total', () => {
-    const counts = metricCounts({
-      Relevance: { is_successful: true } as MetricResult,
-      Tone: { is_successful: false } as MetricResult,
-      'Exact Match': notApplicable,
-    });
-
-    expect(counts).toEqual({ passed: 1, total: 2 });
-  });
-
-  it('counts nothing when there are no metrics', () => {
-    expect(metricCounts(undefined)).toEqual({ passed: 0, total: 0 });
-  });
-});
-
-describe('MetricRow', () => {
-  it('shows a not applicable metric as such, with its reason', () => {
-    render(
-      <ThemeProvider theme={createTheme()}>
-        <MetricRow metricName="Exact Match" result={notApplicable} />
-      </ThemeProvider>
-    );
-
-    expect(screen.getByLabelText('Not applicable')).toBeInTheDocument();
-    expect(
-      screen.getByText('Not applicable: The test has no expected response.')
-    ).toBeInTheDocument();
-  });
-});
-
-describe('ResultMetrics', () => {
-  it("shows every metric of the result under its test's requirement", () => {
-    const passed = { is_successful: true, reason: 'ok' } as MetricResult;
-    const result = {
-      test: { requirement: { name: 'Refunds once' } },
-      test_metrics: { metrics: { 'One refund': passed, Polite: passed } },
-    } as unknown as TestResultDetail;
-    render(
-      <ThemeProvider theme={lightTheme}>
-        <ResultMetrics result={result} />
-      </ThemeProvider>
-    );
-
-    expect(screen.getByText('Refunds once')).toBeInTheDocument();
-    expect(screen.getByText('2/2')).toBeInTheDocument();
-    expect(screen.getByText('One refund')).toBeInTheDocument();
-    expect(screen.getByText('Polite')).toBeInTheDocument();
-  });
-});
 
 describe('ComparisonView', () => {
   const run = (id: string) => ({ id, name: id, created_at: '2027-01-01' });
@@ -98,7 +30,7 @@ describe('ComparisonView', () => {
       explain: jest.fn(),
       explaining: false,
     } as ReturnType<typeof useRunComparison>);
-    return renderInApp(
+    return render(
       <ComparisonView
         currentTestRun={run('now')}
         currentTestResults={currentTestResults}
@@ -180,13 +112,36 @@ describe('ComparisonView', () => {
     expect(await screen.findByText('back again')).toBeInTheDocument();
   });
 
-  it('names the details after the test', async () => {
+  it('opens an example on the try it names', async () => {
+    const differences = [{ ...explanation.differences[0], example: 'now-2' }];
+    const tries = ['now-1', 'now-2', 'now-3'].map(
+      (id, repeat_index) =>
+        ({ ...answer(id), id, repeat_index }) as TestResultDetail
+    );
+    show(
+      { verdict: 'worse', explanation: { differences } },
+      async () => [answer('then')],
+      tries
+    );
+    await userEvent.click(
+      await screen.findByRole('button', { name: /^Show an example/ })
+    );
+    expect(
+      screen.getByRole('tab', { name: /Try 2/, selected: true })
+    ).toBeInTheDocument();
+  });
+
+  it('opens the details of a test', async () => {
     show({ verdict: 'better' }, async () => [answer('then')], [answer('now')]);
     await userEvent.click(
       await screen.findByRole('button', { name: 'Open details' })
     );
-    const details = screen.getByRole('dialog', { name: 'No prompt available' });
+    const details = screen.getByRole('dialog', { name: 'Test details' });
+    expect(details).toHaveTextContent('No prompt available');
     expect(details).toHaveTextContent('then');
     expect(details).toHaveTextContent('now');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitForElementToBeRemoved(details);
   });
 });

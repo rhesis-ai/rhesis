@@ -82,6 +82,21 @@ describe('buildComparisonTests', () => {
   });
 });
 
+it('keeps every try of both sides, in the order they ran', () => {
+  const late = { ...result('a', true), repeat_index: 1 };
+  const early = { ...result('a', false), repeat_index: 0 };
+  const [test] = buildComparisonTests([late, early], repeat('a', true));
+  expect(test.currentResults.map(r => r.id)).toEqual([early.id, late.id]);
+  expect(test.baselineResults).toHaveLength(1);
+});
+
+it('orders old tries, which have no number, by when they ran', () => {
+  const late = { ...result('a', true), created_at: '2027-01-02' };
+  const early = { ...result('a', true), created_at: '2027-01-01' };
+  const [test] = buildComparisonTests([late, early], []);
+  expect(test.currentResults.map(r => r.id)).toEqual([early.id, late.id]);
+});
+
 describe('results without a pass or fail', () => {
   it('leaves errors out of the counts, as the verdict does', () => {
     const [test] = buildComparisonTests(
@@ -134,7 +149,7 @@ describe('exampleOf', () => {
     const current = repeat('a', true, false, false);
     const tests = buildComparisonTests(current, baseline);
 
-    const example = exampleOf(current[1].id, tests, current, baseline);
+    const example = exampleOf(current[1].id, tests);
 
     expect(example?.current.id).toBe(current[1].id);
     expect(example?.baseline?.id).toBe(baseline[1].id);
@@ -142,6 +157,6 @@ describe('exampleOf', () => {
   });
 
   it('is nothing for a result that is not in the run', () => {
-    expect(exampleOf('gone', [], [], [])).toBeUndefined();
+    expect(exampleOf('gone', [])).toBeUndefined();
   });
 });

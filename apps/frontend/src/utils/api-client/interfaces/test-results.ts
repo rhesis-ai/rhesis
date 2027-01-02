@@ -264,6 +264,8 @@ export interface TestResultBase {
   verdict: Verdict | null;
   test_metrics?: TestMetrics;
   test_output?: TestOutput;
+  /** Which try of the test within its run, from 0. */
+  repeat_index?: number;
 }
 
 export type TestResultCreate = TestResultBase;

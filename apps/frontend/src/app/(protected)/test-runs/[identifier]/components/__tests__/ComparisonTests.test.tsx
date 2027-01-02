@@ -43,6 +43,8 @@ const test_ = (prompt: string, change?: TestChange): ComparisonTest => ({
     `new ${prompt}`,
     change === 'regressed' ? 'No price given' : undefined
   ),
+  currentResults: [],
+  baselineResults: [],
   currentRuns: { passed: change === 'regressed' ? 0 : 3, total: 3, other: 0 },
 });
 
