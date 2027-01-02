@@ -2,222 +2,79 @@ import { CodeBlock } from '@/components/CodeBlock'
 
 # Test Execution System
 
-Tests run against endpoints through executors selected by test type, coordinated by an async batch
-engine. This page covers the executor architecture; for single-turn vs. multi-turn tests see
-[Test Types](/contribute/worker/test-types), and for parallel vs. sequential runs see
-[Execution Modes](/contribute/worker/execution-modes).
+A test run is one Celery task. It loads everything the run needs, then runs the tests on one event
+loop. Every test goes through the same steps, whatever its type and the run's mode. For single-turn
+vs. multi-turn tests see [Test Types](/contribute/worker/test-types), and for parallel vs. sequential
+runs see [Execution Modes](/contribute/worker/execution-modes).
 
-## Architecture
-
-A factory routes each test to an executor based on its type:
+## The steps of a test
 
 <CodeBlock language="text" isTerminal={false}>
-{`Test → Factory → Executor → Results
-         ↓
-    SingleTurnExecutor (traditional tests)
-    MultiTurnExecutor (Penelope-based)
-    [Future: ImageTestExecutor, etc.]`}
-</CodeBlock>
-
-### Key Components
-
-1. **Test Execution Entry Point** (`test_execution.py`)
-   - Main `execute_test()` function
-   - Routes to appropriate executor via factory pattern
-   - Maintains backward compatibility
-
-2. **Executors** (`executors/`)
-   - `BaseTestExecutor` - Abstract base class
-   - `SingleTurnTestExecutor` - Traditional request/response tests
-   - `MultiTurnTestExecutor` - Agentic multi-turn tests using Penelope
-   - `factory.py` - Routing logic based on test type
-
-3. **Shared Utilities** (`executors/shared.py`)
-   - Common helper functions
-   - Data retrieval and validation
-   - Result storage
-
-## Test Flow
-
-### Standard Execution Flow
-
-<CodeBlock language="text" isTerminal={false}>
-{`Test Configuration
+{`prepare_test   load its files and its evaluation contract
     ↓
-Retrieve Test
+get_output     call the endpoint, hold the conversation, or replay a stored output
     ↓
-Determine Test Type
+score          evaluate the metrics
     ↓
-    ├─→ Single-Turn → SingleTurnExecutor
-    │
-    └─→ Multi-Turn → MultiTurnExecutor
-    ↓
-Store Results
-    ↓
-Return Summary`}
+save           write the result and its traces`}
 </CodeBlock>
 
-### Parallel vs Sequential
+- **`prepare_test`** runs while the test queues for the endpoint, so tests keep their order. What it
+  loads is kept for the run's repeats.
+- **`get_output`** is the only step that depends on the test's type. It returns a `TestOutput` with
+  the response, the traces, how long it took, and whether it can be scored. An endpoint's rejection
+  and a conversation that stopped early are saved as errors and not scored.
+- **`score`** builds the trace the metrics read and calls the metric evaluator once for all of them.
+  Penelope judges a live conversation's goal, so that result comes with the output. A re-score judges
+  the goal with the other metrics.
+- **save** writes the result, its metrics and its traces in one transaction.
 
-Test configurations can execute multiple tests in two modes:
+`POST /tests/execute` runs one test through `get_output` and `score` and returns the result without
+saving it.
 
-- **Parallel** (default): one Celery task runs an internal async batch engine
-- **Sequential**: tests run one after another
+## Limits
 
-See [Execution Modes](/contribute/worker/execution-modes) for details.
+Each step has its own limit, so slow judges don't leave the endpoint idle:
 
-## Executor Pattern
+| Limit | Value |
+| ----- | ----- |
+| Tests calling the endpoint | `batch_concurrency`, by default `10`. A sequential run has `1`. |
+| Tests being prepared, and tests being scored | the same, but at least `5` |
+| Outputs not saved yet | twice the scoring limit. Beyond it, a test keeps its endpoint slot and the endpoint waits. |
 
-### Creating an Executor
+Getting an output has a time limit per test, `per_test_timeout`: the endpoint's timeout plus 300
+seconds, and at least `1800`. Tests that failed for a temporary reason run again in one recovery
+round. Cancelling a run stops its tests at once, also in the middle of a call (`jobs/revocation.py`).
 
-All executors must implement the `BaseTestExecutor` interface:
+## Adding a test type
 
-<CodeBlock language="python" filename="custom_executor.py" isTerminal={false}>
-{`from rhesis.backend.jobs.execution.executors.base import BaseTestExecutor
+1. Add it to `TestType` in `app/constants.py`.
+2. Return a `TestOutput` for it from `get_output` in `batch/invocation.py`.
+3. Build its trace and expectations for `score` in `batch/evaluation.py`.
 
-class CustomTestExecutor(BaseTestExecutor):
-    def execute(
-        self,
-        db: Session,
-        test_config_id: str,
-        test_run_id: str,
-        test_id: str,
-        endpoint_id: str,
-        organization_id: Optional[str] = None,
-        user_id: Optional[str] = None,
-        model: Optional[Any] = None,
-    ) -> Dict[str, Any]:
-        # Your execution logic here
-        return {
-            "test_id": test_id,
-            "execution_time": execution_time_ms,
-            "metrics": metrics_dict,
-        }`}
-</CodeBlock>
-
-### Return Format
-
-All executors must return a dictionary with:
-
-- `test_id` (str): The test identifier
-- `execution_time` (float): Execution time in milliseconds
-- `metrics` (Dict[str, Any]): Metric evaluation results
-
-## Usage Examples
-
-### Running a Test
-
-<CodeBlock language="python" filename="run_test.py" isTerminal={false}>
-{`from rhesis.backend.jobs.execution.test_execution import execute_test
-
-# Execute test (automatically routes to correct executor)
-result = execute_test(
-    db=db,
-    test_config_id="config-uuid",
-    test_run_id="run-uuid",
-    test_id="test-uuid",
-    endpoint_id="endpoint-uuid",
-    organization_id="org-uuid",
-    user_id="user-uuid"
-)
-
-print(f"Execution time: {result['execution_time']}ms")
-print(f"Metrics: {result['metrics']}")`}
-</CodeBlock>
-
-### Using Executors Directly
-
-<CodeBlock language="python" filename="direct_executor.py" isTerminal={false}>
-{`from rhesis.backend.jobs.execution.executors import (
-    create_executor,
-    SingleTurnTestExecutor,
-    MultiTurnTestExecutor,
-)
-
-# Get test and create appropriate executor
-test = get_test(db, test_id)
-executor = create_executor(test)
-
-# Or use a specific executor directly
-executor = MultiTurnTestExecutor()
-result = executor.execute(db, test_config_id, ...)`}
-</CodeBlock>
-
-## Extending the System
-
-### Adding a New Test Type
-
-1. **Create the Executor**
-
-<CodeBlock language="python" filename="executors/image_test_executor.py" isTerminal={false}>
-{`# executors/image_test_executor.py
-from rhesis.backend.jobs.execution.executors.base import BaseTestExecutor
-
-class ImageTestExecutor(BaseTestExecutor):
-    def execute(self, ...):
-        # Image-specific test logic
-        pass`}
-</CodeBlock>
-
-2. **Update the Factory**
-
-<CodeBlock language="python" filename="executors/factory.py" isTerminal={false}>
-{`# executors/factory.py
-def create_executor(test: Test) -> BaseTestExecutor:
-    test_type = get_test_type(test)
-
-    if test_type == TestType.IMAGE:
-        from .image_test_executor import ImageTestExecutor
-        return ImageTestExecutor()
-    elif test_type == TestType.MULTI_TURN:
-        # ...existing code`}
-</CodeBlock>
-
-3. **Add Test Type Enum**
-
-<CodeBlock language="python" filename="jobs/enums.py" isTerminal={false}>
-{`# jobs/enums.py
-class TestType(str, Enum):
-    SINGLE_TURN = "Single-Turn"
-    MULTI_TURN = "Multi-Turn"
-    IMAGE = "Image"  # New type`}
-</CodeBlock>
-
-## Async Batch Engine
-
-The parallel path uses an internal async batch runner rather than Celery chord fan-out:
-
-- `execute_test_configuration` creates a single worker task per test run
-- `execute_tests_as_batch` prefetches execution context and runs `run_batch(...)`
-- `run_batch` runs each test as an `asyncio` task with semaphore-limited concurrency
-- cancellation is cooperative via Celery revoke checks and task cancellation
-- per-test timeout defaults to `1800` seconds (30 minutes); batch concurrency defaults to `10`
+Limits, recovery, cancellation, saving and progress need no change.
 
 ## Module Location
 
-The test execution code is located in the backend repository but is primarily executed by workers:
-
 <CodeBlock language="text" isTerminal={false}>
 {`apps/backend/src/rhesis/backend/jobs/execution/
-├── executors/
-│   ├── __init__.py
-│   ├── base.py                    # BaseTestExecutor ABC
-│   ├── data.py                    # Data retrieval utilities
-│   ├── metrics.py                 # Metrics processing
-│   ├── results.py                 # Result storage
-│   ├── runners.py                 # Core execution logic (shared)
-│   ├── single_turn.py             # Single-turn executor
-│   ├── multi_turn.py              # Multi-turn executor (Penelope)
-│   └── factory.py                 # Routing logic
-├── test_execution.py              # Main entry point
-├── modes.py                       # Execution mode utilities
-├── orchestration.py               # Task orchestration
-├── batch/                         # Async batch execution engine
+├── orchestration.py               # Picks the tests and the mode
+├── batch/
 │   ├── __init__.py                # execute_tests_as_batch
-│   ├── context.py                 # prefetch + ExecutionContext
-│   └── runner.py                  # run_batch + cancellation watchdog
-├── sequential.py                  # Sequential execution
-└── penelope_target.py             # Backend target for Penelope`}
+│   ├── context.py                 # What the run needs, loaded first
+│   ├── runner.py                  # Limits, recovery, cancellation, one test's steps
+│   ├── invocation.py              # prepare_test and get_output
+│   ├── evaluation.py              # score
+│   ├── persist.py                 # Saves one test
+│   ├── writer.py                  # The run's database writer
+│   └── retry.py                   # Retries of temporary endpoint failures
+├── executors/
+│   ├── data.py                    # Reads a test and its metrics
+│   ├── metrics.py                 # Metric configs and the status they add up to
+│   └── results.py                 # Creates the result row
+├── evaluation.py                  # The traces metrics judge
+├── modes.py                       # Execution mode and test type
+└── penelope_target.py             # The endpoint, as Penelope calls it`}
 </CodeBlock>
 
 ## Related Documentation

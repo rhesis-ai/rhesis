@@ -48,19 +48,6 @@ Ensure that:
 2. The `organization_id` and `user_id` are correctly passed to the task
 3. The tenant context is explicitly set at the beginning of database operations
 
-The `execute_single_test` task in `jobs/execution/batch/runner.py` includes defensive coding to handle such issues:
-
-<CodeBlock language="python" isTerminal={false}>
-{`# Access context from task request - task headers take precedence over kwargs
-task = self.request
-request_user_id = getattr(task, 'user_id', None)
-request_org_id = getattr(task, 'organization_id', None)
-
-# Use passed parameters if available, otherwise use request context
-user_id = user_id or request_user_id
-organization_id = organization_id or request_org_id`}
-</CodeBlock>
-
 ## Common Worker Errors
 
 ### Error: No connection to broker

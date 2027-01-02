@@ -20,7 +20,7 @@ mode and the fastest.
     ↓
 Single Celery Task (execute_test_configuration)
     ↓
-Async Batch Engine (semaphore-gated)
+Async Batch Engine
     ├─→ coroutine: Test A
     ├─→ coroutine: Test B
     └─→ coroutine: Test C
@@ -29,7 +29,7 @@ Collect Results`}
 </CodeBlock>
 
 - Tests are executed asynchronously within a single worker task
-- Concurrency is managed internally using an asyncio batch runner and semaphore limits
+- Calling the endpoint and scoring have [limits of their own](/contribute/worker/test-execution#limits)
 - Results are collected after the entire batch completes
 
 ### Use Cases
@@ -71,26 +71,20 @@ Or explicitly set:
 
 ### Description
 
-Tests are executed one after another in sequence. Each test must complete before the next one starts.
+The endpoint gets one test at a time. Each test has its answer before the next one starts.
 
 ### How It Works
 
 <CodeBlock language="text" isTerminal={false}>
-{`Test Configuration
-    ↓
-Test 1
-    ↓
-Test 2
-    ↓
-Test 3
-    ↓
-Collect Results`}
+{`Endpoint    Test 1 → Test 2 → Test 3
+Scoring              Test 1 → Test 2 → Test 3
+                                       ↓
+                              Collect Results`}
 </CodeBlock>
 
-- Tests execute in order
-- One test at a time
-- No concurrent load on endpoint
-- Predictable execution pattern
+- Same batch engine as a parallel run, with one endpoint slot
+- No concurrent load on the endpoint
+- Up to 5 tests are scored in the background while the next one runs
 
 ### Use Cases
 
@@ -110,20 +104,6 @@ Set in test configuration attributes:
     attributes={
         "execution_mode": "Sequential"
     }
-)`}
-</CodeBlock>
-
-Or programmatically:
-
-<CodeBlock language="python" filename="set_execution_mode.py" isTerminal={false}>
-{`from rhesis.backend.jobs.execution.modes import set_execution_mode
-from rhesis.backend.jobs.enums import ExecutionMode
-
-success = set_execution_mode(
-    db=db,
-    test_config_id=test_config.id,
-    execution_mode=ExecutionMode.SEQUENTIAL,
-    organization_id=org_id
 )`}
 </CodeBlock>
 
@@ -158,49 +138,15 @@ Both modes use the same `collect_results` task for consistency:
 
 ### Task Orchestration
 
-#### Parallel Mode (`batch/__init__.py`)
+Both modes run through `execute_tests_as_batch` in `batch/__init__.py`: load what the run needs, run
+the tests, then start the result collection. Each test is an `asyncio` task, guarded by:
 
-Parallel mode now uses a single task with an internal async fan-out:
-
-<CodeBlock language="python" filename="batch_runner.py" isTerminal={false}>
-{`# 1) Build execution context (prefetch test + metric data)
-ctx = prefetch_execution_context(session, test_config, test_run, tests)
-
-# 2) Run all tests concurrently with a semaphore
-results = _run_async(run_batch(ctx, test_ids))
-
-# 3) Trigger standard result collection
-trigger_results_collection(test_config, str(test_run.id), results)`}
-</CodeBlock>
-
-Inside `run_batch`, each test is executed as an `asyncio` task and guarded by:
-
-- `batch_concurrency` (default `10`)
+- `batch_concurrency` (default `10`), always `1` for a sequential run
 - `per_test_timeout` (default: the endpoint's timeout plus 300 seconds, at least `1800`)
-- cooperative cancellation checks against Celery revoke state
+- cooperative cancellation: a revoke wakes the run, which stops its tests
 - one recovery pass for transient failures
 
-#### Sequential Mode (`sequential.py`)
-
-Sequential mode runs each test one-by-one in process, then triggers the same
-results collection task used by parallel mode:
-
-<CodeBlock language="python" filename="sequential.py" isTerminal={false}>
-{`results = []
-for test in tests:
-    result = asyncio.run(
-        execute_test(
-            db=session,
-            test_config_id=str(test_config.id),
-            test_run_id=str(test_run.id),
-            test_id=str(test.id),
-            endpoint_id=str(test_config.endpoint_id),
-        )
-    )
-    results.append(result)
-
-trigger_results_collection(test_config, str(test_run.id), results)`}
-</CodeBlock>
+[Test Execution System](/contribute/worker/test-execution) describes the steps of a test.
 
 ---
 
@@ -221,7 +167,7 @@ trigger_results_collection(test_config, str(test_run.id), results)`}
 
 ### Performance Comparison
 
-Example with 20 tests, 5s average test time:
+Example with 20 tests, 5s average time to answer:
 
 | Mode                 | Execution Time | Resource Usage |
 | -------------------- | -------------- | -------------- |
@@ -232,21 +178,12 @@ Example with 20 tests, 5s average test time:
 
 ## Monitoring and Debugging
 
-### Parallel Mode
-
 <CodeBlock language="bash" isTerminal={true}>
 {`# Check worker status
 celery -A rhesis.backend.worker inspect active
 
 # Monitor task progress
 celery -A rhesis.backend.worker events`}
-</CodeBlock>
-
-### Sequential Mode
-
-<CodeBlock language="bash" isTerminal={true}>
-{`# Follow sequential execution
-tail -f celery.log | grep "execute_test"`}
 </CodeBlock>
 
 ### Common Issues
