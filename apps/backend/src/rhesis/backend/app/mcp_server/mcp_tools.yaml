@@ -3881,8 +3881,10 @@ tools:
       at least 3 of them. Report that verdict as covering only those tests.
       With fewer than 3 there is never a verdict. Per metric: before, after, delta, noise (a
       change that did nothing stays within plus or minus noise 95% of the
-      time) and p. The overall verdict uses Holm's correction across
-      metrics. Also flipped tests, effect rule failures before and after,
+      time) and p. With several metrics, the first line is
+      "Passed every check", the share of repeats that passed all of them, and
+      the overall verdict judges all lines together: one metric can be
+      outside its own noise by chance. Also flipped tests, effect rule failures before and after,
       the agent's cost per conversation (with a verdict), seconds per
       conversation (before and after only, no verdict: time moves with a
       busy machine), and runs_needed: what would settle a close call. It

@@ -57,7 +57,7 @@ def test_compare_at_its_caps_is_under_1500_tokens(count, monkeypatch):
     )
     result = {"comparison_id": str(uuid.uuid4()), **result, "url": "https://app/s?c=1"}
     assert len(result["metrics"]) == compare_module.MAX_METRICS
-    assert result["more_metrics"] == 4
+    assert result["more_metrics"] == 5
     assert len(result["flipped"]["to_fail"]) <= compare_module.MAX_FLIPPED
     assert count(result) < 1500
 

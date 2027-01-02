@@ -117,28 +117,111 @@ def test_every_moved_test_agreeing_is_already_a_verdict(compare):
     assert "runs_needed" not in result
 
 
-def test_a_metric_better_only_on_its_own_says_so(monkeypatch, compare):
-    """Six tests settle one metric. With four, two more are needed, not "no metric moved"."""
-    one_metric = _side
+def _several(*passed_by_metric):
+    """One run with several metrics, and each test's repeats that passed all of them."""
+    side = _side(passed_by_metric[0])
+    for number, passed in enumerate(passed_by_metric[1:], 2):
+        side.names[f"m{number}"] = f"Metric {number}"
+        for i, count in enumerate(passed):
+            side.rates[f"m{number}"][f"test-{i}"] = [count, 3]
+    for i, counts in enumerate(zip(*passed_by_metric, strict=True)):
+        side.tests[f"test-{i}"] = [min(counts), 3]
+    return side
 
-    def four_metrics(passed):
-        side = one_metric(passed)
-        for other in ("n", "o", "p"):
-            side.names[other] = other
-            for i in range(len(passed)):
-                side.rates[other][f"test-{i}"] = [3, 3]
-        return side
 
-    monkeypatch.setitem(globals(), "_side", four_metrics)
+def test_failures_spread_over_metrics_add_up(monkeypatch, compare):
+    fine = [3] * 9
+    before = _several(fine, fine, fine)
+    after = _several([0] * 3 + [3] * 6, [3] * 3 + [0] * 3 + [3] * 3, [3] * 6 + [0] * 3)
+    monkeypatch.setitem(globals(), "_side", lambda side: side)
 
-    six, eight = compare([0] * 6, [3] * 6), compare([0] * 8, [3] * 8)
+    result = compare(before, after)
 
-    assert (six["verdict"], six["metrics"][0]["verdict"]) == ("not_distinguishable", "better")
-    assert six["runs_needed"] == (
-        f"{METRIC} is better on its own, but with 4 metrics one can move by chance. "
-        "Add tests: at least 8 have to move the same way on it."
+    first, *metrics = result["metrics"]
+    assert (result["verdict"], first["name"], first["verdict"]) == (
+        "worse",
+        "Passed every check",
+        "worse",
     )
-    assert eight["verdict"] == "better" and "runs_needed" not in eight
+    assert (first["before"], first["after"]) == (1.0, 0.0)
+    assert {m["verdict"] for m in metrics} == {"not_distinguishable"}
+    assert "the 3 metrics and the repeats that passed every one" in result["method"]
+
+
+def test_metrics_that_never_move_do_not_hide_a_change(monkeypatch, compare):
+    fine = [3] * 6
+    before, after = _several([0] * 6, fine, fine, fine), _several(fine, fine, fine, fine)
+    monkeypatch.setitem(globals(), "_side", lambda side: side)
+
+    assert compare(before, after)["verdict"] == "better"
+
+
+def _on(metric_tests, every=None):
+    """One run with each metric on its own tests: {test number: repeats passed}."""
+    side = compare_module.Side(run=models.TestRun(id=uuid.uuid4(), attributes={}), repeats=3)
+    for number, tests in enumerate(metric_tests):
+        side.names[f"m{number}"] = f"Metric {number}"
+        for test, count in tests.items():
+            side.rates[f"m{number}"][f"test-{test}"] = [count, 3]
+            side.all_tests.add(f"test-{test}")
+    for test, count in (every or {}).items():
+        side.tests[f"test-{test}"] = [count, 3]
+    return side
+
+
+def test_on_few_tests_the_extra_line_hides_no_verdict(monkeypatch, compare):
+    """Metric 0 is fixed on four tests. Metric 1 stays as it was on four others."""
+    monkeypatch.setitem(globals(), "_side", lambda side: side)
+    first, second, fine = range(4), range(4, 8), dict.fromkeys(range(4, 8), 3)
+    before = _on([dict.fromkeys(first, 0), fine], {**dict.fromkeys(first, 0), **fine})
+    after = _on([dict.fromkeys(first, 3), fine], dict.fromkeys([*first, *second], 3))
+
+    result = compare(before, after)
+
+    assert (result["verdict"], result["metrics"][0]["name"]) == ("better", "Passed every check")
+
+
+def test_drops_over_small_metrics_still_count_together(monkeypatch, compare):
+    """Five metrics on four tests each: two of each four now fail, too few for one metric."""
+    monkeypatch.setitem(globals(), "_side", lambda side: side)
+    groups = [range(start, start + 4) for start in range(0, 20, 4)]
+    dropped = [{t: 0 if t % 4 < 2 else 3 for t in tests} for tests in groups]
+    before = _on([dict.fromkeys(tests, 3) for tests in groups], dict.fromkeys(range(20), 3))
+    after = _on(dropped, {t: count for tests in dropped for t, count in tests.items()})
+
+    result = compare(before, after)
+
+    assert result["verdict"] == "worse"
+    assert "runs_needed" not in result
+
+
+def test_results_without_a_verdict_add_no_line(monkeypatch, compare):
+    monkeypatch.setitem(globals(), "_side", lambda side: side)
+    both = [{0: 3, 1: 3}, {0: 3, 1: 3}]
+
+    names = [m["name"] for m in compare(_on(both), _on(both))["metrics"]]
+    assert names == ["Metric 0", "Metric 1"]
+
+
+def test_what_would_settle_it_names_the_line_that_moved():
+    def measured(name, p):
+        flip = SimpleNamespace(p=p, noise=0.3, exact=True)
+        verdict = compare_module.noise.metric_verdict(8, -0.4, p)
+        tests = [f"t{i}" for i in range(8)]
+        return compare_module.Measured(name, name, [1.0] * 8, [0.6] * 8, flip, verdict, tests)
+
+    text = compare_module._runs_needed(
+        compare_module.ComparisonVerdict.NOT_DISTINGUISHABLE,
+        [{"metric": "Tone", "tests_changed": 3, "tests_needed": 6}],
+        [measured("Tone", 0.2), measured("Facts", 0.3)],
+        [measured("Passed every check", 0.04)],
+    )
+
+    assert text.startswith("Passed every check is worse on its own, but with 2 metrics")
+
+
+def test_one_metric_is_listed_alone(compare):
+    assert [m["name"] for m in compare([3] * 6, [0] * 6)["metrics"]] == [METRIC]
 
 
 @pytest.mark.parametrize(

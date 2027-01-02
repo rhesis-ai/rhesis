@@ -1,6 +1,6 @@
 """The statistics behind compare_runs on fixed inputs: exact sign-flip p-values against a
-brute-force count, the noise band, Holm's order, ties, all-zero differences and the
-planning arithmetic."""
+brute-force count, the noise band, Holm's order, the joint test across metrics and how often
+it is right, ties, all-zero differences and the planning arithmetic."""
 
 import itertools
 import random
@@ -12,6 +12,12 @@ from rhesis.backend.app.services.dev_run import noise
 from rhesis.backend.app.services.dev_run.noise import MetricOutcome
 
 pytestmark = pytest.mark.unit
+
+
+def _outcome(key, *moves):
+    flip = noise.sign_flip(moves, key)
+    tests = {f"t{i:03}": d for i, d in enumerate(moves)}
+    return MetricOutcome(key, sum(moves) / len(moves), flip.p, tests)
 
 
 def _brute_p(diffs):
@@ -123,22 +129,126 @@ class TestHolm:
     def test_equal_p_values_keep_a_stable_order(self):
         assert noise.holm({"b": 0.02, "a": 0.02}) == pytest.approx({"a": 0.04, "b": 0.04})
 
-    def test_one_better_metric_survives_correction(self):
-        outcomes = [MetricOutcome("a", 7, 0.5, 2 / 128), MetricOutcome("b", 7, 0.0, 1.0)]
+
+class TestJoint:
+    @pytest.mark.parametrize("seed", range(4), ids=lambda s: f"seed{s}")
+    def test_matches_a_brute_force_count(self, seed):
+        """Step-down min-p by hand: every sign pattern, all metrics of a test flipped together."""
+        rng = random.Random(seed)
+        moves = [[rng.choice([-1, -1 / 3, 0, 1 / 3, 1]) for _ in range(7)] for _ in range(3)]
+        outcomes = [_outcome(key, *m) for key, m in zip("abc", moves, strict=True)]
+        patterns = list(itertools.product((1, -1), repeat=7))
+        shares = []
+        for m in moves:
+            far = [abs(sum(s * d for s, d in zip(p, m, strict=True))) for p in patterns]
+            shares.append([sum(f >= one - 1e-9 for f in far) / len(far) for one in far])
+        order = sorted(range(3), key=lambda i: (shares[i][0], "abc"[i]))
+        expected, highest = {}, 0.0
+        for rank, i in enumerate(order):
+            reached = [
+                min(shares[o][n] for o in order[rank:]) <= shares[i][0] + 1e-9
+                for n in range(len(patterns))
+            ]
+            highest = max(highest, sum(reached) / len(patterns))
+            expected["abc"[i]] = highest
+        assert noise.joint(outcomes) == pytest.approx(expected)
+
+    def test_one_metric_keeps_its_own_p(self):
+        assert noise.joint([_outcome("a", *[1.0] * 6)]) == {"a": 2 / 64}
+
+    def test_metrics_that_move_together_count_once(self):
+        outcomes = [_outcome(key, *[1.0] * 6) for key in "abcd"]
+        assert set(noise.joint(outcomes).values()) == {2 / 64}
+
+    def test_many_tests_are_sampled_the_same_way_each_time(self):
+        outcomes = [_outcome(key, *[0.3] * 20) for key in "ab"]
+        assert noise.joint(outcomes, "s") == noise.joint(outcomes, "s")
+        assert noise.joint(outcomes, "s")["a"] < 0.01
+
+    def test_a_clear_drop_stays_clear_among_many_metrics(self):
+        """A sample can't tell p-values apart exactly. That must not add up over metrics."""
+        rng = random.Random(3)
+        quiet = [
+            _outcome(f"m{n:02}", *[rng.choice([-1 / 3, 0, 0, 1 / 3]) for _ in range(60)])
+            for n in range(29)
+        ]
+        dropped = _outcome("dropped", *[-1.0] * 30, *[0.0] * 30)
+        assert noise.joint([dropped, *quiet])["dropped"] < 0.01
+
+    def test_no_metrics(self):
+        assert noise.joint([]) == {}
+
+
+class TestOverallVerdict:
+    def test_one_better_metric_is_enough(self):
+        outcomes = [_outcome("a", *[0.5] * 7), _outcome("b", *[0.0] * 7)]
         assert noise.overall_verdict(outcomes) == ComparisonVerdict.BETTER
 
-    def test_a_lone_borderline_metric_does_not_survive(self):
-        outcomes = [MetricOutcome(k, 8, 0.2, 0.04) for k in "abc"]
+    @pytest.mark.parametrize("metrics", [2, 3], ids=["every pattern", "sampled"])
+    def test_one_borderline_metric_of_several_is_not(self, metrics):
+        """Each clears the noise on its own, on six tests that the others don't move."""
+        outcomes = [
+            _outcome(str(m), *[float(t // 6 == m) for t in range(6 * metrics)])
+            for m in range(metrics)
+        ]
+        assert {o.p for o in outcomes} == {2 / 64}
         assert noise.overall_verdict(outcomes) == ComparisonVerdict.NOT_DISTINGUISHABLE
 
     def test_any_worse_wins(self):
-        outcomes = [MetricOutcome("a", 8, 0.5, 0.004), MetricOutcome("b", 8, -0.5, 0.004)]
+        outcomes = [_outcome("a", *[0.5] * 8), _outcome("b", *[-0.5] * 8)]
         assert noise.overall_verdict(outcomes) == ComparisonVerdict.WORSE
 
     def test_only_small_metrics_is_too_few_tests(self):
-        assert noise.overall_verdict([MetricOutcome("a", 3, 1.0, 0.25)]) == (
-            ComparisonVerdict.TOO_FEW_TESTS
-        )
+        outcomes = [_outcome("a", 1.0, 1.0, 1.0)]
+        assert noise.overall_verdict(outcomes) == ComparisonVerdict.TOO_FEW_TESTS
+
+
+def _share_worse(tests, metrics, fails, broken, plays):
+    """How often a comparison says worse: 3 repeats, every check failing at ``fails`` of the
+    time, and the (test, metric) pairs in ``broken`` at 90% of it after the change."""
+    rng = random.Random(5)
+    worse = 0
+    for _ in range(plays):
+        rates = [
+            [
+                [
+                    [
+                        rng.random() >= (0.9 if side and (t, m) in broken else fails)
+                        for m in range(metrics)
+                    ]
+                    for _ in range(3)
+                ]
+                for t in range(tests)
+            ]
+            for side in (0, 1)
+        ]
+
+        def moved(passed, rates=rates):
+            before, after = ([sum(map(passed, test)) / 3 for test in side] for side in rates)
+            return [a - b for a, b in zip(after, before, strict=True)]
+
+        outcomes = [_outcome("every", *moved(all))]
+        outcomes += [_outcome(str(m), *moved(lambda r, m=m: r[m])) for m in range(metrics)]
+        worse += noise.overall_verdict(outcomes, "s") == ComparisonVerdict.WORSE
+    return worse / plays
+
+
+class TestHowOftenItIsRight:
+    @pytest.mark.parametrize("tests, metrics, fails", [(12, 3, 0.1), (8, 5, 0.1)])
+    def test_an_unchanged_agent_is_rarely_called_worse(self, tests, metrics, fails):
+        assert _share_worse(tests, metrics, fails, set(), plays=1000) <= 0.03
+
+    @pytest.mark.parametrize(
+        "tests, metrics, broken",
+        [
+            (12, 3, {(t, t % 3) for t in range(8)}),
+            (8, 3, {(t, 0) for t in range(6)}),
+            (12, 6, {(t, 0) for t in range(8)}),
+        ],
+        ids=["spread over metrics", "one of three metrics", "one of six metrics"],
+    )
+    def test_a_clear_drop_is_found(self, tests, metrics, broken):
+        assert _share_worse(tests, metrics, 0.02, broken, plays=150) >= 0.9
 
 
 class TestSettle:

@@ -74,7 +74,10 @@ export default function ComparisonVerdict({
   }
 
   const view = VERDICT_VIEW[comparison.verdict];
-  const main = comparison.metrics?.[0];
+  // The number behind the verdict: a clear one may be listed after others that didn't move.
+  const main =
+    comparison.metrics?.find(m => m.verdict === comparison.verdict) ??
+    comparison.metrics?.[0];
   const heldOut = comparison.held_out;
   return (
     <Paper

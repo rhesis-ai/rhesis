@@ -95,8 +95,8 @@ A pull request has one comment for each agent and test set, which every push upd
 
 | Verdict | Meaning | Check, by default |
 | --- | --- | --- |
-| `better` | A metric improved by more than the noise | Passes |
-| `worse` | A metric got worse by more than the noise, on the visible or the [held-out](/docs/test-sets/test-set-files#holdout) tests | Fails |
+| `better` | A metric, or the share of repeats that passed every check, improved by more than the noise | Passes |
+| `worse` | A metric, or the share of repeats that passed every check, got worse by more than the noise, on the visible or the [held-out](/docs/test-sets/test-set-files#holdout) tests | Fails |
 | `not_distinguishable` | No difference that stands out from the noise | Passes |
 | `too_few_tests` | Too few tests in common for a verdict | Passes |
 | `no_baseline` | The default branch has no run yet | Passes |

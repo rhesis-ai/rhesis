@@ -151,8 +151,9 @@ Use it instead of `get_trace` to read a failure. CLI: `rhesis trace`.
 
 ### `compare_runs`
 Whether a run is better or worse than a baseline beyond the noise: a paired sign-flip test per
-metric over per-test pass rates (on 3 to 5 tests, an exact test on their repeats), Holm's correction across metrics. `rhesis run` prints it
-against the same baseline as `auto`.
+metric over per-test pass rates (on 3 to 5 tests, an exact test on their repeats). With several metrics, the first line is
+"Passed every check", the share of repeats that passed all of them, and the verdict judges all lines
+together. `rhesis run` prints it against the same baseline as `auto`.
 
 **Key parameters:** `test_run_id`, `baseline` (`auto`, this branch's previous run on other
 code, else the default branch's newest; or a run id).
