@@ -93,7 +93,7 @@ class StorageServiceDataFactory:
         if case_type == "local_storage":
             base_data["file_path"] = "/tmp/local-storage/test-file.pdf"
         elif case_type == "production_config":
-            base_data["file_path"] = "sources-rhesis-prd/org-123/source-456_test.pdf"
+            base_data["file_path"] = "sources-example-prd/org-123/source-456_test.pdf"
         elif case_type == "missing_credentials":
             base_data["organization_id"] = ""
             base_data["source_id"] = ""
@@ -175,25 +175,25 @@ def environment_configurations():
         },
         "development": {
             "BACKEND_ENV": "development",
-            "STORAGE_SERVICE_URI": "gs://sources-rhesis-dev",
+            "STORAGE_SERVICE_URI": "gs://sources-example-dev",
             "STORAGE_SERVICE_ACCOUNT_KEY": "eyJ0eXBlIjoidGVzdCIsInByb2plY3RfaWQiOiJ0ZXN0LXByb2plY3QifQ==",  # base64 encoded test JSON
             "LOCAL_STORAGE_PATH": "/tmp/dev-storage",
         },
         "staging": {
             "BACKEND_ENV": "staging",
-            "STORAGE_SERVICE_URI": "gs://sources-rhesis-stg",
+            "STORAGE_SERVICE_URI": "gs://sources-example-stg",
             "STORAGE_SERVICE_ACCOUNT_KEY": "eyJ0eXBlIjoidGVzdCIsInByb2plY3RfaWQiOiJ0ZXN0LXByb2plY3QifQ==",  # base64 encoded test JSON
             "LOCAL_STORAGE_PATH": "/tmp/stg-storage",
         },
         "production": {
             "BACKEND_ENV": "production",
-            "STORAGE_SERVICE_URI": "gs://sources-rhesis-prd",
+            "STORAGE_SERVICE_URI": "gs://sources-example-prd",
             "STORAGE_SERVICE_ACCOUNT_KEY": "eyJ0eXBlIjoidGVzdCIsInByb2plY3RfaWQiOiJ0ZXN0LXByb2plY3QifQ==",  # base64 encoded test JSON
             "LOCAL_STORAGE_PATH": "/tmp/prd-storage",
         },
         "partial_gcs": {
             "BACKEND_ENV": "development",
-            "STORAGE_SERVICE_URI": "gs://sources-rhesis-dev",
+            "STORAGE_SERVICE_URI": "gs://sources-example-dev",
             # Missing STORAGE_SERVICE_ACCOUNT_KEY: StorageService must raise
             "LOCAL_STORAGE_PATH": "/tmp/fallback-storage",
         },

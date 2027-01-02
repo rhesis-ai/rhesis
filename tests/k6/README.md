@@ -1,6 +1,7 @@
 # k6 load tests
 
-Targets against `api.rhesis.ai` and `app.rhesis.ai`:
+Load tests for a Rhesis deployment you run. Set `API_BASE` and `FRONTEND_BASE` to choose it, there is
+no default. The scripts send requests to:
 
 - **Public** (always run, no auth needed): `GET /health`, `GET /home`,
   `GET /` on the frontend. `/health` and `/home` aren't decorated with
@@ -29,17 +30,19 @@ bootstrap**: you need a JWT to mint your first key, but never again after
 that — save the key and reuse it for every future run.
 
 ```bash
-CODE=$(curl -s -X POST https://api.rhesis.ai/auth/login/email \
+export API_BASE=http://localhost:8080
+
+CODE=$(curl -s -X POST $API_BASE/auth/login/email \
   -H "Content-Type: application/json" \
   -d '{"email":"you@example.com","password":"yourpassword"}' \
   | jq -r '.auth_code')
 
-JWT=$(curl -s -X POST https://api.rhesis.ai/auth/exchange-code \
+JWT=$(curl -s -X POST $API_BASE/auth/exchange-code \
   -H "Content-Type: application/json" \
   -d "{\"code\":\"$CODE\"}" \
   | jq -r '.session_token')
 
-curl -s -X POST https://api.rhesis.ai/tokens/ \
+curl -s -X POST $API_BASE/tokens/ \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $JWT" \
   -d '{"name": "k6-load-test-key"}' \
@@ -56,6 +59,8 @@ Revoke it later with `DELETE /tokens/{id}` if you're done with it.
 brew install k6          # or see https://k6.io/docs/get-started/installation
 cd tests/k6
 
+export API_BASE=http://localhost:8080
+export FRONTEND_BASE=http://localhost:3000
 export API_KEY="<paste the rh-... key here>"   # omit to test public routes only
 export PROJECT_ID="<your project id>"          # needed for annotations/behaviors/categories
 
@@ -65,8 +70,7 @@ k6 run spike.js
 k6 run soak.js      # ~64 minutes, run with `&` or nohup for long soaks
 ```
 
-Override targets with `-e API_BASE=... -e FRONTEND_BASE=...` (e.g. to point
-at staging instead of prod). JSON summaries land in `tests/k6/results/`
+JSON summaries land in `tests/k6/results/`
 (run `k6` from inside `tests/k6/`, since that path is relative to cwd).
 
 ## Profiles (moderate aggressiveness)

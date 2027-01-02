@@ -9,8 +9,6 @@ receivers:
         cors:
           allowed_origins:
             - "https://app.rhesis.ai"
-            - "https://dev-app.rhesis.ai"
-            - "https://stg-app.rhesis.ai"
             - "http://localhost:3000"
             - "*"  # Allow self-hosted instances from any origin
 

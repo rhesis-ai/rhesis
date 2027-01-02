@@ -2,11 +2,15 @@ import http from 'k6/http';
 import { check, group, sleep } from 'k6';
 
 // Targets: unauthenticated, side-effect-free endpoints only.
-// api.rhesis.ai/health and /home are not decorated with @limiter.limit(...)
+// /health and /home are not decorated with @limiter.limit(...)
 // in apps/backend/src/rhesis/backend/app/main.py, so they're safe to load
 // without tripping the global slowapi rate limiter (100/hour, 1000/day per IP).
-export const API_BASE = __ENV.API_BASE || 'https://api.rhesis.ai';
-export const FRONTEND_BASE = __ENV.FRONTEND_BASE || 'https://app.rhesis.ai';
+// No default target, so a load test never hits a deployment by accident.
+export const API_BASE = __ENV.API_BASE;
+export const FRONTEND_BASE = __ENV.FRONTEND_BASE;
+if (!API_BASE || !FRONTEND_BASE) {
+  throw new Error('Set API_BASE and FRONTEND_BASE to the deployment to test');
+}
 
 // Obtain via POST /tokens/ (see tests/k6/README.md) and pass as -e API_KEY=...
 // API keys don't expire by default, so there's no refresh to manage here.
@@ -22,7 +26,7 @@ const authHeaders = {
 
 // Safety circuit-breaker shared by every scenario: if error rate or p95
 // latency blows past these for delayAbortEval, k6 stops the run itself
-// instead of continuing to hammer production.
+// instead of continuing to hammer the target.
 export function safetyThresholds(p95Ms, failRate) {
   return {
     http_req_failed: [

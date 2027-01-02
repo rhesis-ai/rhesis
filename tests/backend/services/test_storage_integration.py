@@ -441,11 +441,11 @@ class TestStorageServiceEnvironmentConfigurations(
                 storage_service = StorageService()
 
                 if env_name == "development":
-                    assert storage_service.storage_uri == "gs://sources-rhesis-dev"
+                    assert storage_service.storage_uri == "gs://sources-example-dev"
                 elif env_name == "staging":
-                    assert storage_service.storage_uri == "gs://sources-rhesis-stg"
+                    assert storage_service.storage_uri == "gs://sources-example-stg"
                 elif env_name == "production":
-                    assert storage_service.storage_uri == "gs://sources-rhesis-prd"
+                    assert storage_service.storage_uri == "gs://sources-example-prd"
                 elif env_name == "no_gcs":
                     assert storage_service.use_cloud_storage is False
 
