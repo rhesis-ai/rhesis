@@ -171,7 +171,7 @@ Click **Compare** on a run (top right, next to Download) and pick the **Baseline
 The verdict says whether the change is bigger than chance alone would give: **Better**, **Worse**, **No clear change** or **Too few tests to tell**. When neither run is clearly better, it says what would settle it. [Verdicts and noise](/docs/agent-skill/development-cycle#verdicts-and-noise) explains each one. A test set with a [holdout](/docs/test-sets/test-set-files#holdout) gets a separate verdict for its held-out tests.
 
 - **What changed** appears when enough tests now fail to compare them. It lists [what goes together with the failures](/docs/agent-skill/development-cycle#what-goes-together-with-the-failures), with an example for each line. For runs not compared before, **Explain with a model** asks your evaluation model to look for more.
-- **Tests** lists the tests that now fail or pass, with both replies. Tests without a change are folded.
+- **Tests** lists the tests that now fail or pass, with both replies. Tests without a change are folded. **Open details** shows every try of a test in both runs, each with a link to its trace.
 - **Run details** compares pass rate, cost, tokens and model, and shows the noise band. Its pass rate includes the held-out tests.
 
 ## Test Run Metrics
