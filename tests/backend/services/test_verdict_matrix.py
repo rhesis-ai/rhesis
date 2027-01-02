@@ -1082,7 +1082,6 @@ class TestSeveralTrials:
         assert matrix.requirements[0].test_status[a] == "F"
         assert (matrix.kpis.pass_rate, matrix.kpis.failures) == (0.0, 1)
         assert matrix.kpis.mixed_tests == 1
-        assert (matrix.kpis.trials_passed, matrix.kpis.trials_judged) == (2, 3)
 
     def test_trials_that_agree_are_not_mixed(self, play):
         assert play(True, True)[0].kpis.mixed_tests == 0
@@ -1091,7 +1090,7 @@ class TestSeveralTrials:
         matrix, a = play(False, first_trial=0)
 
         assert matrix.test_status[a] == matrix.rows[0].verdicts[a] == "F"
-        assert matrix.kpis.mixed_tests == matrix.kpis.trials_judged == 0
+        assert matrix.kpis.mixed_tests == 0
 
     def test_the_csv_numbers_the_trials_only_when_there_are_some(
         self, play, test_db: Session, verdict_matrix_setup

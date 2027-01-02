@@ -593,16 +593,6 @@ def _settled_cell(trials: List[_Cell]) -> _Cell:
     return None, overridden, None if None in reasons else MetricEntryKey.NOT_APPLICABLE
 
 
-def _trials_kpis(trials: List[List[Outcome]]) -> Dict[str, int]:
-    """The run page's counts over the trials of tests played several times."""
-    played = [outcome for of_test in trials for outcome in of_test]
-    return {
-        "mixed_tests": sum(map(is_mixed, trials)),
-        "trials_passed": played.count(Outcome.PASS),
-        "trials_judged": sum(map(played.count, (Outcome.PASS, Outcome.FAIL, Outcome.ERROR))),
-    }
-
-
 def get_verdict_matrix(
     db: Session,
     test_run: models.TestRun,
@@ -789,7 +779,7 @@ def get_verdict_matrix(
             verdicts_planned=verdicts_planned,
             failures=failing_tests,
             annotations_count=annotations_count,
-            **_trials_kpis(list(trials.values())),
+            mixed_tests=sum(map(is_mixed, trials.values())),
         ),
     )
 
