@@ -9,6 +9,7 @@ models are expunged so they can be used safely across threads/coroutines.
 import logging
 import math
 import os
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -247,6 +248,9 @@ class ExecutionContext:
     tests_with_files: Optional[Set[str]] = None
     # Set while run_batch runs (batch/writer.py); saves each test on one shared session.
     result_writer: Optional[Any] = None
+    # Set while run_batch runs. Interpreting a contract blocks its thread for a whole model
+    # call, and the loop's default pool also serves the DNS lookups of endpoint calls.
+    preparation_pool: Optional[ThreadPoolExecutor] = None
     # Tests of the current trial that already have a result; set per trial.
     existing_result_ids: Set[str] = field(default_factory=set)
     existing_by_trial: Dict[int, Set[str]] = field(default_factory=dict)

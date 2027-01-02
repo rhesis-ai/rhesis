@@ -12,7 +12,8 @@ from celery.worker.control import Panel
 
 from rhesis.backend.app import models
 from rhesis.backend.app.services.test_execution import execute_test_in_place
-from rhesis.backend.jobs.execution.batch.invocation import prepare_test
+from rhesis.backend.app.usage_attribution import current_usage_org, usage_attribution
+from rhesis.backend.jobs.execution.batch.invocation import _resolve_contract, prepare_test
 from rhesis.backend.jobs.execution.batch.runner import run_batch
 from rhesis.backend.jobs.execution.shared import RUN_TIME_LIMIT_ERROR
 from tests.backend.jobs.execution_lab.lab import Lab
@@ -59,6 +60,26 @@ def test_a_sequential_run_keeps_the_order_of_its_tests(lab: Lab, judged: str):
         lab.execute(run)
     generating = [test for test, phase in lab.phases if phase == "generating"]
     assert len(order) == 6 and generating == order
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_interpreting_leaves_the_default_threads_free(lab: Lab, judged: str, mode: str):
+    """Endpoint calls look up their host there, and must not wait for a model."""
+    threads, billed = [], []
+
+    def watched(ctx, test_id):
+        threads.append(threading.current_thread().name)
+        billed.append(current_usage_org())
+        return _resolve_contract(ctx, test_id)
+
+    run = lab.add_run([lab.add_test("book a room", judged, True)], execution_mode=mode)
+    with (
+        patch(f"{BATCH}.invocation._resolve_contract", watched),
+        usage_attribution(lab.org_id),
+    ):
+        lab.execute(run)
+    assert [name.startswith("test-preparation") for name in threads] == [True]
+    assert billed == [lab.org_id]
 
 
 def test_a_parallel_run_keeps_its_endpoint_busy_while_judges_work(lab: Lab, judged: str):

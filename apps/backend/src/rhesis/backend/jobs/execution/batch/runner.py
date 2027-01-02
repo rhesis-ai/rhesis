@@ -8,6 +8,7 @@ endpoint slot.
 import asyncio
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Union
@@ -402,11 +403,17 @@ async def run_batch(
     from rhesis.backend.jobs.execution.batch.writer import ResultWriter
 
     ctx.result_writer = ResultWriter(ctx)
+    ctx.preparation_pool = ThreadPoolExecutor(
+        max_workers=ctx.scoring_concurrency, thread_name_prefix="test-preparation"
+    )
     try:
         return await _run_passes(
             ctx, test_ids, limits, penelope_agent, evaluator, on_emit, on_test_phase
         )
     finally:
+        pool, ctx.preparation_pool = ctx.preparation_pool, None
+        # Not waited for: a cancelled run would otherwise sit out the model calls in progress.
+        pool.shutdown(wait=False, cancel_futures=True)
         writer, ctx.result_writer = ctx.result_writer, None
         await writer.close()
 

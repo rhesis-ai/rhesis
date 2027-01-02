@@ -9,7 +9,7 @@ import copy
 import logging
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 from uuid import UUID
 
 from rhesis.backend.app.models.test import Test
@@ -19,6 +19,7 @@ from rhesis.backend.app.services.test_interpretation import (
     resolve_multi_turn_contract,
     unusable_contract_error,
 )
+from rhesis.backend.app.usage_attribution import with_usage_attribution
 from rhesis.backend.app.utils.response_extractor import (
     as_response_dict,
     has_endpoint_failure_in_result,
@@ -91,12 +92,20 @@ async def prepare_test(ctx: ExecutionContext, test: Test, test_id: str) -> None:
     call. Each read has a session of its own: the run's is closed by now.
     """
     if _needs_contract(ctx, test, test_id):
-        resolution = await asyncio.to_thread(_resolve_contract, ctx, test_id)
+        resolution = await _in_preparation_pool(ctx, _resolve_contract, test_id)
         ctx.contracts[test_id] = resolution
         if not resolution.usable:
             return
     if _needs_files(ctx, test_id):
-        ctx.input_files[test_id] = await asyncio.to_thread(_load_files, ctx, test_id)
+        ctx.input_files[test_id] = await _in_preparation_pool(ctx, _load_files, test_id)
+
+
+async def _in_preparation_pool(
+    ctx: ExecutionContext, read: Callable[[ExecutionContext, str], Any], test_id: str
+) -> Any:
+    return await asyncio.get_running_loop().run_in_executor(
+        ctx.preparation_pool, with_usage_attribution(read), ctx, test_id
+    )
 
 
 def _session(ctx: ExecutionContext) -> Any:
