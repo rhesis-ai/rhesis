@@ -56,7 +56,7 @@ Manager access.
 
 `terraform/infrastructure/modules/deploy-ci/gcp` creates `deploy-ci-<env>`,
 the identity `.github/workflows/k8s-build-push.yml` uses to push images and
-`.github/workflows/k8s-deploy.yml` uses to write image tags (stg and prd).
+`.github/workflows/k8s-deploy.yml` uses to write image tags (prd).
 It is keyless. GitHub Actions exchanges its OIDC token for it through
 workload identity federation, so no key exists. It holds
 `roles/gkehub.gatewayEditor`, because writes through Connect Gateway need more
@@ -195,9 +195,9 @@ This is a variant of the manual stg→prd promotion pattern used below for the C
 
 ### Chart revision follows the deploy
 
-On stg and prd, the `rhesis` Application's chart revision is written by `deploy-all-k8s.yml` (through `k8s-deploy.yml`), in the same atomic write as the image tags, after the images are built. The chart and the images it was released with therefore change in one sync. When they were deployed separately, prd ran new images on the old chart for over an hour during v0.21.2, and stg ran a `main` chart that its release images couldn't start with.
+On prd, the `rhesis` Application's chart revision is written by `deploy-all-k8s.yml` (through `k8s-deploy.yml`), in the same atomic write as the image tags, after the images are built. The chart and the images it was released with therefore change in one sync. When they were deployed separately, prd ran new images on the old chart for over an hour during v0.21.2, and stg ran a `main` chart that its release images couldn't start with.
 
-To make that stick, `stg-base` and `prd-base` ignore that one field (`ignoreDifferences` on `/spec/source/targetRevision` with `RespectIgnoreDifferences=true`), so their `selfHeal` doesn't put back the value in git. The `targetRevision` in `clusters/{stg,prd}/rhesis/rhesis-application.yaml` is only the initial value, and `promote-prd-config` no longer rewrites it. After a disaster-recovery bootstrap, run `deploy-all-k8s.yml` for prd from the release branch to restore the chart revision and the image tags together. Dev's chart still follows `main`.
+To make that stick, `prd-base` ignores that one field (`ignoreDifferences` on `/spec/source/targetRevision` with `RespectIgnoreDifferences=true`), so its `selfHeal` doesn't put back the value in git. The `targetRevision` in `clusters/prd/rhesis/rhesis-application.yaml` is only the initial value, and `promote-prd-config` no longer rewrites it. After a disaster-recovery bootstrap, run `deploy-all-k8s.yml` for prd from the release branch to restore the chart revision and the image tags together. Dev's chart still follows `main`.
 
 Because the chart and older images can still meet (dev between a merge and its image builds, or a self-hosted install that pins an image), remove a chart value one release after the code stops reading it, not in the same change.
 

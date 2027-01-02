@@ -12,7 +12,7 @@ permissions:
 
 # One release, in a fixed order, once its notes are complete and approved:
 #   1. promote-prd-config  prd's cluster config (and the deploy Role) to this commit
-#   2. promote-images      copy the images stg tested into prd's registry, same digests
+#   2. promote-images      copy the images stg tested from GHCR to prd's registry, same digests
 #   3. deploy-prd          pin the rhesis chart to this commit and set the image
 #                          tags in one write, then sync and wait for health
 #   4. publish             tags, packages, GitHub releases, GHCR images
@@ -254,7 +254,7 @@ jobs:
             --server "$ARGOCD_SERVER" --auth-token "$ARGOCD_AUTH_TOKEN" --grpc-web --timeout 300
 
   # prd runs the exact images stg tested: copied by digest, not rebuilt. The
-  # release branch push built them into stg's registry (release.yml).
+  # release branch push built them (release.yml), and stg pulls them from GHCR.
   promote-images:
     if: startsWith(github.ref, 'refs/heads/release/')
     needs: [promote-prd-config]
@@ -281,11 +281,11 @@ jobs:
           token_format: access_token
           create_credentials_file: false
 
-      - name: Copy images from stg to prd
+      - name: Copy images from GHCR to prd
         id: copy
         env:
           ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
-          SRC_REGISTRY: europe-west4-docker.pkg.dev/${{ secrets.TF_PROJECT_ID_STG }}/rhesis
+          SRC_REGISTRY: ghcr.io/rhesis-ai
           DST_REGISTRY: europe-west4-docker.pkg.dev/${{ secrets.TF_PROJECT_ID_PRD }}/rhesis
         run: |
           TAG="${GITHUB_SHA::8}"

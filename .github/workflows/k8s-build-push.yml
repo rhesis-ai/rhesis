@@ -158,9 +158,9 @@ jobs:
 
       # Same packages as the releases (publish-ghcr-images.yml). The sha- prefix keeps
       # these tags apart from versions, a short SHA can be all digits.
-      # Only dev pulls from here, so a problem must not stop a stg or prd deploy.
+      # prd does not pull from here, so a problem must not stop a prd deploy.
       - name: Push to GHCR
-        continue-on-error: ${{ inputs.environment != 'dev' }}
+        continue-on-error: ${{ inputs.environment == 'prd' }}
         env:
           GHCR_TOKEN: ${{ github.token }}
         run: |

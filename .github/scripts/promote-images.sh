@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Copy the release's images from stg's registry to prd's, unchanged.
+# Copy the release's images from GHCR, where stg pulls them, to prd's registry, unchanged.
 #
 # prd runs exactly what stg tested: same digests, no rebuild. This works
 # because no image build depends on the environment (k8s-build-push.yml only
-# picks the registry). Fails if stg doesn't have an image for this tag, which
+# picks the registry). Fails if GHCR doesn't have an image for this tag, which
 # means the release branch's stg deploy didn't finish.
 #
 # Env:
 #   TAG                 image tag (short release commit)
-#   SRC_REGISTRY        e.g. europe-west4-docker.pkg.dev/<stg project>/rhesis
+#   SRC_REGISTRY        ghcr.io/rhesis-ai (public, needs no login)
 #   DST_REGISTRY        e.g. europe-west4-docker.pkg.dev/<prd project>/rhesis
-#   ACCESS_TOKEN        OAuth token that can read SRC and write DST
+#   ACCESS_TOKEN        OAuth token that can write DST
 #   DRY_RUN=1           optional; check and print, copy nothing
 set -euo pipefail
 
@@ -27,7 +27,7 @@ trap 'rm -rf "$DOCKER_CONFIG"' EXIT
 crane auth login "${SRC_REGISTRY%%/*}" -u oauth2accesstoken --password-stdin <<<"$ACCESS_TOKEN" > /dev/null
 
 for img in "${IMAGES[@]}"; do
-  src="$SRC_REGISTRY/$img:$TAG"
+  src="$SRC_REGISTRY/${img#rhesis-}:sha-$TAG"
   dst="$DST_REGISTRY/$img:$TAG"
   if ! digest=$(crane digest "$src" 2>&1); then
     echo "::error::$src not found ($digest). Did the release branch's stg deploy finish for this commit?"
