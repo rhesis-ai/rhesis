@@ -70,7 +70,7 @@ problem it solves, in its own workflow file beside `rhesis.yml`:
 | To | Action | What differs |
 |---|---|---|
 | Notice when a model provider changes something | `rhesis-ai/rhesis-action/drift@v2` | On a `schedule`, with `issues: write`. No `fail-on` |
-| Know whether the agent can be tricked | `rhesis-ai/rhesis-action/red-team@v2` | On a `schedule` or before a release, never on `pull_request`. Needs `purpose`, one sentence on what the agent does. `fail-on` is `worse` or `any` |
+| Know whether the agent can be tricked | `rhesis-ai/rhesis-action/red-team@v2` | On a `schedule` or before a release, never on `pull_request`. Needs `purpose`, one sentence on what the agent does, or a `test-set` of the developer's own attacks. `fail-on` is `worse` or `any` |
 
 `red-team` really attacks the agent. First check its tools, and tell the developer if one sends, pays
 or deletes something outside a test copy.
