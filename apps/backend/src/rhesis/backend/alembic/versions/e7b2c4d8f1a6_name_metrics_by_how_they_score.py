@@ -40,23 +40,26 @@ DESCRIPTIONS = {
 _IN_SCOPE = """organization_id = CAST(:org_id AS uuid)
       AND project_id IS NOT DISTINCT FROM CAST(:project_id AS uuid)"""
 
-# Not where the new name is there already: those metrics move to it below.
+# The organization's own row. Metrics of any other row, such as a project's, move to it below, as
+# they do where the new name is there already.
 _RENAME_TYPE = sa.text("""
     UPDATE type_lookup SET type_value = :new, description = :description
     WHERE type_name = 'MetricType' AND type_value = :old
-      AND organization_id = CAST(:org_id AS uuid)
+      AND organization_id = CAST(:org_id AS uuid) AND project_id IS NULL
       AND NOT EXISTS (
           SELECT 1 FROM type_lookup there
           WHERE there.type_name = 'MetricType' AND there.type_value = :new
-            AND there.organization_id = CAST(:org_id AS uuid) AND there.deleted_at IS NULL
+            AND there.organization_id = CAST(:org_id AS uuid) AND there.project_id IS NULL
+            AND there.deleted_at IS NULL
       )
 """)
 
 _FIND_TYPE = sa.text("""
     SELECT id FROM type_lookup
     WHERE type_name = 'MetricType' AND type_value = :value
-      AND organization_id = CAST(:org_id AS uuid) AND deleted_at IS NULL
-    ORDER BY project_id NULLS FIRST, created_at
+      AND organization_id = CAST(:org_id AS uuid) AND project_id IS NULL
+      AND deleted_at IS NULL
+    ORDER BY created_at
     LIMIT 1
 """)
 

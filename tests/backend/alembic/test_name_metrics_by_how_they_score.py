@@ -116,6 +116,20 @@ def make_metric(conn, lookup, test_org_id, authenticated_user_id):
     return _make
 
 
+@pytest.fixture
+def make_project(conn, test_org_id, authenticated_user_id):
+    def _make():
+        return conn.execute(
+            sa.text(
+                "INSERT INTO project (name, organization_id, user_id) "
+                "VALUES ('p', CAST(:org AS uuid), CAST(:usr AS uuid)) RETURNING id"
+            ),
+            {"org": test_org_id, "usr": authenticated_user_id},
+        ).scalar()
+
+    return _make
+
+
 def _row(conn, metric_id):
     return tuple(
         conn.execute(
@@ -203,19 +217,41 @@ class TestNameMetricsByHowTheyScore:
         assert _row(conn, metric) == ("Judge", "judge")
         assert _types(conn, test_org_id) == ["code", "framework", "judge", "rule"]
 
-    def test_a_metric_in_a_project(self, conn, make_metric, test_org_id, authenticated_user_id):
-        project = conn.execute(
-            sa.text(
-                "INSERT INTO project (name, organization_id, user_id) "
-                "VALUES ('p', CAST(:org AS uuid), CAST(:usr AS uuid)) RETURNING id"
-            ),
-            {"org": test_org_id, "usr": authenticated_user_id},
-        ).scalar()
+    def test_a_metric_in_a_project(self, conn, make_metric, make_project):
+        project = make_project()
         metric = make_metric("CategoricalJudge", metric_type="rag", project=project)
 
         _migration.upgrade()
 
         assert _row(conn, metric) == ("Judge", "judge")
+
+    def test_metrics_never_get_another_projects_type(
+        self, conn, make_metric, make_project, test_org_id
+    ):
+        conn.execute(
+            sa.text(
+                "UPDATE type_lookup SET project_id = :project WHERE type_name = 'MetricType' "
+                "AND organization_id = CAST(:org AS uuid)"
+            ),
+            {"project": make_project(), "org": test_org_id},
+        )
+        metrics = [
+            make_metric("NumericJudge", metric_type="custom-prompt", project=project)
+            for project in (None, make_project())
+        ]
+
+        _migration.upgrade()
+
+        for metric in metrics:
+            assert _row(conn, metric) == ("Judge", "judge")
+            owner = conn.execute(
+                sa.text(
+                    "SELECT t.project_id FROM metric m JOIN type_lookup t "
+                    "ON t.id = m.metric_type_id WHERE m.id = :id"
+                ),
+                {"id": metric},
+            ).scalar()
+            assert owner is None
 
     def test_the_downgrade_puts_the_names_back(self, conn, make_metric):
         score = make_metric("NumericJudge", metric_type="custom-prompt")
